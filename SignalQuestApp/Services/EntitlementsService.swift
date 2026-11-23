@@ -372,6 +372,15 @@ struct EntitlementGrant: Equatable, Sendable {
     }
 }
 
+/// Avenant v1.24 (R2) : la copie serveur d'un journal radio au-delà du plafond gratuit sera
+/// ramenée à `keepCells` cellules `days` jours après la fin du Premium. Calculé par le serveur
+/// seul ; `at` est nul tant qu'un Premium payé se reconduit.
+struct RadioLogAfterPremium: Equatable, Sendable {
+    let keepCells: Int
+    let days: Int
+    let at: Date?
+}
+
 /// Essai gratuit, commun aux trois canaux (contrat v1 §6, D3).
 struct EntitlementTrial: Equatable, Sendable {
     let eligible: Bool
@@ -402,6 +411,7 @@ struct EntitlementSnapshot: Equatable, Sendable {
     /// Jeton du compte passé en `appAccountToken` à chaque achat (contrat v1 §4).
     let purchaseAccountToken: UUID?
     let benefits: EntitlementBenefits?
+    let radioLogAfterPremium: RadioLogAfterPremium?
 
     init(
         tier: SupporterTier,
@@ -415,7 +425,8 @@ struct EntitlementSnapshot: Equatable, Sendable {
         grant: EntitlementGrant? = nil,
         trial: EntitlementTrial? = nil,
         purchaseAccountToken: UUID? = nil,
-        benefits: EntitlementBenefits? = nil
+        benefits: EntitlementBenefits? = nil,
+        radioLogAfterPremium: RadioLogAfterPremium? = nil
     ) {
         self.tier = tier
         self.source = source
@@ -429,6 +440,7 @@ struct EntitlementSnapshot: Equatable, Sendable {
         self.trial = trial
         self.purchaseAccountToken = purchaseAccountToken
         self.benefits = benefits
+        self.radioLogAfterPremium = radioLogAfterPremium
     }
 
     static let free = EntitlementSnapshot(
@@ -483,15 +495,19 @@ struct BillingSubscriptionResponse: Decodable, Sendable {
     let trial: EntitlementTrial?
     let purchaseAccountToken: UUID?
     let benefits: EntitlementBenefits?
+    let radioLogAfterPremium: RadioLogAfterPremium?
 
     private enum CodingKeys: String, CodingKey {
         case tier, purchases, version, subscription, otherSubscriptions, warnings
-        case grant, trial, purchaseAccountToken, benefits
+        case grant, trial, purchaseAccountToken, benefits, quotas
     }
 
     private enum GrantKeys: String, CodingKey { case tier, expiresAt }
     private enum TrialKeys: String, CodingKey { case eligible, days }
     private enum BenefitsKeys: String, CodingKey { case free, premium }
+    private enum QuotasKeys: String, CodingKey { case radioLogCells }
+    private enum RadioLogCellsKeys: String, CodingKey { case afterPremium }
+    private enum AfterPremiumKeys: String, CodingKey { case keepCells, days, at }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -531,6 +547,23 @@ struct BillingSubscriptionResponse: Decodable, Sendable {
         } else {
             benefits = nil
         }
+        radioLogAfterPremium = Self.decodeRadioLogAfterPremium(c)
+    }
+
+    /// `quotas.radioLogCells.afterPremium` (v1.24) : absent, mal formé ou daté d'une date illisible,
+    /// il ne donne aucune phrase (règle commune aux trois apps).
+    private static func decodeRadioLogAfterPremium(_ c: KeyedDecodingContainer<CodingKeys>) -> RadioLogAfterPremium? {
+        guard let quotas = try? c.nestedContainer(keyedBy: QuotasKeys.self, forKey: .quotas),
+              let cells = try? quotas.nestedContainer(keyedBy: RadioLogCellsKeys.self, forKey: .radioLogCells),
+              let notice = try? cells.nestedContainer(keyedBy: AfterPremiumKeys.self, forKey: .afterPremium),
+              let keepCells = try? notice.decode(Int.self, forKey: .keepCells), keepCells > 0,
+              let days = try? notice.decode(Int.self, forKey: .days), days > 0,
+              notice.contains(.at) else { return nil }
+        if (try? notice.decodeNil(forKey: .at)) == true {
+            return RadioLogAfterPremium(keepCells: keepCells, days: days, at: nil)
+        }
+        guard let at = try? notice.decode(Date.self, forKey: .at) else { return nil }
+        return RadioLogAfterPremium(keepCells: keepCells, days: days, at: at)
     }
 }
 
@@ -591,7 +624,8 @@ extension EntitlementSnapshot {
             grant: response.grant,
             trial: response.trial,
             purchaseAccountToken: response.purchaseAccountToken,
-            benefits: response.benefits
+            benefits: response.benefits,
+            radioLogAfterPremium: response.radioLogAfterPremium
         )
     }
 

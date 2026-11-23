@@ -122,6 +122,8 @@ struct SubscriptionStatusPresentation: Equatable {
     let details: [String]
     let tone: Tone
     let management: Management
+    /// Avenant v1.24 (R2) : réduction à venir de la copie serveur du journal radio.
+    var radioLogNotice: String? = nil
 
     static func make(serverState: ServerEntitlementState, now: Date = Date()) -> SubscriptionStatusPresentation {
         switch serverState {
@@ -146,8 +148,22 @@ struct SubscriptionStatusPresentation: Equatable {
                     tone: .warning, management: presentation.management
                 )
             }
+            presentation.radioLogNotice = radioLogNotice(snapshot)
             return presentation
         }
+    }
+
+    /// Avenant v1.24 (R2), une seule phrase par carte. Datée dès que `at` est servi, même revenu au
+    /// gratuit ; sans date, elle ne vaut qu'avec un abonnement payé en cours (« si tu résilies »),
+    /// et une réponse incohérente n'affiche rien. Textes communs aux trois apps.
+    static func radioLogNotice(_ snapshot: EntitlementSnapshot) -> String? {
+        guard let notice = snapshot.radioLogAfterPremium else { return nil }
+        let cells = notice.keepCells.formatted()
+        if let at = notice.at {
+            return String(localized: "À partir du \(day(at)), la copie de ton journal radio sur nos serveurs sera ramenée à tes \(cells) cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas. Si tu reprends Premium d’ici là, rien n’est retiré.")
+        }
+        guard snapshot.blockingSubscription != nil else { return nil }
+        return String(localized: "Ton journal radio sauvegardé dépasse \(cells) cellules. Si tu résilies, \(notice.days) jours après la fin de ton Premium, la copie sur nos serveurs sera ramenée à tes \(cells) cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas.")
     }
 
     private static func make(snapshot: EntitlementSnapshot, now: Date) -> SubscriptionStatusPresentation {
@@ -498,6 +514,13 @@ struct PaywallView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             management(presentation.management)
+            if let notice = presentation.radioLogNotice {
+                Label(notice, systemImage: "info.circle")
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("paywall.radioLogNotice")
+            }
         }
         .padding(SQSpace.lg)
         .frame(maxWidth: .infinity, alignment: .leading)

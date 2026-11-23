@@ -124675,6 +124675,62 @@
           }
         }
       }
+    },
+    "À partir du %@, la copie de ton journal radio sur nos serveurs sera ramenée à tes %@ cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas. Si tu reprends Premium d’ici là, rien n’est retiré." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From %@, the copy of your radio log on our servers will be trimmed to your %@ most recent cells. The copy on the Android device that recorded it doesn’t change. If you resume Premium before then, nothing is removed."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À partir du %@, la copie de ton journal radio sur nos serveurs sera ramenée à tes %@ cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas. Si tu reprends Premium d’ici là, rien n’est retiré."
+          }
+        }
+      }
+    },
+    "Ton journal radio sauvegardé dépasse %@ cellules. Si tu résilies, %lld jours après la fin de ton Premium, la copie sur nos serveurs sera ramenée à tes %@ cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your saved radio log exceeds %@ cells. If you cancel, %lld days after your Premium ends, the copy on our servers will be trimmed to your %@ most recent cells. The copy on the Android device that recorded it doesn’t change."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton journal radio sauvegardé dépasse %@ cellules. Si tu résilies, %lld jours après la fin de ton Premium, la copie sur nos serveurs sera ramenée à tes %@ cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas."
+          }
+        }
+      }
+    },
+    "SQFormal|À partir du %@, la copie de ton journal radio sur nos serveurs sera ramenée à tes %@ cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas. Si tu reprends Premium d’ici là, rien n’est retiré." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À partir du %@, la copie de votre journal radio sur nos serveurs sera ramenée à vos %@ cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas. Si vous reprenez Premium d’ici là, rien n’est retiré."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ton journal radio sauvegardé dépasse %@ cellules. Si tu résilies, %lld jours après la fin de ton Premium, la copie sur nos serveurs sera ramenée à tes %@ cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre journal radio sauvegardé dépasse %@ cellules. Si vous résiliez, %lld jours après la fin de votre Premium, la copie sur nos serveurs sera ramenée à vos %@ cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas."
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

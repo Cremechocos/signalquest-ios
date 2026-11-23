@@ -325,6 +325,34 @@ final class EntitlementsTests: XCTestCase {
         )
     }
 
+    /// Avenant v1.24 : `quotas.radioLogCells.afterPremium` se lit tel que servi ; absent, mal formé
+    /// ou daté d'une date illisible, il ne donne rien.
+    func testRadioLogAfterPremiumIsReadAsServed() throws {
+        func notice(_ quotas: String) throws -> RadioLogAfterPremium? {
+            EntitlementSnapshot(response: try decodeResponse("""
+            { "version": 1, "tier": "premium", "subscription": null, "quotas": \(quotas) }
+            """)).radioLogAfterPremium
+        }
+        XCTAssertEqual(
+            try notice(#"{ "radioLogCells": { "used": 12000, "max": null, "afterPremium": { "keepCells": 10000, "days": 90, "at": null } } }"#),
+            RadioLogAfterPremium(keepCells: 10_000, days: 90, at: nil)
+        )
+        let dated = try notice(#"{ "radioLogCells": { "afterPremium": { "keepCells": 10000, "days": 90, "at": "2027-03-12T10:00:00.000Z" } } }"#)
+        XCTAssertEqual(dated?.at, ISO8601DateFormatter().date(from: "2027-03-12T10:00:00Z"))
+        for broken in [
+            "null",
+            #"{ "radioLogCells": { "used": 3, "max": 10000 } }"#,
+            #"{ "radioLogCells": { "afterPremium": null } }"#,
+            #"{ "radioLogCells": { "afterPremium": { "keepCells": 10000, "days": 90, "at": "bientôt" } } }"#,
+            #"{ "radioLogCells": { "afterPremium": { "keepCells": 10000, "days": 90 } } }"#,
+            #"{ "radioLogCells": { "afterPremium": { "keepCells": "10000", "days": 90, "at": null } } }"#,
+            #"{ "radioLogCells": { "afterPremium": { "keepCells": 0, "days": 90, "at": null } } }"#,
+        ] {
+            XCTAssertNil(try notice(broken), broken)
+        }
+        XCTAssertNil(EntitlementSnapshot(response: try decodeResponse(#"{ "version": 1, "tier": "free" }"#)).radioLogAfterPremium)
+    }
+
     func testOtherPaidSubscriptionAlsoBlocks() throws {
         let snapshot = EntitlementSnapshot(response: try decodeResponse("""
         { "version": 1, "tier": "free", "subscription": null,
@@ -856,6 +884,46 @@ final class SubscriptionStatusPresentationTests: XCTestCase {
         XCTAssertEqual(basic.details, [String(localized: "Accès offert, sans date de fin.")])
     }
 
+    /// Avenant v1.24 : une seule phrase par carte, datée dès que `at` est servi (même revenu au
+    /// gratuit) ; sans date, seulement avec un abonnement payé en cours, quel que soit son canal.
+    func testRadioLogNoticeFollowsTheServedDate() {
+        let cells = 10_000.formatted()
+        let day = SubscriptionStatusPresentation.day(end)
+        func card(_ subscription: EntitlementSubscription?, tier: SupporterTier = .premium,
+                  grant: EntitlementGrant? = nil, at: Date?, served: Bool = true) -> SubscriptionStatusPresentation {
+            SubscriptionStatusPresentation.make(serverState: .available(EntitlementSnapshot(
+                tier: tier, source: .manual, period: nil, status: tier == .free ? .inactive : .active,
+                expiresAt: nil, subscription: subscription, grant: grant,
+                radioLogAfterPremium: served ? RadioLogAfterPremium(keepCells: 10_000, days: 90, at: at) : nil
+            )), now: Date(timeIntervalSince1970: 1_795_000_000))
+        }
+        let ifYouCancel = String(localized: "Ton journal radio sauvegardé dépasse \(cells) cellules. Si tu résilies, \(90) jours après la fin de ton Premium, la copie sur nos serveurs sera ramenée à tes \(cells) cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas.")
+        let dated = String(localized: "À partir du \(day), la copie de ton journal radio sur nos serveurs sera ramenée à tes \(cells) cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas. Si tu reprends Premium d’ici là, rien n’est retiré.")
+
+        let renewing = EntitlementSubscription(channel: .appStore, state: .active, tier: .premium, autoRenew: true, currentPeriodEnd: end)
+        let web = EntitlementSubscription(channel: .stripe, state: .active, tier: .premium, autoRenew: true, currentPeriodEnd: end)
+        let cancelled = EntitlementSubscription(channel: .appStore, state: .active, tier: .premium, autoRenew: false, currentPeriodEnd: end)
+        XCTAssertEqual(card(renewing, at: nil).radioLogNotice, ifYouCancel)
+        XCTAssertEqual(card(web, at: nil).radioLogNotice, ifYouCancel)
+        XCTAssertNil(card(nil, at: nil).radioLogNotice, "Sans abonnement payé, « si tu résilies » n'a pas de sens")
+        XCTAssertEqual(card(cancelled, at: end).radioLogNotice, dated)
+        XCTAssertEqual(card(nil, tier: .free, at: end).radioLogNotice, dated, "Revenu au gratuit : la phrase datée reste")
+        let gift = card(nil, grant: EntitlementGrant(tier: .premium, expiresAt: end), at: end)
+        XCTAssertEqual(gift.radioLogNotice, dated)
+        XCTAssertEqual(gift.title, String(localized: "Premium offert"))
+        XCTAssertNil(card(renewing, at: nil, served: false).radioLogNotice)
+        XCTAssertNil(SubscriptionStatusPresentation.make(serverState: .loading).radioLogNotice)
+
+        // Les textes validés, et non la clé, dans la langue du test.
+        let french = Bundle.main.preferredLocalizations.first?.hasPrefix("fr") == true
+        XCTAssertEqual(dated, french
+            ? "À partir du \(day), la copie de ton journal radio sur nos serveurs sera ramenée à tes \(cells) cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas. Si tu reprends Premium d’ici là, rien n’est retiré."
+            : "From \(day), the copy of your radio log on our servers will be trimmed to your \(cells) most recent cells. The copy on the Android device that recorded it doesn’t change. If you resume Premium before then, nothing is removed.")
+        XCTAssertEqual(ifYouCancel, french
+            ? "Ton journal radio sauvegardé dépasse \(cells) cellules. Si tu résilies, 90 jours après la fin de ton Premium, la copie sur nos serveurs sera ramenée à tes \(cells) cellules les plus récentes. Celle de l’appareil Android qui l’a enregistré ne change pas."
+            : "Your saved radio log exceeds \(cells) cells. If you cancel, 90 days after your Premium ends, the copy on our servers will be trimmed to your \(cells) most recent cells. The copy on the Android device that recorded it doesn’t change.")
+    }
+
     /// Unité mineure (contrat v1.8) : 799 centimes d'euro, 1 200 yens sans décimale.
     func testPriceUsesTheCurrencyMinorUnit() {
         let euros = SubscriptionStatusPresentation.formattedPrice(.init(unitAmount: 799, currency: "EUR"))
@@ -1325,6 +1393,9 @@ final class PaywallRenderingHarness: XCTestCase {
         // Avenant v1.23 : Premium offert, sans puis avec date de fin.
         ("6-premium-offert", #"{"version":1,"tier":"premium","tierSource":"admin","subscription":null,"grant":{"source":"admin","tier":"premium","expiresAt":null},"trial":{"eligible":true,"days":7}}"#),
         ("7-premium-offert-date", #"{"version":1,"tier":"premium","tierSource":"promo","subscription":null,"grant":{"source":"promo","tier":"premium","expiresAt":"2027-01-12T10:00:00Z"},"trial":{"eligible":true,"days":7}}"#),
+        // Avenant v1.24 (R2) : avant puis après la résiliation.
+        ("8-r2-si-tu-resilies", #"{"version":1,"tier":"premium","subscription":{"channel":"app_store","state":"active","tier":"premium","period":"month","autoRenew":true,"currentPeriodEnd":"2026-12-14T10:00:00Z","price":{"unitAmount":799,"currency":"EUR"}},"quotas":{"radioLogCells":{"used":12480,"max":null,"afterPremium":{"keepCells":10000,"days":90,"at":null}}}}"#),
+        ("9-r2-date", #"{"version":1,"tier":"premium","subscription":{"channel":"app_store","state":"active","tier":"premium","period":"month","autoRenew":false,"currentPeriodEnd":"2026-12-14T10:00:00Z","price":{"unitAmount":799,"currency":"EUR"}},"quotas":{"radioLogCells":{"used":12480,"max":null,"afterPremium":{"keepCells":10000,"days":90,"at":"2027-03-14T10:00:00.000Z"}}}}"#),
     ]
 
     func testRenderPaywallStates() async throws {
