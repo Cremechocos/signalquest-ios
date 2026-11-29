@@ -96,7 +96,7 @@ struct FavoriteAntennasView: View {
         .sqKeepsSwipeBack()
         .task { await favorites.load() }
         .task { registry = await services.markets.registry() }
-        .refreshable { await favorites.load() }
+        .sqRefreshable { await favorites.load() }
         .onChangeCompat(of: networkPath.isOnline) { _, online in
             if online { Task { await favorites.load() } }
         }

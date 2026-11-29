@@ -104,7 +104,7 @@ struct ConversationMediaView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
         .task { await load() }
-        .refreshable { await load() }
+        .sqRefreshable { await load() }
         .fullScreenCover(item: $imageViewerTarget) { target in
             MessageImageViewer(target: target)
         }

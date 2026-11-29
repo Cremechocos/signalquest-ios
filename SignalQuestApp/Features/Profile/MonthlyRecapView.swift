@@ -211,7 +211,7 @@ struct MonthlyRecapView: View {
             await model.start()
             if AppEnvironment.monthlyRecapQAVariant == "share", model.recap != nil { showsShare = true }
         }
-        .refreshable { await model.retry() }
+        .sqRefreshable { await model.retry() }
         .sheet(isPresented: $showsShare) {
             if let month = model.month {
                 MonthlyRecapShareSheet(month: month, model: model)

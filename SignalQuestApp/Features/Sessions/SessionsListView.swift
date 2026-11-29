@@ -290,7 +290,7 @@ struct SessionsListView: View {
         .toolbar(.hidden, for: .navigationBar)
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
         .sqKeepsSwipeBack()
-        .refreshable {
+        .sqRefreshable {
             await archiveModel.reload()
             await model.reload()
         }
@@ -439,7 +439,7 @@ private struct LocalCoverageArchivesView: View {
         .navigationTitle("Archives locales")
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
-        .refreshable { await model.reload() }
+        .sqRefreshable { await model.reload() }
     }
 }
 

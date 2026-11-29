@@ -210,7 +210,7 @@ struct ModerationDecisionsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
         .task { if !isSignedOut, !loaded { await load() } }
-        .refreshable { await load() }
+        .sqRefreshable { await load() }
     }
 
     @ViewBuilder

@@ -426,7 +426,7 @@ struct MyIdentificationsView: View {
         .toolbar(.hidden, for: .navigationBar)
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
         .sqKeepsSwipeBack()
-        .refreshable { await model.load() }
+        .sqRefreshable { await model.load() }
         .overlay {
             if model.isLoading && model.items.isEmpty { SQSpinner().tint(SQColor.brandRed) }
         }

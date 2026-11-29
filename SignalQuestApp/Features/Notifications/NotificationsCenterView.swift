@@ -400,7 +400,7 @@ struct NotificationsCenterView: View {
             Text("Cette action est définitive.")
         }
         .task { await model.load() }
-        .refreshable { await model.load() }
+        .sqRefreshable { await model.load() }
     }
 
     /// Grand titre et nombre de non-lues, comme les autres écrans Halo.

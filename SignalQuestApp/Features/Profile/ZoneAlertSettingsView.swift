@@ -126,7 +126,7 @@ struct ZoneAlertSettingsView: View {
         .navigationTitle("Pannes près de mes lieux")
         .navigationDestination(isPresented: $showsPlaces) { PrivacySettingsView(service: services.privacy) }
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.load() }
+        .sqRefreshable { await model.load() }
         .task { if model.settings == nil { await model.load() } }
     }
 

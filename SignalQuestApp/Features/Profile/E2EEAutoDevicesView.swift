@@ -550,7 +550,7 @@ struct E2EEAutoDevicesView: View {
         .tint(SQColor.brandRed)
         .navigationTitle("Appareils")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.load() }
+        .sqRefreshable { await model.load() }
         .task { await model.load() }
         .onChangeCompat(of: model.signedOut) { _, signedOut in
             guard signedOut else { return }

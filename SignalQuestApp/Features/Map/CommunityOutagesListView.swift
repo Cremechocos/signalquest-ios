@@ -296,7 +296,7 @@ struct CommunityOutagesListView: View {
         .sqKeepsSwipeBack()
         .task { await model.reload() }
         .onDisappear { model.stop() }
-        .refreshable { await model.reload() }
+        .sqRefreshable { await model.reload() }
         .overlay {
             if model.isLoading && model.outages.isEmpty { SQSpinner() }
         }

@@ -278,7 +278,7 @@ struct NotificationSettingsView: View {
         .toolbar(.hidden, for: .navigationBar)
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
         .sqKeepsSwipeBack()
-        .refreshable { await model.load() }
+        .sqRefreshable { await model.load() }
         .task(id: PushOwnerScope.current) {
             await model.load()
             e2eeNotificationPrivacy = E2EEV2NotificationPrivacyStore.get()

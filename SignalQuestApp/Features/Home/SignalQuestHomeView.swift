@@ -115,7 +115,7 @@ struct SignalQuestHomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .signalQuestBackground()
         .task { await refresh() }
-        .refreshable { await refresh(forceFresh: true) }
+        .sqRefreshable { await refresh(forceFresh: true) }
         .onChangeCompat(of: scenePhase) { _, phase in
             if phase == .active { Task { await refresh() } }
         }
