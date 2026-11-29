@@ -889,15 +889,6 @@ final class FeedOtherScreensTests: XCTestCase {
         XCTAssertEqual(WeeklyRecapSheet.metricRows(count: 7, maxPerRow: 3).flatMap { Array($0) }, Array(0..<7))
     }
 
-    /// Tendances d'abord, puis le repli, sans doublon de casse ni tag à espaces.
-    func testComposerHashtagsPreferTrendsThenFallback() {
-        XCTAssertEqual(ComposerSheet.quickHashtags(trending: []), ComposerSheet.fallbackHashtags)
-        XCTAssertEqual(
-            ComposerSheet.quickHashtags(trending: ["grenoble", "#5g", "deux mots"]),
-            ["#grenoble", "#5g", "#speedtest", "#4G", "#couverture", "#antenne"]
-        )
-        XCTAssertEqual(ComposerSheet.quickHashtags(trending: (1...9).map { "t\($0)" }).count, 6)
-    }
 }
 
 /// Lot F (F7) : un élément illisible ne doit jamais emporter ses voisins.

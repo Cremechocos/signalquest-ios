@@ -1631,7 +1631,7 @@ struct FeedView: View {
         }
         .sheet(item: $composerRequest) { request in
             ComposerSheet(service: services.feed, userService: services.users, startingWith: request.start, sharing: request.shared,
-                          trendingHashtags: model.trendingHashtags.map(\.tag),
+                          trendingHashtags: model.trendingHashtags,
                           onPublished: { Task { await model.load() } })
         }
         .sheet(isPresented: $isPulseExpanded) { pulseSheet }

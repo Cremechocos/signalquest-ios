@@ -33,7 +33,9 @@ final class MentionAutocompleteTests: XCTestCase {
     func testACompletedTokenClosesTheList() {
         XCTAssertNil(token("Salut @nora "))
         XCTAssertNil(token("Salut @nora,"))
-        XCTAssertNil(token("Salut @nora."))
+        XCTAssertNil(token("Salut @nora;"))
+        // Le point ne ferme plus une mention : un pseudo peut en contenir (« @jean.dupont »).
+        XCTAssertNil(token("Salut #nora."))
     }
 
     func testPlainTextHasNoToken() {
@@ -81,5 +83,55 @@ final class MentionAutocompleteTests: XCTestCase {
     /// Une adresse e-mail ne doit pas être extraite comme mention.
     func testEmailIsNotExtractedAsAMention() {
         XCTAssertTrue(MentionAutocomplete.mentionedHandles(in: "contact@signalquest.fr").isEmpty)
+    }
+
+    // MARK: Hashtags (26/11 : suggestions à la frappe de `#`, à la place des pastilles fixes)
+
+    private func trend(_ tag: String, _ count: Int) -> TrendingHashtag {
+        try! JSONDecoder().decode(TrendingHashtag.self, from: Data(#"{"tag":"\#(tag)","postCount":\#(count)}"#.utf8))
+    }
+
+    /// Un `#` seul montre les tendances, les plus utilisées en tête, puis les suivis et le
+    /// repli, sans doublon de casse ni tag à espaces.
+    func testBareHashOffersTrendsFirst() {
+        let suggestions = MentionAutocomplete.hashtagSuggestions(
+            query: "", trending: [trend("grenoble", 3), trend("#5g", 12), trend("deux mots", 40)],
+            followed: ["Lyon", "5G"]
+        )
+        XCTAssertEqual(suggestions.map(\.tag), ["5g", "grenoble", "Lyon", "speedtest", "4G", "couverture"])
+        XCTAssertEqual(suggestions.first?.postCount, 12)
+        XCTAssertTrue(suggestions[0].isFollowed, "« 5G » suivi, quelle que soit la casse")
+        XCTAssertNil(suggestions[2].postCount)
+    }
+
+    /// La saisie filtre par le début du tag, sans accents ni majuscules ; le tag déjà tapé
+    /// en entier n'est pas reproposé.
+    func testTypedPrefixFiltersWithoutAccents() {
+        let trends = [trend("Réseau", 5), trend("rennes", 2), trend("5G", 9)]
+        XCTAssertEqual(MentionAutocomplete.hashtagSuggestions(query: "re", trending: trends, followed: []).map(\.tag),
+                       ["Réseau", "rennes"])
+        XCTAssertEqual(MentionAutocomplete.hashtagSuggestions(query: "5g", trending: trends, followed: []).map(\.tag),
+                       [], "« #5G » est complet")
+        XCTAssertEqual(MentionAutocomplete.hashtagSuggestions(query: "", trending: [], followed: [], limit: 3).map(\.tag),
+                       ["speedtest", "5G", "4G"], "repli sans tendances")
+    }
+
+    /// Choisir un hashtag remplace le jeton entier, `#` compris, et ajoute une espace.
+    func testApplyingAHashtagCompletesTheToken() throws {
+        let text = "Super débit #spe"
+        let t = try XCTUnwrap(MentionAutocomplete.activeToken(in: text, cursor: text.endIndex))
+        XCTAssertEqual(t.kind, .hashtag)
+        XCTAssertEqual(MentionAutocomplete.apply("speedtest", to: text, token: t).text, "Super débit #speedtest ")
+    }
+
+    /// Un pseudo peut contenir un point (règle commune avec le web et le serveur, 26/11) :
+    /// « @jean.d » cherche « jean.d » et l'insertion garde le pseudo entier. Un hashtag, lui,
+    /// s'arrête au point.
+    func testDotBelongsToAHandleButEndsAHashtag() throws {
+        let mention = try XCTUnwrap(token("Merci @jean.d"))
+        XCTAssertEqual(mention.query, "jean.d")
+        XCTAssertEqual(MentionAutocomplete.apply("jean.dupont", to: "Merci @jean.d", token: mention).text, "Merci @jean.dupont ")
+        XCTAssertNil(token("Débit au top #5g."), "« #5g. » est fini")
+        XCTAssertNil(token("Merci @nora,"), "la virgule termine encore une mention")
     }
 }

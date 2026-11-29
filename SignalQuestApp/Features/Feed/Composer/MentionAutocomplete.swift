@@ -37,6 +37,9 @@ enum MentionAutocomplete {
         guard cursor <= text.endIndex else { return nil }
         var index = cursor
         var scanned = ""
+        // Un pseudo peut contenir un point (« @jean.dupont », comme MENTION_PATTERN côté
+        // serveur) ; un hashtag, non : « #5g. » est fini. On le sait au préfixe.
+        var sawDot = false
 
         while index > text.startIndex {
             let previous = text.index(before: index)
@@ -52,6 +55,7 @@ enum MentionAutocomplete {
                     return before.isWhitespace || before.isNewline || before == "(" || before == "\n"
                 }()
                 guard isStart || followsSeparator else { return nil }
+                if character == "#", sawDot { return nil }
                 return Token(
                     kind: character == "@" ? .mention : .hashtag,
                     query: String(scanned.reversed()),
@@ -62,7 +66,8 @@ enum MentionAutocomplete {
             // Un jeton ne franchit ni espace ni saut de ligne.
             if character.isWhitespace || character.isNewline { return nil }
             // Ni ponctuation terminale : « @nora, » a fini d'être saisi.
-            if character == "," || character == ";" || character == "." { return nil }
+            if character == "," || character == ";" { return nil }
+            if character == "." { sawDot = true }
 
             scanned.append(character)
             index = previous
@@ -87,6 +92,52 @@ enum MentionAutocomplete {
         updated.replaceSubrange(token.range, with: inserted)
         let offset = text.distance(from: text.startIndex, to: token.range.lowerBound) + inserted.count
         return (updated, offset)
+    }
+
+    // MARK: - Hashtags
+
+    /// Un hashtag proposé pendant la frappe de `#…` : sans le `#`, avec son nombre de
+    /// publications quand il vient des tendances.
+    struct HashtagSuggestion: Equatable, Identifiable {
+        let tag: String
+        let postCount: Int?
+        let isFollowed: Bool
+        var id: String { tag.lowercased() }
+    }
+
+    /// Repli quand le serveur n'a pas encore de tendances : les sujets du produit.
+    static let fallbackHashtags = ["speedtest", "5G", "4G", "couverture", "antenne", "signalquest"]
+
+    /// Hashtags à proposer pour le jeton `#query`, comme sur les réseaux sociaux : les
+    /// tendances d'abord (les plus utilisées en tête), puis ceux qu'on suit, puis le repli ;
+    /// sans doublon de casse. Un `#` seul montre les tendances ; ensuite, seuls les tags qui
+    /// COMMENCENT par la saisie, sans tenir compte des accents ni des majuscules.
+    static func hashtagSuggestions(
+        query: String,
+        trending: [TrendingHashtag],
+        followed: [String],
+        limit: Int = 6
+    ) -> [HashtagSuggestion] {
+        func clean(_ raw: String) -> String {
+            raw.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        }
+        func fold(_ value: String) -> String {
+            value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "fr_FR"))
+        }
+        let followedKeys = Set(followed.map { fold(clean($0)) })
+        var candidates: [HashtagSuggestion] = []
+        var seen = Set<String>()
+        func add(_ raw: String, count: Int?) {
+            let tag = clean(raw)
+            guard !tag.isEmpty, !tag.contains(where: \.isWhitespace), seen.insert(fold(tag)).inserted else { return }
+            candidates.append(HashtagSuggestion(tag: tag, postCount: count, isFollowed: followedKeys.contains(fold(tag))))
+        }
+        for trend in trending.sorted(by: { $0.postCount > $1.postCount }) { add(trend.tag, count: trend.postCount) }
+        for tag in followed { add(tag, count: nil) }
+        for tag in fallbackHashtags { add(tag, count: nil) }
+        let wanted = fold(clean(query))
+        let matching = wanted.isEmpty ? candidates : candidates.filter { fold($0.tag).hasPrefix(wanted) && fold($0.tag) != wanted }
+        return Array(matching.prefix(limit))
     }
 
     /// Extrait les pseudos mentionnés dans un texte finalisé, pour notifier les

@@ -92,6 +92,13 @@ final class ComposerViewModel: ObservableObject {
     /// Jeton `@…` en cours de frappe et suggestions associées.
     @Published private(set) var mentionToken: MentionAutocomplete.Token?
     @Published private(set) var mentionSuggestions: [SocialUserSearchResult] = []
+    /// Hashtags proposés pendant la frappe de `#…` (tendances, suivis, repli), comme sur
+    /// Twitter : ils remplacent la rangée de pastilles fixe (Alexandre, 26/11).
+    @Published private(set) var hashtagSuggestions: [MentionAutocomplete.HashtagSuggestion] = []
+    /// Tendances du fil, passées par l'écran qui ouvre le composeur ; relues au premier `#` sinon.
+    var trending: [TrendingHashtag] = []
+    private var followedTags: [String] = []
+    private var didLoadHashtagSources = false
     private var suggestionTask: Task<Void, Never>?
     @Published var visibility: SocialVisibility = .friends {
         didSet {
@@ -156,6 +163,7 @@ final class ComposerViewModel: ObservableObject {
     /// hashtags viendront des tendances déjà chargées.
     private func scheduleMentionSuggestions() {
         suggestionTask?.cancel()
+        refreshHashtagSuggestions()
         guard let token = mentionToken, token.kind == .mention,
               token.query.count >= MentionAutocomplete.minimumQueryLength else {
             mentionSuggestions = []
@@ -164,12 +172,57 @@ final class ComposerViewModel: ObservableObject {
         suggestionTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled, let self else { return }
-            let found = (try? await self.service.searchUsers(query: token.query, limit: 6)) ?? []
+            let found = AppEnvironment.usesDemoData
+                ? Self.demoMentionCandidates.filter { ($0.handle ?? "").lowercased().hasPrefix(token.query.lowercased())
+                    || $0.displayName.lowercased().hasPrefix(token.query.lowercased()) }
+                : ((try? await self.service.searchUsers(query: token.query, limit: 6)) ?? [])
             guard !Task.isCancelled else { return }
             // Sans @pseudo, la mention ne désignerait personne : elle n'est pas proposée.
             self.mentionSuggestions = found.filter { $0.handle?.isEmpty == false }
         }
     }
+
+    /// Suggestions de hashtags pour le jeton `#…` en cours ; vide hors de ce jeton.
+    private func refreshHashtagSuggestions() {
+        guard let token = mentionToken, token.kind == .hashtag else {
+            hashtagSuggestions = []
+            return
+        }
+        hashtagSuggestions = MentionAutocomplete.hashtagSuggestions(
+            query: token.query, trending: trending, followed: followedTags
+        )
+        loadHashtagSourcesIfNeeded()
+    }
+
+    /// Hashtags suivis, et tendances si l'écran ne les a pas fournies : une seule lecture,
+    /// au premier `#`. Un échec laisse le repli, sans message.
+    private func loadHashtagSourcesIfNeeded() {
+        guard !didLoadHashtagSources, !AppEnvironment.usesDemoData else { return }
+        didLoadHashtagSources = true
+        Task { [weak self] in
+            guard let self else { return }
+            let loadedFollowed = try? await self.service.followedHashtags()
+            let loadedTrends = self.trending.isEmpty ? (try? await self.service.trendingHashtags()) : nil
+            if let loadedFollowed { self.followedTags = loadedFollowed.map(\.hashtag) }
+            if let loadedTrends { self.trending = loadedTrends }
+            self.refreshHashtagSuggestions()
+        }
+    }
+
+    /// Complète le `#…` en cours par le hashtag choisi.
+    func applyHashtag(_ tag: String) {
+        guard let token = mentionToken, token.kind == .hashtag else { return }
+        text = MentionAutocomplete.apply(tag, to: text, token: token).text
+        mentionToken = nil
+        hashtagSuggestions = []
+    }
+
+    /// Membres de démo (`--mock-auth`) : la recherche réelle n'a pas de compte à interroger.
+    static let demoMentionCandidates = [
+        SocialUserSearchResult(id: "demo-camille", name: "Camille", handle: "camille", avatarUrl: nil, isFriend: true),
+        SocialUserSearchResult(id: "demo-nora", name: "Nora", handle: "nora", avatarUrl: nil, isFriend: false),
+        SocialUserSearchResult(id: "demo-nicolas", name: "Nicolas", handle: "nico_5g", avatarUrl: nil, isFriend: true),
+    ]
 
     /// Applique une suggestion. Le jeton est remplacé ENTIER, préfixe compris —
     /// sinon on obtient « @@nora ».
@@ -572,8 +625,8 @@ struct ComposerSheet: View {
     /// Photothèque ouverte d'emblée quand on arrive par le bouton Photo du fil.
     @State private var showStartPhotoPicker = false
     @State private var showsCamera = false
-    /// Hashtags proposés sous le texte : tendances du fil d'abord.
-    private let quickHashtags: [String]
+    /// Tendances du fil, pour les suggestions de `#…`.
+    private let trendingHashtags: [TrendingHashtag]
 
     /// `editing` bascule le composer en édition et précharge le post.
     init(
@@ -582,17 +635,18 @@ struct ComposerSheet: View {
         editing: UnifiedSocialFeedItem? = nil,
         startingWith: ComposerStartAttachment? = nil,
         sharing: ComposerSharedContent? = nil,
-        trendingHashtags: [String] = [],
+        trendingHashtags: [TrendingHashtag] = [],
         onPublished: @escaping () -> Void = {}
     ) {
         self.onPublished = onPublished
-        self.quickHashtags = Self.quickHashtags(trending: trendingHashtags)
+        self.trendingHashtags = trendingHashtags
         self.startingWith = editing == nil ? startingWith : nil
         // Créé une seule fois, dans l'autoclosure : la vue parente réévalue
         // cet init à chaque rendu, et un modèle neuf relit puis réécrit le
         // brouillon à chaque fois.
         _model = StateObject(wrappedValue: {
             let model = ComposerViewModel(service: service, userService: userService)
+            model.trending = trendingHashtags
             if let editing { model.beginEditing(editing) }
             if let sharing { model.prefill(with: sharing) }
             return model
@@ -649,35 +703,113 @@ struct ComposerSheet: View {
         .sqSurface(SQColor.surfaceMuted, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
     }
 
-    /// Suggestions de mention. Liste courte et scrollable horizontalement : sous
-    /// le champ de saisie, une liste verticale repousserait le clavier et
-    /// masquerait ce qu'on est en train d'écrire.
-    private var mentionSuggestions: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: SQSpace.sm) {
-                ForEach(model.mentionSuggestions) { user in
+    /// Suggestions pendant la frappe de `@…` ou `#…`, comme sur les réseaux sociaux : une carte
+    /// sous le texte, quatre lignes au plus, qui se referme dès que le jeton est fini.
+    /// Mentions : avatar, nom, @pseudo, « Ami ». Hashtags : tendances avec leur nombre de
+    /// publications, puis ceux qu'on suit (Alexandre, 26/11 : remplace les pastilles fixes).
+    @ViewBuilder
+    private var typingSuggestions: some View {
+        if !model.mentionSuggestions.isEmpty {
+            suggestionCard {
+                let users = Array(model.mentionSuggestions.prefix(4))
+                ForEach(Array(users.enumerated()), id: \.element.id) { index, user in
+                    if index > 0 { Divider().padding(.leading, SQSpace.md + 36 + SQSpace.sm2) }
                     Button {
                         Haptics.selection()
                         model.applyMention(user.handle ?? user.displayName)
                     } label: {
-                        HStack(spacing: SQSpace.xs + 1) {
-                            SQAvatar(url: user.avatarUrl, name: user.displayName, size: 22)
-                            Text(user.handle.map { "@\($0)" } ?? user.displayName)
-                                .font(SQType.subhead)
-                                .sqSingleLine()
+                        HStack(spacing: SQSpace.sm2) {
+                            SQAvatar(url: user.avatarUrl, name: user.displayName, size: 36)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(user.displayName)
+                                    .font(SQType.subhead(.semibold))
+                                    .foregroundStyle(SQColor.label)
+                                    .sqSingleLine()
+                                if let handle = user.handle {
+                                    Text(verbatim: "@\(handle)")
+                                        .font(SQType.caption)
+                                        .foregroundStyle(SQColor.labelSecondary)
+                                        .sqSingleLine()
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            if user.isFriend == true { suggestionTag("Ami") }
                         }
-                        .padding(.horizontal, SQSpace.sm2)
-                        .padding(.vertical, SQSpace.xs2)
-                        .sqSurface(SQColor.surfaceMuted, in: Capsule(style: .continuous))
-                        .frame(minHeight: 44)
+                        .padding(.horizontal, SQSpace.md)
+                        .frame(minHeight: 52)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("Mentionner ") + Text(user.displayName))
+                    .accessibilityIdentifier("composer.mention.\(user.id)")
+                }
+            }
+        } else if !model.hashtagSuggestions.isEmpty {
+            suggestionCard {
+                let tags = Array(model.hashtagSuggestions.prefix(4))
+                ForEach(Array(tags.enumerated()), id: \.element.id) { index, suggestion in
+                    if index > 0 { Divider().padding(.leading, SQSpace.md + 36 + SQSpace.sm2) }
+                    Button {
+                        Haptics.selection()
+                        model.applyHashtag(suggestion.tag)
+                    } label: {
+                        HStack(spacing: SQSpace.sm2) {
+                            Image(systemName: "number")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(SQColor.chipInk)
+                                .frame(width: 36, height: 36)
+                                .background(SQColor.chip, in: Circle())
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: "#\(suggestion.tag)")
+                                    .font(SQType.subhead(.semibold))
+                                    .foregroundStyle(SQColor.label)
+                                    .sqSingleLine()
+                                if let count = suggestion.postCount, count > 0 {
+                                    Text("\(count) publications")
+                                        .font(SQType.caption)
+                                        .foregroundStyle(SQColor.labelSecondary)
+                                } else if suggestion.isFollowed {
+                                    Text("Suivi")
+                                        .font(SQType.caption)
+                                        .foregroundStyle(SQColor.labelSecondary)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            if suggestion.postCount != nil { suggestionTag("Tendance") }
+                        }
+                        .padding(.horizontal, SQSpace.md)
+                        .frame(minHeight: 52)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Ajouter \("#" + suggestion.tag)"))
+                    .accessibilityIdentifier("composer.hashtag.\(suggestion.tag)")
                 }
             }
         }
-        .frame(maxHeight: 44)
+    }
+
+    /// Carte des suggestions : surface claire, coins doux, un liseré pour la détacher du texte.
+    private func suggestionCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) { content() }
+            .padding(.vertical, SQSpace.xs)
+            .background(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous)
+                    .strokeBorder(SQColor.separator, lineWidth: 1)
+            )
+            .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+
+    /// Petite étiquette à droite d'une suggestion (« Ami », « Tendance »).
+    private func suggestionTag(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(SQType.caption(.semibold))
+            .foregroundStyle(SQColor.chipInk)
+            .padding(.horizontal, SQSpace.sm)
+            .padding(.vertical, 3)
+            .background(SQColor.chip, in: Capsule(style: .continuous))
     }
 
     var body: some View {
@@ -694,9 +826,8 @@ struct ComposerSheet: View {
                             .focused($isInputFocused)
                             .accessibilityIdentifier("feed.composer.text")
 
-                        if !model.mentionSuggestions.isEmpty {
-                            mentionSuggestions
-                        }
+                        typingSuggestions
+                            .sqAnimation(SQMotion.snappy, value: model.mentionSuggestions.map(\.id) + model.hashtagSuggestions.map(\.id))
 
                         if model.pollEnabled {
                             pollEditor
@@ -755,7 +886,6 @@ struct ComposerSheet: View {
                             }
                         }
 
-                        quickHashtagsBar
                     }
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
                 } else {
@@ -1093,47 +1223,6 @@ struct ComposerSheet: View {
             .accessibilityIdentifier("composer.remaining")
     }
 
-    /// Repli sans anglais quand le fil n'a pas de tendances (#coverage, F-36).
-    static let fallbackHashtags = ["#speedtest", "#5G", "#4G", "#couverture", "#antenne", "#signalquest"]
-
-    /// Six hashtags : les tendances du serveur, complétées par le repli, sans doublon.
-    static func quickHashtags(trending: [String]) -> [String] {
-        var tags: [String] = []
-        for raw in trending + fallbackHashtags {
-            let name = raw.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-            guard !name.isEmpty, !name.contains(" ") else { continue }
-            let tag = "#\(name)"
-            if !tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { tags.append(tag) }
-            if tags.count == 6 { break }
-        }
-        return tags
-    }
-
-    /// Suggestions de hashtags en petites pastilles discrètes.
-    private var quickHashtagsBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: SQSpace.xs2) {
-                ForEach(quickHashtags, id: \.self) { tag in
-                    Button {
-                        let space = model.text.isEmpty || model.text.hasSuffix(" ") ? "" : " "
-                        model.text += "\(space)\(tag) "
-                        Haptics.light()
-                    } label: {
-                        Text(verbatim: tag)
-                            .font(SQType.caption(.semibold))
-                            .foregroundStyle(SQColor.chipInk)
-                            .padding(.horizontal, SQSpace.sm2)
-                            .frame(minHeight: 30)
-                            .background(SQColor.chip, in: Capsule(style: .continuous))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("Ajouter \(tag)"))
-                }
-            }
-        }
-    }
 }
 
 struct PostPreviewCard: View {
