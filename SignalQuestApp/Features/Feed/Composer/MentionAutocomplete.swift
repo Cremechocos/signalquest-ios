@@ -107,17 +107,16 @@ enum MentionAutocomplete {
         var id: String { tag.lowercased() }
     }
 
-    /// Suggestions tirées de la recherche servie (§A), dans l'ordre servi. Liste vide :
-    /// seulement le repli générique, qui ne révèle rien (accord Backend du 26/11) ; jamais
-    /// les tendances ou les suivis locaux mêlés à une réponse du serveur (D-H1).
+    /// Suggestions tirées de la recherche servie (§A), dans l'ordre servi ; jamais les
+    /// tendances ou les suivis locaux mêlés à une réponse du serveur (D-H1). Sans hashtag
+    /// public, le serveur sert lui-même la liste de départ commune (D-H3, r2 §A-4) : une liste
+    /// vide ne propose donc rien. Une entrée de départ n'a ni compteur ni badge.
     static func hashtagSuggestions(served: [HashtagSearchResult], query: String, limit: Int = 6) -> [HashtagSuggestion] {
-        guard !served.isEmpty else {
-            return hashtagSuggestions(query: query, trending: [], followed: [], limit: limit)
-        }
         // Un tag déjà tapé en entier n'est pas reproposé, comme dans le repli local.
         let typed = fold(query.trimmingCharacters(in: CharacterSet(charactersIn: "# ")))
         return served.filter { fold($0.tag) != typed }.prefix(limit).map {
-            HashtagSuggestion(tag: $0.tag, postCount: $0.postCount, isFollowed: $0.isFollowed, isTrending: $0.isTrending)
+            HashtagSuggestion(tag: $0.tag, postCount: $0.isStarter ? nil : $0.postCount,
+                              isFollowed: $0.isFollowed, isTrending: $0.isTrending && !$0.isStarter)
         }
     }
 
@@ -126,8 +125,9 @@ enum MentionAutocomplete {
         value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "fr_FR"))
     }
 
-    /// Repli quand le serveur n'a pas encore de tendances : les sujets du produit.
-    static let fallbackHashtags = ["speedtest", "5G", "4G", "couverture", "antenne", "signalquest"]
+    /// Repli quand la recherche servie échoue : la liste de départ du serveur, dans son ordre
+    /// (D-H3), pour qu'une panne et le serveur proposent les mêmes mots.
+    static let fallbackHashtags = ["speedtest", "5g", "4g", "fibre", "couverture", "panne"]
 
     /// Hashtags à proposer pour le jeton `#query`, comme sur les réseaux sociaux : les
     /// tendances d'abord (les plus utilisées en tête), puis ceux qu'on suit, puis le repli ;

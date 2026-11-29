@@ -43,13 +43,17 @@ struct HashtagSearchResult: Decodable, Equatable {
     let recentPostCount: Int?
     let isTrending: Bool
     let isFollowed: Bool
+    /// Entrée de la liste de départ commune (D-H3, r2 §A-4) : servie quand aucun hashtag public
+    /// ne correspond, compteurs à 0.
+    let isStarter: Bool
 
-    init(tag: String, postCount: Int? = nil, recentPostCount: Int? = nil, isTrending: Bool = false, isFollowed: Bool = false) {
+    init(tag: String, postCount: Int? = nil, recentPostCount: Int? = nil, isTrending: Bool = false,
+         isFollowed: Bool = false, isStarter: Bool = false) {
         self.tag = tag; self.postCount = postCount; self.recentPostCount = recentPostCount
-        self.isTrending = isTrending; self.isFollowed = isFollowed
+        self.isTrending = isTrending; self.isFollowed = isFollowed; self.isStarter = isStarter
     }
 
-    private enum CodingKeys: String, CodingKey { case tag, postCount, recentPostCount, isTrending, isFollowed }
+    private enum CodingKeys: String, CodingKey { case tag, postCount, recentPostCount, isTrending, isFollowed, isStarter }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -63,7 +67,8 @@ struct HashtagSearchResult: Decodable, Equatable {
             postCount: (try? c.decodeIfPresent(Int.self, forKey: .postCount)) ?? nil,
             recentPostCount: (try? c.decodeIfPresent(Int.self, forKey: .recentPostCount)) ?? nil,
             isTrending: ((try? c.decodeIfPresent(Bool.self, forKey: .isTrending)) ?? nil) ?? false,
-            isFollowed: ((try? c.decodeIfPresent(Bool.self, forKey: .isFollowed)) ?? nil) ?? false
+            isFollowed: ((try? c.decodeIfPresent(Bool.self, forKey: .isFollowed)) ?? nil) ?? false,
+            isStarter: ((try? c.decodeIfPresent(Bool.self, forKey: .isStarter)) ?? nil) ?? false
         )
     }
 }
