@@ -646,6 +646,91 @@ final class FeedComposerTests: XCTestCase {
         XCTAssertNil(model.current.errorMessage)
     }
 
+    // MARK: - Recherche de hashtags servie (social-hashtag-mention-search §A)
+
+    /// Les deux recherches du composeur : hashtags par préfixe, membres avec `context=mention`.
+    func testComposerSearchesHitTheServedRoutes() async throws {
+        let credentials = CredentialStore(tokenStore: InMemoryTokenStore())
+        try credentials.setAccessToken("synthetic-search")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let service = SocialFeedService(api: APIClient(config: .test, credentials: credentials, session: URLSession(configuration: config)))
+        nonisolated(unsafe) var seen: [URLComponents] = []
+        MockURLProtocol.requestHandler = { request in
+            let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+            seen.append(components)
+            let body = components.path.hasSuffix("/hashtags/search")
+                ? #"{"hashtags":[{"tag":"5g","postCount":3,"recentPostCount":1,"isTrending":true,"isFollowed":true}],"requestId":"r"}"#
+                : #"[{"id":"u1","name":"Nora","handle":"nora","isFriend":true}]"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            return (response, Data(body.utf8))
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+
+        let tags = try await service.searchHashtags(query: "5", limit: 6)
+        let members = try await service.searchMentionCandidates(query: "no", limit: 6)
+
+        XCTAssertEqual(tags, [HashtagSearchResult(tag: "5g", postCount: 3, recentPostCount: 1, isTrending: true, isFollowed: true)])
+        XCTAssertEqual(members.map(\.handle), ["nora"])
+        XCTAssertEqual(seen.map(\.path), ["/api/social/hashtags/search", "/api/users/search"])
+        XCTAssertEqual(seen.first?.queryItems, [URLQueryItem(name: "q", value: "5"), URLQueryItem(name: "limit", value: "6")])
+        XCTAssertEqual(seen.last?.queryItems?.first { $0.name == "context" }?.value, "mention")
+        XCTAssertEqual(seen.last?.queryItems?.first { $0.name == "q" }?.value, "no")
+    }
+
+    func testServedHashtagsAreTheOnlySourceWhenTheRouteAnswers() async {
+        let fixture = ComposerFeedFixture()
+        fixture.hashtagSearch = { query in
+            XCTAssertEqual(query, "5")
+            return [HashtagSearchResult(tag: "5gsa", postCount: 12, isTrending: true),
+                    HashtagSearchResult(tag: "5gplus", postCount: 2, isFollowed: true)]
+        }
+        let model = ComposerViewModel(service: fixture)
+        model.trending = [TrendingHashtag(tag: "5gmeteo", postCount: 40)]
+        model.text = "Test #5"
+        await waitUntil { model.hashtagSuggestions.map(\.tag) == ["5gsa", "5gplus"] }
+        // Ni la tendance locale ni le repli « 5G » ne se mêlent à la réponse du serveur (D-H1).
+        XCTAssertEqual(model.hashtagSuggestions.map(\.tag), ["5gsa", "5gplus"])
+        XCTAssertEqual(model.hashtagSuggestions.map(\.isTrending), [true, false])
+        XCTAssertEqual(model.hashtagSuggestions.last?.isFollowed, true)
+    }
+
+    func testAnEmptyServedAnswerLeavesOnlyTheGenericFallback() async {
+        let fixture = ComposerFeedFixture()
+        fixture.hashtagSearch = { _ in [] }
+        let model = ComposerViewModel(service: fixture)
+        model.trending = [TrendingHashtag(tag: "couvreur", postCount: 3)]
+        model.text = "#cou"
+        await waitUntil { fixture.hashtagSearchCount == 1 && model.hashtagSuggestions.map(\.tag) == ["couverture"] }
+        XCTAssertEqual(model.hashtagSuggestions.map(\.tag), ["couverture"])
+    }
+
+    func testAFailedSearchFallsBackToTheLocalSuggestions() async {
+        let fixture = ComposerFeedFixture()
+        fixture.hashtagSearch = { _ in throw APIError.transport("offline") }
+        let model = ComposerViewModel(service: fixture)
+        model.trending = [TrendingHashtag(tag: "couvreur", postCount: 3)]
+        model.text = "#cou"
+        await waitUntil { fixture.hashtagSearchCount == 1 && model.hashtagSuggestions.map(\.tag) == ["couvreur", "couverture"] }
+        XCTAssertEqual(model.hashtagSuggestions.map(\.tag), ["couvreur", "couverture"])
+    }
+
+    func testHashtagSearchDecodesEachEntryOnItsOwn() throws {
+        let json = ##"{"hashtags":[{"tag":"#5g","postCount":4,"recentPostCount":2,"isTrending":true,"isFollowed":false},{"postCount":1},{"tag":"antenne","postCount":"x"}],"requestId":"r"}"##
+        let decoded = try JSONDecoder.signalQuest.decode(HashtagSearchResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.hashtags.map(\.tag), ["5g", "antenne"])
+        XCTAssertEqual(decoded.hashtags.first?.isTrending, true)
+        XCTAssertNil(decoded.hashtags.last?.postCount)
+        XCTAssertEqual(decoded.hashtags.last?.isTrending, false)
+    }
+
+    private func waitUntil(timeout: TimeInterval = 3, _ condition: @MainActor () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition(), Date() < deadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
     private static func post(text: String) -> UnifiedSocialFeedItem? {
         let json = #"{"id":"post-1","kind":"post","author":{"id":"me","name":"Moi"},"text":"\#(text)"}"#
         return try? JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: Data(json.utf8))
@@ -771,6 +856,14 @@ private final class ComposerFeedFixture: SocialFeedServicing, @unchecked Sendabl
     func trendingHashtags() async throws -> [TrendingHashtag] { throw ComposerFixtureError.unused }
     func suggestedUsers() async throws -> [SocialFeedAuthor] { throw ComposerFixtureError.unused }
     func searchUsers(query: String, limit: Int) async throws -> [SocialUserSearchResult] { throw ComposerFixtureError.unused }
+    func searchMentionCandidates(query: String, limit: Int) async throws -> [SocialUserSearchResult] { throw ComposerFixtureError.unused }
+    var hashtagSearch: ((String) throws -> [HashtagSearchResult])?
+    private(set) var hashtagSearchCount = 0
+    func searchHashtags(query: String, limit: Int) async throws -> [HashtagSearchResult] {
+        hashtagSearchCount += 1
+        guard let hashtagSearch else { throw ComposerFixtureError.unused }
+        return try hashtagSearch(query)
+    }
     func myLatestSpeedtest() async throws -> SocialShareableSpeedtest? { throw ComposerFixtureError.unused }
     func mySpeedtests(limit: Int) async throws -> [SocialShareableSpeedtest] { throw ComposerFixtureError.unused }
     func mySpeedtests(page: Int, limit: Int) async throws -> (tests: [SocialShareableSpeedtest], hasMore: Bool) { throw ComposerFixtureError.unused }

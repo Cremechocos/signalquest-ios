@@ -758,6 +758,8 @@ private final class FeedContextFixture: SocialFeedServicing, @unchecked Sendable
     func trendingHashtags() async throws -> [TrendingHashtag] { throw FeedFixtureError.unused }
     func suggestedUsers() async throws -> [SocialFeedAuthor] { throw FeedFixtureError.unused }
     func searchUsers(query: String, limit: Int) async throws -> [SocialUserSearchResult] { throw FeedFixtureError.unused }
+    func searchMentionCandidates(query: String, limit: Int) async throws -> [SocialUserSearchResult] { throw FeedFixtureError.unused }
+    func searchHashtags(query: String, limit: Int) async throws -> [HashtagSearchResult] { throw FeedFixtureError.unused }
     func myLatestSpeedtest() async throws -> SocialShareableSpeedtest? { throw FeedFixtureError.unused }
     func mySpeedtests(limit: Int) async throws -> [SocialShareableSpeedtest] { throw FeedFixtureError.unused }
     func mySpeedtests(page: Int, limit: Int) async throws -> (tests: [SocialShareableSpeedtest], hasMore: Bool) { throw FeedFixtureError.unused }

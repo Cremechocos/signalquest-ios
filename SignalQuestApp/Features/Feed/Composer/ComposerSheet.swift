@@ -158,55 +158,85 @@ final class ComposerViewModel: ObservableObject {
         scheduleMentionSuggestions()
     }
 
-    /// Débounce 250 ms. Sans lui, « @nora » produirait cinq requêtes dont
-    /// quatre inutiles. Seules les MENTIONS interrogent le serveur : les
-    /// hashtags viendront des tendances déjà chargées.
+    /// Débounce 250 ms. Sans lui, « @nora » produirait cinq requêtes dont quatre inutiles.
+    /// Mentions et hashtags interrogent le serveur (contrat social-hashtag-mention-search,
+    /// servi le 29/11) ; une nouvelle frappe annule la requête précédente.
     private func scheduleMentionSuggestions() {
         suggestionTask?.cancel()
-        refreshHashtagSuggestions()
-        guard let token = mentionToken, token.kind == .mention,
-              token.query.count >= MentionAutocomplete.minimumQueryLength else {
+        guard let token = mentionToken else {
             mentionSuggestions = []
-            return
-        }
-        suggestionTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled, let self else { return }
-            let found = AppEnvironment.usesDemoData
-                ? Self.demoMentionCandidates.filter { ($0.handle ?? "").lowercased().hasPrefix(token.query.lowercased())
-                    || $0.displayName.lowercased().hasPrefix(token.query.lowercased()) }
-                : ((try? await self.service.searchUsers(query: token.query, limit: 6)) ?? [])
-            guard !Task.isCancelled else { return }
-            // Sans @pseudo, la mention ne désignerait personne : elle n'est pas proposée.
-            self.mentionSuggestions = found.filter { $0.handle?.isEmpty == false }
-        }
-    }
-
-    /// Suggestions de hashtags pour le jeton `#…` en cours ; vide hors de ce jeton.
-    private func refreshHashtagSuggestions() {
-        guard let token = mentionToken, token.kind == .hashtag else {
             hashtagSuggestions = []
             return
         }
-        hashtagSuggestions = MentionAutocomplete.hashtagSuggestions(
-            query: token.query, trending: trending, followed: followedTags
-        )
-        loadHashtagSourcesIfNeeded()
+        switch token.kind {
+        case .hashtag:
+            mentionSuggestions = []
+            scheduleHashtagSuggestions(for: token)
+        case .mention:
+            hashtagSuggestions = []
+            guard token.query.count >= MentionAutocomplete.minimumQueryLength else {
+                mentionSuggestions = []
+                return
+            }
+            suggestionTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled, let self else { return }
+                let found = AppEnvironment.usesDemoData
+                    ? Self.demoMentionCandidates.filter { ($0.handle ?? "").lowercased().hasPrefix(token.query.lowercased())
+                        || $0.displayName.lowercased().hasPrefix(token.query.lowercased()) }
+                    : ((try? await self.service.searchMentionCandidates(query: token.query, limit: 6)) ?? [])
+                guard !Task.isCancelled else { return }
+                // Sans @pseudo, la mention ne désignerait personne : elle n'est pas proposée.
+                self.mentionSuggestions = found.filter { $0.handle?.isEmpty == false }
+            }
+        }
     }
 
-    /// Hashtags suivis, et tendances si l'écran ne les a pas fournies : une seule lecture,
-    /// au premier `#`. Un échec laisse le repli, sans message.
-    private func loadHashtagSourcesIfNeeded() {
-        guard !didLoadHashtagSources, !AppEnvironment.usesDemoData else { return }
-        didLoadHashtagSources = true
-        Task { [weak self] in
-            guard let self else { return }
-            let loadedFollowed = try? await self.service.followedHashtags()
-            let loadedTrends = self.trending.isEmpty ? (try? await self.service.trendingHashtags()) : nil
-            if let loadedFollowed { self.followedTags = loadedFollowed.map(\.hashtag) }
-            if let loadedTrends { self.trending = loadedTrends }
-            self.refreshHashtagSuggestions()
+    /// Hashtags du jeton `#…`. La recherche servie est la seule source quand elle répond (D-H1 :
+    /// posts publics seulement) ; vide, elle laisse le repli générique ; en échec, la fusion
+    /// locale (tendances, suivis, repli) prend le relais. Pendant le délai, la liste affichée
+    /// est seulement resserrée au nouveau préfixe, pour ne pas clignoter.
+    private func scheduleHashtagSuggestions(for token: MentionAutocomplete.Token) {
+        if AppEnvironment.usesDemoData {
+            hashtagSuggestions = localHashtagSuggestions(for: token.query)
+            return
         }
+        let narrowed = hashtagSuggestions.filter {
+            MentionAutocomplete.fold($0.tag).hasPrefix(MentionAutocomplete.fold(token.query))
+                && MentionAutocomplete.fold($0.tag) != MentionAutocomplete.fold(token.query)
+        }
+        hashtagSuggestions = narrowed.isEmpty && hashtagSuggestions.isEmpty
+            ? localHashtagSuggestions(for: token.query)
+            : narrowed
+        suggestionTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled, let self else { return }
+            do {
+                let served = try await self.service.searchHashtags(query: token.query, limit: 6)
+                guard !Task.isCancelled else { return }
+                self.hashtagSuggestions = MentionAutocomplete.hashtagSuggestions(served: served, query: token.query)
+            } catch {
+                guard !Task.isCancelled else { return }
+                await self.loadHashtagSourcesIfNeeded()
+                guard !Task.isCancelled else { return }
+                self.hashtagSuggestions = self.localHashtagSuggestions(for: token.query)
+            }
+        }
+    }
+
+    private func localHashtagSuggestions(for query: String) -> [MentionAutocomplete.HashtagSuggestion] {
+        MentionAutocomplete.hashtagSuggestions(query: query, trending: trending, followed: followedTags)
+    }
+
+    /// Hashtags suivis, et tendances si l'écran ne les a pas fournies : une seule lecture, au
+    /// premier échec de la recherche servie. Un échec ici laisse le repli, sans message.
+    private func loadHashtagSourcesIfNeeded() async {
+        guard !didLoadHashtagSources else { return }
+        didLoadHashtagSources = true
+        let loadedFollowed = try? await service.followedHashtags()
+        let loadedTrends = trending.isEmpty ? (try? await service.trendingHashtags()) : nil
+        if let loadedFollowed { followedTags = loadedFollowed.map(\.hashtag) }
+        if let loadedTrends { trending = loadedTrends }
     }
 
     /// Complète le `#…` en cours par le hashtag choisi.
@@ -779,7 +809,7 @@ struct ComposerSheet: View {
                                 }
                             }
                             Spacer(minLength: 0)
-                            if suggestion.postCount != nil { suggestionTag("Tendance") }
+                            if suggestion.isTrending { suggestionTag("Tendance") }
                         }
                         .padding(.horizontal, SQSpace.md)
                         .frame(minHeight: 52)

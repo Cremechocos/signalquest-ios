@@ -108,6 +108,11 @@ protocol SocialFeedServicing: Sendable {
     func homePreview(limit: Int) async throws -> SocialFeedPage
     func suggestedUsers() async throws -> [SocialFeedAuthor]
     func searchUsers(query: String, limit: Int) async throws -> [SocialUserSearchResult]
+    /// Membres à mentionner (contrat social-hashtag-mention-search §B, servi le 29/11) :
+    /// début de nom d'abord, puis amis, puis suivis ; jamais un bloqué ni un membre sans pseudo.
+    func searchMentionCandidates(query: String, limit: Int) async throws -> [SocialUserSearchResult]
+    /// Hashtags par préfixe (même contrat, §A) : posts publics seulement, tendance d'abord.
+    func searchHashtags(query: String, limit: Int) async throws -> [HashtagSearchResult]
     /// Dernier speedtest sauvegardé côté backend (pour l'attacher à un post).
     func myLatestSpeedtest() async throws -> SocialShareableSpeedtest?
     /// Derniers speedtests du compte, tous appareils confondus (onglet Tester).
@@ -964,6 +969,30 @@ final class SocialFeedService: SocialFeedServicing {
         ]
         let page = try await api.request(APIEndpoint(path: "/api/social/feed", query: query), as: SocialFeedPage.self)
         return page.suggestedUsers
+    }
+
+    func searchMentionCandidates(query: String, limit: Int) async throws -> [SocialUserSearchResult] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        return try await api.request(
+            APIEndpoint(path: "/api/users/search", query: [
+                URLQueryItem(name: "q", value: trimmed),
+                URLQueryItem(name: "limit", value: String(limit)),
+                URLQueryItem(name: "context", value: "mention")
+            ]),
+            as: [SocialUserSearchResult].self
+        )
+    }
+
+    func searchHashtags(query: String, limit: Int) async throws -> [HashtagSearchResult] {
+        let response: HashtagSearchResponse = try await api.request(
+            APIEndpoint(path: "/api/social/hashtags/search", query: [
+                URLQueryItem(name: "q", value: query.trimmingCharacters(in: .whitespacesAndNewlines)),
+                URLQueryItem(name: "limit", value: String(limit))
+            ]),
+            as: HashtagSearchResponse.self
+        )
+        return response.hashtags
     }
 
     func searchUsers(query: String, limit: Int = 10) async throws -> [SocialUserSearchResult] {

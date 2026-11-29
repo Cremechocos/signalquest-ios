@@ -35,6 +35,51 @@ extension SocialFeedPage {
     }
 }
 
+/// Un hashtag servi par `GET /api/social/hashtags/search` (contrat social-hashtag-mention-search
+/// §A) : en minuscules, sans `#`. Chaque champ se décode à part ; sans `tag`, l'entrée est ignorée.
+struct HashtagSearchResult: Decodable, Equatable {
+    let tag: String
+    let postCount: Int?
+    let recentPostCount: Int?
+    let isTrending: Bool
+    let isFollowed: Bool
+
+    init(tag: String, postCount: Int? = nil, recentPostCount: Int? = nil, isTrending: Bool = false, isFollowed: Bool = false) {
+        self.tag = tag; self.postCount = postCount; self.recentPostCount = recentPostCount
+        self.isTrending = isTrending; self.isFollowed = isFollowed
+    }
+
+    private enum CodingKeys: String, CodingKey { case tag, postCount, recentPostCount, isTrending, isFollowed }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let raw = try c.decode(String.self, forKey: .tag)
+        let tag = raw.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard !tag.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .tag, in: c, debugDescription: "empty tag")
+        }
+        self.init(
+            tag: tag,
+            postCount: (try? c.decodeIfPresent(Int.self, forKey: .postCount)) ?? nil,
+            recentPostCount: (try? c.decodeIfPresent(Int.self, forKey: .recentPostCount)) ?? nil,
+            isTrending: ((try? c.decodeIfPresent(Bool.self, forKey: .isTrending)) ?? nil) ?? false,
+            isFollowed: ((try? c.decodeIfPresent(Bool.self, forKey: .isFollowed)) ?? nil) ?? false
+        )
+    }
+}
+
+/// Réponse de la recherche de hashtags : une entrée illisible se perd seule.
+struct HashtagSearchResponse: Decodable {
+    let hashtags: [HashtagSearchResult]
+
+    private enum CodingKeys: String, CodingKey { case hashtags }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hashtags = c.decodeLossyArray([HashtagSearchResult].self, forKey: .hashtags)
+    }
+}
+
 struct TrendingHashtag: Codable, Identifiable, Equatable {
     let tag: String
     let postCount: Int

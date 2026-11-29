@@ -102,7 +102,28 @@ enum MentionAutocomplete {
         let tag: String
         let postCount: Int?
         let isFollowed: Bool
+        /// Tendance de la semaine (servie par la recherche, ou venue des tendances du fil).
+        var isTrending = false
         var id: String { tag.lowercased() }
+    }
+
+    /// Suggestions tirées de la recherche servie (§A), dans l'ordre servi. Liste vide :
+    /// seulement le repli générique, qui ne révèle rien (accord Backend du 26/11) ; jamais
+    /// les tendances ou les suivis locaux mêlés à une réponse du serveur (D-H1).
+    static func hashtagSuggestions(served: [HashtagSearchResult], query: String, limit: Int = 6) -> [HashtagSuggestion] {
+        guard !served.isEmpty else {
+            return hashtagSuggestions(query: query, trending: [], followed: [], limit: limit)
+        }
+        // Un tag déjà tapé en entier n'est pas reproposé, comme dans le repli local.
+        let typed = fold(query.trimmingCharacters(in: CharacterSet(charactersIn: "# ")))
+        return served.filter { fold($0.tag) != typed }.prefix(limit).map {
+            HashtagSuggestion(tag: $0.tag, postCount: $0.postCount, isFollowed: $0.isFollowed, isTrending: $0.isTrending)
+        }
+    }
+
+    /// Clé de comparaison des tags : sans casse ni accents (« Réseau » = « reseau »).
+    static func fold(_ value: String) -> String {
+        value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "fr_FR"))
     }
 
     /// Repli quand le serveur n'a pas encore de tendances : les sujets du produit.
@@ -121,16 +142,14 @@ enum MentionAutocomplete {
         func clean(_ raw: String) -> String {
             raw.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         }
-        func fold(_ value: String) -> String {
-            value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "fr_FR"))
-        }
         let followedKeys = Set(followed.map { fold(clean($0)) })
         var candidates: [HashtagSuggestion] = []
         var seen = Set<String>()
         func add(_ raw: String, count: Int?) {
             let tag = clean(raw)
             guard !tag.isEmpty, !tag.contains(where: \.isWhitespace), seen.insert(fold(tag)).inserted else { return }
-            candidates.append(HashtagSuggestion(tag: tag, postCount: count, isFollowed: followedKeys.contains(fold(tag))))
+            candidates.append(HashtagSuggestion(tag: tag, postCount: count, isFollowed: followedKeys.contains(fold(tag)),
+                                                isTrending: count != nil))
         }
         for trend in trending.sorted(by: { $0.postCount > $1.postCount }) { add(trend.tag, count: trend.postCount) }
         for tag in followed { add(tag, count: nil) }
