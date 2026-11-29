@@ -62,6 +62,10 @@ final class AccessibilityAuditTests: XCTestCase {
         let navigationTop = [tabBarTop, customDockTop].compactMap { $0 }.min()
         let speedScales = app.descendants(matching: .any).matching(identifier: "feed.speed.scale")
             .allElementsBoundByIndex.map(\.frame)
+        // Ligne de nature d'une carte du fil (« Test de débit », « Photo d’un support »…) : son titre
+        // passe à la ligne et la ligne devient une pile aux tailles d'accessibilité.
+        let feedKindLines = app.descendants(matching: .any).matching(identifier: "feed.kind")
+            .allElementsBoundByIndex.map(\.frame)
         do {
           try app.performAccessibilityAudit(for: types ?? Self.auditedTypes) { issue in
             // `identifier` vaut souvent "" — non-nil, donc un `??` ne basculerait
@@ -457,6 +461,12 @@ final class AccessibilityAuditTests: XCTestCase {
             if issue.auditType == .textClipped,
                ((semanticDynamicIdentifiers.contains(where: name.hasPrefix) || isKicker) && !rendersLargeText) ||
                 (element == nil && screen.hasPrefix("Communauté")) ||
+                // Titre de la ligne de nature d'une carte (29/11) : prédiction de la passe normale,
+                // vue seulement quand le fil a fini de charger avant l'audit ; « Test de débit » s'affiche
+                // en entier en xxxLarge et en AX5 (captures du 29/11), et la passe AX XXL reste bloquante.
+                (!rendersLargeText && screen.hasPrefix("Communauté") && element.map { node in
+                    feedKindLines.contains { $0.insetBy(dx: -1, dy: -1).contains(node.frame) }
+                } == true) ||
                 (element == nil && screen == "Classement") ||
                 // Liste de la messagerie (25/11) : prédictions de la passe normale (« 2 personnes
                 // veulent t’écrire », nœud sans nom) que sa passe AX XXL ne confirme pas.
