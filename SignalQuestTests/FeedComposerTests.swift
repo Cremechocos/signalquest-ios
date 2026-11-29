@@ -695,14 +695,29 @@ final class FeedComposerTests: XCTestCase {
         XCTAssertEqual(model.hashtagSuggestions.last?.isFollowed, true)
     }
 
-    func testAnEmptyServedAnswerLeavesOnlyTheGenericFallback() async {
+    /// D-H3 : sans hashtag public, le serveur sert la liste de départ ; une liste vide (préfixe
+    /// qu'aucune entrée de départ ne commence) ne propose rien, ni tendance locale ni repli.
+    func testAnEmptyServedAnswerShowsNothing() async {
         let fixture = ComposerFeedFixture()
         fixture.hashtagSearch = { _ in [] }
         let model = ComposerViewModel(service: fixture)
         model.trending = [TrendingHashtag(tag: "couvreur", postCount: 3)]
         model.text = "#cou"
-        await waitUntil { fixture.hashtagSearchCount == 1 && model.hashtagSuggestions.map(\.tag) == ["couverture"] }
-        XCTAssertEqual(model.hashtagSuggestions.map(\.tag), ["couverture"])
+        await waitUntil { fixture.hashtagSearchCount == 1 && model.hashtagSuggestions.isEmpty }
+        XCTAssertEqual(model.hashtagSuggestions.map(\.tag), [])
+    }
+
+    /// Une entrée de départ (isStarter) s'affiche sans compteur ni badge « Tendance ».
+    func testStarterEntriesShowNoCountNorTrend() async throws {
+        let json = #"{"hashtags":[{"tag":"speedtest","postCount":0,"recentPostCount":0,"isTrending":false,"isFollowed":false,"isStarter":true},{"tag":"5g","postCount":7,"recentPostCount":4,"isTrending":true,"isFollowed":false,"isStarter":false}],"requestId":"r"}"#
+        let served = try JSONDecoder.signalQuest.decode(HashtagSearchResponse.self, from: Data(json.utf8)).hashtags
+        XCTAssertEqual(served.map(\.isStarter), [true, false])
+        let suggestions = MentionAutocomplete.hashtagSuggestions(served: served, query: "")
+        XCTAssertEqual(suggestions.map(\.tag), ["speedtest", "5g"])
+        XCTAssertNil(suggestions[0].postCount)
+        XCTAssertFalse(suggestions[0].isTrending)
+        XCTAssertEqual(suggestions[1].postCount, 7)
+        XCTAssertTrue(suggestions[1].isTrending)
     }
 
     func testAFailedSearchFallsBackToTheLocalSuggestions() async {

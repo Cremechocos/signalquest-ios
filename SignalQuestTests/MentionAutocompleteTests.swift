@@ -98,7 +98,7 @@ final class MentionAutocompleteTests: XCTestCase {
             query: "", trending: [trend("grenoble", 3), trend("#5g", 12), trend("deux mots", 40)],
             followed: ["Lyon", "5G"]
         )
-        XCTAssertEqual(suggestions.map(\.tag), ["5g", "grenoble", "Lyon", "speedtest", "4G", "couverture"])
+        XCTAssertEqual(suggestions.map(\.tag), ["5g", "grenoble", "Lyon", "speedtest", "4g", "fibre"])
         XCTAssertEqual(suggestions.first?.postCount, 12)
         XCTAssertTrue(suggestions[0].isFollowed, "« 5G » suivi, quelle que soit la casse")
         XCTAssertNil(suggestions[2].postCount)
@@ -113,7 +113,7 @@ final class MentionAutocompleteTests: XCTestCase {
         XCTAssertEqual(MentionAutocomplete.hashtagSuggestions(query: "5g", trending: trends, followed: []).map(\.tag),
                        [], "« #5G » est complet")
         XCTAssertEqual(MentionAutocomplete.hashtagSuggestions(query: "", trending: [], followed: [], limit: 3).map(\.tag),
-                       ["speedtest", "5G", "4G"], "repli sans tendances")
+                       ["speedtest", "5g", "4g"], "repli sans tendances, celui du serveur (D-H3)")
     }
 
     /// Choisir un hashtag remplace le jeton entier, `#` compris, et ajoute une espace.
