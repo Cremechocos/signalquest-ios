@@ -309,7 +309,9 @@ struct BugReportsListView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
         .task { if !isSignedOut { await load() } }
-        .refreshable { await load() }
+        // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
+        // réponse reçue était jetée sans bruit (IOS-090, comme le fil).
+        .refreshable { await Task { await load() }.value }
         .sheet(isPresented: $showComposer, onDismiss: {
             opened = pendingOpen
             pendingOpen = nil
@@ -1563,7 +1565,9 @@ struct AdminBugsView: View {
             guard !Task.isCancelled else { return }
             filters.query = search
         }
-        .refreshable { await load() }
+        // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
+        // réponse reçue était jetée sans bruit (IOS-090, comme le fil).
+        .refreshable { await Task { await load() }.value }
         .onAppear {
             guard needsRefresh else { return }
             needsRefresh = false

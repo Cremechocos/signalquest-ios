@@ -529,7 +529,9 @@ struct UserProfileView: View {
         .task {
             if model.profile == nil { await model.load() }
         }
-        .refreshable { await model.load() }
+        // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
+        // réponse reçue était jetée sans bruit (IOS-090, comme le fil).
+        .refreshable { await Task { await model.load() }.value }
         .navigationDestinationItemCompat($followListRoute) { route in
             MemberFollowListView(route: route, service: services.feed)
         }
@@ -1800,7 +1802,9 @@ struct MemberFollowListView: View {
         .task(id: model.kind) {
             if !model.current.hasLoaded { await model.load() }
         }
-        .refreshable { await model.load() }
+        // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
+        // réponse reçue était jetée sans bruit (IOS-090, comme le fil).
+        .refreshable { await Task { await model.load() }.value }
         .navigationDestinationItemCompat($profileAuthor) { author in
             UserProfileView(userId: author.id, prefill: author, service: services.feed)
         }

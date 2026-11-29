@@ -214,6 +214,28 @@ final class FeedContextTests: XCTestCase {
 
     /// COM-04 : la suite du fil qui échoue, ou qui ne ramène que des pages vides, laisse un bouton
     /// pour réessayer ; avant, rien ne la relançait si les dernières cartes étaient déjà à l'écran.
+    /// IOS-090 : SwiftUI annule la tâche de « tirer pour actualiser » ; la page reçue doit quand
+    /// même remplacer l'ancienne (elle était jetée sans bruit).
+    func testRefreshKeepsTheAnswerWhenTheGestureIsCancelled() async throws {
+        let gate = FeedFixtureGate<SocialFeedPage>(), calls = FeedCallCount()
+        let started = expectation(description: "refresh GET started")
+        let model = FeedViewModel(service: FeedContextFixture { _, _, _ in
+            if await calls.next() == 1 { return Self.page("initial", items: [Self.item("old")]) }
+            started.fulfill()
+            return try await gate.wait()
+        })
+        await model.load()
+
+        let gesture = Task { await model.refresh() }
+        await fulfillment(of: [started], timeout: 2)
+        gesture.cancel()
+        await gate.finish(.success(Self.page("fresh", items: [Self.item("fresh")])))
+        await gesture.value
+
+        XCTAssertEqual(model.page?.items.map(\.id), ["fresh"])
+        XCTAssertFalse(model.isLoading)
+    }
+
     func testFailedOrEmptyContinuationOffersARetry() async throws {
         let failing = FeedViewModel(service: FeedContextFixture { cursor, _, _ in
             if cursor == nil { return Self.page("first", cursor: "next", items: [Self.item("a")]) }

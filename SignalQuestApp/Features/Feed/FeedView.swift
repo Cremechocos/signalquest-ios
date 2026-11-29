@@ -512,6 +512,22 @@ final class FeedViewModel: ObservableObject {
         pendingItems = []; pendingCount = 0
     }
 
+    /// « Tirer pour actualiser ». SwiftUI peut annuler la tâche de `.refreshable` pendant le
+    /// geste ; `load` voyait alors `Task.isCancelled` (APIClient lève même `cancelled` après un
+    /// 200) et gardait l'ancienne page sans rien dire (IOS-090 : le lieu d'un test devenu
+    /// public restait l'ancien). Le chargement part donc dans sa propre tâche, que cette
+    /// annulation n'atteint pas ; le geste attend quand même sa fin pour ranger l'indicateur.
+    /// Le pouls, et le nombre d'abonnements resté illisible, se relisent dans la même tâche.
+    func refresh(followingOf userId: String? = nil) async {
+        await Task {
+            await self.load()
+            await self.loadPulse(force: true)
+            // Nombre d'abonnements illisible tout à l'heure : tirer pour actualiser le relit
+            // (déjà connu, la lecture ne repart pas).
+            if self.tab == .following, let userId { await self.loadFollowingCount(userId: userId) }
+        }.value
+    }
+
     func load() async {
         // « Autour » lit sa position d'abord : sans point, aucune requête, l'onglet dit pourquoi.
         if tab.needsPosition, !AppEnvironment.usesDemoData {
@@ -2734,11 +2750,7 @@ struct FeedView: View {
 
     /// Tirer pour actualiser, ou retoucher l'onglet : le fil et le pouls repartent.
     private func refreshFeed() async {
-        await model.load()
-        await model.loadPulse(force: true)
-        // Nombre d'abonnements illisible tout à l'heure : tirer pour actualiser le relit
-        // (déjà connu, la lecture ne repart pas).
-        if model.tab == .following, let id = currentUser?.id { await model.loadFollowingCount(userId: id) }
+        await model.refresh(followingOf: currentUser?.id)
     }
 
     /// Filtre le fil sur un hashtag touché dans une carte.

@@ -592,7 +592,9 @@ struct ExploreView: View {
         .task {
             if model.trending.isEmpty && model.suggestions.isEmpty { await model.load() }
         }
-        .refreshable { await model.load() }
+        // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
+        // réponse reçue était jetée sans bruit (IOS-090, comme le fil).
+        .refreshable { await Task { await model.load() }.value }
         .onReceive(NotificationCenter.default.publisher(for: .sqMemberBlocked)) { note in
             if let userId = note.userInfo?["userId"] as? String { model.removeAuthor(userId) }
         }
@@ -1537,7 +1539,9 @@ struct RoomsListView: View {
         .sqKeepsSwipeBack()
         .signalQuestBackground()
         .task { await model.load(services) }
-        .refreshable { await model.load(services, market: model.market) }
+        // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
+        // réponse reçue était jetée sans bruit (IOS-090, comme le fil).
+        .refreshable { await Task { await model.load(services, market: model.market) }.value }
         .onAppear { seenTick += 1 }
         .navigationDestinationItemCompat($openedRoom) { room in
             RoomThreadView(room: room, service: services.rooms)

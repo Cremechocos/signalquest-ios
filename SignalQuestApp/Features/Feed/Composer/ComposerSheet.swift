@@ -54,7 +54,10 @@ final class ComposerViewModel: ObservableObject {
     @Published var text: String = "" {
         didSet {
             saveDraft()
-            refreshMentionToken()
+            // Le champ réécrit parfois la même valeur (correction automatique, barre de
+            // suggestions) : relancer la recherche doublait la requête du premier « # »
+            // (recette d'aff2c223, deux GET identiques à 10 ms d'écart).
+            if text != oldValue { refreshMentionToken() }
         }
     }
     /// Option de sondage avec identité stable. Éditer les options par position

@@ -715,6 +715,19 @@ final class FeedComposerTests: XCTestCase {
         XCTAssertEqual(model.hashtagSuggestions.map(\.tag), ["couvreur", "couverture"])
     }
 
+    /// Le champ qui réécrit la même valeur ne relance pas la recherche (double GET au premier « # »).
+    func testRewritingTheSameTextDoesNotSearchAgain() async {
+        let fixture = ComposerFeedFixture()
+        fixture.hashtagSearch = { _ in [HashtagSearchResult(tag: "5g", postCount: 2)] }
+        let model = ComposerViewModel(service: fixture)
+        model.text = "#"
+        await waitUntil { fixture.hashtagSearchCount == 1 }
+        model.text = "#"
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertEqual(fixture.hashtagSearchCount, 1)
+        XCTAssertEqual(model.hashtagSuggestions.map(\.tag), ["5g"])
+    }
+
     func testHashtagSearchDecodesEachEntryOnItsOwn() throws {
         let json = ##"{"hashtags":[{"tag":"#5g","postCount":4,"recentPostCount":2,"isTrending":true,"isFollowed":false},{"postCount":1},{"tag":"antenne","postCount":"x"}],"requestId":"r"}"##
         let decoded = try JSONDecoder.signalQuest.decode(HashtagSearchResponse.self, from: Data(json.utf8))
