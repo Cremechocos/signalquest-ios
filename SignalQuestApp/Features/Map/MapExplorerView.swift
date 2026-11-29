@@ -3322,12 +3322,14 @@ struct MapExplorerView: View {
         return "\(operatorText), \(layersText)"
     }
 
-    /// Rangée flottante au-dessus du recentrage GPS (bas-droite) : la mesure de la
-    /// couverture, puis la feuille Carte. La carte recharge seule à chaque
+    /// Rangée flottante au-dessus du recentrage GPS (bas-droite) : la pastille de
+    /// l'échelle (ce que colore la carte), puis la feuille Carte. La carte recharge seule à chaque
     /// déplacement : pas de bouton « rafraîchir ».
     private var mapLayersRow: some View {
-        HStack(spacing: SQSpace.sm) {
-            if showsCoverageMeasurePill { coverageMeasurePill }
+        HStack(alignment: .bottom, spacing: SQSpace.sm) {
+            if let source = colorScaleSource {
+                MapColorScalePill(source: source, marketCode: model.marketFilter) { selectColorScale($0) }
+            }
             // Même nom que la pastille d'état et que la feuille qu'il ouvre.
             mapFab(icon: "square.3.layers.3d", label: "Carte") {
                 showLayersSheet = true
@@ -3349,45 +3351,19 @@ struct MapExplorerView: View {
         )
     }
 
-    /// Ce que colore la couverture, changé d'un geste sur la carte (retour
-    /// d'Alexandre du 21/11 : le choix au fond de la légende ne se trouvait pas).
-    /// À droite, à côté du bouton Carte : la mention légale de Plans reste libre à gauche.
-    private var coverageMeasurePill: some View {
-        let coloring = coverageColoring
-        return Menu {
-            Picker(selection: coloring) {
-                ForEach(CoverageColoring.allCases) { option in
-                    Text(verbatim: option.title).tag(option)
-                }
-            } label: {
-                Text("Couleurs de la couverture")
-            }
-        } label: {
-            HStack(spacing: SQSpace.xs2) {
-                Text(verbatim: coloring.wrappedValue.title)
-                    .font(SQFont.body(13, .heavy, relativeTo: .footnote))
-                    .foregroundStyle(SQColor.label)
-                HStack(spacing: 2) {
-                    ForEach(Array(coloring.wrappedValue.swatches.enumerated()), id: \.offset) { _, color in
-                        RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 7, height: 8)
-                    }
-                }
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(SQColor.labelSecondary)
-            }
-            .lineLimit(1)
-            .padding(.horizontal, SQSpace.md2)
-            .frame(minHeight: 44)
-            .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
-            .sqShadowCard()
+    /// Ce que dit la pastille de l'échelle : la couverture d'abord, sinon les débits. Elle
+    /// remplace la pastille de mesure du 21/11 (ticket cmwz9rlg22lvz01nusqyqmwnv, 29/11).
+    private var colorScaleSource: MapColorScaleSource? {
+        if showsCoverageMeasurePill { return .coverage(coverageColoring.wrappedValue) }
+        if filters.contains(.speedtest), sessionFocus == nil { return .speedtest(model.speedtestMetric) }
+        return nil
+    }
+
+    private func selectColorScale(_ source: MapColorScaleSource) {
+        switch source {
+        case .coverage(let coloring): coverageColoring.wrappedValue = coloring
+        case .speedtest(let metric): model.speedtestMetric = metric
         }
-        // L'ordre de la feuille, même quand le menu s'ouvre vers le haut.
-        .menuOrder(.fixed)
-        .accessibilityLabel(Text("Couleurs de la couverture"))
-        .accessibilityValue(Text(verbatim: coloring.wrappedValue.title))
-        .accessibilityHint(Text("Choisir la mesure qui colore la couverture"))
-        .accessibilityIdentifier("map.coverage.measure")
     }
 
     private func mapFab(icon: String, tint: Color = SQColor.label, label: String, action: @escaping () -> Void) -> some View {

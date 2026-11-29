@@ -717,3 +717,49 @@ final class CardShadowLayerTests: XCTestCase {
         XCTAssertLessThanOrEqual(count, 1, "\(count) calques portent une ombre : une seule est attendue, celle du fond")
     }
 }
+
+/// Pastille de l'échelle (ticket cmwz9rlg22lvz01nusqyqmwnv, planche du 29/11) : les seuils
+/// affichés sont ceux qui colorent la carte, une case par niveau, le dernier seuil vide.
+final class MapColorScalePillTests: XCTestCase {
+    func testCoverageScaleShowsTheThresholdsThatColorTheMap() {
+        let rsrp = MapColorScale(.coverage(.rsrp), marketCode: "FR")
+        XCTAssertEqual(rsrp.labels, ["\u{2212}80", "\u{2212}90", "\u{2212}100", "\u{2212}110", ""])
+        XCTAssertEqual(rsrp.hexes, [CoverageQualityBand.excellent, .good, .fair, .weak, .poor].map(\.colorHex))
+        XCTAssertEqual(rsrp.unit, "dBm")
+        XCTAssertFalse(rsrp.labelsAreNames)
+        XCTAssertEqual(rsrp.spoken.count, 5)
+
+        let sinr = MapColorScale(.coverage(.sinr), marketCode: "FR")
+        XCTAssertEqual(sinr.labels, ["20", "13", "5", "1", ""], "La sentinelle 0 commence à 1, comme la légende")
+        XCTAssertEqual(sinr.unit, "dB")
+
+        let generation = MapColorScale(.coverage(.generation), marketCode: "FR")
+        XCTAssertTrue(generation.labelsAreNames)
+        XCTAssertEqual(generation.labels, ["5G", "4G", "3G", "2G"])
+        XCTAssertNil(generation.unit)
+        XCTAssertNil(generation.best, "Pas d'« Excellent / Critique » sous des générations")
+        XCTAssertEqual(MapColorScale(.coverage(.generation), marketCode: "CA").labels[1], "LTE", "Comme le filtre au Canada")
+    }
+
+    func testSpeedtestScaleFollowsItsMetric() {
+        for metric in SpeedtestMapMetric.allCases {
+            let scale = MapColorScale(.speedtest(metric), marketCode: "FR")
+            XCTAssertEqual(scale.hexes.count, 6, "\(metric)")
+            XCTAssertEqual(scale.labels.count, 6, "\(metric)")
+            XCTAssertEqual(scale.labels.last, "", "\(metric)")
+            XCTAssertEqual(scale.hexes, metric.legendRows.map(\.hex), "\(metric)")
+        }
+        XCTAssertEqual(MapColorScale(.speedtest(.ping), marketCode: "FR").labels, ["20", "40", "60", "90", "150", ""])
+        XCTAssertEqual(MapColorScale(.speedtest(.ping), marketCode: "FR").unit, "ms")
+        XCTAssertEqual(MapColorScale(.speedtest(.upload), marketCode: "FR").labels, ["50", "20", "10", "5", "2", ""])
+        XCTAssertEqual(MapColorScale(.speedtest(.download), marketCode: "FR").unit, "Mb/s")
+    }
+
+    func testTheMenuOffersTheMeasuresOfTheSameLayer() {
+        XCTAssertEqual(MapColorScaleSource.coverage(.sinr).siblings,
+                       [.coverage(.rsrp), .coverage(.rsrq), .coverage(.sinr), .coverage(.generation)])
+        XCTAssertEqual(MapColorScaleSource.speedtest(.ping).siblings,
+                       [.speedtest(.download), .speedtest(.upload), .speedtest(.ping)])
+        XCTAssertEqual(Set(MapColorScaleSource.coverage(.rsrp).siblings.map(\.hint)).count, 4, "Un texte par mesure")
+    }
+}

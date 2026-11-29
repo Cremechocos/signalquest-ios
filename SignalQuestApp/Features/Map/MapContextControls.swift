@@ -1237,3 +1237,290 @@ struct MapOperatorsPage: View {
         .sqKeepsSwipeBack()
     }
 }
+
+// MARK: - Pastille de l'échelle
+
+/// Ce que colore la carte, vu par la pastille posée sur elle : la couverture (une mesure
+/// du signal ou la génération) ou les débits. Ticket cmwz9rlg22lvz01nusqyqmwnv, planche
+/// validée par Alexandre le 29/11 (« pareil sur iOS »), dans la 191.
+enum MapColorScaleSource: Hashable, Identifiable {
+    case coverage(CoverageColoring)
+    case speedtest(SpeedtestMapMetric)
+
+    var id: String {
+        switch self {
+        case .coverage(let coloring): return "coverage." + coloring.rawValue
+        case .speedtest(let metric): return "speedtest." + metric.rawValue
+        }
+    }
+
+    /// Les mesures de la même couche, dans l'ordre de la feuille Carte.
+    var siblings: [MapColorScaleSource] {
+        switch self {
+        case .coverage: return CoverageColoring.allCases.map { .coverage($0) }
+        case .speedtest: return SpeedtestMapMetric.allCases.map { .speedtest($0) }
+        }
+    }
+
+    /// Le nom de la couche, comme dans la feuille Carte.
+    var kicker: String {
+        switch self {
+        case .coverage: return MapLayersSheet.layerTitle(.coverage)
+        case .speedtest: return MapLayersSheet.layerTitle(.speedtest)
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .coverage(let coloring): return coloring.title
+        case .speedtest(.download): return String(localized: "Débit descendant")
+        case .speedtest(.upload): return String(localized: "Débit montant")
+        case .speedtest(.ping): return String(localized: "Latence")
+        }
+    }
+
+    /// Ce que mesure chaque choix du menu, sous son nom.
+    var hint: String {
+        switch self {
+        case .coverage(.rsrp): return String(localized: "Puissance reçue, dBm")
+        case .coverage(.rsrq): return String(localized: "Qualité du signal, dB")
+        case .coverage(.sinr): return String(localized: "Rapport signal sur bruit, dB")
+        case .coverage(.generation): return String(localized: "De la 2G à la 5G")
+        case .speedtest(.download): return String(localized: "Vers ton appareil, Mb/s")
+        case .speedtest(.upload): return String(localized: "Depuis ton appareil, Mb/s")
+        case .speedtest(.ping): return String(localized: "Temps de réponse, ms")
+        }
+    }
+}
+
+/// L'échelle dessinée par la pastille : les teintes, de la meilleure à la pire, et sous
+/// elles les seuils entre deux cases (le dernier vide), ou le nom de chaque case pour la
+/// génération. Les seuils sont ceux qui colorent la carte (contrat quality-scale v3,
+/// paliers de débit v2), jamais ceux d'une autre app.
+struct MapColorScale: Equatable {
+    let hexes: [UInt32]
+    let labels: [String]
+    /// Génération : un nom par case, centré dessous ; sinon un seuil à chaque frontière.
+    let labelsAreNames: Bool
+    let unit: String?
+    let best: String?
+    let worst: String?
+    /// Ce que VoiceOver lit de l'échelle, une case après l'autre.
+    let spoken: [String]
+
+    init(_ source: MapColorScaleSource, marketCode: String?) {
+        func number(_ value: Int) -> String { "\(value)".replacingOccurrences(of: "-", with: "\u{2212}") }
+        func mbps(_ value: Double) -> String { value.formatted(.number.grouping(.automatic)) }
+        switch source {
+        case .coverage(let coloring):
+            guard let measure = coloring.measure else {
+                let bands = CoverageGenerationBand.visibleBands.filter { $0 != .none }
+                hexes = bands.map(\.colorHex)
+                labels = bands.map { $0.title(forMarket: marketCode) }
+                labelsAreNames = true
+                unit = nil
+                best = nil
+                worst = nil
+                spoken = labels
+                return
+            }
+            let bands: [CoverageQualityBand] = [.excellent, .good, .fair, .weak, .poor]
+            let metric: SQQualityScale.Signal.Metric
+            switch measure {
+            case .rsrp: metric = .rsrp
+            case .rsrq: metric = .rsrq
+            case .sinr: metric = .sinr
+            }
+            // Le seuil bas de chaque case ; une sentinelle 0 (SINR « Faible ») commence à 1,
+            // comme dans la légende.
+            let bounds = metric.thresholds.map { metric.isSentinel($0) ? $0 + 1 : $0 }
+            hexes = bands.map(\.colorHex)
+            labels = bounds.map(number) + [""]
+            labelsAreNames = false
+            unit = measure == .rsrp ? "dBm" : "dB"
+            best = CoverageQualityBand.excellent.title
+            worst = CoverageQualityBand.poor.title
+            spoken = bands.map { [$0.title, $0.bounds(for: measure)].compactMap { $0 }.joined(separator: " ") }
+        case .speedtest(let metric):
+            let rows = metric.legendRows
+            hexes = rows.map(\.hex)
+            switch metric {
+            case .download:
+                labels = SQQualityScale.Throughput.allCases.dropLast().map { mbps($0.lowerBoundMbps) } + [""]
+            case .upload:
+                labels = [50, 20, 10, 5, 2].map { mbps($0) } + [""]
+            case .ping:
+                labels = [20, 40, 60, 90, 150].map { number($0) } + [""]
+            }
+            labelsAreNames = false
+            unit = metric == .ping ? "ms" : "Mb/s"
+            best = SQQualityScale.Throughput.exceptional.label
+            worst = SQQualityScale.Throughput.verySlow.label
+            spoken = rows.map(\.label)
+        }
+    }
+}
+
+/// Une seule pastille dit ce que colore la carte : la mesure, ses teintes, une flèche.
+/// Un toucher ouvre l'échelle chiffrée au-dessus d'elle, sans la déplacer ; le titre de
+/// l'échelle ouvre les autres mesures de la couche. Le même choix reste dans la feuille Carte.
+struct MapColorScalePill: View {
+    let source: MapColorScaleSource
+    let marketCode: String?
+    let onSelect: (MapColorScaleSource) -> Void
+
+    /// Ouverte ou repliée, gardé d'une visite à l'autre.
+    @AppStorage("map_color_scale_open") private var isOpen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let scale = MapColorScale(source, marketCode: marketCode)
+        VStack(alignment: .trailing, spacing: SQSpace.sm) {
+            if isOpen {
+                card(scale)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+            }
+            pill(scale)
+        }
+        .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: isOpen)
+    }
+
+    private func pill(_ scale: MapColorScale) -> some View {
+        Button {
+            Haptics.light()
+            isOpen.toggle()
+        } label: {
+            HStack(spacing: SQSpace.sm2) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: source.title)
+                        .font(SQFont.body(13, .heavy, relativeTo: .footnote))
+                        .foregroundStyle(SQColor.label)
+                    Self.bar(scale.hexes)
+                        .frame(width: 64, height: 5)
+                }
+                Image(systemName: isOpen ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(SQColor.labelSecondary)
+            }
+            .lineLimit(1)
+            // Largeur propre à la mesure : sans elle, « Latence » restait coupé en « Lat… »
+            // après un changement de mesure dans le menu (constaté au simulateur).
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.leading, SQSpace.md2)
+            .padding(.trailing, SQSpace.md)
+            .frame(minHeight: 44)
+            .sqSurface(isOpen ? SQColor.chip : SQColor.surface, in: Capsule(style: .continuous))
+            .sqShadowCard()
+        }
+        .buttonStyle(SQPressButtonStyle())
+        // À sa largeur propre, plafonnée pour rester à côté du bouton Carte sur un iPhone étroit.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .accessibilityLabel(Text("Couleurs de la carte : \(source.title)"))
+        .accessibilityHint(Text(isOpen ? "Masquer l’échelle" : "Afficher l’échelle"))
+        .accessibilityIdentifier("map.colorScale")
+    }
+
+    private func card(_ scale: MapColorScale) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm2) {
+            measureMenu
+            VStack(alignment: .leading, spacing: SQSpace.xs2) {
+                HStack(spacing: 3) {
+                    ForEach(Array(scale.hexes.enumerated()), id: \.offset) { _, hex in
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(Color(hex: hex))
+                            .frame(height: 12)
+                    }
+                }
+                HStack(spacing: 3) {
+                    ForEach(Array(scale.labels.enumerated()), id: \.offset) { _, label in
+                        if scale.labelsAreNames {
+                            Text(verbatim: label)
+                                .frame(maxWidth: .infinity)
+                        } else {
+                            // Le seuil sous la frontière de deux cases, centré sur elle.
+                            Text(verbatim: label)
+                                .fixedSize()
+                                .alignmentGuide(.trailing) { $0[HorizontalAlignment.center] }
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                        }
+                    }
+                }
+                .font(SQFont.body(11, .semibold, relativeTo: .caption2))
+                .monospacedDigit()
+                .foregroundStyle(SQColor.labelSecondary)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                if let best = scale.best, let worst = scale.worst {
+                    HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
+                        Text(verbatim: best)
+                        Spacer(minLength: 0)
+                        if let unit = scale.unit { Text(verbatim: unit) }
+                        Spacer(minLength: 0)
+                        Text(verbatim: worst)
+                    }
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                }
+            }
+            .padding(.trailing, SQSpace.sm)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: ListFormatter.localizedString(byJoining: scale.spoken)))
+            .accessibilityIdentifier("map.colorScale.scale")
+        }
+        .padding(.top, SQSpace.sm)
+        .padding([.horizontal, .bottom], SQSpace.md2)
+        .frame(width: dynamicTypeSize.isAccessibilitySize ? 320 : 252, alignment: .leading)
+        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .sqShadowCard()
+    }
+
+    /// Le titre de l'échelle est un menu : les autres mesures de la couche, chacune avec
+    /// ce qu'elle mesure. Le choix est celui de la feuille Carte.
+    private var measureMenu: some View {
+        Menu {
+            Picker(selection: Binding(get: { source }, set: { onSelect($0) })) {
+                ForEach(source.siblings) { option in
+                    Button {} label: {
+                        Text(verbatim: option.title)
+                        Text(verbatim: option.hint)
+                    }
+                    .tag(option)
+                }
+            } label: {
+                Text(verbatim: source.kicker)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: source.kicker).sqKicker()
+                // La flèche suit le nom de la mesure, pas le surtitre plus large.
+                HStack(alignment: .firstTextBaseline, spacing: SQSpace.xs2) {
+                    Text(verbatim: source.title)
+                        .font(SQFont.body(15, .heavy, relativeTo: .subheadline))
+                        .foregroundStyle(SQColor.label)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(SQColor.labelSecondary)
+                }
+            }
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel(Text(verbatim: source.title))
+        .accessibilityHint(Text("Changer de mesure"))
+        .accessibilityIdentifier("map.colorScale.measure")
+    }
+
+    /// Les teintes en une barre arrondie, cases égales.
+    static func bar(_ hexes: [UInt32]) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(hexes.enumerated()), id: \.offset) { _, hex in
+                Rectangle().fill(Color(hex: hex))
+            }
+        }
+        .clipShape(Capsule(style: .continuous))
+        .accessibilityHidden(true)
+    }
+}
