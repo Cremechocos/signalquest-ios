@@ -323,6 +323,17 @@ final class SignalQuestUITests: XCTestCase {
             let tab = SignalQuestUITestSupport.tab(named: name, in: app)
             XCTAssertTrue(tab.waitForExistence(timeout: 10), "Navigation \(name) absente en paysage")
             tab.tap()
+            // Bandeau « Pays déduit » de la carte : 520 pt au plus, comme les bandeaux de l'app
+            // (IOS-089, 29/11 ; il s'étirait sur toute la carte en paysage).
+            if name == "Carte" {
+                let banner = app.descendants(matching: .any)["map.deducedCountry"].firstMatch
+                if banner.waitForExistence(timeout: 5) {
+                    print("SQ_IPAD map.deducedCountry largeur \(banner.frame.width)")
+                    XCTAssertLessThanOrEqual(banner.frame.width, 521, "Le bandeau « Pays déduit » s'étire sur la carte")
+                } else {
+                    print("SQ_IPAD map.deducedCountry absent")
+                }
+            }
         }
         XCTAssertTrue(app.descendants(matching: .any)["profile.displayName"].firstMatch.waitForExistence(timeout: 10))
     }

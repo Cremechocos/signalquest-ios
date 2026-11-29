@@ -2990,6 +2990,8 @@ struct MapExplorerView: View {
         .padding(.vertical, SQSpace.xxs)
         .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
         .sqShadowCard()
+        // Comme les bandeaux de l'app : sur iPad, il s'étirait sur toute la carte (IOS-089).
+        .frame(maxWidth: 520)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("map.deducedCountry")
     }
@@ -3050,6 +3052,7 @@ struct MapExplorerView: View {
         .padding(.vertical, SQSpace.xxs)
         .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
         .sqShadowCard()
+        .frame(maxWidth: 520)
         .accessibilityElement(children: .contain)
     }
 
