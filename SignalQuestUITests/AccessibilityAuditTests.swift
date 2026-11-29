@@ -292,6 +292,9 @@ final class AccessibilityAuditTests: XCTestCase {
                 // (rendues en AX XXL dans la passe dédiée).
                 "feed.post.text", "map.antenna.legend.label", "map.status.text",
                 "profile.stat.", "profile.progression.",
+                // Date des sections du fil (29/11) : surtitre `sqKicker()`, relatif à `.caption2`
+                // et plafonné à AX3 exprès (DEV-01, capitales espacées coupées au-delà).
+                "feed.day",
                 // Refonte Halo (14/10) : modules de l'Accueil (surtitre relatif à
                 // `.caption2`, textes en `SQType`), salutation de l'Accueil (date et
                 // titre relatifs) et textes de la pastille des calques de la Carte
@@ -456,17 +459,27 @@ final class AccessibilityAuditTests: XCTestCase {
             // passe AX XXL, où `.textClipped` reste bloquant : l'exclusion
             // valait aussi dans cette passe, qui ne gardait donc rien (Lot 4c).
             let rendersLargeText = screen.hasSuffix("texte accessibilité")
+            // Cartes du fil de démonstration (29/11) : depuis que le fil finit de charger avant
+            // l'audit (fca822dd), ses cartes sont auditées. Le titre de la ligne de nature
+            // (« Test de débit ») s'affiche en entier en xxxLarge, AX XXL et AX5, et le texte
+            // d'un post qui passe sous le dock se lit en entier après défilement, comme les
+            // rangées de la Messagerie (captures du 29/11). Rien d'autre n'est exclu en AX XXL.
+            if issue.auditType == .textClipped, screen.hasPrefix("Communauté"), let element {
+                let inKindLine = feedKindLines.contains { $0.insetBy(dx: -1, dy: -1).contains(element.frame) }
+                let underNavigation = navigationTop.map { element.frame.minY < $0 && element.frame.maxY > $0 } ?? false
+                if inKindLine || (rendersLargeText && name == "feed.post.text" && underNavigation) {
+                    return exclude("rendu entier à AX XXL et AX5 (captures du 29/11)", name, issue.auditType)
+                }
+            }
             // Classement (25/11) : la prédiction sans nœud de la passe normale ; la passe
             // AX XXL du même écran garde textClipped bloquant et n'y trouve rien de coupé.
             if issue.auditType == .textClipped,
                ((semanticDynamicIdentifiers.contains(where: name.hasPrefix) || isKicker) && !rendersLargeText) ||
                 (element == nil && screen.hasPrefix("Communauté")) ||
-                // Titre de la ligne de nature d'une carte (29/11) : prédiction de la passe normale,
-                // vue seulement quand le fil a fini de charger avant l'audit ; « Test de débit » s'affiche
-                // en entier en xxxLarge et en AX5 (captures du 29/11), et la passe AX XXL reste bloquante.
-                (!rendersLargeText && screen.hasPrefix("Communauté") && element.map { node in
-                    feedKindLines.contains { $0.insetBy(dx: -1, dy: -1).contains(node.frame) }
-                } == true) ||
+                // Bouton « Voir le test » d'une carte (29/11) : prédiction de la passe normale ; le
+                // libellé passe à la ligne, s'affiche en entier en AX XXL (capture du 29/11), et la
+                // passe AX XXL du même écran le garde sous textClipped bloquant.
+                (!rendersLargeText && screen.hasPrefix("Communauté") && name.hasPrefix("Voir le ")) ||
                 (element == nil && screen == "Classement") ||
                 // Liste de la messagerie (25/11) : prédictions de la passe normale (« 2 personnes
                 // veulent t’écrire », nœud sans nom) que sa passe AX XXL ne confirme pas.
