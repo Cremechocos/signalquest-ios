@@ -72,4 +72,20 @@ final class SQMetricTileRenderingTests: XCTestCase {
             try XCTUnwrap(image.pngData()).write(to: output.appendingPathComponent("\(name).png"))
         }
     }
+
+    /// La pastille de compte (cloche, dock, en-têtes) ne grandit plus au-delà d'AX1 : en AX5 elle
+    /// recouvrait toute la cloche de l'Accueil (audit QA iOS, IOS-091).
+    func testCountBadgeStopsGrowingAtAccessibilitySizes() throws {
+        func size(_ dynamicType: DynamicTypeSize) throws -> CGSize {
+            let renderer = ImageRenderer(content: SQCountBadge(count: 9).environment(\.dynamicTypeSize, dynamicType))
+            renderer.scale = 1
+            return try XCTUnwrap(renderer.uiImage).size
+        }
+        let regular = try size(.large)
+        let capped = try size(.accessibility1)
+        let largest = try size(.accessibility5)
+        XCTAssertGreaterThan(capped.height, regular.height, "La pastille suit encore le texte jusqu'à AX1")
+        XCTAssertEqual(largest.width, capped.width, accuracy: 0.5)
+        XCTAssertEqual(largest.height, capped.height, accuracy: 0.5)
+    }
 }

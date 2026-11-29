@@ -894,6 +894,9 @@ struct SQCountBadge: View {
             .padding(.horizontal, SQSpace.xs2)
             .frame(minWidth: 20, minHeight: 20)
             .background(SQColor.label, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            // Posée sur une icône de taille fixe (cloche, dock, boutons d'en-tête) : en AX5 elle la
+            // recouvrait entière. Le nombre est lu par VoiceOver sur le bouton porteur.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 
