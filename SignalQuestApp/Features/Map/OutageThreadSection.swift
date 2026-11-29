@@ -28,10 +28,13 @@ struct OutageThreadSection: View {
 
     @EnvironmentObject private var services: AppServices
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var comments: [SocialComment] = []
     @State private var draft = ""
     @State private var loading = true
+    /// Le direct a été coupé par un passage en arrière-plan : le retour relit le fil (IOS-092).
+    @State private var streamPausedInBackground = false
     @State private var failed = false
     /// La panne dont le fil est affiché : seul son premier chargement montre le spinner, les
     /// relectures du direct se font sans faire clignoter le bloc.
@@ -168,18 +171,19 @@ struct OutageThreadSection: View {
            On RELIT au lieu d'appliquer la charge utile : c'est le parti pris de `SSEClient`, qui
            n'émet que le nom de l'événement précisément pour qu'aucun écran ne diverge de la base.
            `task(id:)` annule et relance le flux quand la fiche change de panne, et le ferme quand
-           elle disparaît. */
-        .task(id: postId) {
+           elle disparaît. Il le ferme aussi en arrière-plan : ouvert, il recevait un battement
+           toutes les 30 s, même app suspendue (IOS-092). Au retour, une relecture rattrape la
+           coupure. */
+        .task(id: "\(postId)|\(scenePhase == .background)") {
+            guard scenePhase != .background else { streamPausedInBackground = true; return }
+            if streamPausedInBackground {
+                streamPausedInBackground = false
+                await reloadLive()
+            }
             for await _ in services.sse.events(
                 path: "/api/social/posts/\(postId)/stream"
             ) {
-                await load()
-                // Les fils dépliés se rafraîchissent aussi : sans cela, un cœur posé sur une
-                // RÉPONSE depuis un autre appareil ne bougeait pas ici, alors même que le fil
-                // parent venait d'être relu.
-                for parentId in expandedReplies {
-                    await loadReplies(parentId, reportsFailure: false)
-                }
+                await reloadLive()
             }
         }
     }
@@ -500,6 +504,16 @@ struct OutageThreadSection: View {
     }
 
     // MARK: - Actions
+
+    /// Relecture du direct : le fil, puis les fils dépliés. Sans eux, un cœur posé sur une
+    /// RÉPONSE depuis un autre appareil ne bougeait pas ici, alors même que le fil parent venait
+    /// d'être relu.
+    private func reloadLive() async {
+        await load()
+        for parentId in expandedReplies {
+            await loadReplies(parentId, reportsFailure: false)
+        }
+    }
 
     private func load() async {
         let firstLoad = loadedPostId != postId

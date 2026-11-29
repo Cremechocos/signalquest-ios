@@ -1782,6 +1782,7 @@ private struct ZoneCompareTarget: Identifiable {
 struct MapExplorerView: View {
     private struct FriendsStreamTaskKey: Hashable {
         let enabled: Bool
+        let foreground: Bool
         let session: UUID?
         let generation: Int
     }
@@ -2243,6 +2244,7 @@ struct MapExplorerView: View {
         // ma propre position « carte ouverte » est liée à l'écran via onAppear.
         .task(id: FriendsStreamTaskKey(
             enabled: filters.contains(.friend),
+            foreground: scenePhase != .background,
             session: services.map.sessionIdentifier,
             generation: friendsStreamGeneration
         )) {
@@ -2252,6 +2254,10 @@ struct MapExplorerView: View {
                 selectedFriendFilterID = nil
                 return
             }
+            // En arrière-plan, personne ne voit le calque : le flux se ferme et rouvre au retour,
+            // comme celui du fil. Ouvert, il recevait l'instantané du serveur toutes les 5 s,
+            // même app suspendue (IOS-092). Amis et sélection restent ; au retour, « Reconnexion… ».
+            guard scenePhase != .background else { return }
             model.beginFriendsStream()
             for await friends in services.map.friendsStream(sse: services.sse) {
                 model.applyLiveFriends(friends)
@@ -2277,9 +2283,14 @@ struct MapExplorerView: View {
         // La fraîcheur progresse sans paquet réseau : estompage à 3 min et retrait
         // à 15 min restent vrais même pendant une panne du flux. Seulement quand le
         // calque des amis est affiché : sinon la carte se réveillait toutes les
-        // 30 s pour rien (MES-31).
-        .task(id: filters.contains(.friend)) {
-            guard filters.contains(.friend) else { return }
+        // 30 s pour rien (MES-31). En arrière-plan non plus (IOS-092) : au retour, l'âge des
+        // positions se recalcule tout de suite.
+        .task(id: filters.contains(.friend) && scenePhase != .background) {
+            guard filters.contains(.friend), scenePhase != .background else { return }
+            if friendFreshnessNow.timeIntervalSinceNow < -30 {
+                friendFreshnessNow = Date()
+                refreshFriendsRender()
+            }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 guard !Task.isCancelled else { return }
