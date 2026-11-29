@@ -342,6 +342,9 @@ final class ComposerViewModel: ObservableObject {
     }
 
     var previewAuthor: SocialFeedAuthor {
+        // En modification, l'auteur est celui du post (seul lui peut le modifier) : les écrans qui
+        // ouvrent l'édition ne passent pas `userService`, et l'en-tête montrait « Toi » avec un « T ».
+        if let editingPost { return editingPost.author }
         if let me = currentUser {
             return SocialFeedAuthor(
                 id: me.id,

@@ -75,6 +75,16 @@ final class FeedComposerTests: XCTestCase {
         XCTAssertEqual(reopened.text, "Brouillon en cours")
     }
 
+    /// Modifier son post montre son nom et son avatar dans l'en-tête, pas « Toi » avec un « T »
+    /// (audit QA iOS, IOS-088) : les écrans qui ouvrent l'édition ne passent pas `userService`.
+    func testEditingShowsThePostAuthorInTheHeader() throws {
+        let editor = ComposerViewModel(service: ComposerFeedFixture())
+        let post = try XCTUnwrap(Self.post(text: "Texte publié"))
+        editor.beginEditing(post)
+        XCTAssertEqual(editor.previewAuthor.id, "me")
+        XCTAssertEqual(editor.previewAuthor.name, "Moi")
+    }
+
     /// La déconnexion volontaire emporte le brouillon de publication du compte.
     func testEraseDraftsRemovesTheLeavingAccountDraft() {
         let defaults = UserDefaults(suiteName: "composer-erase-\(UUID().uuidString)")!
