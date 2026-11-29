@@ -158,7 +158,7 @@ struct GamificationView: View {
             async let quests: Void = model.loadQuests()
             _ = await (base, quests)
         }
-        .refreshable {
+        .sqRefreshable {
             async let base: Void = model.load()
             async let quests: Void = model.loadQuests()
             _ = await (base, quests)

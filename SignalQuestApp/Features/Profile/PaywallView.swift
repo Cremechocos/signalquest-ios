@@ -401,7 +401,7 @@ struct PaywallView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
         .task { await store.prepare() }
-        .refreshable { await store.prepare() }
+        .sqRefreshable { await store.prepare() }
         // Résilier, reprendre ou modifier : la feuille d'Apple, sans quitter l'app (D5).
         .manageSubscriptionsSheet(isPresented: $showsManageSubscriptions)
         .onChangeCompat(of: showsManageSubscriptions) { _, shown in

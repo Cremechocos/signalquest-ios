@@ -1003,7 +1003,7 @@ struct MessagesView: View {
                 await services.applyLoadedInbox(model.conversations, isComplete: !model.hasMoreConversations)
             }
         }
-        .refreshable {
+        .sqRefreshable {
             await model.load()
             await model.loadOrganization()
             if showingShelved { await model.loadShelved() }

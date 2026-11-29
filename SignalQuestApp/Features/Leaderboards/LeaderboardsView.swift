@@ -337,7 +337,7 @@ struct LeaderboardsView: View {
         .sqKeepsSwipeBack()
         .signalQuestBackground()
         .task { await model.loadAll() }
-        .refreshable { await model.loadAll() }
+        .sqRefreshable { await model.loadAll() }
         .sheet(isPresented: $showsFilters) {
             LeaderboardFiltersSheet(model: model)
         }

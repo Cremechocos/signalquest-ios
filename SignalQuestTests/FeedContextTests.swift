@@ -236,6 +236,26 @@ final class FeedContextTests: XCTestCase {
         XCTAssertFalse(model.isLoading)
     }
 
+    /// `sqRefreshable` (les 30 autres « tirer pour actualiser » de l'app) : l'action ne voit pas
+    /// l'annulation du geste, et le geste attend sa fin.
+    func testRefreshActionDoesNotSeeTheGestureCancellation() async {
+        final class Seen: @unchecked Sendable { var cancelled: Bool?; var finished = false }
+        let seen = Seen()
+        let gate = FeedFixtureGate<Bool>()
+        let gesture = Task {
+            await SQRefresh.run {
+                _ = try? await gate.wait()
+                seen.cancelled = Task.isCancelled
+                seen.finished = true
+            }
+        }
+        gesture.cancel()
+        await gate.finish(.success(true))
+        await gesture.value
+        XCTAssertTrue(seen.finished, "le geste attend la fin de l'action")
+        XCTAssertEqual(seen.cancelled, false, "l'annulation du geste n'atteint pas l'action")
+    }
+
     func testFailedOrEmptyContinuationOffersARetry() async throws {
         let failing = FeedViewModel(service: FeedContextFixture { cursor, _, _ in
             if cursor == nil { return Self.page("first", cursor: "next", items: [Self.item("a")]) }

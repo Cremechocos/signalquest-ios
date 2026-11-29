@@ -152,7 +152,7 @@ struct RadioLogsView: View {
         .toolbar(.hidden, for: .navigationBar)
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
         .sqKeepsSwipeBack()
-        .refreshable {
+        .sqRefreshable {
             async let mine: Void = model.loadMine(identify: services.identify)
             await model.refresh()
             await mine

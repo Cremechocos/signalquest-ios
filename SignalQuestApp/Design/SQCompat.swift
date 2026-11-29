@@ -174,7 +174,24 @@ private struct SQPresentationBackground<S: ShapeStyle>: ViewModifier {
     }
 }
 
+/// « Tirer pour actualiser » dont l'action tourne dans sa propre tâche. SwiftUI annule la tâche
+/// du geste quand l'écran se redessine pendant le rafraîchissement ; `APIClient` lève alors
+/// `cancelled`, même après un 200, et l'écran gardait ses anciennes données sans rien dire
+/// (IOS-090, fil Communauté, 29/11 : les requêtes finissaient en -999 en 9 à 18 ms).
+enum SQRefresh {
+    /// Lance `action` hors de la tâche appelante, que son annulation n'atteint donc pas, et
+    /// attend sa fin : l'indicateur du geste reste jusqu'au bout du chargement.
+    static func run(_ action: @escaping @MainActor @Sendable () async -> Void) async {
+        await Task { await action() }.value
+    }
+}
+
 extension View {
+    /// `.refreshable` protégé de l'annulation du geste (voir `SQRefresh`).
+    func sqRefreshable(_ action: @escaping @MainActor @Sendable () async -> Void) -> some View {
+        refreshable { await SQRefresh.run(action) }
+    }
+
     /// Garde le balayage retour d'un écran poussé dont la barre de navigation
     /// est masquée (en-tête maison) : UIKit coupe ce geste avec la barre, et la
     /// messagerie ne se quittait plus que par le chevron (SOC-30).

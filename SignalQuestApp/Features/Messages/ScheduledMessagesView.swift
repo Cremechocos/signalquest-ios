@@ -89,7 +89,7 @@ struct ScheduledMessagesView: View {
             }
         }
         .task { await load() }
-        .refreshable { await load() }
+        .sqRefreshable { await load() }
     }
 
     private func row(_ item: ScheduledMessage) -> some View {

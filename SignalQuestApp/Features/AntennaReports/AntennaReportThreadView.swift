@@ -274,7 +274,7 @@ struct AntennaReportThreadView: View {
                 .sqReadableWidth()
             }
             // Tirer pour voir une réponse de la modération arrivée entre-temps.
-            .refreshable { await model.load() }
+            .sqRefreshable { await model.load() }
             .onChangeCompat(of: model.comments.count + model.outgoing.count) { _, _ in
                 let last = model.outgoing.last.map { AnyHashable($0.id) } ?? model.comments.last.map { AnyHashable($0.id) }
                 guard let last else { return }

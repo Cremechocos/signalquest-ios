@@ -113,7 +113,7 @@ struct AntennaReportsListView: View {
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
         .sqKeepsSwipeBack()
         .task { await model.load() }
-        .refreshable { await model.load() }
+        .sqRefreshable { await model.load() }
     }
 
     private var header: some View {

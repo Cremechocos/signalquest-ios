@@ -315,7 +315,7 @@ struct FriendsListView: View {
             Text("\(friend.displayName) ne sera plus dans ta liste d’amis.")
         }
         .task { await model.load() }
-        .refreshable { await model.load() }
+        .sqRefreshable { await model.load() }
     }
 
     /// Demande que J'AI envoyée : on affiche le destinataire (et non

@@ -427,7 +427,7 @@ struct PhotosView: View {
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
         .sqKeepsSwipeBack()
         .signalQuestBackground()
-        .refreshable { await model.load() }
+        .sqRefreshable { await model.load() }
         .task {
             if resetPersonalFilterIfSignedOut() || model.photos.isEmpty { await model.load() }
         }

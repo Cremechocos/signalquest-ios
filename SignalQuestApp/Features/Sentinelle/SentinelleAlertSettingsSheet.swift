@@ -176,7 +176,7 @@ struct SentinelleAlertSettingsSheet: View {
         .scrollContentBackground(.hidden)
         .signalQuestBackground()
         .tint(SQColor.brandRed)
-        .refreshable { await load() }
+        .sqRefreshable { await load() }
     }
 
     private func load() async {

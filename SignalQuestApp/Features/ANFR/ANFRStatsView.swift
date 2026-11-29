@@ -369,7 +369,7 @@ struct ANFRStatsView: View {
         .sqKeepsSwipeBack()
         .navigationTitle("Statistiques des antennes")
         .signalQuestBackground()
-        .refreshable { await model.refresh() }
+        .sqRefreshable { await model.refresh() }
         .task { await model.load() }
         .sheet(isPresented: $showFilters) {
             ANFRStatsFilterSheet(model: model, offersOverseas: model.offersOverseas, onSelectMarket: { market in

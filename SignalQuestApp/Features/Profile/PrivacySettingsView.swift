@@ -280,7 +280,7 @@ struct PrivacySettingsView: View {
             model.unitsStore = unitsStore
             await model.load()
         }
-        .refreshable { await model.load() }
+        .sqRefreshable { await model.load() }
         .onChangeCompat(of: session.state) { _, _ in
             model.sessionDidChange()
             if !model.isSessionCurrent { zoneEditor = nil; showLiveShareDisclosure = false }

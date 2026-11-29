@@ -295,7 +295,7 @@ struct ProfileView: View {
         // validée entre-temps doit quitter « À faire ».
         .onAppear { Task { await loadOverview() } }
         .task { await refreshAndroidPresence() }
-        .refreshable {
+        .sqRefreshable {
             await loadStats()
             await loadOverview()
         }

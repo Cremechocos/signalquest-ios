@@ -285,7 +285,7 @@ struct ANFRBandsView: View {
         .navigationTitle("Générations et bandes")
         .toolbarTitleInlineCompat()
         .signalQuestBackground()
-        .refreshable { await model.refresh() }
+        .sqRefreshable { await model.refresh() }
         .task { await model.load() }
     }
 

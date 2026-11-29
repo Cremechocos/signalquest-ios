@@ -376,7 +376,7 @@ struct SentinelleView: View {
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
         .sqKeepsSwipeBack()
         .signalQuestBackground()
-        .refreshable { await model.load(silently: true) }
+        .sqRefreshable { await model.load(silently: true) }
         // La boucle est attachée à la PHASE, pas au simple cycle de vie de la vue.
         //
         // Elle testait `scenePhase` à l'intérieur d'une `.task` lancée une seule
