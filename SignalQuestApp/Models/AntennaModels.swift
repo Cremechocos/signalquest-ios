@@ -550,6 +550,9 @@ struct AntennaCoreDetails: Decodable, Equatable {
     /// Statut ANFR brut (« En service », « Projet approuvé »…). Champ additif :
     /// `nil` sur un backend antérieur, et la fiche n'affiche alors pas de badge.
     let status: String?
+    /// Champs corrigés par l'équipe SignalQuest (support-correction lot 2, servi le 25/11) :
+    /// la fiche les signale par « corrigé par SignalQuest ». `nil` sans correction.
+    let corrections: SupportCorrections?
     /// Technologies déclarées mais pas encore allumées sur ce site.
     let technologiesInProject: [String]
     /// Systèmes rayonnés par secteur — présent UNIQUEMENT quand les secteurs
@@ -726,6 +729,7 @@ struct AntennaCoreDetails: Decodable, Equatable {
         case isCustomSite, validationStatus, source, displayName, description
         case frequencyBlocks, operatorSiteId, operatorSiteIds
         case department
+        case corrections
     }
 
     /// `technologies_projet` arrive en objet `{ lte: [...], "5g": [...] }` : on
@@ -792,6 +796,7 @@ struct AntennaCoreDetails: Decodable, Equatable {
         cellIdentifiers = (try? c.decode(AntennaCellIdentifiers.self, forKey: .cellIdentifiers)) ?? AntennaCellIdentifiers()
         siteInfo = (try? c.decode(AntennaSiteInfo.self, forKey: .siteInfo)) ?? AntennaSiteInfo()
         status = c.decodeFlexibleString(forKey: .status)
+        corrections = (try? c.decodeIfPresent(SupportCorrections.self, forKey: .corrections)) ?? nil
         technologiesInProject = (try? c.decodeIfPresent(TechnologiesInProject.self, forKey: .technologiesInProject))
             .flatMap { $0?.labels } ?? []
         sectorSystems = c.decodeLossyArray([AntennaSectorSystems].self, forKey: .sectorSystems)
@@ -1004,6 +1009,49 @@ struct AntennaCellIdEntry: Decodable, Equatable, Identifiable {
     var myConfirmation: String? = nil
     var `operator`: String? = nil
     var sectors: [Int]? = nil
+}
+
+/// `corrections` d'une fiche (contrat support-correction lot 2, §4) : ce qu'un admin a corrigé.
+/// Clés ouvertes : une clé inconnue est ignorée, un champ absent vaut « rien de corrigé ».
+struct SupportCorrections: Decodable, Equatable {
+    /// `nature`, `height`, `owner`.
+    let support: Set<String>
+    /// Par opérateur (clé canonique) : `bands`, `antennaHeight`, `antennaTypes`, `status`, `azimuths`.
+    let byOperator: [String: Set<String>]
+    /// Bandes ajoutées par opérateur (« LTE 800 »), pour une mention bande par bande.
+    let bandSystems: [String: [String]]
+
+    enum CodingKeys: String, CodingKey { case support, byOperator, bandSystems }
+
+    init(support: Set<String> = [], byOperator: [String: Set<String>] = [:], bandSystems: [String: [String]] = [:]) {
+        self.support = support
+        self.byOperator = byOperator
+        self.bandSystems = bandSystems
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        support = Set(c.decodeLossyArray([String].self, forKey: .support))
+        let operators = (try? c.decodeIfPresent([String: [String]].self, forKey: .byOperator)) ?? nil
+        byOperator = Dictionary(uniqueKeysWithValues: (operators ?? [:]).map { ($0.key.uppercased(), Set($0.value)) })
+        let bands = (try? c.decodeIfPresent([String: [String]].self, forKey: .bandSystems)) ?? nil
+        bandSystems = Dictionary(uniqueKeysWithValues: (bands ?? [:]).map { ($0.key.uppercased(), $0.value) })
+    }
+
+    var isEmpty: Bool { support.isEmpty && byOperator.values.allSatisfy(\.isEmpty) && bandSystems.values.allSatisfy(\.isEmpty) }
+
+    /// Un champ du support (`nature`, `height`, `owner`).
+    func supportField(_ field: String) -> Bool { support.contains(field) }
+
+    /// Un champ d'un opérateur, sa clé en n'importe quelle casse (« orange », « ORANGE »).
+    func field(_ field: String, operator key: String) -> Bool {
+        byOperator[key.uppercased()]?.contains(field) == true
+    }
+
+    /// Bandes ajoutées pour cet opérateur.
+    func addedBands(operator key: String) -> [String] {
+        bandSystems[key.uppercased()] ?? []
+    }
 }
 
 struct AntennaSiteInfo: Decodable, Equatable {

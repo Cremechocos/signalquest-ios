@@ -122456,6 +122456,57 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "corrigé par SignalQuest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "corrected by SignalQuest"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "corrigé par SignalQuest"
+          }
+        }
+      }
+    },
+    "%@ corrigé par SignalQuest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ corrected by SignalQuest"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ corrigé par SignalQuest"
+          }
+        }
+      }
+    },
+    "Cette valeur a été vérifiée et corrigée par l’équipe SignalQuest." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This value was checked and corrected by the SignalQuest team."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette valeur a été vérifiée et corrigée par l’équipe SignalQuest."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -2142,21 +2142,32 @@ struct AntennaDetailSheet: View {
                     detailRow("En projet", core.technologiesInProject.joined(separator: " · "))
                 }
                 detailRow("Bandes", core.frequencyBands.joined(separator: " / "), term: .band)
+                // Une bande ajoutée par une correction se signale bande par bande (comme le Web).
+                ForEach(core.corrections?.addedBands(operator: selectedOperator) ?? [], id: \.self) { band in
+                    CorrectedBySignalQuestMark(band: band)
+                }
                 // Liste entière : une coupure muette faisait croire à moins de secteurs.
                 detailRow("Azimuts", core.isDistributedSystem ? nil
-                          : core.azimuts.map { "\(Int($0.rounded()))°" }.joined(separator: " · "), term: .azimuth)
-                detailRow("Support", core.siteInfo.supportType ?? core.technical.supportType)
+                          : core.azimuts.map { "\(Int($0.rounded()))°" }.joined(separator: " · "), term: .azimuth,
+                          corrected: corrected(core, operatorField: "azimuths"))
+                detailRow("Support", core.siteInfo.supportType ?? core.technical.supportType,
+                          corrected: core.corrections?.supportField("nature") == true)
                 // `supportHeight` est une chaîne brute du registre (« 29,5 », « 4 ») :
                 // l'afficher telle quelle donnait une hauteur sans unité.
                 detailRow(
                     "Hauteur support",
-                    core.siteInfo.displayedSupportHeightMeters.map { SQUnits.height(meters: $0) }
+                    core.siteInfo.displayedSupportHeightMeters.map { SQUnits.height(meters: $0) },
+                    corrected: core.corrections?.supportField("height") == true
                 )
                 // Hauteur des antennes elles-mêmes, par génération (IOS-037, comme Android).
-                detailRow("Hauteur antennes 4G", core.siteInfo.antennaHeight4g.map { SQUnits.height(meters: $0) })
-                detailRow("Hauteur antennes 5G", core.siteInfo.antennaHeight5g.map { SQUnits.height(meters: $0) })
-                detailRow("Types d'antennes", core.siteInfo.antennaTypes.joined(separator: " · "))
-                detailRow("Propriétaire", core.siteInfo.supportOwner ?? core.rawLicenseeName)
+                detailRow("Hauteur antennes 4G", core.siteInfo.antennaHeight4g.map { SQUnits.height(meters: $0) },
+                          corrected: corrected(core, operatorField: "antennaHeight"))
+                detailRow("Hauteur antennes 5G", core.siteInfo.antennaHeight5g.map { SQUnits.height(meters: $0) },
+                          corrected: corrected(core, operatorField: "antennaHeight"))
+                detailRow("Types d'antennes", core.siteInfo.antennaTypes.joined(separator: " · "),
+                          corrected: corrected(core, operatorField: "antennaTypes"))
+                detailRow("Propriétaire", core.siteInfo.supportOwner ?? core.rawLicenseeName,
+                          corrected: core.corrections?.supportField("owner") == true)
                 detailRow("Secteurs", core.siteInfo.sectorCount.map(String.init), term: .sector)
                 // « Oui » ne disait rien : ni combien, ni où. Quand le registre
                 // publie les directions, on les donne ; sinon on garde le seul
@@ -2167,7 +2178,7 @@ struct AntennaDetailSheet: View {
                         ? core.technical.hasFh.map { $0 ? String(localized: "Oui, direction non publiée") : String(localized: "Aucun") }
                         : core.fhBeams.prefix(12).map { "\(Int($0.azimuth.rounded()))°" }.joined(separator: " · ")
                 )
-                detailRow("Statut", core.displayStatus)
+                detailRow("Statut", core.displayStatus, corrected: corrected(core, operatorField: "status"))
                 ForEach(lifecycleDates(core), id: \.0) { label, value in
                     detailRow(label, value)
                 }
@@ -2365,7 +2376,7 @@ struct AntennaDetailSheet: View {
     /// Ligne à points de conduite ; une valeur vide masque la ligne. `term` :
     /// ⓘ du glossaire à côté du libellé.
     @ViewBuilder
-    private func detailRow(_ label: String, _ value: String?, term: SQTerm? = nil) -> some View {
+    private func detailRow(_ label: String, _ value: String?, term: SQTerm? = nil, corrected: Bool = false) -> some View {
         let normalized = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !normalized.isEmpty, normalized != "—" {
             if let term {
@@ -2376,7 +2387,62 @@ struct AntennaDetailSheet: View {
             } else {
                 SQFactRow(label: label, value: normalized)
             }
+            // Décision Q3 (25/11) : la valeur corrigée par l'équipe se signale sous sa rangée.
+            if corrected {
+                CorrectedBySignalQuestMark()
+            }
         }
+    }
+
+    /// Un champ de l'opérateur affiché corrigé par l'équipe (`corrections.byOperator`).
+    private func corrected(_ core: AntennaCoreDetails, operatorField field: String) -> Bool {
+        core.corrections?.field(field, operator: selectedOperator) == true
+    }
+}
+
+/// La mention discrète « corrigé par SignalQuest » (support-correction lot 2, décision Q3 du
+/// 25/11, comme le Web) : sous la rangée corrigée, ou sous les bandes pour une bande ajoutée.
+/// Un toucher dit d'où vient la valeur. Jamais le mot « ANFR ».
+struct CorrectedBySignalQuestMark: View {
+    var band: String? = nil
+    @State private var explains = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let alignment: HorizontalAlignment = dynamicTypeSize.isAccessibilitySize ? .leading : .trailing
+        VStack(alignment: alignment, spacing: SQSpace.xxs) {
+            Button {
+                explains.toggle()
+            } label: {
+                Label {
+                    Text(title)
+                } icon: {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                }
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text("Cette valeur a été vérifiée et corrigée par l’équipe SignalQuest."))
+            .accessibilityIdentifier("antenna.corrected")
+            if explains {
+                Text("Cette valeur a été vérifiée et corrigée par l’équipe SignalQuest.")
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
+    }
+
+    private var title: String {
+        guard let band else { return String(localized: "corrigé par SignalQuest") }
+        return String(localized: "\(band) corrigé par SignalQuest")
     }
 }
 
