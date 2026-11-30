@@ -243,6 +243,19 @@ enum IdentificationStatsPresentation {
         }
     }
 
+    /// Mise en page selon la taille du texte. Aux tailles d'accessibilité, deux tuiles par rangée
+    /// et les colonnes des tableaux coupaient les mots (« identifi/és », « Franc/e ») et réduisaient
+    /// les opérateurs à une lettre (audit QA iOS, IOS-094) : une tuile par rangée, et les tableaux
+    /// s'empilent, le nom sur sa ligne puis ses valeurs.
+    struct Layout: Equatable {
+        let figuresPerRow: Int
+        let stackedTables: Bool
+    }
+
+    static func layout(accessibilitySize: Bool) -> Layout {
+        accessibilitySize ? Layout(figuresPerRow: 1, stackedTables: true) : Layout(figuresPerRow: 2, stackedTables: false)
+    }
+
     /// Aucune identification sur le marché : l'écran le dit au lieu d'aligner des zéros.
     static func hasIdentification(_ stats: IdentificationStats) -> Bool {
         stats.operators.contains { op in op.outsideReference > 0 || op.technologies.contains { $0.identified > 0 } }

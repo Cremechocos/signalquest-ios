@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import SignalQuest
 
@@ -218,5 +219,26 @@ final class IdentificationStatsTests: XCTestCase {
         await gesture.value
         XCTAssertEqual(model.stats?.market, "FR")
         XCTAssertNil(model.errorMessage)
+    }
+
+    /// Le titre de la carte des opérateurs restait en français dans l'app anglaise : choisi par
+    /// un ternaire entre deux chaînes, il n'était pas dans le catalogue (audit QA iOS, IOS-097).
+    func testOperatorCardTitlesAreTranslatedInEnglish() throws {
+        let english = try XCTUnwrap(Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)))
+        XCTAssertEqual(english.localizedString(forKey: "Part identifiée par opérateur", value: nil, table: nil),
+                       "Identified share by operator")
+        XCTAssertEqual(english.localizedString(forKey: "Sites identifiés par opérateur", value: nil, table: nil),
+                       "Identified sites by operator")
+    }
+
+    /// En AX5, deux tuiles par rangée et les colonnes des tableaux coupaient les mots et réduisaient
+    /// les opérateurs à une lettre (audit QA iOS, IOS-094) : une tuile par rangée, tableaux empilés.
+    func testAccessibilitySizesStackTheFiguresAndTables() {
+        XCTAssertEqual(IdentificationStatsPresentation.layout(accessibilitySize: false),
+                       .init(figuresPerRow: 2, stackedTables: false))
+        XCTAssertEqual(IdentificationStatsPresentation.layout(accessibilitySize: true),
+                       .init(figuresPerRow: 1, stackedTables: true))
+        XCTAssertTrue(DynamicTypeSize.accessibility1.isAccessibilitySize)
+        XCTAssertFalse(DynamicTypeSize.xxxLarge.isAccessibilitySize)
     }
 }

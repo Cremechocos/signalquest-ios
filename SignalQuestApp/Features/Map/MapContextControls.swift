@@ -154,7 +154,8 @@ struct MapLayersSheet: View {
         .antenna, .coverage, .speedtest, .outage, .planned, .friend, .photo, .customSite, .communitySite
     ]
 
-    static func layerTitle(_ kind: MapDisplayItem.Kind, communityOnly: Bool = false) -> String {
+    /// `nonisolated` : fonction pure, aussi lue par l'échelle de couleurs hors du fil principal.
+    nonisolated static func layerTitle(_ kind: MapDisplayItem.Kind, communityOnly: Bool = false) -> String {
         switch kind {
         case .antenna: return communityOnly ? String(localized: "Sites communautaires") : String(localized: "Antennes")
         case .coverage: return String(localized: "Couverture")

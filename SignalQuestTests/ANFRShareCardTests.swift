@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import SignalQuest
 
@@ -53,6 +54,20 @@ final class ANFRShareCardTests: XCTestCase {
     }
 
     /// Les PNG sont écrits pour une comparaison à l'œil quand `SQ_ANFR_SHARE_OUT` est donné.
+    /// En AX5, la pastille « +22 % pour Bouygues Telecom sur la période » restait figée sur une
+    /// ligne, plus large que l'écran, et élargissait toute la page des statistiques (audit QA iOS,
+    /// IOS-096) : à 300 pt proposés, elle tient dans 300 pt.
+    @MainActor
+    func testChangePillWrapsInsteadOfWideningThePageAtAccessibilitySizes() throws {
+        let pill = ANFRChangePill(change: 0.22, suffix: "+22 % pour Bouygues Telecom sur la période")
+            .environment(\.dynamicTypeSize, .accessibility5)
+        let renderer = ImageRenderer(content: pill)
+        renderer.proposedSize = ProposedViewSize(width: 300, height: nil)
+        renderer.scale = 1
+        let image = try XCTUnwrap(renderer.uiImage)
+        XCTAssertLessThanOrEqual(image.size.width, 300.5)
+    }
+
     private func write(_ image: UIImage, _ name: String) {
         guard let directory = ProcessInfo.processInfo.environment["SQ_ANFR_SHARE_OUT"], let data = image.pngData() else { return }
         try? data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))

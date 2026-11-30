@@ -542,11 +542,14 @@ struct ANFRStatsView: View {
             ANFRBandsView(service: service, market: model.market, operators: model.operators)
         } label: {
             HStack(spacing: SQSpace.md) {
-                SQIconPastille(systemImage: "square.stack.3d.up.fill", size: 40)
+                // Comme les réglages : sans pastille en très grand texte, le titre ne se coupe plus
+                // au milieu d’un mot (« Changem / ents », IOS-096).
+                if !dynamicTypeSize.isAccessibilitySize { SQIconPastille(systemImage: "square.stack.3d.up.fill", size: 40) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Générations et bandes")
                         .font(SQType.heading)
                         .foregroundStyle(SQColor.label)
+                        .lineLimit(3).minimumScaleFactor(0.6)
                     Text("2G et 3G en extinction, 4G et 5G par fréquence")
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
@@ -576,9 +579,11 @@ struct ANFRStatsView: View {
                                     market: market)
         } label: {
             HStack(spacing: SQSpace.md) {
-                SQIconPastille(systemImage: "checkmark.seal.fill", size: 40)
+                if !dynamicTypeSize.isAccessibilitySize { SQIconPastille(systemImage: "checkmark.seal.fill", size: 40) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Identification par la communauté").font(SQType.heading).foregroundStyle(SQColor.label)
+                        // En très grand texte, rétrécir plutôt que couper « Identificatio / n » (IOS-096).
+                        .lineLimit(3).minimumScaleFactor(0.6)
                     Text("La part du réseau identifiée, par opérateur, bande et région").font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -611,11 +616,12 @@ struct ANFRStatsView: View {
 
     private var changesMapRow: some View {
         HStack(spacing: SQSpace.md) {
-            SQIconPastille(systemImage: "map.fill", size: 40)
+            if !dynamicTypeSize.isAccessibilitySize { SQIconPastille(systemImage: "map.fill", size: 40) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.market == .ca ? "Changements du mois" : "Changements de la semaine")
                     .font(SQType.heading)
                     .foregroundStyle(SQColor.label)
+                    .lineLimit(3).minimumScaleFactor(0.6)
                 Text(model.market == .ca ? "Les sites modifiés selon ISED, sur la carte" : "Les supports modifiés par l’ANFR, sur la carte")
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.labelSecondary)
@@ -693,19 +699,31 @@ struct ANFRStatsView: View {
 
     private func operatorBar(_ row: (operator: ANFRStatsOperator, value: Int, delta: Int), fraction: Double) -> some View {
         VStack(spacing: SQSpace.sm) {
-            HStack(spacing: SQSpace.sm) {
-                Circle().fill(row.operator.color).frame(width: 9, height: 9)
-                Text(row.operator.label)
-                    .font(SQType.body(.bold))
-                    .foregroundStyle(SQColor.label)
-                Spacer()
+            // En très grand texte, nom, nombre et pastille ne tenaient pas sur une ligne :
+            // « Bouy / gues », « 33 15 / 4 », et la rangée débordait de l'écran (IOS-096).
+            // Le nom sur sa ligne, puis le nombre et la pastille.
+            let stacked = dynamicTypeSize.isAccessibilitySize
+            let layout = stacked
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+                : AnyLayout(HStackLayout(spacing: SQSpace.sm))
+            layout {
+                HStack(spacing: SQSpace.sm) {
+                    Circle().fill(row.operator.color).frame(width: 9, height: 9)
+                    Text(row.operator.label)
+                        .font(SQType.body(.bold))
+                        .foregroundStyle(SQColor.label)
+                }
+                if !stacked { Spacer() }
                 Text(row.value, format: .number.grouping(.automatic))
                     .font(SQType.body(.bold))
                     .monospacedDigit()
                     .foregroundStyle(SQColor.label)
                     .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 deltaTag(row.delta)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             bar(fraction: appeared ? fraction : 0, color: row.operator.color, height: 6)
         }
@@ -919,12 +937,19 @@ struct ANFRStatsView: View {
                             .foregroundStyle(SQColor.labelSecondary)
                             .frame(minWidth: 16)
                         VStack(alignment: .leading, spacing: 5) {
-                            HStack(alignment: .firstTextBaseline) {
+                            // En très grand texte, le nombre passe sous le nom : côte à côte, le nom
+                            // se coupait et finissait tronqué (« Nouvell / e-Aqu… », IOS-096).
+                            let stacked = dynamicTypeSize.isAccessibilitySize
+                            let layout = stacked
+                                ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs2))
+                                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                            layout {
                                 Text(region.label)
                                     .font(SQFont.body(14.5, .semibold))
                                     .foregroundStyle(SQColor.label)
-                                    .lineLimit(2)
-                                Spacer(minLength: SQSpace.sm)
+                                    .lineLimit(stacked ? nil : 2)
+                                    .fixedSize(horizontal: false, vertical: stacked)
+                                if !stacked { Spacer(minLength: SQSpace.sm) }
                                 Text(region.operational, format: .number.grouping(.automatic))
                                     .font(SQType.subhead(.bold))
                                     .monospacedDigit()
@@ -960,13 +985,18 @@ struct ANFRStatsView: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            HStack(alignment: .center, spacing: SQSpace.sm) {
+            // En très grand texte, le titre et sa mention (« sur 7 jours ») se partageaient la
+            // largeur : « opérateu / r », et la carte débordait de l'écran (IOS-096).
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: SQSpace.sm))
+            layout {
                 Text(title)
                     .font(SQType.heading)
                     .foregroundStyle(SQColor.label)
                     .fixedSize(horizontal: false, vertical: true)
                     .sqHeader()
-                Spacer(minLength: SQSpace.sm)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: SQSpace.sm) }
                 trailing()
             }
             content()
@@ -989,9 +1019,10 @@ struct ANFRStatsView: View {
 }
 
 /// « +22 % sur la période », vert en hausse, rouge en baisse.
-private struct ANFRChangePill: View {
+struct ANFRChangePill: View {
     let change: Double
     var suffix: String? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let positive = change >= 0
@@ -1003,7 +1034,9 @@ private struct ANFRChangePill: View {
             .padding(.vertical, SQSpace.xs)
             .background(positive ? SQColor.successSoft : SQColor.dangerSoft, in: Capsule(style: .continuous))
             .sqSingleLine()
-            .fixedSize()
+            // En très grand texte, la pastille passe sur plusieurs lignes : figée sur une seule,
+            // elle élargissait toute la page au-delà de l'écran (IOS-096).
+            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
     }
 }
 

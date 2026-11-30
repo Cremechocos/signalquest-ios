@@ -121477,6 +121477,40 @@
         }
       }
     },
+    "Part identifiée par opérateur" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identified share by operator"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part identifiée par opérateur"
+          }
+        }
+      }
+    },
+    "Sites identifiés par opérateur" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identified sites by operator"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites identifiés par opérateur"
+          }
+        }
+      }
+    },
     "Par bande" : {
       "extractionState" : "manual",
       "localizations" : {

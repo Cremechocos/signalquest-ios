@@ -138,6 +138,11 @@ struct IdentificationStatsView: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var layout: IdentificationStatsPresentation.Layout {
+        IdentificationStatsPresentation.layout(accessibilitySize: dynamicTypeSize.isAccessibilitySize)
+    }
 
     /// `market` : celui de « Mon pays » quand la route le sert, sinon la métropole.
     init(service: IdentificationStatsServicing, markets: MarketRegistryServicing?, market: IdentificationStatsMarket = .fr) {
@@ -190,6 +195,9 @@ struct IdentificationStatsView: View {
                 Text("Statistiques d’identification")
                     .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
                     .foregroundStyle(SQColor.label)
+                    // En AX5, « d’identification » se coupait en « d’identificatio / n » (IOS-094).
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.5)
                     .fixedSize(horizontal: false, vertical: true)
                     .sqHeader()
                     .accessibilityIdentifier("identification.stats.title")
@@ -224,6 +232,8 @@ struct IdentificationStatsView: View {
                 Text(verbatim: model.market.title)
                     .font(SQType.body(.bold))
                     .foregroundStyle(SQColor.label)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.5)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(SQColor.labelSecondary)
@@ -320,7 +330,8 @@ struct IdentificationStatsView: View {
         let detail: String
     }
 
-    /// Deux tuiles par rangée, chacune aussi haute que sa voisine.
+    /// Deux tuiles par rangée, chacune aussi haute que sa voisine ; une seule aux tailles
+    /// d'accessibilité.
     private func figures(_ stats: IdentificationStats, operators: [IdentificationStats.Operator], techs: [String]) -> some View {
         let nodes = IdentificationStatsPresentation.nodeTotals(operators)
         var items = techs.map { tech -> Figure in
@@ -339,12 +350,13 @@ struct IdentificationStatsView: View {
                 items.append(Figure(badge: "gNB", value: count(nodes.gnb), detail: String(localized: "gNB distincts identifiés")))
             }
         }
-        let rows = stride(from: 0, to: items.count, by: 2).map { Array(items[$0..<min($0 + 2, items.count)]) }
+        let perRow = layout.figuresPerRow
+        let rows = stride(from: 0, to: items.count, by: perRow).map { Array(items[$0..<min($0 + perRow, items.count)]) }
         return Grid(horizontalSpacing: SQSpace.md, verticalSpacing: SQSpace.md) {
             ForEach(rows, id: \.self) { row in
                 GridRow {
                     ForEach(row, id: \.self) { figure($0) }
-                    if row.count == 1 { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
+                    if row.count < perRow { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
                 }
             }
         }
@@ -386,7 +398,10 @@ struct IdentificationStatsView: View {
             counts ? Double(entry?.identified ?? 0) : entry?.percent ?? 0
         })
         let identified = IdentificationStatsPresentation.hasIdentification(stats)
-        return card(counts ? "Sites identifiés par opérateur" : "Part identifiée par opérateur", identifier: "identification.stats.operators") {
+        // Deux clés littérales : un ternaire entre deux chaînes donnait une `String`, jamais
+        // traduite (titre resté en français dans l'app anglaise, IOS-097).
+        let title: LocalizedStringKey = counts ? "Sites identifiés par opérateur" : "Part identifiée par opérateur"
+        return card(title, identifier: "identification.stats.operators") {
             if techs.count > 1 { techPicker(techs, identifier: "identification.stats.operators.tech") }
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.0.key) { index, row in
@@ -462,6 +477,9 @@ struct IdentificationStatsView: View {
     private func nodesCard(_ stats: IdentificationStats, operators: [IdentificationStats.Operator]) -> some View {
         let totals = IdentificationStatsPresentation.nodeTotals(operators)
         return card("Nœuds identifiés", identifier: "identification.stats.nodes") {
+            if layout.stackedTables {
+                stackedNodes(operators, totals: totals)
+            } else {
             Grid(alignment: .trailing, horizontalSpacing: SQSpace.md, verticalSpacing: SQSpace.sm2) {
                 GridRow {
                     Text("Opérateur")
@@ -505,8 +523,38 @@ struct IdentificationStatsView: View {
             .font(SQType.body)
             .monospacedDigit()
             .foregroundStyle(SQColor.label)
+            }
             note(String(localized: "Un eNB ou un gNB compte une fois. Hors référence : sites identifiés absents de la source \(stats.reference?.label ?? ""), comptés à part."))
         }
+    }
+
+    /// Aux tailles d'accessibilité : l'opérateur sur sa ligne, puis ses nœuds (IOS-094).
+    private func stackedNodes(_ operators: [IdentificationStats.Operator],
+                              totals: IdentificationStatsPresentation.NodeTotals) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm2) {
+            ForEach(operators, id: \.key) { op in
+                let look = model.look(op)
+                VStack(alignment: .leading, spacing: SQSpace.xs2) {
+                    HStack(spacing: SQSpace.xs2) {
+                        Circle().fill(look.color).frame(width: 8, height: 8)
+                        Text(verbatim: look.name).font(SQType.body(.bold))
+                    }
+                    Text("eNB : \(count(op.nodes.enb)), gNB : \(count(op.nodes.gnb)), hors référence : \(count(op.outsideReference))")
+                }
+                .accessibilityElement(children: .combine)
+                Divider()
+            }
+            VStack(alignment: .leading, spacing: SQSpace.xs2) {
+                Text("Total").font(SQType.body(.heavy))
+                Text("eNB : \(count(totals.enb)), gNB : \(count(totals.gnb)), hors référence : \(count(totals.outside))")
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .font(SQType.body)
+        .monospacedDigit()
+        .foregroundStyle(SQColor.label)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Par bande
@@ -597,6 +645,9 @@ struct IdentificationStatsView: View {
         let rows = IdentificationStatsPresentation.regionRows(stats, operators: operators, tech: tech, locale: locale)
         return card("Par région", identifier: "identification.stats.regions") {
             if techs.count > 1 { techPicker(techs, identifier: "identification.stats.regions.tech") }
+            if layout.stackedTables {
+                stackedRegions(operators, rows: rows, tech: tech)
+            } else {
             ScrollView(.horizontal, showsIndicators: true) {
                 Grid(alignment: .trailing, horizontalSpacing: SQSpace.lg, verticalSpacing: SQSpace.sm2) {
                     GridRow {
@@ -643,14 +694,51 @@ struct IdentificationStatsView: View {
                 .foregroundStyle(SQColor.label)
                 .padding(.bottom, SQSpace.sm)
             }
-            note([String(localized: "Le tableau défile de côté."),
+            }
+            note([layout.stackedTables ? nil : String(localized: "Le tableau défile de côté."),
                   model.market.countsSupports
                     ? (tech == "ALL" ? String(localized: "Part des supports identifiés dans la région, pour chaque opérateur.")
                        : String(localized: "Part des supports identifiés en \(tech) dans la région, pour chaque opérateur."))
                     : (tech == "ALL" ? String(localized: "Part des sites identifiés dans la région, pour chaque opérateur.")
                        : String(localized: "Part des sites identifiés en \(tech) dans la région, pour chaque opérateur."))]
+                .compactMap { $0 }
                 .joined(separator: " "))
         }
+    }
+
+    /// Aux tailles d'accessibilité : la région sur sa ligne, puis un opérateur par ligne (IOS-094).
+    private func stackedRegions(_ operators: [IdentificationStats.Operator],
+                                rows: [IdentificationStatsPresentation.RegionRow], tech: String) -> some View {
+        let total = operators.map { op in
+            op.technology(tech).map { IdentificationStatsPresentation.RegionCell(identified: $0.identified, declared: $0.declared, percent: $0.percent) }
+        }
+        let all = [(label: model.market.title, cells: total, heavy: true)] + rows.map { (label: $0.label, cells: $0.cells, heavy: false) }
+        return VStack(alignment: .leading, spacing: SQSpace.sm2) {
+            ForEach(Array(all.enumerated()), id: \.offset) { _, row in
+                VStack(alignment: .leading, spacing: SQSpace.xs2) {
+                    Text(verbatim: row.label).font(row.heavy ? SQType.body(.heavy) : SQType.body(.bold))
+                    ForEach(Array(zip(operators, row.cells).enumerated()), id: \.offset) { _, pair in
+                        HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
+                            Text(verbatim: model.look(pair.0).shortName)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                            Spacer(minLength: SQSpace.sm)
+                            Text(verbatim: regionCell(pair.1))
+                                .fixedSize()
+                        }
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: row.label))
+                .accessibilityValue(Text(verbatim: regionSpoken(operators: operators, cells: row.cells)))
+                Divider()
+            }
+        }
+        .font(SQType.body)
+        .monospacedDigit()
+        .foregroundStyle(SQColor.label)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// « 3,9 % », le nombre de sites sans référentiel, « — » sans support déclaré.
