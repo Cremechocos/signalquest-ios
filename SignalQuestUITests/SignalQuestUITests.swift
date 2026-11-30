@@ -33,6 +33,19 @@ extension XCUIApplication {
 enum SignalQuestUITestSupport {
     static let tabs = ["Accueil", "Carte", "Tester", "Communauté", "Profil"]
 
+    /// Piste A de la carte : la recherche tient dans une loupe (`map.search.open`) ; son champ
+    /// n'apparaît qu'au toucher. Rend le champ, ouvert et prêt à la saisie.
+    @MainActor
+    static func openMapSearch(in app: XCUIApplication) -> XCUIElement {
+        let input = app.descendants(matching: .any)["map.search.input"].firstMatch
+        if !input.exists {
+            let open = app.buttons["map.search.open"].firstMatch
+            if open.waitForExistence(timeout: 15) { open.tap() }
+        }
+        _ = input.waitForExistence(timeout: 10)
+        return input
+    }
+
     static func launch(
         _ app: XCUIApplication,
         arguments: [String],
@@ -113,7 +126,7 @@ enum SignalQuestUITestSupport {
     /// Le Registre ANFR s'ouvre depuis la feuille Carte, par un menu qui
     /// propose la carte et les statistiques.
     static func openMapANFRMenu(in app: XCUIApplication) -> Bool {
-        let layers = app.buttons["map.operator"].firstMatch
+        let layers = app.buttons["map.layers"].firstMatch
         guard layers.waitForExistence(timeout: 15) else { return false }
         layers.tap()
         let anfr = app.buttons["map.anfr"].firstMatch

@@ -66,6 +66,10 @@ final class AccessibilityAuditTests: XCTestCase {
         // passe à la ligne et la ligne devient une pile aux tailles d'accessibilité.
         let feedKindLines = app.descendants(matching: .any).matching(identifier: "feed.kind")
             .allElementsBoundByIndex.map(\.frame)
+        // Capsule du bas de la carte (piste A, 30/11) : Réseau, Échelle, Calques.
+        let mapDockCells = ["map.operator", "map.colorScale", "map.layers"]
+            .map { app.descendants(matching: .any)[$0].firstMatch }
+            .filter(\.exists).map(\.frame)
         do {
           try app.performAccessibilityAudit(for: types ?? Self.auditedTypes) { issue in
             // `identifier` vaut souvent "" — non-nil, donc un `??` ne basculerait
@@ -131,6 +135,18 @@ final class AccessibilityAuditTests: XCTestCase {
             // « Pays déduit » (Carte) : police relative depuis le 25/11 ; le reste de l'alerte vient
             // du plafond xxxLarge voulu des contrôles flottants de la carte (libellés superposés en AX).
             if issue.auditType == .dynamicType, screen.hasPrefix("Carte"), name.hasPrefix("Pays déduit") {
+                return exclude("plafond xxxLarge voulu des contrôles de la carte", name, issue.auditType)
+            }
+            // Même bandeau, contraste : alerte intermittente (2 passages sur 3 le 30/11) que la
+            // mesure infirme, 16,06:1 sur les pixels de l'élément au moment de l'échec (#1C201E sur
+            // #FCFCFC, bandeau opaque).
+            if issue.auditType == .contrast, screen.hasPrefix("Carte"), name.hasPrefix("Pays déduit") {
+                return exclude("16,06:1 mesuré sur les pixels, alerte intermittente", name, issue.auditType)
+            }
+            // Piste A (30/11) : les textes de la capsule Réseau · Échelle · Calques ont une police
+            // relative et suivent le même plafond xxxLarge voulu des contrôles flottants.
+            if issue.auditType == .dynamicType, screen.hasPrefix("Carte"), let element,
+               mapDockCells.contains(where: { $0.insetBy(dx: -2, dy: -2).contains(CGPoint(x: element.frame.midX, y: element.frame.midY)) }) {
                 return exclude("plafond xxxLarge voulu des contrôles de la carte", name, issue.auditType)
             }
             // Reçu de classement (25/11) : arbre relu, chaque texte y a son élément (« 1,046, Gb/s

@@ -23,15 +23,14 @@ final class SpeedtestMapVisibilityQATests: XCTestCase {
         }
         mapTab.tap()
         XCTAssertTrue(app.buttons["map.filters"].waitForExistence(timeout: 20))
-        // La pastille d'état annonce « SFR, Antennes… » ; l'opérateur se
-        // choisit dans la feuille Carte et s'applique tout de suite.
+        // La case Réseau annonce l'opérateur affiché ; son menu le change tout de suite.
         let operatorButton = app.buttons["map.operator"]
         if !((operatorButton.value as? String)?.hasPrefix("SFR") ?? false) {
             operatorButton.tap()
-            let sfr = app.buttons["map.operator.option.SFR"]
+            // Les boutons d'un Menu SwiftUI ne portent pas leur identifiant : par le libellé.
+            let sfr = app.buttons.matching(NSPredicate(format: "label == %@", "SFR")).firstMatch
             XCTAssertTrue(sfr.waitForExistence(timeout: 10))
             sfr.tap()
-            app.buttons["map.layers.close"].tap()
         }
         let marker = app.buttons.matching(NSPredicate(format: "label == %@", "Mesure de débit 100\u{00A0}Mb/s")).firstMatch
         let displayed = NSPredicate { _, _ in marker.exists && marker.isHittable }

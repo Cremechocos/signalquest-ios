@@ -1291,6 +1291,17 @@ enum MapColorScaleSource: Hashable, Identifiable {
         }
     }
 
+    /// Nom de la case Échelle de la rangée (piste A, choix d'Alexandre du 30/11 pour Android :
+    /// « DL, UL, Ping », « Débit ↓ » coupait le nom du réseau voisin).
+    var cellTitle: String {
+        switch self {
+        case .speedtest(.download): return "DL"
+        case .speedtest(.upload): return "UL"
+        case .speedtest(.ping): return "Ping"
+        default: return title
+        }
+    }
+
     /// Ce que mesure chaque choix du menu, sous son nom.
     var hint: String {
         switch self {
@@ -1419,6 +1430,50 @@ struct MapColorScalePill: View {
         }
         .clipShape(Capsule(style: .continuous))
         .accessibilityHidden(true)
+    }
+}
+
+/// Case Échelle de la rangée de la carte (piste A, validée par Alexandre le 30/11, comme Android
+/// c79ddcab3) : la mesure en court, ses paliers, une flèche. Ouverte, la case passe en carmin léger.
+struct MapColorScaleCell: View {
+    let source: MapColorScaleSource
+    @Binding var isOpen: Bool
+
+    var body: some View {
+        let scale = MapColorScale(source, marketCode: nil)
+        Button {
+            Haptics.light()
+            isOpen.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Text(verbatim: source.cellTitle)
+                    .font(SQFont.body(12, .bold, relativeTo: .footnote).monospaced())
+                    .foregroundStyle(isOpen ? SQColor.accentInk : SQColor.label)
+                    .lineLimit(1)
+                HStack(spacing: 2) {
+                    ForEach(Array(scale.hexes.enumerated()), id: \.offset) { _, hex in
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(Color(hex: hex))
+                            .frame(width: 7, height: 6)
+                    }
+                }
+                .accessibilityHidden(true)
+                Image(systemName: isOpen ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(isOpen ? SQColor.accentInk : SQColor.labelSecondary)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
+            .frame(maxHeight: .infinity)
+            .background(isOpen ? SQColor.accentSoft : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Couleurs de la carte : \(source.title)"))
+        .accessibilityHint(Text(isOpen ? "Masquer l’échelle" : "Afficher l’échelle"))
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
+        .accessibilityIdentifier("map.colorScale")
     }
 }
 

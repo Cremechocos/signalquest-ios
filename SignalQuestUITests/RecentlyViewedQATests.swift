@@ -86,8 +86,8 @@ final class RecentlyViewedQATests: XCTestCase {
         let map = SignalQuestUITestSupport.tab(named: tab, in: app)
         XCTAssertTrue(map.waitForExistence(timeout: 15))
         map.tap()
-        let input = app.descendants(matching: .any)["map.search.input"].firstMatch
-        XCTAssertTrue(input.waitForExistence(timeout: 15))
+        let input = SignalQuestUITestSupport.openMapSearch(in: app)
+        XCTAssertTrue(input.exists)
         input.tap()
         let clear = app.buttons["map.recents.clear"]
         if clear.waitForExistence(timeout: 3) { clear.tap() }
@@ -105,7 +105,8 @@ final class RecentlyViewedQATests: XCTestCase {
         clearSearch.tap()
         XCTAssertTrue(clearSearch.waitForNonExistence(timeout: 5))
 
-        input.tap()
+        // Piste A : la croix referme le champ dans la capsule ; la loupe le rouvre.
+        SignalQuestUITestSupport.openMapSearch(in: app).tap()
         // Les titres de section de la carte sont en petites capitales, y compris pour l'accessibilité.
         XCTAssertTrue(app.staticTexts[header.uppercased()].waitForExistence(timeout: 5), "Section « \(header) » absente")
         let recent = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "map.recent.place-")).firstMatch

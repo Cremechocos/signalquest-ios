@@ -773,4 +773,15 @@ final class MapColorScalePillTests: XCTestCase {
             XCTAssertEqual(source.shortTitle, source.title, "\(source)")
         }
     }
+
+    /// Piste A : la case Échelle de la rangée dit « DL, UL, Ping » pour les débits (choix
+    /// d'Alexandre du 30/11, comme Android) et le nom de la mesure pour la couverture.
+    func testTheScaleCellUsesTheShortestNames() {
+        XCTAssertEqual(MapColorScaleSource.speedtest(.download).cellTitle, "DL")
+        XCTAssertEqual(MapColorScaleSource.speedtest(.upload).cellTitle, "UL")
+        XCTAssertEqual(MapColorScaleSource.speedtest(.ping).cellTitle, "Ping")
+        for source in MapColorScaleSource.coverage(.rsrp).siblings {
+            XCTAssertEqual(source.cellTitle, source.title, "\(source)")
+        }
+    }
 }

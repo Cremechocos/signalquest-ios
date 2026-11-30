@@ -1888,6 +1888,9 @@ struct MapExplorerView: View {
     @State private var showLayersSheet = false
     /// L'échelle de la pastille ouverte : repliée en quittant la carte ou l'app.
     @State private var colorScaleOpen = false
+    /// Piste A : la recherche tient dans une loupe en haut à droite ; son champ ne s'ouvre qu'au
+    /// toucher (ou ⌘F), et se referme vide.
+    @State private var searchExpanded = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var filterSheetDetent: PresentationDetent = .large
     // Écrans ANFR, repris du menu Profil : c'est ici qu'on cherche une carte.
@@ -2398,6 +2401,10 @@ struct MapExplorerView: View {
         .onChangeCompat(of: router.openANFRStats) { _, _ in openANFRStatsFromRouterIfNeeded() }
         .onChangeCompat(of: searchFieldFocused) { _, focused in
             if focused { recentItems = RecentlyViewedStore.items() }
+            // Champ quitté sans rien chercher : la loupe revient.
+            if !focused, model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                searchExpanded = false
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: RecentlyViewedStore.didChange)) { _ in
             recentItems = RecentlyViewedStore.items()
@@ -2598,7 +2605,11 @@ struct MapExplorerView: View {
                 viewportGate.record(viewport)
                 lastRegion = region
                 model.recordViewportCenter(region.center)
-                if changed { scheduleCurrentViewport() }
+                if changed {
+                    scheduleCurrentViewport()
+                    // Piste A : l'échelle ouverte se replie quand on reprend la carte en main.
+                    colorScaleOpen = false
+                }
             },
             onSelect: selectAnnotation,
             onLongPress: { coordinate in openZoneCompare(at: coordinate) },
@@ -2670,7 +2681,7 @@ struct MapExplorerView: View {
                 }
 
                 VStack(spacing: SQSpace.sm2) {
-                    mapTopControlBar
+                    mapTopControls
                         .padding(.horizontal, SQSpace.md)
                     if sessionFocus == nil, filters.contains(.friend), services.auth.hasStoredCredentials() {
                         if showsFriendsStatusPanel {
@@ -2943,11 +2954,12 @@ struct MapExplorerView: View {
             // la rangée ne tient pas, la pastille d'état se replie d'abord (« ● Orange +3 »,
             // l'opérateur jamais coupé, choix du 21/11), puis l'échelle passe au-dessus.
             ViewThatFits(in: .horizontal) {
-                mapControlsRow(compactState: false)
-                mapControlsRow(compactState: true)
-                VStack(alignment: .trailing, spacing: SQSpace.sm2) {
+                mapControlsRow()
+                // Très grand texte : l'échelle passe au-dessus, en pastille, la capsule garde
+                // Réseau et Calques.
+                VStack(alignment: .leading, spacing: SQSpace.sm2) {
                     colorScalePill
-                    mapControlsRow(compactState: nil, showsScale: false)
+                    mapControlsRow(showsScale: false)
                 }
             }
             // Sur iPhone, la mention légale de Plans court juste au-dessus de la rangée, à gauche :
@@ -3126,7 +3138,91 @@ struct MapExplorerView: View {
         .allowsHitTesting(false)
     }
 
+    /// Haut de la carte, piste A (validée par Alexandre le 30/11, comme Android c79ddcab3) : plus de
+    /// barre pleine largeur au repos, une capsule loupe · filtres à droite. Le champ revient pendant
+    /// une recherche, ou tant qu'un lieu cherché est affiché (sa croix le retire).
+    @ViewBuilder
+    private var mapTopControls: some View {
+        if searchExpanded || searchIsActive || sightOrigin != .device {
+            mapTopControlBar
+        } else {
+            HStack {
+                Spacer(minLength: 0)
+                mapTopCapsule
+            }
+        }
+    }
+
+    /// Loupe · filtres, une capsule de 48 ; un point carmin dit que des filtres sont actifs.
+    private var mapTopCapsule: some View {
+        HStack(spacing: 0) {
+            Button {
+                Haptics.light()
+                openSearch()
+            } label: {
+                ZStack {
+                    if model.isLoading {
+                        SQSpinner()
+                            .scaleEffect(0.7)
+                            .tint(SQColor.brandRed)
+                    } else {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(SQColor.label)
+                    }
+                }
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Rechercher un lieu ou un site"))
+            .accessibilityValue(model.isLoading ? Text("Chargement de la carte") : Text(verbatim: ""))
+            .accessibilityIdentifier("map.search.open")
+            Self.capsuleDivider
+            Button {
+                Haptics.light()
+                filterSheetDetent = .large
+                showFilterSheet = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(SQColor.label)
+                    .frame(width: 47, height: 48)
+                    .overlay(alignment: .topTrailing) {
+                        if activeFilterCount > 0 {
+                            Circle()
+                                .fill(SQColor.brandRed)
+                                .frame(width: 8, height: 8)
+                                .overlay(Circle().stroke(SQColor.surface, lineWidth: 2))
+                                .padding(.top, 11)
+                                .padding(.trailing, 11)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Filtres"))
+            .accessibilityValue(Text("Filtres actifs : \(activeFilterCount)"))
+            .accessibilityIdentifier("map.filters")
+            .disabled(model.registryMarkets.isEmpty)
+        }
+        .frame(height: 48)
+        .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
+        .sqShadowCard()
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    /// Filet entre deux cases d'une capsule de la carte.
+    private static var capsuleDivider: some View {
+        Rectangle()
+            .fill(SQColor.labelTertiary.opacity(0.45))
+            .frame(width: 1, height: 22)
+            .accessibilityHidden(true)
+    }
+
     private var mapTopControlBar: some View {
+
         HStack(spacing: SQSpace.sm) {
             mapSearchField
             // Pendant la recherche, le champ prend toute la largeur ; sa croix
@@ -3214,6 +3310,8 @@ struct MapExplorerView: View {
                     if closesSearch {
                         searchFieldFocused = false
                         dismissSearch()
+                    } else {
+                        searchExpanded = false
                     }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -3278,101 +3376,153 @@ struct MapExplorerView: View {
                                      signedIn: services.auth.hasStoredCredentials())
     }
 
-    /// Pastille d'état (bas-gauche) : l'opérateur et la couche principale, plus
-    /// le nombre des autres. Elle ouvre la feuille Carte, où tout se règle.
-    /// Si elle ne tient pas en entier (très grand texte, iPhone étroit), le nom de la
-    /// couche s'efface et le nombre compte toutes les couches (« ● Orange +3 ») :
-    /// l'opérateur n'est jamais coupé pour garder la couche (choix d'Alexandre du 21/11).
-    /// `compact` : forme imposée par la rangée ; `nil`, la pastille choisit seule.
-    private func mapStatePill(compact: Bool?) -> some View {
-        let layers = shownLayers
-        let primary = layers.first.map { MapLayersSheet.layerTitle($0, communityOnly: model.isCommunityOnlyMarket) }
-        let operatorText = model.operatorSummaryLabel
-        return Button {
-            Haptics.light()
-            showLayersSheet = true
-        } label: {
-            Group {
-                if let compact {
-                    statePillContent(operatorText: operatorText, primary: primary, layerCount: layers.count, compact: compact)
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        statePillContent(operatorText: operatorText, primary: primary, layerCount: layers.count, compact: false)
-                        statePillContent(operatorText: operatorText, primary: primary, layerCount: layers.count, compact: true)
-                    }
-                }
-            }
-            .lineLimit(1)
-            .padding(.horizontal, SQSpace.md2)
-            .frame(minHeight: 44)
-            .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
-            .sqShadowCard()
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Carte"))
-        .accessibilityValue(Text(stateAccessibilityValue(operatorText: operatorText, layers: layers)))
-        .accessibilityHint(Text("Choisir l’opérateur, les couches et le fond"))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("map.operator")
-    }
-
-    /// Forme complète (« ● Orange · Antennes +2 ») ou compacte (« ● Orange +3 »).
-    private func statePillContent(operatorText: String, primary: String?, layerCount: Int, compact: Bool) -> some View {
-        let count = compact ? layerCount : max(layerCount - 1, 0)
-        return HStack(spacing: SQSpace.xs2) {
-            Circle()
-                .fill(model.operatorFilter.uppercased() == "ALL" ? SQColor.label : model.operatorAccent(model.operatorFilter))
-                .frame(width: 10, height: 10)
-            Text(operatorText)
-                .font(SQFont.body(13, .heavy, relativeTo: .footnote))
-                .foregroundStyle(SQColor.label)
-                .accessibilityIdentifier("map.operator.label")
-            if !compact {
-                Circle()
-                    .fill(SQColor.labelTertiary)
-                    .frame(width: 3, height: 3)
-                    .accessibilityHidden(true)
-                Text(primary ?? String(localized: "Aucune couche"))
-                    .font(SQFont.body(13, .semibold, relativeTo: .footnote))
-                    .foregroundStyle(SQColor.label)
-                    .accessibilityIdentifier("map.layers.primary")
-            }
-            if count > 0 {
-                Text(verbatim: "+\(count)")
-                    .font(SQFont.body(11, .semibold, relativeTo: .caption2))
-                    .monospacedDigit()
-                    .foregroundStyle(SQColor.chipInk)
-                    .accessibilityIdentifier("map.layers.more")
-                    .padding(.horizontal, SQSpace.xs2)
-                    .frame(minHeight: 20)
-                    .background(SQColor.chip, in: Capsule())
-                    .fixedSize()
-            }
-            Image(systemName: "chevron.up")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(SQColor.labelSecondary)
-        }
-    }
-
-    private func stateAccessibilityValue(operatorText: String, layers: [MapDisplayItem.Kind]) -> String {
-        let titles = layers.map { MapLayersSheet.layerTitle($0, communityOnly: model.isCommunityOnlyMarket) }
-        let layersText = titles.isEmpty ? String(localized: "Aucune couche") : ListFormatter.localizedString(byJoining: titles)
-        return "\(operatorText), \(layersText)"
-    }
-
-    /// Rangée flottante du bas : la pastille d'état (qui ouvre la feuille Carte), la pastille
-    /// de l'échelle (ce que colore la carte) et le recentrage GPS. La carte recharge seule à
-    /// chaque déplacement : pas de bouton « rafraîchir ».
-    private func mapControlsRow(compactState: Bool?, showsScale: Bool = true) -> some View {
-        HStack(alignment: .bottom, spacing: SQSpace.sm) {
-            mapStatePill(compact: compactState)
-            if showsScale { colorScalePill }
-            Spacer(minLength: SQSpace.sm)
+    /// Rangée du bas, piste A (validée par Alexandre le 30/11, comme Android c79ddcab3) : une capsule
+    /// Réseau · Échelle · Calques, puis Ma position. Chaque case ouvre ce qu'elle annonce, au-dessus
+    /// d'elle. La carte recharge seule à chaque déplacement : pas de bouton « rafraîchir ».
+    private func mapControlsRow(showsScale: Bool = true) -> some View {
+        HStack(alignment: .center, spacing: SQSpace.sm) {
+            mapDockCapsule(showsScale: showsScale)
+            Spacer(minLength: 0)
             mapFab(icon: "location", tint: SQColor.brandRed, label: "Recentrer sur ma position") {
                 centerOnCurrentLocation()
             }
         }
+    }
+
+    private func mapDockCapsule(showsScale: Bool) -> some View {
+        HStack(spacing: 0) {
+            networkCell
+            if showsScale, let source = colorScaleSource {
+                Self.capsuleDivider
+                MapColorScaleCell(source: source, isOpen: $colorScaleOpen)
+            }
+            Self.capsuleDivider
+            layersCell
+        }
+        .frame(height: 48)
+        .clipShape(Capsule(style: .continuous))
+        .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
+        .sqShadowCard()
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    /// Case Réseau : le trait à la couleur de l'opérateur et son nom. Son menu met le pays en tête,
+    /// puis les réseaux, une coche sur celui affiché ; « Plusieurs réseaux… » ouvre la feuille Carte.
+    private var networkCell: some View {
+        let name = model.operatorSummaryLabel
+        let key = model.operatorFilter
+        return Menu {
+            if model.registryMarkets.count > 1 {
+                Menu {
+                    ForEach(model.registryMarkets) { entry in
+                        Button {
+                            chooseMarket(entry)
+                        } label: {
+                            if isCurrentMarket(entry) {
+                                Label(MapMarketNaming.title(entry), systemImage: "checkmark")
+                            } else {
+                                Text(MapMarketNaming.title(entry))
+                            }
+                        }
+                    }
+                } label: {
+                    Label(model.currentMarketEntry.map(MapMarketNaming.name) ?? model.marketFilter,
+                          systemImage: "globe.europe.africa")
+                }
+                .accessibilityIdentifier("map.operator.country")
+            }
+            Section {
+                ForEach(model.operatorOptions, id: \.self) { option in
+                    Button {
+                        model.chooseOperatorManually(option)
+                    } label: {
+                        if model.operatorSet.isEmpty, option.uppercased() == key.uppercased() {
+                            Label(model.operatorShortLabel(option), systemImage: "checkmark")
+                        } else {
+                            Text(model.operatorShortLabel(option))
+                        }
+                    }
+                }
+            }
+            Section {
+                Button {
+                    showLayersSheet = true
+                } label: {
+                    Label("Plusieurs réseaux…", systemImage: "plus")
+                }
+            }
+        } label: {
+            HStack(spacing: 9) {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(key.uppercased() == "ALL" ? SQColor.label : model.operatorAccent(key))
+                    .frame(width: 3, height: 16)
+                Text(name)
+                    .font(SQFont.body(14, .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(SQColor.label)
+                    .lineLimit(1)
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(SQColor.labelSecondary)
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 12)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        // Le pays reste en tête même quand le menu s'ouvre vers le haut.
+        .menuOrder(.fixed)
+        .accessibilityLabel(Text("Réseau affiché"))
+        .accessibilityValue(Text(name))
+        .accessibilityHint(Text("Changer de réseau"))
+        .accessibilityIdentifier("map.operator")
+    }
+
+    /// Case Calques : le nombre de calques allumés, dans une pastille encre ; ouvre la feuille Carte.
+    private var layersCell: some View {
+        let layers = shownLayers
+        return Button {
+            Haptics.light()
+            showLayersSheet = true
+        } label: {
+            Image(systemName: "square.3.layers.3d")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(SQColor.label)
+                .frame(width: 52, height: 48)
+                .overlay(alignment: .topTrailing) {
+                    if !layers.isEmpty {
+                        Text(verbatim: "\(layers.count)")
+                            .font(SQFont.body(9, .bold, relativeTo: .caption2).monospacedDigit())
+                            .foregroundStyle(SQColor.onInk)
+                            .padding(.horizontal, 3)
+                            .frame(minWidth: 15, minHeight: 15)
+                            .background(SQColor.label, in: Capsule(style: .continuous))
+                            .padding(.top, 7)
+                            .padding(.trailing, 7)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Calques de la carte"))
+        .accessibilityValue(Text(layersAccessibilityValue(layers)))
+        .accessibilityIdentifier("map.layers")
+    }
+
+    private func layersAccessibilityValue(_ layers: [MapDisplayItem.Kind]) -> String {
+        let titles = layers.map { MapLayersSheet.layerTitle($0, communityOnly: model.isCommunityOnlyMarket) }
+        return titles.isEmpty ? String(localized: "Aucune couche") : ListFormatter.localizedString(byJoining: titles)
+    }
+
+    private func isCurrentMarket(_ entry: MarketRegistryEntry) -> Bool {
+        let code = entry.marketCode.isEmpty ? entry.code : entry.marketCode
+        return code.uppercased() == model.marketFilter.uppercased()
+    }
+
+    private func chooseMarket(_ entry: MarketRegistryEntry) {
+        var next = filterSelection
+        next.market = entry.marketCode.isEmpty ? entry.code : entry.marketCode
+        _ = applyFilterSelection(next)
     }
 
     @ViewBuilder
@@ -3416,7 +3566,7 @@ struct MapExplorerView: View {
         } label: {
             Image(systemName: icon)
                 .font(.system(size: 17, weight: .semibold))
-                .frame(width: 44, height: 44)
+                .frame(width: 48, height: 48)
                 .foregroundStyle(tint)
                 .sqSurface(SQColor.surface, in: Circle())
                 .sqShadowCard()
@@ -3829,7 +3979,14 @@ struct MapExplorerView: View {
     private func focusSearchIfRequested() {
         guard router.focusMapSearch else { return }
         router.focusMapSearch = false
-        searchFieldFocused = true
+        openSearch()
+    }
+
+    /// La loupe (ou ⌘F) ouvre le champ et lui donne le clavier une fois posé.
+    private func openSearch() {
+        colorScaleOpen = false
+        searchExpanded = true
+        DispatchQueue.main.async { searchFieldFocused = true }
     }
 
     /// La fiche complète si le site est déjà chargé ; sinon celle rebâtie
@@ -4039,6 +4196,7 @@ struct MapExplorerView: View {
     }
 
     private func dismissSearch() {
+        searchExpanded = false
         model.searchQuery = ""
         model.searchResults = []
         model.isSearching = false
