@@ -155,6 +155,10 @@ struct RadioLogIdentifySheet: View {
                     onIdentified(siteId)
                 }
             }
+            .operatorDeclarationPrompt(picker: picker, isActive: !showsMapPicker) { siteId in
+                identifiedSiteId = siteId
+                onIdentified(siteId)
+            }
         }
     }
 
@@ -203,6 +207,14 @@ struct RadioLogIdentifySheet: View {
                 .foregroundStyle(P.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, M.siteMetaTop)
+            if let notice = picker.declarationNotice {
+                Text(notice)
+                    .font(SQFont.body(M.siteMetaSize, .semibold))
+                    .foregroundStyle(OutageTint.resolvedInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, M.siteMetaTop)
+                    .accessibilityIdentifier("radioLogs.identify.declared")
+            }
         }
         .padding(SQSpace.lg)
         .frame(maxWidth: .infinity, alignment: .leading)

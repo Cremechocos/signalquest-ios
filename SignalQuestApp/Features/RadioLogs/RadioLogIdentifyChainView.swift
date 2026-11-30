@@ -178,6 +178,11 @@ struct RadioLogIdentifyChainView: View {
                 advance(skipped: false)
             }
         }
+        .operatorDeclarationPrompt(picker: picker, isActive: !showsMapPicker) { siteId in
+            onIdentified(site, siteId)
+            identifiedCount += 1
+            advance(skipped: false)
+        }
     }
 
     /// « Confirmer le support X » et sa légende, ou, pendant les 2 s qui
@@ -321,6 +326,10 @@ struct RadioLogIdentifyChainView: View {
             )
             if !picker.candidates.isEmpty, let errorMessage = picker.errorMessage {
                 noticeBanner(errorMessage, tint: SQColor.dangerInk, soft: SQColor.dangerSoft)
+            }
+            // Le site précédent vient d'être déclaré : on le dit en passant au suivant.
+            if picker.errorMessage == nil, let notice = picker.declarationNotice {
+                noticeBanner(notice, tint: OutageTint.resolvedInk, soft: SQColor.successSoft)
             }
         }
     }

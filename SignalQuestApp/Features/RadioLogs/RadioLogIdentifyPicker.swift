@@ -67,6 +67,16 @@ struct RadioLogCandidate: Identifiable, Equatable {
     }
 }
 
+/// « Le déclarer ? » (OP-DECL-1 lot 2) : identify/direct a refusé le relevé parce que son
+/// opérateur manque à ce support, et le serveur juge la mesure capable de le prouver.
+struct OperatorDeclarationPrompt: Identifiable, Equatable {
+    let siteId: String
+    let operatorKey: String
+    /// Nom affiché (« SFR », « Bouygues Telecom »).
+    let operatorName: String
+    var id: String { siteId + "|" + operatorKey }
+}
+
 /// Charge et classe les candidats d'un site. Partagé par la feuille unitaire et
 /// par la file en chaîne — les deux posent exactement la même question.
 @MainActor
@@ -85,6 +95,16 @@ final class RadioLogIdentifyPicker: ObservableObject {
     @Published private(set) var submitError: String?
     @Published var selectedId: String?
     @Published private(set) var isSubmitting = false
+    /// Proposition à montrer ; l'alerte la remet à nil en se fermant.
+    @Published var declarationPrompt: OperatorDeclarationPrompt?
+    /// Ce qui a été déclaré au dernier envoi, à dire avec le résultat.
+    @Published private(set) var declarationNotice: String?
+    /// La proposition en cours et sa mesure, gardées jusqu'à la réponse ou à « Choisir une
+    /// autre antenne » (l'alerte se ferme avant que la tâche du bouton ne parte).
+    private var pendingDeclaration: (prompt: OperatorDeclarationPrompt, request: IdentifyDirectRequest)?
+    /// Clé d'idempotence : une par geste, réutilisée seulement après une coupure réseau sur la
+    /// même proposition (« rien n'est déclaré en double »).
+    private var declarationKey: (promptId: String, key: String, reusable: Bool)?
     private var loadGeneration = UUID()
     /// Journal lu une seule fois pour toute la file : chaque site n'en filtre que son nœud.
     private var journalEntries: [RadioLogEntry]?
@@ -477,8 +497,17 @@ final class RadioLogIdentifyPicker: ObservableObject {
         submitError = nil
         defer { isSubmitting = false }
 
+        declarationNotice = nil
+        let request = Self.request(for: site, candidate: candidate)
         do {
-            let result = try await identify.identify(Self.request(for: site, candidate: candidate))
+            let result: IdentifyResult
+            switch try await identify.identifyOfferingDeclaration(request) {
+            case .identified(let identified):
+                result = identified
+            case .declarable(let offer):
+                offerDeclaration(offer, request: request, site: site)
+                return nil
+            }
             guard result.success else {
                 errorMessage = result.message ?? String(localized: "Identification non confirmée par le serveur.")
                 submitError = errorMessage
@@ -493,6 +522,137 @@ final class RadioLogIdentifyPicker: ObservableObject {
             Haptics.error()
             return nil
         }
+    }
+
+    // MARK: Déclarer un opérateur (OP-DECL-1 lot 2)
+
+    private func offerDeclaration(_ offer: OperatorDeclarationOffer, request: IdentifyDirectRequest, site: RadioLogSite) {
+        let name = Self.operatorName(forKey: offer.operatorKey, site: site)
+        let prompt = OperatorDeclarationPrompt(siteId: request.siteId, operatorKey: offer.operatorKey, operatorName: name)
+        if declarationKey?.promptId != prompt.id || declarationKey?.reusable != true {
+            declarationKey = (prompt.id, UUID().uuidString, false)
+        }
+        pendingDeclaration = (prompt, request)
+        declarationPrompt = prompt
+    }
+
+    /// « Choisir une autre antenne » : rien ne part.
+    func dismissDeclaration() {
+        declarationPrompt = nil
+        pendingDeclaration = nil
+    }
+
+    /// Déclare l'opérateur proposé, avec la mesure refusée. Retourne le `siteId` identifié,
+    /// ou nil (le message est alors sur `errorMessage`).
+    func declare(_ prompt: OperatorDeclarationPrompt) async -> String? {
+        guard let pending = pendingDeclaration, pending.prompt.id == prompt.id, !isSubmitting else { return nil }
+        let request = pending.request
+        let key = declarationKey?.promptId == prompt.id ? declarationKey!.key : UUID().uuidString
+        isSubmitting = true
+        errorMessage = nil
+        submitError = nil
+        declarationNotice = nil
+        defer { isSubmitting = false }
+        let name = prompt.operatorName
+        do {
+            let outcome = try await identify.declareOperator(prompt.operatorKey, request: request, idempotencyKey: key)
+            dismissDeclaration()
+            declarationKey = nil
+            switch outcome {
+            case .declared(let siteId):
+                declarationNotice = String(localized: "\(name) est déclaré sur ce support. Il s’affiche tout de suite, avec « Déclaré par la communauté » ; la modération le relira.")
+                Haptics.success()
+                return siteId
+            case .alreadyDeclared:
+                return await retryAfterAlreadyDeclared(request, operatorName: name)
+            case .refused(let refusal):
+                failDeclaration(Self.refusalMessage(refusal, operatorName: name))
+                return nil
+            }
+        } catch {
+            dismissDeclaration()
+            let transport = Self.isNetworkCut(error)
+            declarationKey = transport ? (prompt.id, key, true) : nil
+            failDeclaration(Self.declarationFailureMessage(error, operatorName: name))
+            return nil
+        }
+    }
+
+    /// 409 `ALREADY_DECLARED` : quelqu'un l'a déclaré entre-temps. Un seul nouvel essai
+    /// d'identify/direct ; le serveur garde les déclarations 60 s par instance, donc un refus
+    /// qui persiste passera dans une minute.
+    private func retryAfterAlreadyDeclared(_ request: IdentifyDirectRequest, operatorName name: String) async -> String? {
+        do {
+            let result = try await identify.identify(request)
+            guard result.success else {
+                failDeclaration(result.message ?? String(localized: "Identification non confirmée par le serveur."))
+                return nil
+            }
+            declarationNotice = String(localized: "\(name) est déjà déclaré sur ce support. Ton relevé est enregistré.")
+            Haptics.success()
+            return result.siteId ?? request.siteId
+        } catch APIError.http(409, "IDENTIFY_OPERATOR_MISMATCH", _, _, _) {
+            failDeclaration(String(localized: "\(name) est déjà déclaré sur ce support. Ton relevé pourra être identifié dans une minute : réessaie alors."))
+            return nil
+        } catch {
+            failDeclaration(error.userFacingMessage)
+            return nil
+        }
+    }
+
+    private func failDeclaration(_ message: String) {
+        errorMessage = message
+        submitError = message
+        Haptics.error()
+    }
+
+    /// Titre du refus, puis sa raison quand l'app la connaît (planche web du 25/11).
+    nonisolated static func refusalMessage(_ refusal: OperatorDeclarationRefusal, operatorName name: String) -> String {
+        let title = String(localized: "\(name) n’a pas pu être déclaré.")
+        let reason: String?
+        switch refusal {
+        case .plmnMismatch: reason = String(localized: "Ce relevé ne prouve pas que le réseau est \(name).")
+        case .roaming: reason = String(localized: "Ce relevé a été fait en itinérance : il ne prouve pas l’opérateur. Refais la mesure sur le réseau de ta SIM.")
+        case .nodeNotOnSite: reason = String(localized: "Le nœud de ce relevé n’est pas encore identifié sur ce support.")
+        case .tooFar: reason = String(localized: "Ce relevé a été pris trop loin de ce support.")
+        case .positionMissing: reason = String(localized: "Ce relevé n’a pas de position.")
+        case .siteUnavailable: reason = String(localized: "Ce support n’accepte pas de déclaration pour le moment. Choisis une autre antenne.")
+        case .alreadyOnSite: reason = String(localized: "\(name) figure déjà sur ce support. Relance l’identification du relevé.")
+        case .unknown: reason = nil
+        }
+        return reason.map { title + "\n" + $0 } ?? title
+    }
+
+    /// Échecs hors refus de preuve : corps invalide, trop d'essais, réseau.
+    nonisolated static func declarationFailureMessage(_ error: Error, operatorName name: String) -> String {
+        let title = String(localized: "\(name) n’a pas pu être déclaré.")
+        if isNetworkCut(error) {
+            return title + "\n" + String(localized: "La connexion a été coupée. Réessaie : rien n’est déclaré en double.")
+        }
+        if case APIError.http(let status, _, _, _, _) = error {
+            if status == 400 { return title + "\n" + String(localized: "Ce relevé est incomplet : la déclaration n’a pas pu partir.") }
+            if status == 429 { return title + "\n" + String(localized: "Trop d’essais pour le moment. Réessaie dans quelques minutes.") }
+        }
+        return title + "\n" + error.userFacingMessage
+    }
+
+    /// Coupure entre l'app et le serveur (hors ligne, délai, serveur injoignable) : la
+    /// déclaration a pu partir ou non, d'où la même clé au nouvel essai.
+    nonisolated static func isNetworkCut(_ error: Error) -> Bool {
+        if case APIError.transport = error { return true }
+        return false
+    }
+
+    /// Nom complet de l'opérateur pour une clé canonique (« Bouygues Telecom » pour BOUYGUES) :
+    /// la déclaration ne vaut qu'en France (SFR, BOUYGUES, ORANGE, FREE), que la marque couvre.
+    /// Sinon le nom du relevé s'il s'agit du même opérateur, sinon la clé.
+    nonisolated static func operatorName(forKey key: String, site: RadioLogSite) -> String {
+        let brand = SQBrand.operatorColors(key)
+        if brand.name != SQBrand.defaultOperator.name { return brand.name }
+        if site.resolvedOperatorKey?.uppercased() == key.uppercased(), let name = site.operatorName, !name.isEmpty {
+            return name
+        }
+        return key
     }
 
     /// Construit la charge d'`identify/direct`.

@@ -732,7 +732,10 @@ final class APIClient: APIClientProtocol, @unchecked Sendable {
         guard let http = response as? HTTPURLResponse else {
             return Response(data: data, context: context)
         }
-        guard (200..<300).contains(http.statusCode) else { throw decodeHTTPError(data: data, response: http) }
+        guard (200..<300).contains(http.statusCode) else {
+            endpoint.onErrorResponse?(http.statusCode, data)
+            throw decodeHTTPError(data: data, response: http)
+        }
         // L'échec de persistance du token reste une erreur de stockage, pas un
         // faux succès auth ni une panne réseau (contrat de connexion existant).
         let captured = try credentials.captureFromResponse(response, for: context, startsNewSession: !endpoint.authenticated)

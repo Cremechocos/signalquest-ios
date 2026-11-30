@@ -32,6 +32,10 @@ struct APIEndpoint: Sendable {
     /// Requête déjà encodée, envoyée telle quelle (requêtes signées E2EE, A.2) ;
     /// prime sur `query`.
     var percentEncodedQuery: String?
+    /// Reçoit le statut et le corps d'une réponse hors 2xx, juste avant l'`APIError.http`
+    /// qu'elle produit : pour lire les champs qu'un refus ajoute à `code` et `message`
+    /// (OP-DECL-1 : `declarable`, `reason`). N'en change ni l'erreur, ni les rejeux.
+    var onErrorResponse: (@Sendable (_ status: Int, _ body: Data) -> Void)?
 
     init(
         path: String,

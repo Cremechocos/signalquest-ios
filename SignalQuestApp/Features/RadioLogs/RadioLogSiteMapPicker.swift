@@ -186,6 +186,10 @@ struct RadioLogSiteMapPicker: View {
             } message: {
                 Text(confirmationMessage)
             }
+            .operatorDeclarationPrompt(picker: picker) { siteId in
+                dismiss()
+                onIdentified(siteId)
+            }
         }
     }
 

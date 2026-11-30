@@ -122054,6 +122054,408 @@
           }
         }
       }
+    },
+    "%@ n’est pas encore connu sur ce support." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is not known on this site yet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ n’est pas encore connu sur ce support."
+          }
+        }
+      }
+    },
+    "Ton relevé montre que le nœud de ce support diffuse aussi %@. Tu peux le déclarer : il s’affiche tout de suite avec « Déclaré par la communauté », et la modération le relira." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your reading shows this site’s node also carries %@. You can report it: it shows right away as “Community-reported”, and moderators will review it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton relevé montre que le nœud de ce support diffuse aussi %@. Tu peux le déclarer : il s’affiche tout de suite avec « Déclaré par la communauté », et la modération le relira."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton relevé montre que le nœud de ce support diffuse aussi %@. Tu peux le déclarer : il s’affiche tout de suite avec « Déclaré par la communauté », et la modération le relira." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre relevé montre que le nœud de ce support diffuse aussi %@. Vous pouvez le déclarer : il s’affiche tout de suite avec « Déclaré par la communauté », et la modération le relira."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Déclarer %@ sur ce support" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report %@ on this site"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déclarer %@ sur ce support"
+          }
+        }
+      }
+    },
+    "Choisir une autre antenne" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose another antenna"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une autre antenne"
+          }
+        }
+      }
+    },
+    "%@ est déclaré sur ce support. Il s’affiche tout de suite, avec « Déclaré par la communauté » ; la modération le relira." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is now reported on this site. It shows right away as “Community-reported”; moderators will review it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est déclaré sur ce support. Il s’affiche tout de suite, avec « Déclaré par la communauté » ; la modération le relira."
+          }
+        }
+      }
+    },
+    "%@ est déjà déclaré sur ce support. Ton relevé est enregistré." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is already reported on this site. Your reading is saved."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est déjà déclaré sur ce support. Ton relevé est enregistré."
+          }
+        }
+      }
+    },
+    "SQFormal|%@ est déjà déclaré sur ce support. Ton relevé est enregistré." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est déjà déclaré sur ce support. Votre relevé est enregistré."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ est déjà déclaré sur ce support. Ton relevé pourra être identifié dans une minute : réessaie alors." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is already reported on this site. Your reading can be identified in a minute: try again then."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est déjà déclaré sur ce support. Ton relevé pourra être identifié dans une minute : réessaie alors."
+          }
+        }
+      }
+    },
+    "SQFormal|%@ est déjà déclaré sur ce support. Ton relevé pourra être identifié dans une minute : réessaie alors." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est déjà déclaré sur ce support. Votre relevé pourra être identifié dans une minute : réessayez alors."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ n’a pas pu être déclaré." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ could not be reported."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ n’a pas pu être déclaré."
+          }
+        }
+      }
+    },
+    "Ce relevé ne prouve pas que le réseau est %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This reading does not prove the network is %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce relevé ne prouve pas que le réseau est %@."
+          }
+        }
+      }
+    },
+    "Ce relevé a été fait en itinérance : il ne prouve pas l’opérateur. Refais la mesure sur le réseau de ta SIM." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This reading was taken while roaming, so it cannot prove the operator. Measure again on your SIM’s own network."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce relevé a été fait en itinérance : il ne prouve pas l’opérateur. Refais la mesure sur le réseau de ta SIM."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce relevé a été fait en itinérance : il ne prouve pas l’opérateur. Refais la mesure sur le réseau de ta SIM." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce relevé a été fait en itinérance : il ne prouve pas l’opérateur. Refaites la mesure sur le réseau de votre SIM."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Le nœud de ce relevé n’est pas encore identifié sur ce support." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This reading’s node is not identified on this site yet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nœud de ce relevé n’est pas encore identifié sur ce support."
+          }
+        }
+      }
+    },
+    "Ce relevé a été pris trop loin de ce support." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This reading was taken too far from this site."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce relevé a été pris trop loin de ce support."
+          }
+        }
+      }
+    },
+    "Ce relevé n’a pas de position." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This reading has no position."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce relevé n’a pas de position."
+          }
+        }
+      }
+    },
+    "Ce support n’accepte pas de déclaration pour le moment. Choisis une autre antenne." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This site cannot take reports right now. Choose another antenna."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce support n’accepte pas de déclaration pour le moment. Choisis une autre antenne."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce support n’accepte pas de déclaration pour le moment. Choisis une autre antenne." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce support n’accepte pas de déclaration pour le moment. Choisissez une autre antenne."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ figure déjà sur ce support. Relance l’identification du relevé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is already listed on this site. Identify the reading again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ figure déjà sur ce support. Relance l’identification du relevé."
+          }
+        }
+      }
+    },
+    "SQFormal|%@ figure déjà sur ce support. Relance l’identification du relevé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ figure déjà sur ce support. Relancez l’identification du relevé."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce relevé est incomplet : la déclaration n’a pas pu partir." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This reading is incomplete: the report could not be sent."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce relevé est incomplet : la déclaration n’a pas pu partir."
+          }
+        }
+      }
+    },
+    "Trop d’essais pour le moment. Réessaie dans quelques minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many attempts. Try again in a few minutes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop d’essais pour le moment. Réessaie dans quelques minutes."
+          }
+        }
+      }
+    },
+    "SQFormal|Trop d’essais pour le moment. Réessaie dans quelques minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop d’essais pour le moment. Réessayez dans quelques minutes."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "La connexion a été coupée. Réessaie : rien n’est déclaré en double." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection dropped. Try again: nothing is reported twice."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion a été coupée. Réessaie : rien n’est déclaré en double."
+          }
+        }
+      }
+    },
+    "SQFormal|La connexion a été coupée. Réessaie : rien n’est déclaré en double." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion a été coupée. Réessayez : rien n’est déclaré en double."
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

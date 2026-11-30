@@ -119,11 +119,143 @@ struct IdentifyDirectRequest: Sendable {
     }
 }
 
+/// Corps d'`identify/direct`, repris tel quel par la déclaration d'un opérateur (OP-DECL-1 §3 :
+/// « même mesure »). Seul `operator` change : l'opérateur déclaré au lieu de celui du relevé.
+struct IdentifyDirectBody: Encodable {
+    let siteId: String
+    let enb: String?
+    let gnb: String?
+    let pci: Int?
+    let cellId: String?
+    let ci: String?
+    let tech: String?
+    let band: Int?
+    let earfcn: Int?
+    let sectorIndex: Int?
+    let `operator`: String?
+    let operatorKey: String?
+    let marketCode: String?
+    let rawOperatorName: String?
+    let observedPlmn: String?
+    let simPlmn: String?
+    let isRoaming: Bool?
+    let mobileCountryCode: String?
+    let mobileNetworkCode: String?
+    let networkIdentitySource: String?
+    let userLat: Double?
+    let userLng: Double?
+
+    init(_ request: IdentifyDirectRequest, declaring declaredOperator: String? = nil) {
+        siteId = request.siteId
+        enb = request.enb
+        gnb = request.gnb
+        pci = request.pci
+        cellId = request.cellId
+        ci = request.ci
+        tech = request.tech
+        band = request.band
+        earfcn = request.earfcn
+        sectorIndex = request.sectorIndex
+        `operator` = declaredOperator ?? request.operatorName
+        operatorKey = request.operatorKey
+        marketCode = request.marketCode
+        rawOperatorName = request.rawOperatorName
+        observedPlmn = request.resolvedObservedPlmn
+        simPlmn = request.simPlmn
+        isRoaming = request.isRoaming
+        mobileCountryCode = request.mcc
+        mobileNetworkCode = request.mnc
+        networkIdentitySource = request.networkIdentitySource
+        userLat = request.latitude
+        userLng = request.longitude
+    }
+}
+
+/// OP-DECL-1 §3 : le 409 `IDENTIFY_OPERATOR_MISMATCH` porte `declarable: true` quand le relevé
+/// pourrait prouver l'opérateur sur ce support, et `declarableOperator` (clé canonique).
+struct OperatorDeclarationOffer: Equatable, Sendable {
+    let operatorKey: String
+
+    init(operatorKey: String) { self.operatorKey = operatorKey }
+
+    /// Nil si le refus ne propose rien : `declarable` absent ou faux, ou opérateur manquant.
+    init?(refusalBody: Data) {
+        guard let object = try? JSONSerialization.jsonObject(with: refusalBody) as? [String: Any],
+              object["declarable"] as? Bool == true,
+              let key = (object["declarableOperator"] as? String)?.trimmingCharacters(in: .whitespaces),
+              !key.isEmpty else { return nil }
+        operatorKey = key.uppercased()
+    }
+}
+
+/// Une identification en direct : réussie, ou refusée avec « Le déclarer ? » à proposer.
+enum IdentifyDirectOutcome: Equatable {
+    case identified(IdentifyResult)
+    case declarable(OperatorDeclarationOffer)
+}
+
+/// Refus de `POST /api/sites/{supId}/operator-declarations` que l'app sait nommer.
+enum OperatorDeclarationRefusal: String, Equatable, Sendable {
+    case plmnMismatch = "PLMN_MISMATCH"
+    case roaming = "ROAMING"
+    case nodeNotOnSite = "NODE_NOT_ON_SITE"
+    case tooFar = "TOO_FAR"
+    case positionMissing = "POSITION_MISSING"
+    case siteUnavailable = "SITE_UNAVAILABLE"
+    /// 409 `OPERATOR_ALREADY_ON_SITE` : l'opérateur est déjà officiel sur ce support.
+    case alreadyOnSite = "OPERATOR_ALREADY_ON_SITE"
+    /// `reason` absent ou nouveau : le titre seul.
+    case unknown = ""
+
+    /// `reason` du 409 `DECLARATION_PROOF_INVALID`.
+    init?(proofRefusalBody: Data) {
+        guard let object = try? JSONSerialization.jsonObject(with: proofRefusalBody) as? [String: Any],
+              let reason = object["reason"] as? String else { return nil }
+        self = OperatorDeclarationRefusal(rawValue: reason) ?? .unknown
+    }
+}
+
+/// Réponse d'une déclaration, hors erreurs de transport et refus génériques (400, 401, 429).
+enum OperatorDeclarationOutcome: Equatable {
+    /// 201 : la déclaration est faite et l'identification écrite.
+    case declared(siteId: String)
+    /// 409 `ALREADY_DECLARED` : quelqu'un l'a déclaré entre-temps ; l'app retente identify/direct.
+    case alreadyDeclared
+    case refused(OperatorDeclarationRefusal)
+}
+
+/// Garde le corps d'un refus le temps de la requête (lu par `APIEndpoint.onErrorResponse`).
+final class RefusalBody: @unchecked Sendable {
+    private let lock = NSLock()
+    private var status: Int?
+    private var data: Data?
+
+    func keep(status: Int, body: Data) {
+        lock.lock(); defer { lock.unlock() }
+        self.status = status
+        data = body
+    }
+
+    /// Le dernier corps reçu, s'il vient bien d'une réponse `status`.
+    func body(for status: Int) -> Data? {
+        lock.lock(); defer { lock.unlock() }
+        return self.status == status ? data : nil
+    }
+}
+
 /// Identification d'une cellule observée → site ANFR/ISED
 /// (`POST /api/android/map/identify/direct`). Le serveur croise les
 /// identifiants radio + position et confirme l'antenne.
 protocol IdentifyServicing: Sendable {
     func identify(_ request: IdentifyDirectRequest) async throws -> IdentifyResult
+
+    /// identify/direct au geste en direct (OP-DECL-1 §3) : un refus `declarable` revient en
+    /// `.declarable` au lieu d'une erreur. Jamais depuis la file hors ligne.
+    func identifyOfferingDeclaration(_ request: IdentifyDirectRequest) async throws -> IdentifyDirectOutcome
+
+    /// Déclare `operatorKey` sur le support de `request`, avec la même mesure
+    /// (`POST /api/sites/{supId}/operator-declarations`). Une clé par geste.
+    func declareOperator(_ operatorKey: String, request: IdentifyDirectRequest, idempotencyKey: String) async throws -> OperatorDeclarationOutcome
 
     /// Liste des identifications de l'utilisateur (compte partagé Android/iOS).
     /// `includeRelated` ajoute les lignes PCI/Cell ID en plus des nœuds eNB/gNB.
@@ -214,6 +346,14 @@ protocol IdentifyServicing: Sendable {
 }
 
 extension IdentifyServicing {
+    func identifyOfferingDeclaration(_ request: IdentifyDirectRequest) async throws -> IdentifyDirectOutcome {
+        .identified(try await identify(request))
+    }
+
+    func declareOperator(_ operatorKey: String, request: IdentifyDirectRequest, idempotencyKey: String) async throws -> OperatorDeclarationOutcome {
+        throw APIError.cancelled
+    }
+
     func confirmSector(
         siteId: String, enb: String?, gnb: String?, pci: String?, cellId: String?, ci: String?,
         tech: String?, operatorName: String, marketCode: String?, sectors: [Int]
@@ -239,58 +379,63 @@ final class IdentifyService: IdentifyServicing {
     init(api: APIClient) { self.api = api }
 
     func identify(_ request: IdentifyDirectRequest) async throws -> IdentifyResult {
-        struct Body: Encodable {
-            let siteId: String
-            let enb: String?
-            let gnb: String?
-            let pci: Int?
-            let cellId: String?
-            let ci: String?
-            let tech: String?
-            let band: Int?
-            let earfcn: Int?
-            let sectorIndex: Int?
-            let `operator`: String?
-            let operatorKey: String?
-            let marketCode: String?
-            let rawOperatorName: String?
-            let observedPlmn: String?
-            let simPlmn: String?
-            let isRoaming: Bool?
-            let mobileCountryCode: String?
-            let mobileNetworkCode: String?
-            let networkIdentitySource: String?
-            let userLat: Double?
-            let userLng: Double?
-        }
-        return try await api.requestJSON(
+        try await api.requestJSON(
             "/api/android/map/identify/direct",
             method: .post,
-            body: Body(
-                siteId: request.siteId,
-                enb: request.enb,
-                gnb: request.gnb,
-                pci: request.pci,
-                cellId: request.cellId,
-                ci: request.ci,
-                tech: request.tech,
-                band: request.band,
-                earfcn: request.earfcn,
-                sectorIndex: request.sectorIndex,
-                operator: request.operatorName,
-                operatorKey: request.operatorKey,
-                marketCode: request.marketCode,
-                rawOperatorName: request.rawOperatorName,
-                observedPlmn: request.resolvedObservedPlmn,
-                simPlmn: request.simPlmn,
-                isRoaming: request.isRoaming,
-                mobileCountryCode: request.mcc,
-                mobileNetworkCode: request.mnc,
-                networkIdentitySource: request.networkIdentitySource,
-                userLat: request.latitude,
-                userLng: request.longitude
-            )
+            body: IdentifyDirectBody(request)
         )
+    }
+
+    func identifyOfferingDeclaration(_ request: IdentifyDirectRequest) async throws -> IdentifyDirectOutcome {
+        let refusal = RefusalBody()
+        var endpoint = APIEndpoint(
+            path: "/api/android/map/identify/direct",
+            method: .post,
+            headers: ["Content-Type": "application/json"],
+            body: try JSONEncoder.signalQuest.encode(IdentifyDirectBody(request))
+        )
+        endpoint.onErrorResponse = { status, body in refusal.keep(status: status, body: body) }
+        do {
+            return .identified(try await api.request(endpoint, as: IdentifyResult.self))
+        } catch let error as APIError {
+            if case .http(409, "IDENTIFY_OPERATOR_MISMATCH", _, _, _) = error,
+               let body = refusal.body(for: 409),
+               let offer = OperatorDeclarationOffer(refusalBody: body) {
+                return .declarable(offer)
+            }
+            throw error
+        }
+    }
+
+    func declareOperator(
+        _ operatorKey: String,
+        request: IdentifyDirectRequest,
+        idempotencyKey: String
+    ) async throws -> OperatorDeclarationOutcome {
+        let refusal = RefusalBody()
+        let path = "/api/sites/\(request.siteId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? request.siteId)/operator-declarations"
+        var endpoint = APIEndpoint(
+            path: path,
+            method: .post,
+            headers: ["Content-Type": "application/json"],
+            body: try JSONEncoder.signalQuest.encode(IdentifyDirectBody(request, declaring: operatorKey)),
+            idempotencyKey: idempotencyKey
+        )
+        endpoint.onErrorResponse = { status, body in refusal.keep(status: status, body: body) }
+        do {
+            let result = try await api.request(endpoint, as: IdentifyResult.self)
+            return .declared(siteId: result.siteId ?? request.siteId)
+        } catch let error as APIError {
+            guard case .http(409, let code, _, _, _) = error else { throw error }
+            switch code {
+            case "ALREADY_DECLARED": return .alreadyDeclared
+            case "OPERATOR_ALREADY_ON_SITE": return .refused(.alreadyOnSite)
+            case "DECLARATION_PROOF_INVALID":
+                let reason = refusal.body(for: 409).flatMap(OperatorDeclarationRefusal.init(proofRefusalBody:))
+                return .refused(reason ?? .unknown)
+            default: throw error
+            }
+        }
     }
 
     func mine(includeRelated: Bool = false) async throws -> [MyIdentification] {
