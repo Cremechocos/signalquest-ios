@@ -123237,6 +123237,35 @@
           }
         }
       }
+    },
+    "Tes relevés de ce nœud n’ont pas de TA (timing advance) : impossible de situer l’antenne par distance." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your readings of this node have no TA (timing advance), so the antenna can’t be located by distance."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tes relevés de ce nœud n’ont pas de TA (timing advance) : impossible de situer l’antenne par distance."
+          }
+        }
+      }
+    },
+    "SQFormal|Tes relevés de ce nœud n’ont pas de TA (timing advance) : impossible de situer l’antenne par distance." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos relevés de ce nœud n’ont pas de TA (timing advance) : impossible de situer l’antenne par distance."
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

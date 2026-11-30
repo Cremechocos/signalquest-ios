@@ -162,6 +162,9 @@ struct RadioLogTaCandidates: Decodable, Equatable, Sendable {
     let readings: [Reading]
     let readingCounts: Counts
     let readingsTruncated: Bool
+    /// TA-VISION r1.1 : relevés du nœud qui n'ont pas de TA, jamais dans `readings`. 0 sur un
+    /// serveur antérieur.
+    let readingsWithoutTa: Int
     let assessment: Assessment?
     let zone: Zone?
     let isRanked: Bool
@@ -173,7 +176,7 @@ struct RadioLogTaCandidates: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case market, readings, readingCounts, readingsTruncated, assessment, zone, ranking, rankingReason
-        case validatedSite, candidates, declarableCandidates
+        case validatedSite, candidates, declarableCandidates, readingsWithoutTa
     }
 
     private struct ValidatedSite: Decodable { let siteId: String? }
@@ -184,6 +187,7 @@ struct RadioLogTaCandidates: Decodable, Equatable, Sendable {
         readings = c.decodeLossyArray([Reading].self, forKey: .readings)
         readingCounts = ((try? c.decodeIfPresent(Counts.self, forKey: .readingCounts)) ?? nil) ?? Counts()
         readingsTruncated = ((try? c.decodeIfPresent(Bool.self, forKey: .readingsTruncated)) ?? nil) == true
+        readingsWithoutTa = max(0, ((try? c.decodeIfPresent(Int.self, forKey: .readingsWithoutTa)) ?? nil) ?? 0)
         assessment = c.decodeFlexibleString(forKey: .assessment).flatMap(Assessment.init(rawValue:))
         zone = (try? c.decodeIfPresent(Zone.self, forKey: .zone)) ?? nil
         // Toute valeur autre que « ranked » vaut abstention (§5).
@@ -235,6 +239,13 @@ enum RadioLogTaVisionText {
         }
 
         if response.assessment == .noPosition || response.rankingReason == "no_position" {
+            // Des relevés existent mais sans TA : « pas de position » était faux (r1.1).
+            if response.readingsWithoutTa > 0 {
+                return Summary(
+                    headline: String(localized: "Tes relevés de ce nœud n’ont pas de TA (timing advance) : impossible de situer l’antenne par distance."),
+                    detail: nil, tone: .neutral, lines: lines
+                )
+            }
             return Summary(
                 headline: String(localized: "Aucun relevé n’a de position : antennes proposées par identifiant et fréquence seulement."),
                 detail: nil, tone: .neutral, lines: lines

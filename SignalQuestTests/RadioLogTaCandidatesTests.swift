@@ -84,6 +84,26 @@ final class RadioLogTaCandidatesTests: XCTestCase {
         XCTAssertTrue(summary.lines.isEmpty)
     }
 
+    /// TA-VISION r1.1 (servi le 30/11) : des relevés sans TA ne sont pas des relevés sans position.
+    func testReadingsWithoutTaAreNamedInsteadOfNoPosition() throws {
+        let withoutTa = try decode(#"""
+        {"assessment":"no_position","readingCounts":{"kept":0,"discarded":0,"near":0,"total":0},"readingsWithoutTa":7,
+         "ranking":"abstained","rankingReason":"no_position","zone":null,"readings":[],"candidates":[]}
+        """#)
+        XCTAssertEqual(withoutTa.readingsWithoutTa, 7)
+        XCTAssertEqual(RadioLogTaVisionText.summary(withoutTa).headline,
+                       "Tes relevés de ce nœud n’ont pas de TA (timing advance) : impossible de situer l’antenne par distance.")
+
+        let older = try decode(#"{"assessment":"no_position","ranking":"abstained","candidates":[]}"#)
+        XCTAssertEqual(older.readingsWithoutTa, 0, "serveur antérieur")
+        XCTAssertEqual(RadioLogTaVisionText.summary(older).headline,
+                       "Aucun relevé n’a de position : antennes proposées par identifiant et fréquence seulement.")
+
+        let ranked = try decode(#"{"assessment":"convergent","ranking":"ranked","readingsWithoutTa":3,"candidates":[]}"#)
+        XCTAssertEqual(RadioLogTaVisionText.summary(ranked).headline, "Les anneaux se croisent",
+                       "hors no_position, le compte ne change pas le titre")
+    }
+
     // MARK: Ce que l'écran dit
 
     func testTheSummaryCountsAndExplainsDiscardedReadings() throws {
