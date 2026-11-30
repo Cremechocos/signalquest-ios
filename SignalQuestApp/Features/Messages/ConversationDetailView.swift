@@ -714,6 +714,18 @@ struct ConversationDetailView: View {
                             v2NoticeLabel(notice, detail: nil)
                                 .accessibilityIdentifier("conversation.v2Notice")
                         }
+                        // Avant le repère de fin (IOS-103, réserve de l'audit) : le fil se cale sur
+                        // ce repère à l'ouverture et après chaque envoi ; placée dessous, la carte
+                        // qui explique les bulles « En attente » restait hors de l'écran.
+                        if noLongerMember {
+                            noLongerMemberCard
+                                .padding(.horizontal)
+                        } else if let errorMessage {
+                            ErrorStateView(title: "Messages indisponibles", message: errorMessage) {
+                                Task { usesV2 ? await loadV2() : await load() }
+                            }
+                            .padding(.horizontal)
+                        }
                         // Frappe : dernier élément de la liste, pour qu'elle pousse le contenu
                         // au lieu de rétrécir la zone visible (parité Android).
                         typingIndicator
@@ -733,15 +745,6 @@ struct ConversationDetailView: View {
                                 guard !NearBottomWatcher.isAvailable else { return }
                                 isNearBottom = false
                             }
-                        if noLongerMember {
-                            noLongerMemberCard
-                                .padding(.horizontal)
-                        } else if let errorMessage {
-                            ErrorStateView(title: "Messages indisponibles", message: errorMessage) {
-                                Task { usesV2 ? await loadV2() : await load() }
-                            }
-                            .padding(.horizontal)
-                        }
                     }
                     .padding()
                     // iPad : bulles dans une colonne lisible (SOC-27).
