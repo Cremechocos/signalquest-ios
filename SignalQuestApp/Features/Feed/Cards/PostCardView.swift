@@ -50,6 +50,11 @@ struct PostCardView: View {
                         .accessibilityIdentifier("feed.post.text")
                 }
 
+                // Citation (social-quotes r3 §A-3) : le post cité en encart, sous le texte.
+                if let quote = item.quote {
+                    FeedQuoteInset(quote: quote)
+                }
+
                 // Le sondage se place APRÈS le texte et AVANT la pièce jointe :
                 // c'est l'ordre de lecture naturel, le texte posant la question
                 // que les options répondent.

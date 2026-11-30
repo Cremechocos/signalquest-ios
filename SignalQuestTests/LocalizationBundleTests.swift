@@ -357,6 +357,7 @@ final class LocalizationBundleTests: XCTestCase {
             "Notifications des posts de %@", "Activer les notifications des posts de %@", "Notifications des posts de %@ : %@",
             "Options du commentaire de %@", "J’aime le commentaire de %@", "Je n’aime plus le commentaire de %@",
             "Zone blanche · antennes de %@ · Déclaré par la communauté",
+            "Publication citée de %@", "Publication citée de %@ : %@",
         ]
         // Nombres, distances, plages, dates, lieux et libellés libres : jamais élidés.
         let excluded = found.subtracting(elided).filter { key in

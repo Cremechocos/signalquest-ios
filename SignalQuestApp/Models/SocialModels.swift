@@ -13,6 +13,30 @@ struct SocialFeedPage: Codable, Equatable {
 }
 
 extension SocialFeedPage {
+    /// social-quotes r3 §B-2 et §B-4 : un repartage sans `sourceId` n'est pas affiché (on n'agirait
+    /// pas sur un mauvais id), et un même post n'apparaît qu'une fois : sa première carte reste.
+    static func displayable(_ items: [UnifiedSocialFeedItem]) -> [UnifiedSocialFeedItem] {
+        // Post déjà montré → l'une de ses cartes était-elle un repartage ?
+        var seen: [String: Bool] = [:]
+        return items.filter { item in
+            let isRepost = item.isRepostEntry
+            if isRepost, (item.sourceId ?? "").isEmpty { return false }
+            guard isRepost || item.sourceType == "post" else { return true }
+            if let earlierIsRepost = seen[item.backendPostId] {
+                // Deux cartes ordinaires d'un même post : rien ne change par rapport à avant.
+                return !(earlierIsRepost || isRepost)
+            }
+            seen[item.backendPostId] = isRepost
+            return true
+        }
+    }
+
+    /// Page suivante (§B-4) : ses cartes absentes de l'écran, sans un post déjà montré par un repartage.
+    static func appendable(_ next: [UnifiedSocialFeedItem], after current: [UnifiedSocialFeedItem]) -> [UnifiedSocialFeedItem] {
+        let shownIds = Set(current.map(\.id))
+        return displayable(current + next).filter { !shownIds.contains($0.id) }
+    }
+
     private enum CodingKeys: String, CodingKey {
         case items, nextCursor, stories, trendingHashtags, suggestedUsers, requestId, nearRadiusKm
     }
@@ -24,7 +48,7 @@ extension SocialFeedPage {
     // sans faire échouer tout l'appel — au lieu du `keyNotFound` fatal (ROB-02).
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        items = c.decodeLossyElementArray([UnifiedSocialFeedItem].self, forKey: .items)
+        items = Self.displayable(c.decodeLossyElementArray([UnifiedSocialFeedItem].self, forKey: .items))
         // IOS-018 : un curseur numérique ne fait plus échouer toute la page.
         nextCursor = c.decodeFlexibleString(forKey: .nextCursor)
         stories = c.decodeLossyElementArray([SocialStory].self, forKey: .stories)
@@ -563,9 +587,13 @@ struct SocialPostPermissions: Codable, Equatable {
     var canChangeLocation: Bool?
     var canReport: Bool?
     var canShare: Bool?
+    /// social-quotes r3 §C : citer ce post, le repartager (ou retirer son repartage).
+    var canQuote: Bool?
+    var canRepost: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case canDelete, canEdit, canChangeVisibility, canPin, canMuteNotifications, canChangeLocation, canReport, canShare
+        case canQuote, canRepost
     }
 
     init(canDelete: Bool? = nil, canEdit: Bool? = nil, canChangeVisibility: Bool? = nil, canPin: Bool? = nil,
@@ -581,6 +609,63 @@ struct SocialPostPermissions: Codable, Equatable {
         self.init(canDelete: flag(.canDelete), canEdit: flag(.canEdit), canChangeVisibility: flag(.canChangeVisibility),
                   canPin: flag(.canPin), canMuteNotifications: flag(.canMuteNotifications),
                   canChangeLocation: flag(.canChangeLocation), canReport: flag(.canReport), canShare: flag(.canShare))
+        canQuote = flag(.canQuote)
+        canRepost = flag(.canRepost)
+    }
+}
+
+/// `quote` d'un post (social-quotes r3 §A-3). Règle d'ouverture : un état inconnu, ou un post
+/// absent, se lit comme indisponible ; un post disponible sans `sourceId` ne s'affiche pas.
+indirect enum SocialQuotedPost: Equatable, Sendable {
+    case available(UnifiedSocialFeedItem)
+    case unavailable
+    /// Dans un encart seulement : le post cité est lui-même une citation.
+    case omitted
+
+    private enum Keys: String, CodingKey { case state, post }
+
+    static func decode<K: CodingKey>(from container: KeyedDecodingContainer<K>, forKey key: K) -> SocialQuotedPost? {
+        guard container.contains(key), (try? container.decodeNil(forKey: key)) != true else { return nil }
+        guard let box = try? container.nestedContainer(keyedBy: Keys.self, forKey: key) else { return .unavailable }
+        switch (try? box.decodeIfPresent(String.self, forKey: .state)) ?? nil {
+        case "omitted":
+            return .omitted
+        case "available":
+            guard let post = try? box.decode(UnifiedSocialFeedItem.self, forKey: .post) else { return .unavailable }
+            // Invariant iOS (§A-3) : toucher l'encart ouvre `sourceId` ; sans lui, pas d'encart.
+            guard let sourceId = post.sourceId, !sourceId.isEmpty else { return nil }
+            return .available(post)
+        default:
+            return .unavailable
+        }
+    }
+
+    /// Post à ouvrir au toucher de l'encart.
+    var openablePostId: String? {
+        if case .available(let post) = self { return post.sourceId }
+        return nil
+    }
+}
+
+/// `repostedBy` d'un élément de repartage (§B-2).
+struct SocialRepostAttribution: Decodable, Equatable, Sendable {
+    let repostId: String
+    let author: SocialFeedAuthor
+    let createdAt: Date?
+
+    enum CodingKeys: String, CodingKey { case repostId, author, createdAt }
+
+    init(repostId: String, author: SocialFeedAuthor, createdAt: Date?) {
+        self.repostId = repostId
+        self.author = author
+        self.createdAt = createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        repostId = c.decodeFlexibleString(forKey: .repostId) ?? ""
+        author = try c.decode(SocialFeedAuthor.self, forKey: .author)
+        createdAt = (try? c.decodeIfPresent(Date.self, forKey: .createdAt)) ?? nil
     }
 }
 
@@ -636,11 +721,39 @@ struct UnifiedSocialFeedItem: Codable, Identifiable, Equatable {
     var editedAt: Date?
     /// Lieu montré aux autres en haut du post (§B-2) : `city` ou `none`, valeur effective.
     var locationPrecision: String?
+    /// Post cité (social-quotes r3 §A-3) : nil quand ce post ne cite rien. Hors `CodingKeys` :
+    /// servi, jamais renvoyé ni mis en cache, comme `session`.
+    var quote: SocialQuotedPost?
+    /// Repartage servi dans le fil (`reposts=1`, §B-2) : qui l'a fait remonter et quand. nil sur
+    /// tout autre élément.
+    var repostedBy: SocialRepostAttribution?
 
     /// Texte du serveur dans la langue de l'app, quand sa clé est connue (F8).
     var feedText: String? { FeedTextKey(key: textKey, args: textArgs)?.text }
     /// Ce qu'affiche une carte sans fiche dédiée : la phrase traduite, sinon `text`.
     var displayText: String { feedText ?? text }
+
+    /// Élément `repost-…` (§B-2) : la carte du post d'origine, remontée par un repartage.
+    var isRepostEntry: Bool { repostedBy != nil || id.hasPrefix("repost-") }
+
+    /// Date de rang dans le fil (§B-2) : celle du repartage, sinon celle du post.
+    var orderDate: Date? { repostedBy?.createdAt ?? createdAt }
+
+    /// Speedtest ou panne : jamais de bouton Repartager (règle P2-18, planche du 30/11) ;
+    /// on relaie un débit en mesurant, une panne en la confirmant. Citer reste possible.
+    var isMeasureOrOutage: Bool { ["speedtest", "outage"].contains(cardKind) }
+
+    /// Citer (§C) : `permissions.canQuote`, sinon la règle locale (post public, actif, hors zone privée).
+    var allowsQuote: Bool {
+        if let canQuote = permissions?.canQuote { return canQuote }
+        return sourceType == "post" && visibility == "public" && (status ?? "active") == "active" && isShareable
+    }
+
+    /// Bouton Repartager (§C) : `permissions.canRepost`, jamais sur un speedtest ou une panne.
+    var allowsRepost: Bool {
+        guard !isMeasureOrOutage else { return false }
+        return permissions?.canRepost ?? true
+    }
 
     /// Vrai si l'utilisateur peut éditer, supprimer ou épingler ce post.
     /// L'autorité reste le SERVEUR (403 sinon) : ceci ne fait que masquer des
@@ -775,10 +888,12 @@ struct UnifiedSocialFeedItem: Codable, Identifiable, Equatable {
         // Un bloc illisible ou d'une source inconnue ne coûte que le résumé : la carte générique reste.
         let extra = try decoder.container(keyedBy: SessionKeys.self)
         session = (try? extra.decodeIfPresent(SocialSessionPostBlock.self, forKey: .session)) ?? nil
+        quote = SocialQuotedPost.decode(from: extra, forKey: .quote)
+        repostedBy = (try? extra.decodeIfPresent(SocialRepostAttribution.self, forKey: .repostedBy)) ?? nil
     }
 
-    /// Hors `CodingKeys` : le bloc est servi, jamais renvoyé ni mis en cache.
-    private enum SessionKeys: String, CodingKey { case session }
+    /// Hors `CodingKeys` : ces blocs sont servis, jamais renvoyés ni mis en cache.
+    private enum SessionKeys: String, CodingKey { case session, quote, repostedBy }
 }
 
 /// Bloc `session` d'un post de fin de trajet (DT-POST-1 r2 §3.2). Les chiffres sont ceux de la

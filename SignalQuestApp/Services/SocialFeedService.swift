@@ -339,7 +339,15 @@ final class SocialFeedService: SocialFeedServicing {
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
         if let hashtag, !hashtag.isEmpty { query.append(URLQueryItem(name: "hashtag", value: hashtag)) }
         if tab?.needsPosition == true, let near { query += near.queryItems }
+        if Self.servesReposts(tab: tab, hashtag: hashtag) { query.append(URLQueryItem(name: "reposts", value: "1")) }
         return try await api.request(APIEndpoint(path: "/api/social/feed", query: query, responseDeadline: .seconds(30)), as: SocialFeedPage.self)
+    }
+
+    /// social-quotes r3 §B-1 et §B-3 : les repartages ne sont demandés que pour Pour toi et Suivis
+    /// (et le profil d'un membre) ; jamais Autour, Photos ni un hashtag, ni l'accueil.
+    nonisolated static func servesReposts(tab: FeedTab?, hashtag: String?) -> Bool {
+        guard hashtag?.isEmpty ?? true else { return false }
+        return tab == .forYou || tab == .following
     }
 
     func post(id: String) async throws -> UnifiedSocialFeedItem? {
@@ -933,7 +941,8 @@ final class SocialFeedService: SocialFeedServicing {
         // fil (épinglées en tête de la première page). Refus de profil privé :
         // 403 PROFILE_PRIVATE, comme le profil lui-même.
         let encodedId = userId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? userId
-        var query = [URLQueryItem(name: "limit", value: "20")]
+        // §B-3 : le profil montre aussi les repartages du membre.
+        var query = [URLQueryItem(name: "limit", value: "20"), URLQueryItem(name: "reposts", value: "1")]
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
         return try await api.request(
             APIEndpoint(path: "/api/social/users/\(encodedId)/posts", query: query),

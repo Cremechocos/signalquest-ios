@@ -481,12 +481,13 @@ final class FeedViewModel: ObservableObject {
     nonisolated static func newerItems(in candidates: [UnifiedSocialFeedItem], than shown: [UnifiedSocialFeedItem],
                                        excluding ids: Set<String>, after reference: Date? = nil) -> [UnifiedSocialFeedItem] {
         let shownIds = Set(shown.map(\.id))
-        let newest = (shown.compactMap(\.createdAt) + [reference].compactMap { $0 }).max()
+        // Date de rang (§B-2) : un repartage est nouveau à la date du repartage, pas du post.
+        let newest = (shown.compactMap(\.orderDate) + [reference].compactMap { $0 }).max()
         var seen = Set<String>()
-        return candidates.filter { item in
+        return SocialFeedPage.appendable(candidates, after: shown).filter { item in
             guard !shownIds.contains(item.id), !ids.contains(item.id), seen.insert(item.id).inserted else { return false }
             guard let newest else { return true }
-            guard let created = item.createdAt else { return false }
+            guard let created = item.orderDate else { return false }
             return created > newest
         }
     }
@@ -641,7 +642,8 @@ final class FeedViewModel: ObservableObject {
                 guard context == query, loading == loadRevision, !Task.isCancelled, let current = page else { return }
                 var seen = Set(current.items.map(\.id))
                 let deleting = deletions.pendingPostIds
-                let appended = next.items.filter {
+                // §B-4 : un post déjà montré ne revient pas par un repartage d'une page suivante.
+                let appended = SocialFeedPage.appendable(next.items, after: current.items).filter {
                     deferredDeletions[$0.id] == nil && !deleting.contains($0.id) && seen.insert($0.id).inserted
                 }
                 page = SocialFeedPage(items: current.items + appended, nextCursor: next.nextCursor,
@@ -679,7 +681,7 @@ final class FeedViewModel: ObservableObject {
             copy.likedByMe = previous.likedByMe
             copy.reactions = previous.reactions
             return copy
-        }, request: { [service] in try await service.react(postId: item.id, emoji: emoji) })
+        }, request: { [service] in try await service.react(postId: item.backendPostId, emoji: emoji) })
         Haptics.light()
     }
 
@@ -694,7 +696,7 @@ final class FeedViewModel: ObservableObject {
             copy.repostedByMe = previous.repostedByMe
             copy.repostsCount = previous.repostsCount
             return copy
-        }, request: { [service] in try await service.repost(postId: item.id) })
+        }, request: { [service] in try await service.repost(postId: item.backendPostId) })
         Haptics.medium()
     }
 
@@ -709,7 +711,7 @@ final class FeedViewModel: ObservableObject {
             copy.favoritedByMe = previous.favoritedByMe
             copy.favoritesCount = previous.favoritesCount
             return copy
-        }, request: { [service] in try await service.favorite(postId: item.id) })
+        }, request: { [service] in try await service.favorite(postId: item.backendPostId) })
     }
 
     /// Bascule optimiste : l'état change tout de suite, la réponse du serveur fait foi, et un
@@ -721,7 +723,8 @@ final class FeedViewModel: ObservableObject {
         rollback: @escaping @MainActor (UnifiedSocialFeedItem, UnifiedSocialFeedItem) -> UnifiedSocialFeedItem,
         request: @escaping @MainActor () async throws -> ReactionResponse
     ) {
-        let flightKey = "\(item.id)|\(key)"
+        // Par post, pas par carte : un post et son repartage partagent le même geste en cours.
+        let flightKey = "\(item.backendPostId)|\(key)"
         guard interactionsInFlight.insert(flightKey).inserted else { return }
         let previous = currentItem(item)
         Task {
@@ -763,7 +766,7 @@ final class FeedViewModel: ObservableObject {
             }
         }
         Task {
-            do { try await service.setPinned(postId: item.id, pinned: willPin) }
+            do { try await service.setPinned(postId: item.backendPostId, pinned: willPin) }
             catch {
                 await restore(previous)
                 if !error.isCancellation { actionError = error.userFacingMessage }
@@ -777,7 +780,7 @@ final class FeedViewModel: ObservableObject {
         let previous = item
         Task {
             await applyLocalToggle(itemId: item.id) { var copy = $0; copy.visibility = visibility.rawValue; return copy }
-            do { _ = try await service.setVisibility(postId: item.id, visibility: visibility.rawValue) }
+            do { _ = try await service.setVisibility(postId: item.backendPostId, visibility: visibility.rawValue) }
             catch {
                 await restore(previous)
                 if !error.isCancellation { actionError = error.userFacingMessage }
@@ -790,7 +793,7 @@ final class FeedViewModel: ObservableObject {
         let previous = item.locationPrecision
         Task {
             await applyLocalToggle(itemId: item.id) { var copy = $0; copy.locationPrecision = precision; return copy }
-            do { try await service.setLocationPrecision(postId: item.id, precision: precision) }
+            do { try await service.setLocationPrecision(postId: item.backendPostId, precision: precision) }
             catch {
                 await applyLocalToggle(itemId: item.id) { var copy = $0; copy.locationPrecision = previous; return copy }
                 if !error.isCancellation { actionError = error.userFacingMessage }
@@ -871,7 +874,7 @@ final class FeedViewModel: ObservableObject {
             defer { interactionsInFlight.remove(flightKey) }
             do {
                 let updated = try await service.votePoll(
-                    postId: item.id,
+                    postId: item.backendPostId,
                     optionId: option.id,
                     removing: removing
                 )
@@ -891,7 +894,7 @@ final class FeedViewModel: ObservableObject {
     func muteNotifications(_ item: UnifiedSocialFeedItem) {
         Task {
             do {
-                _ = try await service.muteNotifications(postId: item.id)
+                _ = try await service.muteNotifications(postId: item.backendPostId)
                 await applyLocalToggle(itemId: item.id) { current in
                     var copy = current
                     copy.notificationsMutedByMe = !(current.notificationsMutedByMe ?? false)
@@ -906,7 +909,7 @@ final class FeedViewModel: ObservableObject {
     /// Partage le post ; renvoie l'id du message créé (pour l'annulation), nil si échec.
     func share(_ item: UnifiedSocialFeedItem, to conversation: MessageConversation) async -> String? {
         do {
-            let messageId = try await service.share(postId: item.id, conversationId: conversation.id)
+            let messageId = try await service.share(postId: item.backendPostId, conversationId: conversation.id)
             Haptics.success()
             return messageId
         } catch {
@@ -997,9 +1000,9 @@ final class FeedViewModel: ObservableObject {
         detailReceiptRevision &+= 1
         detailReceipts[item.id] = DetailReceipt(revision: detailReceiptRevision, item: item)
         guard let current = page,
-              current.items.contains(where: { $0.id == item.id }) else { return }
+              current.items.contains(where: { $0.backendPostId == item.backendPostId }) else { return }
         page = SocialFeedPage(
-            items: current.items.map { $0.id == item.id ? $0.adoptingInteractions(from: item) : $0 },
+            items: current.items.map { $0.backendPostId == item.backendPostId ? $0.adoptingInteractions(from: item) : $0 },
             nextCursor: current.nextCursor,
             stories: current.stories,
             trendingHashtags: current.trendingHashtags,
@@ -1020,7 +1023,10 @@ final class FeedViewModel: ObservableObject {
 
     private func applyLocalToggle(itemId: String, _ transform: (UnifiedSocialFeedItem) -> UnifiedSocialFeedItem) async {
         guard var current = page else { return }
-        let updated = current.items.map { $0.id == itemId ? transform($0) : $0 }
+        // Un post et ses repartages (`repost-…`, social-quotes r3 §B-2) partagent `sourceId` :
+        // un geste sur l'une des cartes met les autres à jour avec elle.
+        let postId = current.items.first { $0.id == itemId }?.backendPostId ?? itemId
+        let updated = current.items.map { $0.id == itemId || $0.backendPostId == postId ? transform($0) : $0 }
         current = SocialFeedPage(
             items: updated,
             nextCursor: current.nextCursor,
@@ -2479,6 +2485,9 @@ struct FeedView: View {
         .environment(\.feedCardSpotlightPostId, item.id)
         .environment(\.feedHashtagAction, { filter(byHashtag: $0) })
         .environment(\.feedOpenLink, { $0.open(with: services.router) })
+        // Citations (social-quotes r3) : le profil de qui a repartagé, le post cité.
+        .environment(\.feedOpenProfile, { profileAuthor = $0 })
+        .environment(\.feedOpenPost, { id in Task { await openRoutedPost(id) } })
         .sqFadeUp()
         .accessibilityIdentifier("feed.item.\(item.id)")
         .onAppear {

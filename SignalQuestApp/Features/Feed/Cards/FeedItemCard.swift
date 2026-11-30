@@ -18,6 +18,11 @@ struct FeedItemCard: View {
     var onPollVote: ((FeedPoll.Option) -> Void)? = nil
 
     var body: some View {
+        repostEnvironment(content)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         // Posts automatiques (quête, niveau, badge, série, site, récap officiel) :
         // une carte par famille plutôt que le texte seul d'un post (F-09).
         if let activity = FeedActivity(item: item) {
@@ -30,6 +35,11 @@ struct FeedItemCard: View {
         } else {
             kindCard
         }
+    }
+
+    /// Le bandeau d'un repartage (§B-2) est lu par l'en-tête de chaque type de carte.
+    private func repostEnvironment<V: View>(_ card: V) -> some View {
+        card.environment(\.feedCardRepost, item.repostedBy)
     }
 
     @ViewBuilder

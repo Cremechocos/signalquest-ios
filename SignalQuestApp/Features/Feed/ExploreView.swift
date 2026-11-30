@@ -85,7 +85,7 @@ final class ExploreViewModel: ObservableObject {
         let removing = option.votedByMe
         Task {
             do {
-                guard let updated = try await service.votePoll(postId: item.id, optionId: option.id, removing: removing) else { return }
+                guard let updated = try await service.votePoll(postId: item.backendPostId, optionId: option.id, removing: removing) else { return }
                 update(item.id) { current in var copy = current; copy.poll = updated; return copy }
             } catch {
                 if !error.isCancellation { actionError = error.userFacingMessage }
@@ -96,7 +96,7 @@ final class ExploreViewModel: ObservableObject {
     func muteNotifications(_ item: UnifiedSocialFeedItem) {
         Task {
             do {
-                _ = try await service.muteNotifications(postId: item.id)
+                _ = try await service.muteNotifications(postId: item.backendPostId)
                 update(item.id) { current in
                     var copy = current
                     copy.notificationsMutedByMe = !(current.notificationsMutedByMe ?? false)
@@ -116,7 +116,7 @@ final class ExploreViewModel: ObservableObject {
         let willPin = !item.isPinned
         Task {
             do {
-                try await service.setPinned(postId: item.id, pinned: willPin)
+                try await service.setPinned(postId: item.backendPostId, pinned: willPin)
                 let transform: (UnifiedSocialFeedItem) -> UnifiedSocialFeedItem = { current in
                     var copy = current
                     if current.id == item.id { copy.pinnedAt = willPin ? Date() : nil }
@@ -136,7 +136,7 @@ final class ExploreViewModel: ObservableObject {
         let previous = item.locationPrecision
         update(item.id) { var copy = $0; copy.locationPrecision = precision; return copy }
         Task {
-            do { try await service.setLocationPrecision(postId: item.id, precision: precision) }
+            do { try await service.setLocationPrecision(postId: item.backendPostId, precision: precision) }
             catch {
                 update(item.id) { var copy = $0; copy.locationPrecision = previous; return copy }
                 if !error.isCancellation { actionError = error.userFacingMessage }
@@ -149,7 +149,7 @@ final class ExploreViewModel: ObservableObject {
         let previous = item.visibility
         update(item.id) { var copy = $0; copy.visibility = visibility.rawValue; return copy }
         Task {
-            do { _ = try await service.setVisibility(postId: item.id, visibility: visibility.rawValue) }
+            do { _ = try await service.setVisibility(postId: item.backendPostId, visibility: visibility.rawValue) }
             catch {
                 update(item.id) { var copy = $0; copy.visibility = previous; return copy }
                 if !error.isCancellation { actionError = error.userFacingMessage }
@@ -202,14 +202,14 @@ final class ExploreViewModel: ObservableObject {
 
     /// Relit la publication après l'éditeur : le texte modifié remplace l'ancien.
     func reload(_ item: UnifiedSocialFeedItem) async {
-        guard let fresh = try? await service.post(id: item.id) else { return }
+        guard let fresh = try? await service.post(id: item.backendPostId) else { return }
         update(item.id) { _ in fresh }
     }
 
     /// Renvoie l'id du message créé, nil si échec (la feuille affiche l'échec).
     func share(_ item: UnifiedSocialFeedItem, to conversation: MessageConversation) async -> String? {
         do {
-            let messageId = try await service.share(postId: item.id, conversationId: conversation.id)
+            let messageId = try await service.share(postId: item.backendPostId, conversationId: conversation.id)
             Haptics.success()
             return messageId
         } catch {
@@ -686,7 +686,7 @@ struct ExploreView: View {
         Task { @MainActor in
             let response: ReactionResponse
             do {
-                response = try await action(item.id)
+                response = try await action(item.backendPostId)
             } catch {
                 // L'échec d'un « j'aime » se disait nulle part.
                 if !error.isCancellation { model.actionError = error.userFacingMessage }
@@ -1105,6 +1105,11 @@ struct ExploreView: View {
         // Appui long et bouton ⋯ de la carte : mêmes options que dans le fil.
         .contextMenu { exploreMenu(for: item) }
         .environment(\.feedCardMenu, AnyView(exploreMenu(for: item)))
+        // Citations (social-quotes r3) : le profil d'un membre nommé, le post cité.
+        .environment(\.feedOpenProfile, { profileAuthor = $0 })
+        .environment(\.feedOpenPost, { id in
+            Task { if let post = try? await service.post(id: id) { presentedSheet = .detail(post) } }
+        })
     }
 
     private func setLocation(_ item: UnifiedSocialFeedItem, to precision: String) {

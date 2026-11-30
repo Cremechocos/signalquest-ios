@@ -155,7 +155,7 @@ final class UserProfileViewModel: ObservableObject {
         guard !AppEnvironment.usesDemoData else { Haptics.light(); return }
         Task {
             do {
-                let response = try await service.react(postId: item.id, emoji: emoji)
+                let response = try await service.react(postId: item.backendPostId, emoji: emoji)
                 applyReactionResponse(itemId: item.id, response: response)
             } catch {
                 restore(previous)
@@ -176,7 +176,7 @@ final class UserProfileViewModel: ObservableObject {
         guard !AppEnvironment.usesDemoData else { Haptics.medium(); return }
         Task {
             do {
-                let response = try await service.repost(postId: item.id)
+                let response = try await service.repost(postId: item.backendPostId)
                 applyReactionResponse(itemId: item.id, response: response)
             } catch {
                 restore(previous)
@@ -197,7 +197,7 @@ final class UserProfileViewModel: ObservableObject {
         guard !AppEnvironment.usesDemoData else { return }
         Task {
             do {
-                let response = try await service.favorite(postId: item.id)
+                let response = try await service.favorite(postId: item.backendPostId)
                 applyReactionResponse(itemId: item.id, response: response)
             } catch {
                 restore(previous)
@@ -211,7 +211,7 @@ final class UserProfileViewModel: ObservableObject {
         let removing = option.votedByMe
         Task {
             do {
-                guard let updated = try await service.votePoll(postId: item.id, optionId: option.id, removing: removing) else { return }
+                guard let updated = try await service.votePoll(postId: item.backendPostId, optionId: option.id, removing: removing) else { return }
                 updateItem(id: item.id) { current in var copy = current; copy.poll = updated; return copy }
             } catch {
                 if !error.isCancellation { actionError = error.userFacingMessage }
@@ -224,7 +224,7 @@ final class UserProfileViewModel: ObservableObject {
         let willPin = !item.isPinned
         Task {
             do {
-                try await service.setPinned(postId: item.id, pinned: willPin)
+                try await service.setPinned(postId: item.backendPostId, pinned: willPin)
                 items = items.map { current in
                     var copy = current
                     if current.id == item.id { copy.pinnedAt = willPin ? Date() : nil }
@@ -242,7 +242,7 @@ final class UserProfileViewModel: ObservableObject {
         let previous = item.locationPrecision
         updateItem(id: item.id) { var copy = $0; copy.locationPrecision = precision; return copy }
         Task {
-            do { try await service.setLocationPrecision(postId: item.id, precision: precision) }
+            do { try await service.setLocationPrecision(postId: item.backendPostId, precision: precision) }
             catch {
                 updateItem(id: item.id) { var copy = $0; copy.locationPrecision = previous; return copy }
                 if !error.isCancellation { actionError = error.userFacingMessage }
@@ -258,7 +258,7 @@ final class UserProfileViewModel: ObservableObject {
             return copy
         }
         Task {
-            do { _ = try await service.setVisibility(postId: item.id, visibility: visibility.rawValue) }
+            do { _ = try await service.setVisibility(postId: item.backendPostId, visibility: visibility.rawValue) }
             catch {
                 restore(item)
                 if !error.isCancellation { actionError = error.userFacingMessage }
@@ -301,7 +301,7 @@ final class UserProfileViewModel: ObservableObject {
     func muteNotifications(_ item: UnifiedSocialFeedItem) {
         Task {
             do {
-                _ = try await service.muteNotifications(postId: item.id)
+                _ = try await service.muteNotifications(postId: item.backendPostId)
                 updateItem(id: item.id) { current in
                     var copy = current
                     copy.notificationsMutedByMe = !(current.notificationsMutedByMe ?? false)
@@ -316,7 +316,7 @@ final class UserProfileViewModel: ObservableObject {
     /// Renvoie l'id du message créé, nil si échec (la feuille affiche l'échec).
     func share(_ item: UnifiedSocialFeedItem, to conversation: MessageConversation) async -> String? {
         do {
-            let messageId = try await service.share(postId: item.id, conversationId: conversation.id)
+            let messageId = try await service.share(postId: item.backendPostId, conversationId: conversation.id)
             Haptics.success()
             return messageId
         } catch {
@@ -331,7 +331,9 @@ final class UserProfileViewModel: ObservableObject {
     }
 
     private func updateItem(id: String, _ transform: (UnifiedSocialFeedItem) -> UnifiedSocialFeedItem) {
-        items = items.map { $0.id == id ? transform($0) : $0 }
+        // Un post et ses repartages partagent `sourceId` (social-quotes r3 §B-2) : ensemble.
+        let postId = items.first { $0.id == id }?.backendPostId ?? id
+        items = items.map { $0.id == id || $0.backendPostId == postId ? transform($0) : $0 }
     }
 
     private func applyReactionResponse(itemId: String, response: ReactionResponse) {
@@ -1501,6 +1503,11 @@ struct UserProfileView: View {
                     .environment(\.feedCardMenu, AnyView(postMenu(for: item)))
                     // Un repartage garde son auteur : seul le membre du profil est implicite.
                     .environment(\.feedCardShowsAuthor, item.author.id != model.userId)
+                    // Citations (social-quotes r3) : le profil d'un membre nommé, le post cité.
+                    .environment(\.feedOpenProfile, { services.router.route(toUserProfile: $0.id) })
+                    .environment(\.feedOpenPost, { id in
+                        Task { if let post = try? await services.feed.post(id: id) { presentedSheet = .detail(post) } }
+                    })
                     .sqFadeUp()
                     .onAppear {
                         if item.id == model.items.last?.id {

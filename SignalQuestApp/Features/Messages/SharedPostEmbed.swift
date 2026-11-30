@@ -111,7 +111,7 @@ final class SharedPostStore: ObservableObject {
         Haptics.light()
         Task { [weak self] in
             do {
-                let response = try await service.react(postId: previous.id, emoji: "❤️")
+                let response = try await service.react(postId: previous.backendPostId, emoji: "❤️")
                 self?.apply(response: response, postId: postId)
             } catch {
                 self?.states[postId] = .loaded(previous)
@@ -131,7 +131,7 @@ final class SharedPostStore: ObservableObject {
         Haptics.medium()
         Task { [weak self] in
             do {
-                let response = try await service.repost(postId: previous.id)
+                let response = try await service.repost(postId: previous.backendPostId)
                 self?.apply(response: response, postId: postId)
             } catch {
                 self?.states[postId] = .loaded(previous)

@@ -285,6 +285,7 @@ struct CardHeader: View {
     @Environment(\.feedCardShowsAuthor) private var showsAuthor
     @Environment(\.feedCardExactTime) private var exactTime
     @Environment(\.feedCardSpotlightPostId) private var spotlightPostId
+    @Environment(\.feedCardRepost) private var repost
 
     /// Marge intérieure commune aux cartes du fil (`.padding(SQSpace.lg)`) : le bandeau la
     /// traverse pour toucher les bords de la carte.
@@ -299,6 +300,8 @@ struct CardHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SQSpace.xs) {
             if let spotlight, spotlight.banner != .empty { spotlightBanner(spotlight) }
+            // Repartage (social-quotes r3 §B-2) : qui a fait remonter la carte d'origine.
+            if let repost { FeedRepostLine(repost: repost) }
             if isPinned { pinnedTag }
             headerRow
         }
@@ -713,7 +716,7 @@ struct CardActionsBar: View {
             }
             if item.isShareable { Button("Partager", action: onShare) }
             Button(favorite, action: onFavorite)
-            Button(repost, action: onRepost)
+            if item.allowsRepost { Button(repost, action: onRepost) }
             Button("Commenter", action: onComment)
             Button(like, action: onLike)
         }
@@ -747,15 +750,18 @@ struct CardActionsBar: View {
         // « arrow.2.squarepath.circle.fill » n'existe pas dans SF Symbols : repartagé, l'icône
         // disparaissait et seul le compteur vert restait. Même glyphe, en gras et en vert, pour
         // que l'état ne se lise pas qu'à la couleur.
-        actionButton(
-            count: item.repostsCount,
-            systemImage: "arrow.2.squarepath",
-            tint: item.repostedByMe ? SQColor.success : SQColor.chipInk,
-            label: "Repartager",
-            action: onRepost
-        )
-        .fontWeight(item.repostedByMe ? .bold : nil)
-        .accessibilityAddTraits(item.repostedByMe ? .isSelected : [])
+        // social-quotes r3 §C : `canRepost` du serveur ; jamais sur un speedtest ni une panne.
+        if item.allowsRepost {
+            actionButton(
+                count: item.repostsCount,
+                systemImage: "arrow.2.squarepath",
+                tint: item.repostedByMe ? SQColor.success : SQColor.chipInk,
+                label: "Repartager",
+                action: onRepost
+            )
+            .fontWeight(item.repostedByMe ? .bold : nil)
+            .accessibilityAddTraits(item.repostedByMe ? .isSelected : [])
+        }
     }
 
     @ViewBuilder

@@ -21,6 +21,8 @@ struct PostDetailView: View {
     @StateObject private var actions: PostDetailActions
     /// Auteur dont on pousse le profil public.
     @State private var profileAuthor: SocialFeedAuthor?
+    /// Post cité ouvert depuis l'encart (social-quotes r3 §A-3).
+    @State private var quotedPost: QuotedPostRoute?
     /// Prévenu quand la publication vient d'être supprimée (identifiant du post).
     private let onDeleted: @MainActor (String) -> Void
     /// Suppression confiée à l'écran parent, qui sait la remettre à sa place si l'auteur annule
@@ -75,6 +77,10 @@ struct PostDetailView: View {
                     // Sans ce vote, le sondage disparaissait du détail (AF-FIL-06).
                     onPollVote: { option in Task { await vote(option) } }
                 )
+                .environment(\.feedOpenProfile, { profileAuthor = $0 })
+                .environment(\.feedOpenPost, { id in
+                    Task { if let post = try? await feedService.post(id: id) { quotedPost = QuotedPostRoute(item: post) } }
+                })
                 // Post automatique : le lien vers ce qu'il raconte (site, progression).
                 if let link = FeedActivity(item: actions.item)?.link {
                     GradientButton(link.title, systemImage: link.symbol, style: .secondary) { follow(link) }
@@ -197,6 +203,12 @@ struct PostDetailView: View {
         .navigationDestinationItemCompat($profileAuthor) { author in
             UserProfileView(userId: author.id, prefill: author, service: feedService)
         }
+        .navigationDestinationItemCompat($quotedPost) { route in
+            PostDetailView(
+                item: route.item, feedService: feedService, messagesService: messagesService,
+                commentsService: commentsService, reportsService: reportsService
+            )
+        }
     }
 
     /// Vote (ou retrait de vote) sur le sondage ; l'échec remonte à l'écran
@@ -224,7 +236,7 @@ struct PostDetailView: View {
         guard actions.item.poll?.isOpen == true else { return }
         do {
             if let poll = try await feedService.votePoll(
-                postId: actions.item.id, optionId: option.id, removing: option.votedByMe
+                postId: actions.item.backendPostId, optionId: option.id, removing: option.votedByMe
             ) {
                 actions.applyPoll(poll)
             }
@@ -238,7 +250,7 @@ struct PostDetailView: View {
     private func togglePin() async {
         let willPin = !actions.item.isPinned
         do {
-            try await feedService.setPinned(postId: actions.item.id, pinned: willPin)
+            try await feedService.setPinned(postId: actions.item.backendPostId, pinned: willPin)
             actions.update { $0.pinnedAt = willPin ? Date() : nil }
         } catch {
             if !error.isCancellation { actions.fail(error) }
@@ -251,7 +263,7 @@ struct PostDetailView: View {
         actions.update { $0.locationPrecision = precision }
         PostLocationPicker.announce(actions.item, precision: precision, in: inAppNotifications)
         Task {
-            do { try await feedService.setLocationPrecision(postId: actions.item.id, precision: precision) }
+            do { try await feedService.setLocationPrecision(postId: actions.item.backendPostId, precision: precision) }
             catch {
                 actions.update { $0.locationPrecision = previous }
                 if !error.isCancellation { actions.fail(error) }
@@ -263,7 +275,7 @@ struct PostDetailView: View {
         let previous = actions.item.visibility
         actions.update { $0.visibility = visibility.rawValue }
         do {
-            _ = try await feedService.setVisibility(postId: actions.item.id, visibility: visibility.rawValue)
+            _ = try await feedService.setVisibility(postId: actions.item.backendPostId, visibility: visibility.rawValue)
         } catch {
             actions.update { $0.visibility = previous }
             if !error.isCancellation { actions.fail(error) }
@@ -305,7 +317,7 @@ struct PostDetailView: View {
 
     private func toggleMute() async {
         do {
-            _ = try await feedService.muteNotifications(postId: actions.item.id)
+            _ = try await feedService.muteNotifications(postId: actions.item.backendPostId)
             actions.update { $0.notificationsMutedByMe = !($0.notificationsMutedByMe ?? false) }
         } catch {
             if !error.isCancellation { actions.fail(error) }
@@ -324,7 +336,7 @@ struct PostDetailView: View {
 
     /// Relit la publication après l'éditeur : le texte modifié remplace l'ancien.
     private func reloadAfterEdit() async {
-        guard let fresh = try? await feedService.post(id: actions.item.id) else { return }
+        guard let fresh = try? await feedService.post(id: actions.item.backendPostId) else { return }
         actions.update { $0 = fresh }
     }
 
@@ -412,9 +424,9 @@ final class PostDetailActions: ObservableObject {
         do {
             let response: ReactionResponse
             switch action {
-            case .react: response = try await react(item.id)
-            case .repost: response = try await repost(item.id)
-            case .favorite: response = try await favorite(item.id)
+            case .react: response = try await react(item.backendPostId)
+            case .repost: response = try await repost(item.backendPostId)
+            case .favorite: response = try await favorite(item.backendPostId)
             }
             item = item.applying(response)
             onItemChanged(item)
@@ -488,4 +500,11 @@ extension UnifiedSocialFeedItem {
         if let repostsCount = response.repostsCount { updated.repostsCount = repostsCount }
         return updated
     }
+}
+
+/// Post cité poussé depuis l'encart du détail : identifié par son id.
+struct QuotedPostRoute: Hashable {
+    let item: UnifiedSocialFeedItem
+    static func == (lhs: QuotedPostRoute, rhs: QuotedPostRoute) -> Bool { lhs.item.id == rhs.item.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(item.id) }
 }
