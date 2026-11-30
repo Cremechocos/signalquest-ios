@@ -553,6 +553,9 @@ struct AntennaCoreDetails: Decodable, Equatable {
     /// Champs corrigés par l'équipe SignalQuest (support-correction lot 2, servi le 25/11) :
     /// la fiche les signale par « corrigé par SignalQuest ». `nil` sans correction.
     let corrections: SupportCorrections?
+    /// Opérateurs déclarés par la communauté (OP-DECL-1 §2), absents d'`operators` ; vide sans
+    /// déclaration active, hors France ou sur un serveur antérieur.
+    let communityOperators: [CommunityOperator]
     /// Technologies déclarées mais pas encore allumées sur ce site.
     let technologiesInProject: [String]
     /// Systèmes rayonnés par secteur — présent UNIQUEMENT quand les secteurs
@@ -730,6 +733,7 @@ struct AntennaCoreDetails: Decodable, Equatable {
         case frequencyBlocks, operatorSiteId, operatorSiteIds
         case department
         case corrections
+        case communityOperators
     }
 
     /// `technologies_projet` arrive en objet `{ lte: [...], "5g": [...] }` : on
@@ -797,6 +801,10 @@ struct AntennaCoreDetails: Decodable, Equatable {
         siteInfo = (try? c.decode(AntennaSiteInfo.self, forKey: .siteInfo)) ?? AntennaSiteInfo()
         status = c.decodeFlexibleString(forKey: .status)
         corrections = (try? c.decodeIfPresent(SupportCorrections.self, forKey: .corrections)) ?? nil
+        // Un même opérateur servi deux fois (ce que le contrat exclut) ne s'affiche qu'une fois.
+        var seenCommunity = Set<String>()
+        communityOperators = c.decodeLossyArray([CommunityOperator].self, forKey: .communityOperators)
+            .filter { seenCommunity.insert($0.operatorKey).inserted }
         technologiesInProject = (try? c.decodeIfPresent(TechnologiesInProject.self, forKey: .technologiesInProject))
             .flatMap { $0?.labels } ?? []
         sectorSystems = c.decodeLossyArray([AntennaSectorSystems].self, forKey: .sectorSystems)
@@ -1052,6 +1060,80 @@ struct SupportCorrections: Decodable, Equatable {
     /// Bandes ajoutées pour cet opérateur.
     func addedBands(operator key: String) -> [String] {
         bandSystems[key.uppercased()] ?? []
+    }
+}
+
+/// Nœud d'une déclaration d'opérateur (OP-DECL-1) : `{ tech, enb }` ou `{ tech, gnb }`.
+struct OperatorDeclarationNode: Decodable, Equatable, Hashable, Sendable {
+    let tech: String
+    let enb: String?
+    let gnb: String?
+
+    enum CodingKeys: String, CodingKey { case tech, enb, gnb }
+
+    init(tech: String, enb: String? = nil, gnb: String? = nil) {
+        self.tech = tech
+        self.enb = enb
+        self.gnb = gnb
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tech = c.decodeFlexibleString(forKey: .tech) ?? ""
+        enb = c.decodeFlexibleString(forKey: .enb).flatMap { $0.isEmpty ? nil : $0 }
+        gnb = c.decodeFlexibleString(forKey: .gnb).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// « eNB » ou « gNB » ; nil pour un nœud sans identifiant.
+    var kind: String? { gnb != nil ? "gNB" : (enb != nil ? "eNB" : nil) }
+    var identifier: String? { gnb ?? enb }
+}
+
+/// Opérateur déclaré par la communauté sur un support (`communityOperators`, OP-DECL-1 §2) :
+/// jamais dans `operators`, qui reste l'ANFR seule. Aucun auteur dans la charge publique.
+struct CommunityOperator: Decodable, Equatable, Identifiable, Sendable {
+    let id: String
+    /// Clé canonique en majuscules (SFR, BOUYGUES, ORANGE, FREE).
+    let operatorKey: String
+    let declaredAt: Date?
+    let nodes: [OperatorDeclarationNode]
+    /// ZB-FIX : le support est une zone blanche, l'opérateur déclaré émet sur les antennes du leader.
+    let isZoneBlanche: Bool
+    /// Leader de la zone blanche ; nil hors zone blanche ou leader inconnu.
+    let zoneBlancheLeader: String?
+
+    enum CodingKeys: String, CodingKey { case id, `operator`, declaredAt, nodes, zoneBlanche }
+    private enum ZoneBlancheKeys: String, CodingKey { case leader }
+
+    init(id: String, operatorKey: String, declaredAt: Date? = nil, nodes: [OperatorDeclarationNode] = [],
+         isZoneBlanche: Bool = false, zoneBlancheLeader: String? = nil) {
+        self.id = id
+        self.operatorKey = operatorKey
+        self.declaredAt = declaredAt
+        self.nodes = nodes
+        self.isZoneBlanche = isZoneBlanche
+        self.zoneBlancheLeader = zoneBlancheLeader
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let key = c.decodeFlexibleString(forKey: .operator)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !key.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .operator, in: c, debugDescription: "operator manquant")
+        }
+        operatorKey = key.uppercased()
+        id = c.decodeFlexibleString(forKey: .id) ?? operatorKey
+        declaredAt = c.decodeFlexibleString(forKey: .declaredAt).flatMap(SQDateParsing.parse)
+        nodes = c.decodeLossyArray([OperatorDeclarationNode].self, forKey: .nodes).filter { $0.identifier != nil }
+        if let zone = try? c.nestedContainer(keyedBy: ZoneBlancheKeys.self, forKey: .zoneBlanche) {
+            isZoneBlanche = true
+            zoneBlancheLeader = zone.decodeFlexibleString(forKey: .leader)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+                .flatMap { $0.isEmpty ? nil : $0 }
+        } else {
+            isZoneBlanche = false
+            zoneBlancheLeader = nil
+        }
     }
 }
 

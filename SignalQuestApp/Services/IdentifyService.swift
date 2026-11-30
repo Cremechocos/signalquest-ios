@@ -224,6 +224,70 @@ enum OperatorDeclarationOutcome: Equatable {
     case refused(OperatorDeclarationRefusal)
 }
 
+/// Une ligne de « Mes déclarations » (`GET /api/me/operator-declarations`, OP-DECL-1 §2).
+struct MyOperatorDeclaration: Decodable, Equatable, Identifiable, Sendable {
+    enum Status: Equatable, Sendable {
+        case active, rejected, withdrawn, supersededOfficial, unknown
+    }
+
+    let id: String
+    let siteId: String
+    let commune: String?
+    /// Clé canonique en majuscules.
+    let operatorKey: String
+    let status: Status
+    let declaredAt: Date?
+    let reviewedAt: Date?
+    let nodes: [OperatorDeclarationNode]
+
+    enum CodingKeys: String, CodingKey { case id, siteId, commune, `operator`, status, declaredAt, reviewedAt, nodes }
+
+    init(id: String, siteId: String, commune: String? = nil, operatorKey: String, status: Status,
+         declaredAt: Date? = nil, reviewedAt: Date? = nil, nodes: [OperatorDeclarationNode] = []) {
+        self.id = id
+        self.siteId = siteId
+        self.commune = commune
+        self.operatorKey = operatorKey
+        self.status = status
+        self.declaredAt = declaredAt
+        self.reviewedAt = reviewedAt
+        self.nodes = nodes
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let id = c.decodeFlexibleString(forKey: .id), !id.isEmpty,
+              let siteId = c.decodeFlexibleString(forKey: .siteId), !siteId.isEmpty,
+              let key = c.decodeFlexibleString(forKey: .operator)?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "déclaration incomplète")
+        }
+        self.id = id
+        self.siteId = siteId
+        commune = c.decodeFlexibleString(forKey: .commune).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        operatorKey = key.uppercased()
+        switch c.decodeFlexibleString(forKey: .status) {
+        case "active": status = .active
+        case "rejected": status = .rejected
+        case "withdrawn": status = .withdrawn
+        case "superseded_official": status = .supersededOfficial
+        default: status = .unknown
+        }
+        declaredAt = c.decodeFlexibleString(forKey: .declaredAt).flatMap(SQDateParsing.parse)
+        reviewedAt = c.decodeFlexibleString(forKey: .reviewedAt).flatMap(SQDateParsing.parse)
+        nodes = c.decodeLossyArray([OperatorDeclarationNode].self, forKey: .nodes).filter { $0.identifier != nil }
+    }
+}
+
+/// `{ declarations: [...] }` ; une ligne illisible est ignorée, pas toute la liste.
+struct MyOperatorDeclarationsResponse: Decodable {
+    let declarations: [MyOperatorDeclaration]
+    enum CodingKeys: String, CodingKey { case declarations }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        declarations = c.decodeLossyArray([MyOperatorDeclaration].self, forKey: .declarations)
+    }
+}
+
 /// Garde le corps d'un refus le temps de la requête (lu par `APIEndpoint.onErrorResponse`).
 final class RefusalBody: @unchecked Sendable {
     private let lock = NSLock()
@@ -256,6 +320,12 @@ protocol IdentifyServicing: Sendable {
     /// Déclare `operatorKey` sur le support de `request`, avec la même mesure
     /// (`POST /api/sites/{supId}/operator-declarations`). Une clé par geste.
     func declareOperator(_ operatorKey: String, request: IdentifyDirectRequest, idempotencyKey: String) async throws -> OperatorDeclarationOutcome
+
+    /// « Mes déclarations » : toutes, la plus récente d'abord (`GET /api/me/operator-declarations`).
+    func myOperatorDeclarations() async throws -> [MyOperatorDeclaration]
+
+    /// Retrait d'une déclaration active par son auteur. `false` sur 404 : elle n'est plus active.
+    func withdrawOperatorDeclaration(siteId: String, id: String) async throws -> Bool
 
     /// Liste des identifications de l'utilisateur (compte partagé Android/iOS).
     /// `includeRelated` ajoute les lignes PCI/Cell ID en plus des nœuds eNB/gNB.
@@ -354,6 +424,12 @@ extension IdentifyServicing {
         throw APIError.cancelled
     }
 
+    func myOperatorDeclarations() async throws -> [MyOperatorDeclaration] { [] }
+
+    func withdrawOperatorDeclaration(siteId: String, id: String) async throws -> Bool {
+        throw APIError.cancelled
+    }
+
     func confirmSector(
         siteId: String, enb: String?, gnb: String?, pci: String?, cellId: String?, ci: String?,
         tech: String?, operatorName: String, marketCode: String?, sectors: [Int]
@@ -435,6 +511,25 @@ final class IdentifyService: IdentifyServicing {
                 return .refused(reason ?? .unknown)
             default: throw error
             }
+        }
+    }
+
+    func myOperatorDeclarations() async throws -> [MyOperatorDeclaration] {
+        try await api.request(
+            APIEndpoint(path: "/api/me/operator-declarations"),
+            as: MyOperatorDeclarationsResponse.self
+        ).declarations
+    }
+
+    func withdrawOperatorDeclaration(siteId: String, id: String) async throws -> Bool {
+        let site = siteId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? siteId
+        let declaration = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        do {
+            try await api.request(APIEndpoint(path: "/api/sites/\(site)/operator-declarations/\(declaration)", method: .delete))
+            return true
+        } catch let error as APIError {
+            if case .http(404, _, _, _, _) = error { return false }
+            throw error
         }
     }
 

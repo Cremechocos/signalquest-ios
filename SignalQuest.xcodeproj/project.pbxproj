@@ -70,6 +70,7 @@
 		0DD3B85611F5F819C718E67D /* OutageCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B011EA71E876281201D74D11 /* OutageCardView.swift */; };
 		0E23C8236637F2291A28E8E2 /* ShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 837392435FEEACE677A0F0FF /* ShareSheet.swift */; };
 		0E2FA15498AD22C352AF080E /* DirectionsRequestHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1613623BA44BAF57928D049E /* DirectionsRequestHandler.swift */; };
+		0E500D69B2275E403AF297A5 /* CommunityOperatorsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3522D769714FF94C15DEB44 /* CommunityOperatorsTests.swift */; };
 		0E8299FE9A7316E0FA5E5E2A /* E2EEV2MessageStoreV2Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C7B036D5161831FA23F2DE8 /* E2EEV2MessageStoreV2Tests.swift */; };
 		0E91F86BD082D7967A904E1B /* GamificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DE13CA2784C45B1F0EDF3B2 /* GamificationService.swift */; };
 		0EB3A07330E4BD04960B5AEA /* ANFRShareCardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F15C9BD73BA0CBDA0985842E /* ANFRShareCardTests.swift */; };
@@ -786,6 +787,7 @@
 		C1C4F10CD5CD020B76C9D1F7 /* user-handle-vectors.json in Resources */ = {isa = PBXBuildFile; fileRef = 716F99C3A783116385AF8BB3 /* user-handle-vectors.json */; };
 		C2083F38998AD85FB0393443 /* CarPlayDriveTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B566FBD33DE94A370A0B7C3 /* CarPlayDriveTripTests.swift */; };
 		C2E7EE8CB6DA2CFE7D65D51C /* E2EEV2ReportingV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2898E29783C5009058CCEAC /* E2EEV2ReportingV2.swift */; };
+		C30C3C8F32D5FD440BA9B34A /* MyOperatorDeclarationsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A64476D52437A3F0974BAADA /* MyOperatorDeclarationsSection.swift */; };
 		C3B0B1D99C78B3D0E3E7A676 /* PostDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E77FAF7EF72C921A19826A6 /* PostDetailView.swift */; };
 		C44E2B39CE80E88513F8DD18 /* WidgetSharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E5547A4163714BB45440475 /* WidgetSharedStore.swift */; };
 		C47BAA50DD2B3D902FBF08B0 /* SignupConsentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E309C5B2B935EA2E5944068 /* SignupConsentTests.swift */; };
@@ -1735,6 +1737,7 @@
 		A50BE5F5832649C4447D8FDE /* MapFeedResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapFeedResult.swift; sourceTree = "<group>"; };
 		A512CAE79D3773E179F34830 /* MonthlyRecapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthlyRecapView.swift; sourceTree = "<group>"; };
 		A5C7F0DAC41E77828173A282 /* MapBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapBackdrop.swift; sourceTree = "<group>"; };
+		A64476D52437A3F0974BAADA /* MyOperatorDeclarationsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyOperatorDeclarationsSection.swift; sourceTree = "<group>"; };
 		A6E1EF0479FCED5DDDEC9CBB /* SignalQuest.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SignalQuest.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A7DEC153CB635E3EAD378372 /* geotagged-mdta.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "geotagged-mdta.mov"; sourceTree = "<group>"; };
 		A7FCE24EAE6C3426959B07BC /* FriendLiveSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendLiveSheet.swift; sourceTree = "<group>"; };
@@ -1785,6 +1788,7 @@
 		B239A401D9E724CC411016D4 /* SQObservedDefaultsKeysTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQObservedDefaultsKeysTests.swift; sourceTree = "<group>"; };
 		B3023383A4E568490429AE96 /* AntennaSectorGridView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntennaSectorGridView.swift; sourceTree = "<group>"; };
 		B32C6BDB8AAAE92F19CCDB1F /* Comparable+Clamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Comparable+Clamp.swift"; sourceTree = "<group>"; };
+		B3522D769714FF94C15DEB44 /* CommunityOperatorsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityOperatorsTests.swift; sourceTree = "<group>"; };
 		B3E12C14EC03895F48D39245 /* CallManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallManager.swift; sourceTree = "<group>"; };
 		B3F7194ED546885B8FCFAFCB /* FeedTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedTab.swift; sourceTree = "<group>"; };
 		B41CC95388D4EF3CC89B75F5 /* TwoFactorSetupViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFactorSetupViewModelTests.swift; sourceTree = "<group>"; };
@@ -2820,6 +2824,7 @@
 			children = (
 				8117ED0BFD9D37569D811ABC /* IdentificationCorrectionBlock.swift */,
 				7B3358D3E2CFEC772D02F2D2 /* MyIdentificationsView.swift */,
+				A64476D52437A3F0974BAADA /* MyOperatorDeclarationsSection.swift */,
 				C6C782DC36787B9D06EB6FBE /* SectorConfirm.swift */,
 				18C58605C20828352068B1EE /* SectorEditSheet.swift */,
 				3132D23393CBFB7001BC1C1D /* SectorNumbering.swift */,
@@ -3237,6 +3242,7 @@
 				C40F2FA1DB9ADDD6852D0D3F /* CarPlayTemplateTests.swift */,
 				B10E7204A92359A1E0109733 /* CarVoiceIntentTests.swift */,
 				8FD3E622986BF2B624EAAA44 /* CommentsPaginationTests.swift */,
+				B3522D769714FF94C15DEB44 /* CommunityOperatorsTests.swift */,
 				86C6E5D3F9D31B41B49C101D /* CommunityOutageContractTests.swift */,
 				FD162FB28B7CB0A7E2FE891E /* ComposerPollTests.swift */,
 				C341325DE8B6FBFF9110EF16 /* ConversationListDateTests.swift */,
@@ -4348,6 +4354,7 @@
 				F5A3F11FB9B987D994DD80B4 /* MonthlyRecapView.swift in Sources */,
 				AE4252E6C806B316DED09768 /* MyIdentificationsView.swift in Sources */,
 				1EF63FFE668545D35C37E403 /* MyMeasurementsView.swift in Sources */,
+				C30C3C8F32D5FD440BA9B34A /* MyOperatorDeclarationsSection.swift in Sources */,
 				0CCEA716FAE2743BE61CA9C2 /* NearbyListTemplateBuilder.swift in Sources */,
 				DE7E761954A694D48D39BE98 /* NearbyNetworkQualityDetailSheet.swift in Sources */,
 				F2C6455F39565642CFC5EA48 /* NearbyNetworkQualityService.swift in Sources */,
@@ -4712,6 +4719,7 @@
 				F00E9F34E654165B81980678 /* CarPlayTemplateTests.swift in Sources */,
 				36EAEB947CAC3EE9C09EE9F6 /* CarVoiceIntentTests.swift in Sources */,
 				0F303A7E35909C0794F276C8 /* CommentsPaginationTests.swift in Sources */,
+				0E500D69B2275E403AF297A5 /* CommunityOperatorsTests.swift in Sources */,
 				C52926A5158E1DE58CD00449 /* CommunityOutageContractTests.swift in Sources */,
 				0A7916FE1A3236A3599113ED /* ComposerPollTests.swift in Sources */,
 				2D6A1E5D654913CB3F527428 /* ConversationListDateTests.swift in Sources */,

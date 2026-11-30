@@ -74,6 +74,10 @@ final class MyIdentificationsViewModel: ObservableObject {
     /// Totaux de la première page : sur toute la liste, pas sur les pages chargées.
     @Published private(set) var totals: IdentificationTotals?
     @Published private(set) var checks = IdentificationChecks.unavailable
+    /// « Mes déclarations » (OP-DECL-1 §2) : rien d'affiché tant qu'il n'y en a pas.
+    @Published private(set) var declarations: [MyOperatorDeclaration] = []
+    @Published private(set) var declarationsUnavailable = false
+    @Published private(set) var withdrawingDeclarationId: String?
 
     enum Filter: String, CaseIterable, Identifiable {
         case all, lte, nr
@@ -238,6 +242,37 @@ final class MyIdentificationsViewModel: ObservableObject {
         }
     }
 
+    /// Une erreur garde la liste déjà reçue.
+    func loadDeclarations() async {
+        do {
+            declarations = try await service.myOperatorDeclarations()
+            declarationsUnavailable = false
+        } catch {
+            if !error.isCancellation { declarationsUnavailable = true }
+        }
+    }
+
+    /// `DELETE` de l'auteur, puis la liste relue : la ligne passe à « Retirée ».
+    func withdrawDeclaration(_ declaration: MyOperatorDeclaration) async {
+        withdrawingDeclarationId = declaration.id
+        defer { withdrawingDeclarationId = nil }
+        let name = MyOperatorDeclarationText.operatorName(declaration.operatorKey)
+        do {
+            if try await service.withdrawOperatorDeclaration(siteId: declaration.siteId, id: declaration.id) {
+                toast = String(localized: "\(name) est retiré de ce support.")
+                Haptics.success()
+            } else {
+                toast = String(localized: "Cette déclaration n’est plus active.")
+                Haptics.error()
+            }
+            await loadDeclarations()
+        } catch {
+            if error.isCancellation { return }
+            toast = String(localized: "Le retrait n’a pas abouti. Réessaie.")
+            Haptics.error()
+        }
+    }
+
     /// Suppression DÉFINITIVE (hard delete) des contributions solo de l'utilisateur.
     /// Les lignes confirmées par autrui sont seulement retirées (soft) côté serveur —
     /// on l'indique alors dans le toast pour ne pas laisser croire à un effacement total.
@@ -278,6 +313,7 @@ struct MyIdentificationsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var pendingWithdraw: MyIdentification?
     @State private var selected: MyIdentification?
+    @State private var pendingDeclarationWithdraw: MyOperatorDeclaration?
 
     init(service: IdentifyServicing) {
         _model = StateObject(wrappedValue: MyIdentificationsViewModel(service: service))
@@ -312,11 +348,34 @@ struct MyIdentificationsView: View {
                     if model.restartAdvised {
                         restartNote
                     }
+                    if model.declarationsUnavailable && model.declarations.isEmpty {
+                        notice(String(localized: "Déclarations d’opérateurs indisponibles pour le moment."),
+                               systemImage: "questionmark.circle", identifier: "identifications.declarationsUnavailable")
+                    }
                 }
                 .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: 0, bottom: SQSpace.xs, trailing: 0))
                 .listRowBackground(Color.clear)
             }
             .listRowSeparator(.hidden)
+
+            // Toutes les déclarations, sous le seul filtre « Toutes » : elles ne sont ni 4G ni 5G
+            // à elles seules, et aucune n'est en conflit.
+            if model.filter == .all && !model.conflictOnly && !model.declarations.isEmpty {
+                Section {
+                    ForEach(model.declarations) { declaration in
+                        MyOperatorDeclarationRow(
+                            declaration: declaration,
+                            isWithdrawing: model.withdrawingDeclarationId == declaration.id,
+                            onWithdraw: { pendingDeclarationWithdraw = declaration }
+                        )
+                        .listRowBackground(SQColor.surface)
+                        .listRowSeparatorTint(SQColor.separator)
+                    }
+                } header: {
+                    Text("Mes déclarations").sqKicker()
+                        .accessibilityIdentifier("identifications.declarations")
+                }
+            }
 
             if model.filteredGroups.isEmpty && !model.isLoading, let errorMessage = model.errorMessage {
                 // Un échec n'est pas une liste vide : « Aucune identification »
@@ -426,11 +485,30 @@ struct MyIdentificationsView: View {
         .toolbar(.hidden, for: .navigationBar)
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
         .sqKeepsSwipeBack()
-        .sqRefreshable { await model.load() }
+        .sqRefreshable {
+            await model.load()
+            await model.loadDeclarations()
+        }
         .overlay {
             if model.isLoading && model.items.isEmpty { SQSpinner().tint(SQColor.brandRed) }
         }
         .task { if model.items.isEmpty { await model.load() } }
+        .task { await model.loadDeclarations() }
+        .alert(
+            Text(verbatim: pendingDeclarationWithdraw.map {
+                String(localized: "Retirer \(MyOperatorDeclarationText.operatorName($0.operatorKey)) de ce support ?")
+            } ?? ""),
+            isPresented: Binding(get: { pendingDeclarationWithdraw != nil }, set: { if !$0 { pendingDeclarationWithdraw = nil } }),
+            presenting: pendingDeclarationWithdraw
+        ) { declaration in
+            Button("Retirer", role: .destructive) {
+                pendingDeclarationWithdraw = nil
+                Task { await model.withdrawDeclaration(declaration) }
+            }
+            Button("Garder", role: .cancel) { pendingDeclarationWithdraw = nil }
+        } message: { _ in
+            Text("Il disparaît de la fiche. Tes identifications restent.")
+        }
         .confirmationDialog(
             "Retirer cette identification ?",
             isPresented: Binding(get: { pendingWithdraw != nil }, set: { if !$0 { pendingWithdraw = nil } }),

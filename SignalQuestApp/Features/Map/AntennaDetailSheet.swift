@@ -1059,6 +1059,14 @@ struct AntennaDetailSheet: View {
                 if supportOperators.isEmpty {
                     operatorRow(selectedOperator)
                 }
+                ForEach(communityOperators) { entry in
+                    CommunityOperatorRow(
+                        entry: entry,
+                        operatorLabel: photoOperatorLabel(entry.operatorKey),
+                        leaderLabel: entry.zoneBlancheLeader.map(photoOperatorLabel)
+                    )
+                    .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
+                }
             }
             .padding(.horizontal, SQSpace.md)
             .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
@@ -1067,6 +1075,15 @@ struct AntennaDetailSheet: View {
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.labelSecondary)
             }
+        }
+    }
+
+    /// OP-DECL-1 : les opérateurs déclarés par la communauté, sous ceux de l'ANFR. Un opérateur
+    /// déjà dans la liste (passé à l'ANFR, la fiche pas encore relue) n'apparaît qu'une fois.
+    private var communityOperators: [CommunityOperator] {
+        let listed = supportOperators.isEmpty ? [selectedOperator] : supportOperators
+        return (model.details?.core?.communityOperators ?? []).filter { entry in
+            !listed.contains { $0.caseInsensitiveCompare(entry.operatorKey) == .orderedSame }
         }
     }
 
