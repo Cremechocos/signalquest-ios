@@ -168,10 +168,12 @@ struct RadioLogTaCandidates: Decodable, Equatable, Sendable {
     let rankingReason: String?
     let validatedSiteId: String?
     let candidates: [Candidate]
+    /// OP-DECL-1 lot 1b : servis seulement avec `includeDeclarable=1`, jamais mêlés aux candidats.
+    let declarableCandidates: [RadioLogDeclarableCandidate]
 
     enum CodingKeys: String, CodingKey {
         case market, readings, readingCounts, readingsTruncated, assessment, zone, ranking, rankingReason
-        case validatedSite, candidates
+        case validatedSite, candidates, declarableCandidates
     }
 
     private struct ValidatedSite: Decodable { let siteId: String? }
@@ -190,6 +192,7 @@ struct RadioLogTaCandidates: Decodable, Equatable, Sendable {
         validatedSiteId = ((try? c.decodeIfPresent(ValidatedSite.self, forKey: .validatedSite)) ?? nil)?.siteId
         candidates = c.decodeLossyArray([Candidate].self, forKey: .candidates)
             .sorted { $0.rank < $1.rank }
+        declarableCandidates = c.decodeLossyArray([RadioLogDeclarableCandidate].self, forKey: .declarableCandidates)
     }
 
     /// Le site validé est en tête et les anneaux le désignent.
@@ -330,4 +333,77 @@ enum RadioLogTaVisionText {
         }
         return labels.isEmpty ? nil : labels.joined(separator: " · ")
     }
+}
+
+// MARK: - OP-DECL-1 : supports à déclarer
+
+/// Support où le nœud du relevé est déjà identifié pour un autre opérateur, et où l'opérateur du
+/// relevé n'est ni inscrit ni déclaré (contrat OP-DECL-1 lot 1b, `declarableCandidates`). Jamais
+/// identifiable tel quel : on ne peut qu'y déclarer l'opérateur. Même forme sur la route TA
+/// (élément de candidat) et sur identify/quick (élément d'`alternatives`).
+struct RadioLogDeclarableCandidate: Decodable, Equatable, Sendable, Identifiable {
+    let siteId: String
+    /// Clé canonique de l'opérateur à déclarer (celui du relevé).
+    let declarableOperator: String
+    /// Opérateurs qui ont déjà ce nœud identifié sur ce support, en clés canoniques.
+    let identifiedOperators: [String]
+    let label: String?
+    let latitude: Double?
+    let longitude: Double?
+    /// Au relevé le plus proche (route TA) ou au relevé (identify/quick), en mètres.
+    let distanceMeters: Double?
+
+    var id: String { siteId }
+
+    enum CodingKeys: String, CodingKey {
+        case siteId, canonicalSiteId, supId, declarableOperator, identifiedOperators
+        case label, address, commune, latitude, longitude, nearestReadingMeters, distanceMeters
+    }
+
+    init(siteId: String, declarableOperator: String, identifiedOperators: [String] = [], label: String? = nil,
+         latitude: Double? = nil, longitude: Double? = nil, distanceMeters: Double? = nil) {
+        self.siteId = siteId
+        self.declarableOperator = declarableOperator
+        self.identifiedOperators = identifiedOperators
+        self.label = label
+        self.latitude = latitude
+        self.longitude = longitude
+        self.distanceMeters = distanceMeters
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func text(_ key: CodingKeys) -> String? {
+            c.decodeFlexibleString(forKey: key)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        }
+        // Sans support ni opérateur, rien à déclarer : l'élément est écarté.
+        guard let site = text(.canonicalSiteId) ?? text(.siteId) ?? text(.supId),
+              let declarable = text(.declarableOperator) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "support à déclarer incomplet"))
+        }
+        siteId = site
+        declarableOperator = declarable.uppercased()
+        identifiedOperators = c.decodeLossyArray([String].self, forKey: .identifiedOperators).map { $0.uppercased() }
+        label = text(.label) ?? [text(.address), text(.commune)].compactMap { $0 }.joined(separator: ", ").nilIfEmpty
+        latitude = (try? c.decodeIfPresent(Double.self, forKey: .latitude)) ?? nil
+        longitude = (try? c.decodeIfPresent(Double.self, forKey: .longitude)) ?? nil
+        distanceMeters = ((try? c.decodeIfPresent(Double.self, forKey: .nearestReadingMeters)) ?? nil)
+            ?? ((try? c.decodeIfPresent(Double.self, forKey: .distanceMeters)) ?? nil)
+    }
+}
+
+/// Réponse d'identify/quick demandée pour ses seuls supports à déclarer.
+struct RadioLogDeclarableQuickResponse: Decodable {
+    let declarableCandidates: [RadioLogDeclarableCandidate]
+
+    enum CodingKeys: String, CodingKey { case declarableCandidates }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        declarableCandidates = c.decodeLossyArray([RadioLogDeclarableCandidate].self, forKey: .declarableCandidates)
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

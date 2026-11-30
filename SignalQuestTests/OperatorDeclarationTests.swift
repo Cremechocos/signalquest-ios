@@ -178,6 +178,75 @@ final class OperatorDeclarationTests: XCTestCase {
         XCTAssertNotNil(picker.declarationNotice)
     }
 
+    // MARK: Supports à déclarer (IOS-098)
+
+    func testDeclarableCandidatesAreReadFromBothRoutes() throws {
+        let ta = try JSONDecoder.signalQuest.decode(RadioLogTaCandidates.self, from: Data(Self.rankedWithDeclarable.utf8))
+        XCTAssertEqual(ta.candidates.map(\.siteId), ["0381522"], "jamais mêlés aux candidats")
+        XCTAssertEqual(ta.declarableCandidates, [
+            RadioLogDeclarableCandidate(siteId: "813525", declarableOperator: "SFR", identifiedOperators: ["ORANGE"],
+                                        label: "Le Fontanil · rue du Moulin", latitude: 45.26, longitude: 5.67, distanceMeters: 420),
+        ], "l'élément sans opérateur à déclarer est écarté")
+
+        let quick = try JSONDecoder.signalQuest.decode(RadioLogDeclarableQuickResponse.self, from: Data(#"""
+        {"found":true,"siteId":"1014115","declarableCandidates":[
+          {"siteId":"813525","operator":"SFR","declarableOperator":"SFR","identifiedOperators":["ORANGE"],
+           "address":"12 rue du Moulin","commune":"Le Fontanil","latitude":45.26,"longitude":5.67,"distanceMeters":380},
+          {"siteId":"","declarableOperator":"SFR"}]}
+        """#.utf8))
+        XCTAssertEqual(quick.declarableCandidates.map(\.siteId), ["813525"])
+        XCTAssertEqual(quick.declarableCandidates.first?.label, "12 rue du Moulin, Le Fontanil")
+        XCTAssertEqual(quick.declarableCandidates.first?.distanceMeters, 380)
+    }
+
+    func testBothRoutesAskForDeclarableCandidates() async throws {
+        DeclarationURLProtocol.responses = [
+            (200, Self.rankedWithDeclarable),
+            (200, #"{"found":false,"declarableCandidates":[{"siteId":"813525","declarableOperator":"SFR","identifiedOperators":["ORANGE"]}]}"#),
+        ]
+        let service = RadioLogsService(api: api())
+        let ta = try await service.taCandidates(for: site())
+        let quick = try await service.declarableCandidates(for: site())
+        XCTAssertEqual(ta.declarableCandidates.map(\.siteId), ["813525"])
+        XCTAssertEqual(quick.map(\.siteId), ["813525"])
+        XCTAssertTrue(try XCTUnwrap(DeclarationURLProtocol.queries.first).contains("includeDeclarable=1"))
+        XCTAssertEqual(DeclarationURLProtocol.paths.last, "/api/android/map/identify/quick")
+        XCTAssertEqual(DeclarationURLProtocol.bodies.last?["includeDeclarable"] as? String, "1")
+    }
+
+    func testTheServedRankingBringsTheDeclarableSitesWithoutSelectingThem() async throws {
+        let response = try JSONDecoder.signalQuest.decode(RadioLogTaCandidates.self, from: Data(Self.rankedWithDeclarable.utf8))
+        let picker = RadioLogIdentifyPicker(service: RankedRadioLogs(response: response), identify: ScriptedIdentify(outcome: .identified(try identified())), antennas: NoAntennas())
+        await picker.load(for: site())
+        XCTAssertEqual(picker.declarables.map(\.siteId), ["813525"])
+        XCTAssertEqual(picker.selectedId, "0381522", "aucune présélection d'un support à déclarer")
+        XCTAssertFalse(picker.candidates.contains { $0.siteId == "813525" })
+    }
+
+    func testWithoutPremiumTheDeclarableSitesComeFromQuick() async throws {
+        let declarable = RadioLogDeclarableCandidate(siteId: "813525", declarableOperator: "SFR", identifiedOperators: ["ORANGE"])
+        let service = PremiumLockedRadioLogs(declarables: [declarable])
+        let picker = RadioLogIdentifyPicker(service: service, identify: ScriptedIdentify(outcome: .identified(try identified())), antennas: NoAntennas())
+        await picker.load(for: site())
+        XCTAssertEqual(picker.declarables, [declarable])
+        XCTAssertEqual(service.declarableCalls.value, 1)
+    }
+
+    func testPickingADeclarableSiteProposesWithoutIdentifyingFirst() async throws {
+        let identify = ScriptedIdentify(outcome: .identified(try identified()))
+        identify.declarations = [.success(.declared(siteId: "813525"))]
+        let picker = try await loadedPicker(identify)
+        let candidate = RadioLogDeclarableCandidate(siteId: "813525", declarableOperator: "SFR", identifiedOperators: ["ORANGE"])
+        picker.offerDeclaration(for: candidate, site: site())
+        let prompt = try XCTUnwrap(picker.declarationPrompt)
+        XCTAssertEqual(prompt, OperatorDeclarationPrompt(siteId: "813525", operatorKey: "SFR", operatorName: "SFR"))
+        XCTAssertEqual(identify.identifyCalls, 0, "rien n'est identifié avant « Déclarer »")
+        let siteId = await picker.declare(prompt)
+        XCTAssertEqual(siteId, "813525")
+        XCTAssertEqual(identify.declaredOperators, ["SFR"])
+        XCTAssertEqual(identify.declaredSites, ["813525"])
+    }
+
     // MARK: Aides
 
     private func loadedPicker(_ identify: ScriptedIdentify) async throws -> RadioLogIdentifyPicker {
@@ -189,11 +258,19 @@ final class OperatorDeclarationTests: XCTestCase {
     }
 
     private func service() -> IdentifyService {
+        IdentifyService(api: api())
+    }
+
+    private func api() -> APIClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [DeclarationURLProtocol.self]
         let credentials = CredentialStore(tokenStore: InMemoryTokenStore())
         try? credentials.setAccessToken("test-token")
-        return IdentifyService(api: APIClient(config: .test, credentials: credentials, session: URLSession(configuration: config)))
+        return APIClient(config: .test, credentials: credentials, session: URLSession(configuration: config))
+    }
+
+    private func identified() throws -> IdentifyResult {
+        try JSONDecoder().decode(IdentifyResult.self, from: Data(#"{"success":true,"siteId":"0381522"}"#.utf8))
     }
 
     private func json<T: Encodable>(_ value: T) throws -> [String: Any] {
@@ -216,6 +293,23 @@ final class OperatorDeclarationTests: XCTestCase {
                           isServerHypothesis: false)
     }
 
+    private static let rankedWithDeclarable = #"""
+    {"contractVersion":1,"market":"FR","observedPlmn":"20810","nodeKind":"enb","node":"812777","readings":[],
+     "readingCounts":{"kept":0,"discarded":0,"near":0,"total":0},"readingsTruncated":false,
+     "assessment":"unusable","ranking":"ranked","rankingReason":null,
+     "candidates":[
+      {"siteId":"0381522","supId":"0381522","confirmable":true,"kind":"official","operatorKey":"ORANGE",
+       "label":"Le Fontanil","generations":["4G"],"bands":["B3"],"latitude":45.255,"longitude":5.668,
+       "rank":1,"plausible":true,"confidence":"high","score":90,"matchedRings":0,"totalRings":0,"reasons":[]}
+     ],
+     "declarableCandidates":[
+      {"siteId":"813525","supId":"813525","confirmable":false,"kind":"official","operatorKey":"SFR","declarableOperator":"SFR",
+       "identifiedOperators":["ORANGE"],"label":"Le Fontanil · rue du Moulin","latitude":45.26,"longitude":5.67,
+       "rank":0,"plausible":false,"matchedRings":0,"totalRings":0,"nearestReadingMeters":420,"reasons":[]},
+      {"siteId":"999","confirmable":false,"kind":"official","label":"Sans opérateur"}
+     ]}
+    """#
+
     private static let rankedBody = #"""
     {"contractVersion":1,"market":"FR","observedPlmn":"20810","nodeKind":"enb","node":"812777","readings":[],
      "readingCounts":{"kept":0,"discarded":0,"near":0,"total":0},"readingsTruncated":false,
@@ -236,15 +330,21 @@ private final class ScriptedIdentify: IdentifyServicing, @unchecked Sendable {
     var declarations: [Result<OperatorDeclarationOutcome, Error>] = []
     var retries: [Result<IdentifyResult, Error>] = []
     private(set) var declaredOperators: [String] = []
+    private(set) var declaredSites: [String] = []
     private(set) var keys: [String] = []
     private(set) var retryCount = 0
+    private(set) var identifyCalls = 0
 
     init(outcome: IdentifyDirectOutcome) { self.outcome = outcome }
 
-    func identifyOfferingDeclaration(_ request: IdentifyDirectRequest) async throws -> IdentifyDirectOutcome { outcome }
+    func identifyOfferingDeclaration(_ request: IdentifyDirectRequest) async throws -> IdentifyDirectOutcome {
+        identifyCalls += 1
+        return outcome
+    }
 
     func declareOperator(_ operatorKey: String, request: IdentifyDirectRequest, idempotencyKey: String) async throws -> OperatorDeclarationOutcome {
         declaredOperators.append(operatorKey)
+        declaredSites.append(request.siteId)
         keys.append(idempotencyKey)
         return try declarations.removeFirst().get()
     }
@@ -276,6 +376,36 @@ private struct RankedRadioLogs: RadioLogsServicing {
     func clearLocalCache() {}
 }
 
+/// Compte sans Premium : la route TA répond 403, les supports à déclarer viennent d'identify/quick.
+private struct PremiumLockedRadioLogs: RadioLogsServicing {
+    let declarables: [RadioLogDeclarableCandidate]
+    let declarableCalls = Counter()
+    func cachedSnapshot() -> RadioLogSnapshot { RadioLogSnapshot() }
+    func syncStream() -> AsyncStream<RadioLogSyncProgress> { AsyncStream { $0.finish() } }
+    func cachedSiteStates() -> [String: RadioLogSiteState] { [:] }
+    func cachedSiteProposals() -> [String: RadioLogSiteHypothesis] { [:] }
+    func scanStream(sites: [RadioLogSite]) -> AsyncStream<RadioLogScanUpdate> { AsyncStream { $0.finish() } }
+    func hypothesis(for site: RadioLogSite) async -> RadioLogSiteHypothesis? { nil }
+    func taCandidates(for site: RadioLogSite) async throws -> RadioLogTaCandidates {
+        throw RadioLogSyncError.premiumRequired("Premium")
+    }
+    func declarableCandidates(for site: RadioLogSite) async throws -> [RadioLogDeclarableCandidate] {
+        declarableCalls.increment()
+        return declarables
+    }
+    func markIdentified(siteKey: String, siteId: String) {}
+    func markWithdrawn(siteKey: String) {}
+    func purge() async throws {}
+    func clearLocalCache() {}
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func increment() { lock.lock(); count += 1; lock.unlock() }
+}
+
 private struct NoAntennas: AntennasServicing {
     func list(bbox: BoundingBox) async throws -> [AntennaSite] { [] }
     func list(bbox: BoundingBox, market: String, operatorName: String, technologies: Set<String>) async throws -> [AntennaSite] { [] }
@@ -295,10 +425,12 @@ private final class DeclarationURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var paths: [String] = []
     nonisolated(unsafe) static var idempotencyKeys: [String] = []
     nonisolated(unsafe) static var bodies: [[String: Any]] = []
+    nonisolated(unsafe) static var queries: [String] = []
 
     static func reset() {
         responses = []
         paths = []
+        queries = []
         idempotencyKeys = []
         bodies = []
     }
@@ -308,6 +440,7 @@ private final class DeclarationURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         Self.paths.append(request.url?.path ?? "")
+        Self.queries.append(request.url?.query ?? "")
         if let key = request.value(forHTTPHeaderField: "Idempotency-Key") { Self.idempotencyKeys.append(key) }
         if let data = request.httpBody ?? request.httpBodyStream.map(Self.read),
            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {

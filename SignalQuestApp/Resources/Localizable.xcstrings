@@ -122507,6 +122507,127 @@
           }
         }
       }
+    },
+    "À déclarer · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To report · %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À déclarer · %@"
+          }
+        }
+      }
+    },
+    "Le nœud de ton relevé est déjà identifié sur ces supports, mais %@ n’y est pas encore connu." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your reading’s node is already identified on these sites, but %@ isn’t known there yet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nœud de ton relevé est déjà identifié sur ces supports, mais %@ n’y est pas encore connu."
+          }
+        }
+      }
+    },
+    "SQFormal|Le nœud de ton relevé est déjà identifié sur ces supports, mais %@ n’y est pas encore connu." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nœud de votre relevé est déjà identifié sur ces supports, mais %@ n’y est pas encore connu."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ déjà identifié ici" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ already identified here"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ déjà identifié ici"
+          }
+        }
+      }
+    },
+    "%@ identifié pour %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ identified for %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ identifié pour %@"
+          }
+        }
+      }
+    },
+    "Voir %lld autres supports à déclarer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "See %lld more site to report"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "See %lld more sites to report"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Voir %lld autre support à déclarer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Voir %lld autres supports à déclarer"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -33,6 +33,9 @@ protocol RadioLogsServicing: Sendable {
     /// TA-VISION : les relevés du nœud étiquetés par le serveur et les antennes classées par
     /// les anneaux TA. Une erreur = classement indisponible : l'écran revient au tracé local.
     func taCandidates(for site: RadioLogSite) async throws -> RadioLogTaCandidates
+    /// Supports où l'opérateur du relevé peut être déclaré (OP-DECL-1 lot 1b), par identify/quick :
+    /// le repli quand la route TA est refusée (403 PREMIUM_REQUIRED) ou indisponible.
+    func declarableCandidates(for site: RadioLogSite) async throws -> [RadioLogDeclarableCandidate]
     /// Purge serveur du journal. Jamais gatée côté serveur : révoquer son
     /// consentement doit toujours aboutir.
     func purge() async throws
@@ -49,6 +52,7 @@ extension RadioLogsServicing {
     func taCandidates(for site: RadioLogSite) async throws -> RadioLogTaCandidates {
         throw URLError(.unsupportedURL)
     }
+    func declarableCandidates(for site: RadioLogSite) async throws -> [RadioLogDeclarableCandidate] { [] }
 }
 
 struct RadioLogScanUpdate: Sendable, Equatable {
@@ -509,7 +513,9 @@ final class RadioLogsService: RadioLogsServicing, @unchecked Sendable {
         guard let key = RadioLogTaSiteKey.make(for: site) else { throw URLError(.badURL) }
         do {
             return try await api.request(
-                APIEndpoint(path: "/api/radio-logs/sites/\(key)/candidates"),
+                // OP-DECL-1 lot 1b : les supports à déclarer viennent avec, à part des candidats.
+                APIEndpoint(path: "/api/radio-logs/sites/\(key)/candidates",
+                            query: [URLQueryItem(name: "includeDeclarable", value: "1")]),
                 as: RadioLogTaCandidates.self
             )
         } catch let APIError.http(status, code, _, _, _) where status == 403 && code == "PREMIUM_REQUIRED" {
@@ -523,6 +529,27 @@ final class RadioLogsService: RadioLogsServicing, @unchecked Sendable {
     // MARK: - Hypothèse (charge complète, un site à la fois)
 
     func hypothesis(for site: RadioLogSite) async throws -> RadioLogSiteHypothesis? {
+        guard let fields = Self.quickFields(for: site) else { return nil }
+        let resolution: QuickIdentifyResolution = try await api.requestJSON(
+            "/api/android/map/identify/quick",
+            body: fields
+        )
+        return Self.proposal(from: resolution)
+    }
+
+    func declarableCandidates(for site: RadioLogSite) async throws -> [RadioLogDeclarableCandidate] {
+        guard var fields = Self.quickFields(for: site) else { return [] }
+        // Sur demande seulement : la réponse n'est alors jamais en cache partagé.
+        fields["includeDeclarable"] = "1"
+        let response: RadioLogDeclarableQuickResponse = try await api.requestJSON(
+            "/api/android/map/identify/quick",
+            body: fields
+        )
+        return response.declarableCandidates
+    }
+
+    /// Champs d'identify/quick pour un site du journal ; nil sans position, marché ou PLMN servant.
+    static func quickFields(for site: RadioLogSite) -> [String: String]? {
         guard let latitude = site.latitude, let longitude = site.longitude else { return nil }
         guard let market = site.resolvedMarketCode else { return nil }
         guard let observedPlmn = site.observedPlmn else { return nil }
@@ -553,15 +580,10 @@ final class RadioLogsService: RadioLogsServicing, @unchecked Sendable {
         // Les champs partent dans le corps d'un POST, pas dans l'URL : la position
         // ne finit plus dans les journaux des proxys (PRIV-06 serveur, 30/09).
         // Même réponse que le GET, gardé pour les versions déjà diffusées.
-        let fields = Dictionary(
+        return Dictionary(
             query.compactMap { item in item.value.map { (item.name, $0) } },
             uniquingKeysWith: { first, _ in first }
         )
-        let resolution: QuickIdentifyResolution = try await api.requestJSON(
-            "/api/android/map/identify/quick",
-            body: fields
-        )
-        return Self.proposal(from: resolution)
     }
 
     /// La piste que porte une réponse `identify/quick`, unitaire ou en lot (le lot rend

@@ -95,6 +95,9 @@ final class RadioLogIdentifyPicker: ObservableObject {
     @Published private(set) var submitError: String?
     @Published var selectedId: String?
     @Published private(set) var isSubmitting = false
+    /// Supports où l'opérateur du relevé peut être déclaré (OP-DECL-1 lot 1b) : à part des
+    /// candidats, jamais présélectionnés ni identifiables tels quels.
+    @Published private(set) var declarables: [RadioLogDeclarableCandidate] = []
     /// Proposition à montrer ; l'alerte la remet à nil en se fermant.
     @Published var declarationPrompt: OperatorDeclarationPrompt?
     /// Ce qui a été déclaré au dernier envoi, à dire avec le résultat.
@@ -289,6 +292,7 @@ final class RadioLogIdentifyPicker: ObservableObject {
         searchFailed = false
         hypothesisFailed = false
         candidates = []
+        declarables = []
         selectedId = nil
         taRings = []
         taDiscardedCount = 0
@@ -312,6 +316,7 @@ final class RadioLogIdentifyPicker: ObservableObject {
             let vision = await visionTask
             guard loadGeneration == generation, !Task.isCancelled else { return }
             applyVision(vision)
+            declarables = vision.response?.declarableCandidates ?? []
             if let response = vision.response, applyVisionCandidates(response, site: site) { return }
             // Sans position, ni le serveur ni nous ne pouvons proposer quoi que
             // ce soit d'honnête. On le dit, plutôt que d'afficher une liste vide.
@@ -345,11 +350,17 @@ final class RadioLogIdentifyPicker: ObservableObject {
         )
 
         let vision = await visionTask
+        // Sans classement servi (compte sans Premium, serveur injoignable), les supports à
+        // déclarer viennent d'identify/quick, en parallèle de la liste locale.
+        let servesDeclarables = vision.response != nil
+        async let declarableTask = servesDeclarables ? [] : fetchDeclarables(for: site)
         let (hypothesis, hypothesisDidFail) = await hypothesisTask
         // `nil` : la recherche a échoué ; `[]` : rien à moins de 3 km.
         let nearbyResult = await nearbyTask
+        let quickDeclarables = await declarableTask
         guard loadGeneration == generation, !Task.isCancelled else { return }
         applyVision(vision)
+        declarables = vision.response?.declarableCandidates ?? quickDeclarables
         if let response = vision.response, applyVisionCandidates(response, site: site) { return }
         hypothesisFailed = hypothesisDidFail
         let nearby = nearbyResult ?? []
@@ -525,6 +536,28 @@ final class RadioLogIdentifyPicker: ObservableObject {
     }
 
     // MARK: Déclarer un opérateur (OP-DECL-1 lot 2)
+
+    /// Un échec ne dit rien : la section n'apparaît simplement pas.
+    private func fetchDeclarables(for site: RadioLogSite) async -> [RadioLogDeclarableCandidate] {
+        (try? await service.declarableCandidates(for: site)) ?? []
+    }
+
+    /// Toucher un support « à déclarer » ouvre directement la proposition, sans identify/direct
+    /// d'abord : un support devenu identifiable entre-temps le serait sans confirmation. La
+    /// déclaration écrit aussi l'identification ; ALREADY_DECLARED retente identify/direct.
+    func offerDeclaration(for candidate: RadioLogDeclarableCandidate, site: RadioLogSite) {
+        guard !isSubmitting, RadioLogIdentifyPicker.blockingReason(for: site) == nil else { return }
+        errorMessage = nil
+        submitError = nil
+        declarationNotice = nil
+        let target = RadioLogCandidate(
+            id: candidate.siteId, siteId: candidate.siteId, latitude: candidate.latitude, longitude: candidate.longitude,
+            operators: candidate.identifiedOperators, technologies: [site.techLabel], address: candidate.label,
+            distanceMeters: candidate.distanceMeters.map { Int($0.rounded()) }, confidenceScore: nil, isServerHypothesis: false
+        )
+        offerDeclaration(OperatorDeclarationOffer(operatorKey: candidate.declarableOperator),
+                         request: Self.request(for: site, candidate: target), site: site)
+    }
 
     private func offerDeclaration(_ offer: OperatorDeclarationOffer, request: IdentifyDirectRequest, site: RadioLogSite) {
         let name = Self.operatorName(forKey: offer.operatorKey, site: site)

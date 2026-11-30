@@ -88,6 +88,7 @@
 		11212542CAB05EE14B4DE4F3 /* PhotoBlurTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 393D6270FEE97B4716E3BED8 /* PhotoBlurTests.swift */; };
 		11C64CBAF87EBE6915652C0B /* SentinelleListOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42B46F01A99508A96172EE09 /* SentinelleListOrder.swift */; };
 		1234F1B035A6A4539442AF80 /* ForcedUpdateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A07829DA27967AD22385C1 /* ForcedUpdateView.swift */; };
+		12552ADEBD3AC8F31139468A /* RadioLogDeclarableSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEEA762CD0F82AACDB2880AC /* RadioLogDeclarableSection.swift */; };
 		126607AD9DE544C3E53FADD8 /* SpeedtestFailureReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 029242AABDC7AEA1544B1EFA /* SpeedtestFailureReporter.swift */; };
 		127B726895103D5F61859659 /* ExperienceResultTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D875A321180FB71301837D5 /* ExperienceResultTextTests.swift */; };
 		129767B0543910858ADE3D56 /* MemberIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3055124624D9783189685A19 /* MemberIdentity.swift */; };
@@ -1830,6 +1831,7 @@
 		BE36E5E28521B4EE522771A1 /* nci-provenance-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "nci-provenance-v1.json"; sourceTree = "<group>"; };
 		BE44C25500ECF25987251638 /* ExperienceEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceEngineTests.swift; sourceTree = "<group>"; };
 		BEAB0F4B51977FF72375533F /* NotificationsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsService.swift; sourceTree = "<group>"; };
+		BEEA762CD0F82AACDB2880AC /* RadioLogDeclarableSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioLogDeclarableSection.swift; sourceTree = "<group>"; };
 		BF5C473D670B7B2938ABCB45 /* ReportsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportsService.swift; sourceTree = "<group>"; };
 		BF62D16F7D84BB868FDD6993 /* E2EEAutoHistoryRotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoHistoryRotation.swift; sourceTree = "<group>"; };
 		BF7FA8662B2C47A117D383F0 /* PasswordResetLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordResetLink.swift; sourceTree = "<group>"; };
@@ -2120,6 +2122,7 @@
 			isa = PBXGroup;
 			children = (
 				3C6C19AAA7920161942904FA /* OperatorDeclarationPrompt.swift */,
+				BEEA762CD0F82AACDB2880AC /* RadioLogDeclarableSection.swift */,
 				9251F38206885980205B046C /* RadioLogIdentifyChainView.swift */,
 				43F86F356FE7B0E322F9B79A /* RadioLogIdentifyPicker.swift */,
 				DCDE3C255B3CDE0E30DC180A /* RadioLogIdentifySheet.swift */,
@@ -4402,6 +4405,7 @@
 				938A4CDAB66991434228E103 /* ProfileView.swift in Sources */,
 				AFBEA35CA2303C2A10207310 /* PushNotificationService.swift in Sources */,
 				9919D198453EFF9D37F58197 /* QuickIdentifyModels.swift in Sources */,
+				12552ADEBD3AC8F31139468A /* RadioLogDeclarableSection.swift in Sources */,
 				B6F59F55BF8CFE41FFBD30E1 /* RadioLogIdentifyChainView.swift in Sources */,
 				0172A2931556007F32F840D0 /* RadioLogIdentifyPicker.swift in Sources */,
 				3817114389C995BBD5971D41 /* RadioLogIdentifySheet.swift in Sources */,

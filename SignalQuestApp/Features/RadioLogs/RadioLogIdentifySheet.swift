@@ -358,6 +358,9 @@ struct RadioLogIdentifySheet: View {
                 },
                 onOpenMap: { showsMapPicker = true }
             )
+            RadioLogDeclarableSection(candidates: picker.declarables, site: site) { candidate in
+                picker.offerDeclaration(for: candidate, site: site)
+            }
         }
     }
 

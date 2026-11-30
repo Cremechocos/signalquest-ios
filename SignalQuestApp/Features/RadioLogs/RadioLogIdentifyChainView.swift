@@ -324,6 +324,10 @@ struct RadioLogIdentifyChainView: View {
                 },
                 onOpenMap: { showsMapPicker = true }
             )
+            RadioLogDeclarableSection(candidates: picker.declarables, site: site) { candidate in
+                guard pending == nil else { return }
+                picker.offerDeclaration(for: candidate, site: site)
+            }
             if !picker.candidates.isEmpty, let errorMessage = picker.errorMessage {
                 noticeBanner(errorMessage, tint: SQColor.dangerInk, soft: SQColor.dangerSoft)
             }
