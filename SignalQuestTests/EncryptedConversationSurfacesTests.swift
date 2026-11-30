@@ -112,6 +112,30 @@ final class EncryptedConversationSurfacesTests: XCTestCase {
         XCTAssertEqual(Surfaces.v2SendFailureMessage(.failure(network)), unstable)
     }
 
+    /// IOS-103 (b) : le fil chiffré qui ne se lit pas, et le premier envoi gardé pour la reprise,
+    /// disent que le chiffrement se prépare quand c'est le cas, jamais « Connexion instable » ni
+    /// « Service indisponible » pour un journal des appareils pas encore vérifié.
+    func testThreadAndQueuedSendNameEncryptionPreparation() {
+        typealias Surfaces = EncryptedConversationSurfaces
+        let directory = E2EEV2TransportFailure(kind: .retryable, message: "e2ee-v2-device-directory-unavailable")
+        let enrolling = E2EEV2TransportFailure(kind: .retryable, message: "e2ee-device-enrolling")
+        let network = E2EEV2TransportFailure(kind: .retryable, message: "e2ee-transport-unavailable")
+        let preparingThread = String(localized: "Le chiffrement de cet appareil se prépare. La conversation chiffrée se mettra à jour dès que possible.")
+        let unstableThread = String(localized: "Connexion instable. La conversation chiffrée se mettra à jour dès que possible.")
+        XCTAssertNotEqual(preparingThread, unstableThread)
+        XCTAssertEqual(Surfaces.threadRetryableText(directory), preparingThread, "journal des appareils pas encore vérifié")
+        XCTAssertEqual(Surfaces.threadRetryableText(enrolling), preparingThread)
+        XCTAssertEqual(Surfaces.threadRetryableText(network), unstableThread, "le réseau garde son texte")
+
+        let preparingSend = String(localized: "Le chiffrement de cet appareil se prépare. L’envoi repartira tout seul dès qu’il sera prêt.")
+        XCTAssertEqual(Surfaces.queuedSendNotice(directory, isOnline: true), preparingSend)
+        XCTAssertEqual(Surfaces.queuedSendNotice(directory, isOnline: false), preparingSend)
+        XCTAssertEqual(Surfaces.queuedSendNotice(network, isOnline: true),
+                       String(localized: "Service indisponible. L’envoi repartira tout seul quand il répondra."))
+        XCTAssertEqual(Surfaces.queuedSendNotice(network, isOnline: false),
+                       String(localized: "Pas de connexion internet. L’envoi repartira tout seul au retour du réseau."))
+    }
+
     /// IOS-001 : une photo de la galerie part chiffrée vers une conversation v2, écriture v2
     /// ouverte ; partout ailleurs, la feuille garde ses chemins (clair, ou ligne grisée).
     func testPhotoShareGoesEncryptedOnlyToAV2ConversationWithWritesOpen() throws {

@@ -3656,8 +3656,15 @@ struct ConversationDetailView: View {
             }
         case .failure(let failure):
             errorMessage = failure.kind == .retryable
-                ? String(localized: "Connexion instable. La conversation chiffrée se mettra à jour dès que possible.")
+                ? EncryptedConversationSurfaces.threadRetryableText(failure)
                 : String(localized: "Cette conversation chiffrée n’a pas pu être lue pour l’instant.")
+            // IOS-103 (a) : les textes et médias gardés sur l'appareil restent à l'écran même quand
+            // le fil ne se lit pas ; la prochaine lecture réussie les échange contre ceux du serveur.
+            let restored = await restoredV2Messages(accepted: []) + restoredMediaMessages(accepted: [])
+            if !restored.isEmpty {
+                let next = Self.normalized(messages + restored)
+                if next != messages { setMessagesAnimatingArrivals(next) }
+            }
         }
     }
 
@@ -3755,10 +3762,8 @@ struct ConversationDetailView: View {
             if firstAttempt {
                 // Époque encore à synchroniser : l'avis d'Android, pas « Service indisponible ».
                 let body: String
-                if case .failure = result {
-                    body = networkPath.isOnline
-                        ? String(localized: "Service indisponible. L’envoi repartira tout seul quand il répondra.")
-                        : String(localized: "Pas de connexion internet. L’envoi repartira tout seul au retour du réseau.")
+                if case .failure(let failure) = result {
+                    body = EncryptedConversationSurfaces.queuedSendNotice(failure, isOnline: networkPath.isOnline)
                 } else {
                     body = String(localized: "En attente de la clé de cette conversation chiffrée.")
                 }

@@ -106,6 +106,25 @@ enum EncryptedConversationSurfaces {
             : String(localized: "Connexion instable. Réessaie.")
     }
 
+    /// Fil chiffré qui ne se lit pas pour l'instant (IOS-103 b) : même partage que
+    /// `retryableFailureText`. Un journal des appareils pas encore vérifié n'est pas une coupure.
+    static func threadRetryableText(_ failure: E2EEV2TransportFailure) -> String {
+        preparingEncryptionMessages.contains(failure.message)
+            ? String(localized: "Le chiffrement de cet appareil se prépare. La conversation chiffrée se mettra à jour dès que possible.")
+            : String(localized: "Connexion instable. La conversation chiffrée se mettra à jour dès que possible.")
+    }
+
+    /// Premier essai d'un texte gardé pour la reprise (IOS-103 b) : le motif réel, pas « Service
+    /// indisponible » quand c'est le chiffrement de l'appareil qui se prépare.
+    static func queuedSendNotice(_ failure: E2EEV2TransportFailure, isOnline: Bool) -> String {
+        if preparingEncryptionMessages.contains(failure.message) {
+            return String(localized: "Le chiffrement de cet appareil se prépare. L’envoi repartira tout seul dès qu’il sera prêt.")
+        }
+        return isOnline
+            ? String(localized: "Service indisponible. L’envoi repartira tout seul quand il répondra.")
+            : String(localized: "Pas de connexion internet. L’envoi repartira tout seul au retour du réseau.")
+    }
+
     /// Ce que dit l'app quand un envoi v2 ne part pas ; `nil` quand le serveur l'a accepté.
     /// Les messages restent gardés sur l'appareil (file durable) : le texte le dit sans promettre une heure.
     /// `keptForRetry` : le texte reste gardé avec un bouton Renvoyer (le fil) ; sinon rien n'est gardé (le transfert).

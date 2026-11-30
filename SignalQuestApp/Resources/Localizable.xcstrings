@@ -123266,6 +123266,40 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "Le chiffrement de cet appareil se prépare. La conversation chiffrée se mettra à jour dès que possible." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encryption on this device is getting ready. The encrypted conversation will update as soon as possible."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiffrement de cet appareil se prépare. La conversation chiffrée se mettra à jour dès que possible."
+          }
+        }
+      }
+    },
+    "Le chiffrement de cet appareil se prépare. L’envoi repartira tout seul dès qu’il sera prêt." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encryption on this device is getting ready. It will be sent automatically once it’s ready."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiffrement de cet appareil se prépare. L’envoi repartira tout seul dès qu’il sera prêt."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
