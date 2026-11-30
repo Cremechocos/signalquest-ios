@@ -46,6 +46,18 @@ final class SupportCorrectionsTests: XCTestCase {
         XCTAssertEqual(corrections.addedBands(operator: "SFR"), [])
     }
 
+    /// Deux clés d'opérateur qui ne diffèrent que par la casse se fusionnent au lieu de
+    /// faire planter le décodage de la fiche (audit QA iOS, recette de 32ff2e67).
+    func testOperatorKeysDifferingOnlyByCaseAreMerged() throws {
+        let corrections = try XCTUnwrap(try core("""
+        { "byOperator": { "sfr": ["bands"], "SFR": ["status"] },
+          "bandSystems": { "sfr": ["LTE 700"], "SFR": ["LTE 800"] } }
+        """).corrections)
+        XCTAssertTrue(corrections.field("bands", operator: "SFR"))
+        XCTAssertTrue(corrections.field("status", operator: "SFR"))
+        XCTAssertEqual(Set(corrections.addedBands(operator: "SFR")), ["LTE 700", "LTE 800"])
+    }
+
     func testNoCorrectionMeansNoMark() throws {
         XCTAssertNil(try core(nil).corrections, "fiche sans correction ou serveur antérieur")
         XCTAssertNil(try core("null").corrections)

@@ -1033,9 +1033,10 @@ struct SupportCorrections: Decodable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         support = Set(c.decodeLossyArray([String].self, forKey: .support))
         let operators = (try? c.decodeIfPresent([String: [String]].self, forKey: .byOperator)) ?? nil
-        byOperator = Dictionary(uniqueKeysWithValues: (operators ?? [:]).map { ($0.key.uppercased(), Set($0.value)) })
+        // « sfr » et « SFR » dans le même objet se fusionnent : `uniqueKeysWithValues` planterait.
+        byOperator = Dictionary((operators ?? [:]).map { ($0.key.uppercased(), Set($0.value)) }, uniquingKeysWith: { $0.union($1) })
         let bands = (try? c.decodeIfPresent([String: [String]].self, forKey: .bandSystems)) ?? nil
-        bandSystems = Dictionary(uniqueKeysWithValues: (bands ?? [:]).map { ($0.key.uppercased(), $0.value) })
+        bandSystems = Dictionary((bands ?? [:]).map { ($0.key.uppercased(), $0.value) }, uniquingKeysWith: { $0 + $1 })
     }
 
     var isEmpty: Bool { support.isEmpty && byOperator.values.allSatisfy(\.isEmpty) && bandSystems.values.allSatisfy(\.isEmpty) }

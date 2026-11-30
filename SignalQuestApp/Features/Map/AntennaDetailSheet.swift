@@ -2407,6 +2407,8 @@ struct CorrectedBySignalQuestMark: View {
     var band: String? = nil
     @State private var explains = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// La coche suit la taille du texte (10 pt à la taille par défaut).
+    @ScaledMetric(relativeTo: .caption) private var checkSize: CGFloat = 10
 
     var body: some View {
         let alignment: HorizontalAlignment = dynamicTypeSize.isAccessibilitySize ? .leading : .trailing
@@ -2418,7 +2420,7 @@ struct CorrectedBySignalQuestMark: View {
                     Text(title)
                 } icon: {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: checkSize, weight: .bold))
                 }
                 .font(SQType.caption)
                 .foregroundStyle(SQColor.labelSecondary)
