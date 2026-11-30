@@ -123431,6 +123431,144 @@
           }
         }
       }
+    },
+    "Citer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quote"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Citer"
+          }
+        }
+      }
+    },
+    "Ta publication, avec ce post en encart" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your post, with this one inset"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta publication, avec ce post en encart"
+          }
+        }
+      }
+    },
+    "SQFormal|Ta publication, avec ce post en encart" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre publication, avec ce post en encart"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ajoute ton commentaire…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add your comment…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoute ton commentaire…"
+          }
+        }
+      }
+    },
+    "SQFormal|Ajoute ton commentaire…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez votre commentaire…"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton commentaire sur la publication citée" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your comment on the quoted post"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton commentaire sur la publication citée"
+          }
+        }
+      }
+    },
+    "SQFormal|Ton commentaire sur la publication citée" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre commentaire sur la publication citée"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Cette publication n’est plus disponible." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This post is no longer available."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette publication n’est plus disponible."
+          }
+        }
+      }
+    },
+    "Cette publication ne peut pas être citée." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This post can’t be quoted."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette publication ne peut pas être citée."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

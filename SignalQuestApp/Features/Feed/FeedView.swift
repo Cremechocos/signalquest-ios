@@ -1098,6 +1098,8 @@ struct FeedView: View {
     @State private var showRecap = false
     /// Post en cours d'édition — ouvre le composer en mode édition.
     @State private var editingPost: UnifiedSocialFeedItem?
+    /// Composeur de citation (social-quotes r3), ouvert par « Citer » du menu ⋯.
+    @State private var quotingPost: UnifiedSocialFeedItem?
     /// Membre à bloquer depuis le ⋯ d'une de ses publications, en attente de l'alerte.
     @State private var blockingAuthor: SocialFeedAuthor?
     @State private var presentedStoryStart: Int?
@@ -1528,6 +1530,10 @@ struct FeedView: View {
             // dès la première évolution de la saisie.
             ComposerSheet(service: services.feed, editing: post, onPublished: { Task { await model.load() } })
         }
+        .sheet(item: $quotingPost) { post in
+            ComposerSheet(service: services.feed, userService: services.users, quoting: post,
+                          trendingHashtags: model.trendingHashtags, onPublished: { Task { await model.load() } })
+        }
         .sheet(isPresented: $showRecap) {
             WeeklyRecapSheet(service: services.feed, onPublished: { Task { await model.load() } })
         }
@@ -1667,7 +1673,7 @@ struct FeedView: View {
 
     /// Une feuille ou un plein écran couvre le fil : un bandeau d'erreur y serait invisible.
     private var isCoveredByModal: Bool {
-        presentedSheet != nil || composerRequest != nil || editingPost != nil || showStoryComposer
+        presentedSheet != nil || composerRequest != nil || editingPost != nil || quotingPost != nil || showStoryComposer
             || presentedStoryStart != nil || showRecap || isPulseExpanded
     }
 
@@ -1866,7 +1872,7 @@ struct FeedView: View {
             services.defaultPostVisibility.markLaunchChecked(owner: owner.ownerScopeId)
             return
         }
-        guard presentedSheet == nil, composerRequest == nil, editingPost == nil, !showRecap,
+        guard presentedSheet == nil, composerRequest == nil, editingPost == nil, quotingPost == nil, !showRecap,
               !showStoryComposer, presentedStoryStart == nil, !isPulseExpanded else { return }
         services.defaultPostVisibility.markLaunchChecked(owner: owner.ownerScopeId)
         showsDefaultVisibilityChoice = true
@@ -2538,6 +2544,7 @@ struct FeedView: View {
             item: item,
             onViewProfile: { profileAuthor = item.author },
             onShare: { presentedSheet = .share(item) },
+            onQuote: { quotingPost = item },
             onEdit: { editingPost = item },
             onSetVisibility: { model.setVisibility(item, to: $0) },
             onSetLocation: { setLocation(item, to: $0) },

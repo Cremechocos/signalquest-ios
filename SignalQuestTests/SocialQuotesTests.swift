@@ -86,6 +86,23 @@ final class SocialQuotesTests: XCTestCase {
         XCTAssertFalse(SocialFeedService.servesReposts(tab: nil, hashtag: nil))
     }
 
+    // MARK: Citer, dans le menu ⋯
+
+    @MainActor
+    func testQuoteFollowsShareOnlyWhenAllowed() throws {
+        func entries(_ item: UnifiedSocialFeedItem, canQuote: Bool = true) -> [PostOptionsMenu.Entry] {
+            PostOptionsMenu.entries(for: item, canShare: true, canQuote: canQuote, canEdit: false, canSetVisibility: false,
+                                    canPin: false, canMute: false, canDelete: false, canReport: false)
+        }
+        let open = try item(post("1", extra: #","permissions":{"canQuote":true}"#))
+        let list = entries(open)
+        let share = try XCTUnwrap(list.firstIndex(of: .share))
+        XCTAssertEqual(list.firstIndex(of: .quote), share + 1, "Citer suit Partager")
+        XCTAssertFalse(entries(open, canQuote: false).contains(.quote), "sans action posée par l'écran, pas d'entrée")
+        let closed = try item(post("2", extra: #","permissions":{"canQuote":false}"#))
+        XCTAssertFalse(entries(closed).contains(.quote), "le serveur refuse : pas d'entrée")
+    }
+
     // MARK: §C, droits
 
     func testRepostAndQuoteFollowThePermissions() throws {

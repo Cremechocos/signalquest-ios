@@ -443,6 +443,8 @@ struct UserProfileView: View {
     /// « en attente ») : bascule le libellé du menu sur « Demande envoyée ».
     @State private var friendRequestSent = false
     @State private var editingPost: UnifiedSocialFeedItem?
+    /// Composeur de citation (social-quotes r3), ouvert par « Citer » du menu ⋯.
+    @State private var quotingPost: UnifiedSocialFeedItem?
     /// Photo récente ouverte en plein écran.
     @State private var openedPhoto: SocialProfilePhoto?
 
@@ -565,6 +567,9 @@ struct UserProfileView: View {
         }
         .sheet(item: $editingPost) { post in
             ComposerSheet(service: services.feed, editing: post, onPublished: { Task { await model.load() } })
+        }
+        .sheet(item: $quotingPost) { post in
+            ComposerSheet(service: services.feed, userService: services.users, quoting: post)
         }
         .fullScreenCover(item: $openedPhoto) { photo in
             // Le site se déduit de la photo : le profil ne connaît que son identifiant.
@@ -1536,6 +1541,7 @@ struct UserProfileView: View {
         PostOptionsMenu(
             item: item,
             onShare: { presentedSheet = .share(item) },
+            onQuote: { quotingPost = item },
             onEdit: { editingPost = item },
             onSetVisibility: { model.setVisibility(item, to: $0) },
             onSetLocation: { setLocation(item, to: $0) },

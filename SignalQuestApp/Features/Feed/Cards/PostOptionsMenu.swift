@@ -4,10 +4,10 @@ import SwiftUI
 /// profil, détail et Explorer. Contenu et ordre de la planche commune aux trois apps, validée
 /// par Alexandre le 25/11 ; la forme reste native (menu iOS).
 ///
-/// En tête, pour tous : Voir le profil · Copier le lien (post public) · Partager. Puis l'auteur :
+/// En tête, pour tous : Voir le profil · Copier le lien (post public) · Partager · Citer. Puis l'auteur :
 /// Modifier (post écrit à la main) · Visibilité ▸ · Épingler · Couper les notifications ·
 /// ── · Supprimer. Un autre membre : Couper les notifications · ── · Sourdine · Bloquer · Signaler.
-/// Pas de Citer sur iOS.
+/// Citer (social-quotes r3, planche du 30/11) suit Partager : posts publics seulement, les siens compris.
 ///
 /// Une entrée n'apparaît que si l'écran fournit son action ET que le serveur la permet
 /// (`permissions`, contrat social-post-author-options §A, servi le 26/11 ; la règle locale
@@ -16,6 +16,8 @@ struct PostOptionsMenu: View {
     let item: UnifiedSocialFeedItem
     var onViewProfile: (() -> Void)? = nil
     var onShare: (() -> Void)? = nil
+    /// Ouvre le composeur de citation (`permissions.canQuote`).
+    var onQuote: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
     var onSetVisibility: ((SocialVisibility) -> Void)? = nil
     /// Lieu montré aux autres : `city` ou `none` (§B-2).
@@ -30,12 +32,12 @@ struct PostOptionsMenu: View {
     var identifierPrefix = "post"
 
     enum Entry: Equatable {
-        case profile, copyLink, share, edit, visibility, location, pin, mute, delete, muteAuthor, blockAuthor, report
+        case profile, copyLink, share, quote, edit, visibility, location, pin, mute, delete, muteAuthor, blockAuthor, report
 
         /// Groupe du menu : un séparateur entre deux groupes.
         var section: Int {
             switch self {
-            case .profile, .copyLink, .share: return 0
+            case .profile, .copyLink, .share, .quote: return 0
             case .edit, .visibility, .location, .pin, .mute: return 1
             case .delete, .muteAuthor, .blockAuthor, .report: return 2
             }
@@ -45,7 +47,7 @@ struct PostOptionsMenu: View {
     /// Entrées offertes, dans l'ordre. Fonction pure : testée sans vue.
     static func entries(
         for item: UnifiedSocialFeedItem,
-        canViewProfile: Bool = false, canShare: Bool = false,
+        canViewProfile: Bool = false, canShare: Bool = false, canQuote: Bool = false,
         canEdit: Bool, canSetVisibility: Bool, canSetLocation: Bool = false, canPin: Bool,
         canMute: Bool, canDelete: Bool,
         canMuteAuthor: Bool = false, canBlockAuthor: Bool = false,
@@ -56,6 +58,7 @@ struct PostOptionsMenu: View {
         if item.publicWebLink != nil { entries.append(.copyLink) }
         // Un post en zone privée ou « Moi seul » ne se partage à personne (`canShare`).
         if canShare, item.allowsShare { entries.append(.share) }
+        if canQuote, item.allowsQuote { entries.append(.quote) }
         if item.canManage {
             // Un post automatique ne se modifie pas (403 GENERATED_POST_READ_ONLY, #694) ;
             // sa visibilité et son lieu, si.
@@ -78,7 +81,7 @@ struct PostOptionsMenu: View {
     private var entries: [Entry] {
         Self.entries(
             for: item,
-            canViewProfile: onViewProfile != nil, canShare: onShare != nil,
+            canViewProfile: onViewProfile != nil, canShare: onShare != nil, canQuote: onQuote != nil,
             canEdit: onEdit != nil, canSetVisibility: onSetVisibility != nil,
             canSetLocation: onSetLocation != nil, canPin: onTogglePin != nil,
             canMute: onMute != nil, canDelete: onDelete != nil,
@@ -127,6 +130,13 @@ struct PostOptionsMenu: View {
                 Image(systemName: "square.and.arrow.up")
             }
             .accessibilityIdentifier("\(identifierPrefix).share")
+        case .quote:
+            Button { onQuote?() } label: {
+                Text("Citer")
+                Text("Ta publication, avec ce post en encart")
+                Image(systemName: "quote.opening")
+            }
+            .accessibilityIdentifier("\(identifierPrefix).quote")
         case .edit:
             Button { onEdit?() } label: {
                 Label("Modifier", systemImage: "pencil")

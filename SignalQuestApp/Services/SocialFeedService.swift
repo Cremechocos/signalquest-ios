@@ -45,6 +45,16 @@ protocol SocialFeedServicing: Sendable {
         poll: CreatePostPoll?,
         locationPrecision: String?
     ) async throws -> UnifiedSocialFeedItem?
+    /// Citation (social-quotes r3 §A-1) : la même publication, avec `quotedPostId`, par la même file.
+    func publishPost(
+        text: String,
+        visibility: String,
+        imageData: Data?,
+        imageMimeType: String,
+        poll: CreatePostPoll?,
+        locationPrecision: String?,
+        quotedPostId: String
+    ) async throws -> UnifiedSocialFeedItem?
     func retryPendingPosts() async
     func react(postId: String, emoji: String) async throws -> ReactionResponse
     func favorite(postId: String) async throws -> ReactionResponse
@@ -161,6 +171,14 @@ extension SocialFeedServicing {
     }
 
     func experienceTest(id: String) async throws -> ExperienceTestDetail? { nil }
+
+    /// Démo et doublures de test : pas de citation.
+    func publishPost(
+        text: String, visibility: String, imageData: Data?, imageMimeType: String,
+        poll: CreatePostPoll?, locationPrecision: String?, quotedPostId: String
+    ) async throws -> UnifiedSocialFeedItem? {
+        throw CancellationError()
+    }
 
     /// Sans choix de lieu : le serveur applique son défaut.
     func publishPost(
@@ -432,6 +450,33 @@ final class SocialFeedService: SocialFeedServicing {
         poll: CreatePostPoll?,
         locationPrecision: String?
     ) async throws -> UnifiedSocialFeedItem? {
+        try await publish(text: text, visibility: visibility, imageData: imageData, imageMimeType: imageMimeType,
+                          targetType: targetType, targetId: targetId, extraMetadata: extraMetadata, poll: poll,
+                          locationPrecision: locationPrecision, quotedPostId: nil)
+    }
+
+    func publishPost(
+        text: String, visibility: String, imageData: Data?, imageMimeType: String,
+        poll: CreatePostPoll?, locationPrecision: String?, quotedPostId: String
+    ) async throws -> UnifiedSocialFeedItem? {
+        try await publish(text: text, visibility: visibility, imageData: imageData, imageMimeType: imageMimeType,
+                          targetType: nil, targetId: nil, extraMetadata: nil, poll: poll,
+                          locationPrecision: locationPrecision, quotedPostId: quotedPostId)
+    }
+
+    /// Une publication, citation comprise (`quotedPostId`), gardée dans la file d'envoi jusqu'à l'accusé.
+    private func publish(
+        text: String,
+        visibility: String,
+        imageData: Data?,
+        imageMimeType: String,
+        targetType: String?,
+        targetId: String?,
+        extraMetadata: [String: JSONValue]?,
+        poll: CreatePostPoll?,
+        locationPrecision: String?,
+        quotedPostId: String?
+    ) async throws -> UnifiedSocialFeedItem? {
         guard let session = LocalAccountScope.sessionSnapshot() else {
             throw CancellationError()
         }
@@ -459,6 +504,7 @@ final class SocialFeedService: SocialFeedServicing {
                 && staged.request.targetId == targetId
                 && staged.request.poll == poll
                 && staged.request.locationPrecision == locationPrecision
+                && staged.request.quotedPostId == quotedPostId
                 && staged.imageSha256 == imageSha256
         }) {
             return try await submitPreparedPost(existing, session: session)
@@ -481,7 +527,8 @@ final class SocialFeedService: SocialFeedServicing {
             attachRadio: false,
             poll: poll,
             clientRequestId: requestId,
-            locationPrecision: locationPrecision
+            locationPrecision: locationPrecision,
+            quotedPostId: quotedPostId
         )
         let record = SocialPostOutboxRecord(
             ownerScopeId: session.ownerScopeId,

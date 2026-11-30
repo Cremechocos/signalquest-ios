@@ -1067,6 +1067,8 @@ struct CreatePostRequest: Codable, Equatable, Sendable {
     /// Lieu montré aux autres, `city` ou `none` (§B-2) ; absent d'un envoi gardé en file
     /// avant le 26/11, le serveur applique alors son défaut.
     var locationPrecision: String? = nil
+    /// Citation (social-quotes r3 §A-1) : l'id brut du post cité ; absent d'un post ordinaire.
+    var quotedPostId: String? = nil
 }
 
 struct CreatePostResponse: Codable {

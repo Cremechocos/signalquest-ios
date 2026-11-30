@@ -13,6 +13,8 @@ struct PostDetailView: View {
     @State private var showShareSheet = false
     /// Publication ouverte dans le composer (auteur uniquement).
     @State private var editingPost: UnifiedSocialFeedItem?
+    /// Composeur de citation (social-quotes r3), ouvert par « Citer » du menu ⋯.
+    @State private var quotingPost: UnifiedSocialFeedItem?
     /// Auteur à bloquer depuis le ⋯, en attente de l'alerte.
     @State private var blockingAuthor: SocialFeedAuthor?
     @Environment(\.dismiss) private var dismiss
@@ -108,6 +110,7 @@ struct PostDetailView: View {
                         item: actions.item,
                         onViewProfile: { profileAuthor = actions.item.author },
                         onShare: { showShareSheet = true },
+                        onQuote: { quotingPost = actions.item },
                         onEdit: { editingPost = actions.item },
                         onSetVisibility: { value in Task { await setVisibility(value) } },
                         onSetLocation: { value in setLocation(value) },
@@ -191,6 +194,9 @@ struct PostDetailView: View {
         .sheet(item: $editingPost) { post in
             ComposerSheet(service: feedService, editing: post)
                 .onDisappear { Task { await reloadAfterEdit() } }
+        }
+        .sheet(item: $quotingPost) { post in
+            ComposerSheet(service: feedService, quoting: post)
         }
         .blockAuthorAlert($blockingAuthor, friends: services.friends, notifications: inAppNotifications)
         // Auteur bloqué (ici ou ailleurs) : sa publication ne reste pas ouverte.

@@ -512,9 +512,11 @@ struct ExploreView: View {
         case report(UnifiedSocialFeedItem)
         case share(UnifiedSocialFeedItem)
         case edit(UnifiedSocialFeedItem)
+        case quote(UnifiedSocialFeedItem)
         var id: String {
             switch self {
             case .edit(let i): return "edit-\(i.id)"
+            case .quote(let i): return "quote-\(i.id)"
             case .detail(let i): return "detail-\(i.id)"
             case .comments(let i): return "comments-\(i.id)"
             case .report(let i): return "report-\(i.id)"
@@ -673,6 +675,8 @@ struct ExploreView: View {
                 )
             case .edit(let item):
                 ComposerSheet(service: services.feed, editing: item, onPublished: { Task { await model.reload(item) } })
+            case .quote(let item):
+                ComposerSheet(service: services.feed, userService: services.users, quoting: item)
             }
         }
     }
@@ -1142,6 +1146,7 @@ struct ExploreView: View {
             item: item,
             onViewProfile: { profileAuthor = item.author },
             onShare: { presentedSheet = .share(item) },
+            onQuote: { presentedSheet = .quote(item) },
             onEdit: { presentedSheet = .edit(item) },
             onSetVisibility: { model.setVisibility(item, to: $0) },
             onSetLocation: { setLocation(item, to: $0) },

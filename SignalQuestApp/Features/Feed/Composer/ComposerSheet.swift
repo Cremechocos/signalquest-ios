@@ -91,6 +91,10 @@ final class ComposerViewModel: ObservableObject {
     /// deux écrans divergeraient dès la première évolution.
     private(set) var editingPost: UnifiedSocialFeedItem?
     var isEditing: Bool { editingPost != nil }
+    /// Citation (social-quotes r3 §A-1) : le post cité, en encart sous le texte. Le texte est
+    /// obligatoire et rien n'est gardé en brouillon : le brouillon d'un post ordinaire reste intact.
+    @Published private(set) var quotedPost: UnifiedSocialFeedItem?
+    var isQuoting: Bool { quotedPost != nil }
 
     /// Jeton `@…` en cours de frappe et suggestions associées.
     @Published private(set) var mentionToken: MentionAutocomplete.Token?
@@ -283,7 +287,7 @@ final class ComposerViewModel: ObservableObject {
     /// SwiftUI, et réécrire le brouillon qu'on vient de lire relançait la vue
     /// parente en boucle.
     private func saveDraft() {
-        guard !isEditing, !isRestoringDraft else { return }
+        guard !isEditing, !isQuoting, !isRestoringDraft else { return }
         let defaults = UserDefaults.standard
         if defaults.string(forKey: draftTextKey) != text {
             defaults.set(text, forKey: draftTextKey)
@@ -371,6 +375,7 @@ final class ComposerViewModel: ObservableObject {
         // En modification, seuls le texte et la visibilité partent (`saveEdit`) :
         // une photo ajoutée ne rendait pas « Enregistrer » utile (AF-FIL-05).
         if isEditing { return !body.isEmpty && !isTextTooLong && !isBusy }
+        if isQuoting { return !body.isEmpty && !isTextTooLong && !isBusy && !isQueued }
         return hasContent && !isTextTooLong && !isBusy && !isQueued
     }
 
@@ -534,6 +539,14 @@ final class ComposerViewModel: ObservableObject {
     /// doit pas écraser ce que l'utilisateur avait commencé à rédiger ailleurs.
     /// `editingPost` est posé AVANT le texte, et `saveDraft()` ne sauve rien
     /// pendant une édition : le `didSet` de `text` écrasait le brouillon (SOC-18).
+    /// Ouvre le composeur sur une citation : champ vide, l'audience par défaut ou celle du brouillon.
+    func beginQuoting(_ post: UnifiedSocialFeedItem) {
+        quotedPost = post
+        isRestoringDraft = true
+        text = ""
+        isRestoringDraft = false
+    }
+
     func beginEditing(_ post: UnifiedSocialFeedItem) {
         editingPost = post
         text = post.text
@@ -580,6 +593,10 @@ final class ComposerViewModel: ObservableObject {
     }
 
     func publish() async {
+        if let quoted = quotedPost {
+            await publishQuote(of: quoted)
+            return
+        }
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Un sondage seul suffit : la question porte le message, exiger un
         // texte en plus obligerait à se répéter.
@@ -616,6 +633,38 @@ final class ComposerViewModel: ObservableObject {
         } catch {
             errorMessage = error.userFacingMessage
             Haptics.error()
+        }
+    }
+
+    /// Citation : `POST /api/social/v2/posts` avec `quotedPostId`, par la file d'envoi (§A-1).
+    private func publishQuote(of quoted: UnifiedSocialFeedItem) async {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, !isTextTooLong else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await service.publishPost(
+                text: body, visibility: visibility.rawValue, imageData: imageDataForUpload, imageMimeType: "image/jpeg",
+                poll: preparedPoll, locationPrecision: locationPrecisionToSend, quotedPostId: quoted.backendPostId
+            )
+            didPublish = true
+            Haptics.success()
+        } catch where Self.staysQueued(error) {
+            isQueued = true
+            errorMessage = nil
+        } catch {
+            errorMessage = Self.quoteFailureMessage(error) ?? error.userFacingMessage
+            Haptics.error()
+        }
+    }
+
+    /// Refus propres à une citation (§A-1) ; nil pour les autres erreurs.
+    nonisolated static func quoteFailureMessage(_ error: Error) -> String? {
+        guard case .http(_, let code, _, _, _) = error as? APIError else { return nil }
+        switch code {
+        case "QUOTED_POST_NOT_FOUND": return String(localized: "Cette publication n’est plus disponible.")
+        case "QUOTE_NOT_ALLOWED": return String(localized: "Cette publication ne peut pas être citée.")
+        default: return nil
         }
     }
 
@@ -669,6 +718,7 @@ struct ComposerSheet: View {
         service: SocialFeedServicing,
         userService: UserServicing? = nil,
         editing: UnifiedSocialFeedItem? = nil,
+        quoting: UnifiedSocialFeedItem? = nil,
         startingWith: ComposerStartAttachment? = nil,
         sharing: ComposerSharedContent? = nil,
         trendingHashtags: [TrendingHashtag] = [],
@@ -676,7 +726,7 @@ struct ComposerSheet: View {
     ) {
         self.onPublished = onPublished
         self.trendingHashtags = trendingHashtags
-        self.startingWith = editing == nil ? startingWith : nil
+        self.startingWith = editing == nil && quoting == nil ? startingWith : nil
         // Créé une seule fois, dans l'autoclosure : la vue parente réévalue
         // cet init à chaque rendu, et un modèle neuf relit puis réécrit le
         // brouillon à chaque fois.
@@ -684,6 +734,7 @@ struct ComposerSheet: View {
             let model = ComposerViewModel(service: service, userService: userService)
             model.trending = trendingHashtags
             if let editing { model.beginEditing(editing) }
+            if let quoting { model.beginQuoting(quoting) }
             if let sharing { model.prefill(with: sharing) }
             return model
         }())
@@ -855,7 +906,13 @@ struct ComposerSheet: View {
                 if selectedMode == .edit { authorRow }
                 if selectedMode == .edit {
                     VStack(alignment: .leading, spacing: SQSpace.md) {
-                        TextField("Quoi de neuf sur le réseau ?", text: $model.text, axis: .vertical)
+                        TextField(
+                            text: $model.text,
+                            prompt: model.isQuoting ? Text("Ajoute ton commentaire…") : Text("Quoi de neuf sur le réseau ?"),
+                            axis: .vertical
+                        ) {
+                            model.isQuoting ? Text("Ton commentaire sur la publication citée") : Text("Quoi de neuf sur le réseau ?")
+                        }
                             .lineLimit(4...20)
                             .font(SQFont.body(17, .regular, relativeTo: .body))
                             .textFieldStyle(.plain)
@@ -864,6 +921,12 @@ struct ComposerSheet: View {
 
                         typingSuggestions
                             .sqAnimation(SQMotion.snappy, value: model.mentionSuggestions.map(\.id) + model.hashtagSuggestions.map(\.id))
+
+                        // Citation (social-quotes r3) : le post cité, tel qu'il paraîtra en encart.
+                        if let quoted = model.quotedPost {
+                            FeedQuoteInset(quote: .available(quoted))
+                                .accessibilityIdentifier("composer.quote")
+                        }
 
                         if model.pollEnabled {
                             pollEditor
@@ -1026,7 +1089,13 @@ struct ComposerSheet: View {
                               identifier: "composer.close") {
                 dismiss()
             }
-            if !model.text.isEmpty {
+            if model.isQuoting {
+                Text("Citer")
+                    .font(SQType.subhead(.bold))
+                    .foregroundStyle(SQColor.label)
+                    .sqHeader()
+                    .accessibilityIdentifier("composer.quote.title")
+            } else if !model.text.isEmpty {
                 MapChipIconButton(systemImage: "trash", label: "Supprimer le brouillon",
                                   identifier: "composer.clearDraft") {
                     confirmsClearDraft = true
@@ -1199,6 +1268,8 @@ struct ComposerSheet: View {
                 .accessibilityIdentifier("composer.feed.camera")
             }
 
+            // Une citation ne joint pas de speedtest : la cible serait le speedtest, pas le post cité.
+            if !model.isQuoting {
             Button {
                 if model.attachedSpeedtest == nil {
                     Task { await model.attachLatestSpeedtest() }
@@ -1231,6 +1302,7 @@ struct ComposerSheet: View {
                 .accessibilityHint(shown ? "Masque le lieu aux autres" : "Affiche la commune aux autres")
                 .accessibilityAddTraits(shown ? [.isButton, .isSelected] : .isButton)
                 .accessibilityIdentifier("composer.location")
+            }
             }
 
             Button {

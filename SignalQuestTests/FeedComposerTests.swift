@@ -766,6 +766,50 @@ final class FeedComposerTests: XCTestCase {
 }
 
 private enum ComposerFixtureError: Error { case unused }
+/// Composeur de citation (social-quotes r3 §A-1, planche du 30/11).
+@MainActor
+final class ComposerQuoteTests: XCTestCase {
+    private var textKey: String { "ComposerSheet.draftText.\(LocalAccountScope.storageNamespace)" }
+
+    override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: textKey)
+        super.tearDown()
+    }
+
+    @MainActor
+    func testAQuoteNeedsTextLeavesTheDraftAndSendsTheRawQuotedId() async throws {
+        UserDefaults.standard.set("Brouillon en cours", forKey: textKey)
+        let fixture = ComposerFeedFixture()
+        let model = ComposerViewModel(service: fixture)
+        XCTAssertEqual(model.text, "Brouillon en cours")
+        let quoted = try JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: Data(
+            #"{"id":"post-42","kind":"post","sourceType":"post","sourceId":"42","author":{"id":"a","name":"Karim"},"text":"812 Mb/s"}"#.utf8
+        ))
+        model.beginQuoting(quoted)
+        XCTAssertTrue(model.isQuoting)
+        XCTAssertEqual(model.text, "", "une citation part d'un champ vide")
+        XCTAssertFalse(model.canPublish, "le texte est obligatoire")
+        model.text = "Même constat ici"
+        XCTAssertTrue(model.canPublish)
+        await model.publish()
+        XCTAssertEqual(fixture.quotes.map(\.quotedPostId), ["42"], "l'id brut, jamais « post-42 »")
+        XCTAssertEqual(fixture.quotes.map(\.text), ["Même constat ici"])
+        XCTAssertEqual(UserDefaults.standard.string(forKey: textKey), "Brouillon en cours",
+                       "le brouillon d'un post ordinaire n'est ni remplacé ni effacé")
+    }
+
+    func testQuoteRefusalsAreNamed() {
+        func http(_ status: Int, _ code: String) -> APIError {
+            .http(status: status, code: code, message: "", requestId: nil, retryAfter: nil)
+        }
+        XCTAssertEqual(ComposerViewModel.quoteFailureMessage(http(404, "QUOTED_POST_NOT_FOUND")),
+                       String(localized: "Cette publication n’est plus disponible."))
+        XCTAssertEqual(ComposerViewModel.quoteFailureMessage(http(403, "QUOTE_NOT_ALLOWED")),
+                       String(localized: "Cette publication ne peut pas être citée."))
+        XCTAssertNil(ComposerViewModel.quoteFailureMessage(http(500, "INTERNAL_ERROR")))
+    }
+}
+
 /// §8 côté composer : brouillon, choix du menu et modification gardent leur audience.
 @MainActor
 final class ComposerDefaultAudienceTests: XCTestCase {
@@ -846,6 +890,15 @@ private final class ComposerFeedFixture: SocialFeedServicing, @unchecked Sendabl
         poll: CreatePostPoll?,
         locationPrecision: String?
     ) async throws -> UnifiedSocialFeedItem? { throw ComposerFixtureError.unused }
+    /// Citations envoyées (social-quotes r3) : texte et id du post cité.
+    var quotes: [(text: String, quotedPostId: String)] = []
+    func publishPost(
+        text: String, visibility: String, imageData: Data?, imageMimeType: String,
+        poll: CreatePostPoll?, locationPrecision: String?, quotedPostId: String
+    ) async throws -> UnifiedSocialFeedItem? {
+        quotes.append((text, quotedPostId))
+        return nil
+    }
     func retryPendingPosts() async {  }
     func react(postId: String, emoji: String) async throws -> ReactionResponse { throw ComposerFixtureError.unused }
     func favorite(postId: String) async throws -> ReactionResponse { throw ComposerFixtureError.unused }
