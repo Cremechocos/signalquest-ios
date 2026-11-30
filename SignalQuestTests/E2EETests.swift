@@ -4656,6 +4656,53 @@ final class SocialPostOutboxTests: XCTestCase {
         XCTAssertTrue(afterReplay.isEmpty)
     }
 
+    /// IOS-106 : la requête envoyée depuis la file garde la citation et le lieu choisi. Avant,
+    /// une citation partait en post ordinaire et « Sans lieu » n'atteignait jamais le serveur.
+    func testQueuedPostKeepsTheQuoteAndTheChosenPlace() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("social-quote-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            MockURLProtocol.requestHandler = nil
+            LocalAccountScope.deactivate()
+            try? FileManager.default.removeItem(at: root)
+        }
+        LocalAccountScope.activate(userId: "social-quote-\(UUID().uuidString)")
+        let credentials = CredentialStore(tokenStore: InMemoryTokenStore())
+        try credentials.setAccessToken("synthetic-social-token")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let api = APIClient(config: .test, credentials: credentials,
+                            session: URLSession(configuration: configuration))
+        let service = SocialFeedService(api: api, postOutbox: SocialPostOutboxStore(baseDirectory: root))
+        // Seuls les deux champs regardés, en chaînes (Sendable) ; absents = clé absente.
+        let bodies = OSAllocatedUnfairLock<[[String: String]]>(initialState: [])
+        MockURLProtocol.requestHandler = { request in
+            let body = (try? JSONSerialization.jsonObject(with: Self.requestBody(request)) as? [String: Any]) ?? [:]
+            let kept = ["quotedPostId", "locationPrecision"].reduce(into: [String: String]()) { fields, key in
+                if let value = body[key] as? String { fields[key] = value }
+            }
+            bodies.withLock { $0.append(kept) }
+            let response = HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 201,
+                                           httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{"post":null,"requestId":"post-request"}"#.utf8))
+        }
+
+        _ = try await service.publishPost(text: "Ma citation", visibility: "public", imageData: nil,
+                                          imageMimeType: "image/jpeg", poll: nil, locationPrecision: nil,
+                                          quotedPostId: "42")
+        _ = try await service.publishPost(text: "Mon test sans lieu", visibility: "public",
+                                          imageData: nil, imageMimeType: "image/jpeg",
+                                          targetType: "speedtest", targetId: "st-1",
+                                          extraMetadata: ["speedtestId": .string("st-1")], poll: nil,
+                                          locationPrecision: "none")
+
+        let sent = bodies.withLock { $0 }
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent.first?["quotedPostId"], "42", "la citation garde l'id brut du post cité")
+        XCTAssertEqual(sent.last?["locationPrecision"], "none", "« Sans lieu » atteint le serveur")
+        XCTAssertNil(sent.last?["quotedPostId"], "un post ordinaire ne cite rien")
+    }
+
     /// Au lancement, l'app et le fil demandent la reprise en même temps : la
     /// publication en file ne part qu'une fois (audit A4, 24/11).
     func testConcurrentRetriesSendAQueuedPostOnce() async throws {

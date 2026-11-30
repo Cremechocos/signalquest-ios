@@ -678,7 +678,11 @@ final class SocialFeedService: SocialFeedServicing {
             attachments: attachment.map { [$0] },
             attachRadio: record.request.attachRadio,
             poll: record.request.poll,
-            clientRequestId: record.clientRequestId
+            clientRequestId: record.clientRequestId,
+            // IOS-106 : sans eux, une citation partait en post ordinaire et « Sans lieu » restait
+            // sans effet (le serveur appliquait son défaut, la commune).
+            locationPrecision: record.request.locationPrecision,
+            quotedPostId: record.request.quotedPostId
         )
         let response: CreatePostResponse = try await api.requestJSON(
             "/api/social/v2/posts",

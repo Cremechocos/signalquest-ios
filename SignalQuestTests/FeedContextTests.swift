@@ -504,6 +504,24 @@ final class FeedContextTests: XCTestCase {
         XCTAssertEqual(CardHeader.timeLabel(exact: false, now: now)(dayOld), dayOld.formatted(.sqRelative))
     }
 
+    /// IOS-105 : Suivis est rangé par date de rang ; un repartage d'hier d'un post du 20/11 se range
+    /// sous « Hier », et la carte suivante, d'hier aussi, n'ouvre pas un second « Hier ».
+    func testDaySeparatorFollowsTheRepostDate() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+        let now = ISO8601DateFormatter().date(from: "2026-11-24T20:00:00Z")!
+        let repost = try JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: Data(#"""
+        {"id":"repost-r1","kind":"post","sourceType":"post","sourceId":"42","author":{"id":"lea","name":"Léa"},"text":"t",
+         "createdAt":"2026-11-20T01:40:00Z",
+         "repostedBy":{"repostId":"r1","author":{"id":"camille","name":"Camille"},"createdAt":"2026-11-23T20:31:00Z"}}
+        """#.utf8))
+        let quote = try JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: Data(
+            #"{"id":"post-q1","kind":"post","author":{"id":"camille","name":"Camille"},"text":"q","createdAt":"2026-11-23T20:30:00Z"}"#.utf8))
+        XCTAssertEqual(FeedDaySeparator.title(for: repost, after: nil, now: now, calendar: calendar), String(localized: "Hier"))
+        XCTAssertNil(FeedDaySeparator.title(for: quote, after: repost, now: now, calendar: calendar),
+                     "même jour de rang : pas de second séparateur")
+    }
+
     /// Jusqu'à 5 s : une seconde ne suffisait pas sous la charge des portes
     /// (simulateur partagé), le test passant pourtant seul.
     private func eventually(_ condition: () -> Bool) async {

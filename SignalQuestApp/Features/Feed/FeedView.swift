@@ -3166,8 +3166,10 @@ struct FeedDaySeparator: View {
     /// Titre à poser avant `item` s'il ouvre un nouveau jour ; nil sinon, ou sans date.
     static func title(for item: UnifiedSocialFeedItem, after previous: UnifiedSocialFeedItem?,
                       now: Date = Date(), calendar: Calendar = .current) -> String? {
-        guard let date = item.createdAt else { return nil }
-        if let before = previous?.createdAt, calendar.isDate(before, inSameDayAs: date) { return nil }
+        // Date de rang (social-quotes r3 §B-2) : un repartage se range au jour du repartage, comme
+        // l'ordre du fil ; sur la date du post, « Mardi 24 novembre » passait au-dessus de « Hier » (IOS-105).
+        guard let date = item.orderDate else { return nil }
+        if let before = previous?.orderDate, calendar.isDate(before, inSameDayAs: date) { return nil }
         if calendar.isDate(date, inSameDayAs: now) { return String(localized: "Aujourd’hui") }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
             return String(localized: "Hier")

@@ -439,10 +439,14 @@ struct CardHeader: View {
         }
     }
 
+    /// Carte de repartage : le séparateur de jour suit la date du repartage ; l'heure seule du post
+    /// (« 02:40 ») s'y lirait comme celle de ce jour-là. Elle garde l'heure relative (IOS-105).
+    private var showsExactTime: Bool { exactTime && repost == nil }
+
     private var spokenAuthorLine: String {
         [author.displayName,
          place.map { placeOnlyForMe ? String(localized: "\($0), visible de toi seul") : $0 },
-         createdAt.map(Self.timeLabel(exact: exactTime)),
+         createdAt.map(Self.timeLabel(exact: showsExactTime)),
          isEdited ? String(localized: "modifié") : nil]
             .compactMap { $0 }
             .joined(separator: ", ")
@@ -509,7 +513,7 @@ struct CardHeader: View {
                     .accessibilityHidden(true)
                     .accessibilityIdentifier("feed.metadata.separator")
             }
-            Text(verbatim: Self.timeLabel(exact: exactTime)(createdAt))
+            Text(verbatim: Self.timeLabel(exact: showsExactTime)(createdAt))
                 .sqSingleLine()
                 .accessibilityIdentifier("feed.metadata.date")
             if isEdited {
