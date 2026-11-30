@@ -439,7 +439,7 @@ final class MapHTTPRuntimeQATests: XCTestCase {
     }
 
     private func openLayers(in app: XCUIApplication) throws {
-        try tap(app.buttons["map.layers"], in: app)
+        try tap(app.buttons["map.operator"], in: app)
         guard app.buttons["map.layers.close"].waitForExistence(timeout: 10) else {
             capture(app, name: "map-layers-not-presented")
             throw RecipeError.missingControl

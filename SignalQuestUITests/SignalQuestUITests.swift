@@ -113,7 +113,7 @@ enum SignalQuestUITestSupport {
     /// Le Registre ANFR s'ouvre depuis la feuille Carte, par un menu qui
     /// propose la carte et les statistiques.
     static func openMapANFRMenu(in app: XCUIApplication) -> Bool {
-        let layers = app.buttons["map.layers"].firstMatch
+        let layers = app.buttons["map.operator"].firstMatch
         guard layers.waitForExistence(timeout: 15) else { return false }
         layers.tap()
         let anfr = app.buttons["map.anfr"].firstMatch

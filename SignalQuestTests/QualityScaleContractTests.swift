@@ -307,7 +307,7 @@ final class CoverageMeasureMapTests: XCTestCase {
         XCTAssertEqual(CoverageQualityBand.excellent.bounds(for: .rsrq), "≥ −9 dB")
         XCTAssertEqual(CoverageQualityBand.fair.bounds(for: .rsrq), range("−15", "−13", "dB"))
         XCTAssertEqual(CoverageQualityBand.weak.bounds(for: .rsrq), range("−19", "−16", "dB"))
-        XCTAssertEqual(CoverageQualityBand.weak.bounds(for: .sinr), range("1", "4", "dB"), "0 est une sentinelle")
+        XCTAssertEqual(CoverageQualityBand.weak.bounds(for: .sinr), range("0", "4", "dB"), "Une médiane de 0 dB est dessinée en Faible")
         XCTAssertEqual(CoverageQualityBand.poor.bounds(for: .sinr), "< 0 dB")
         XCTAssertNil(CoverageQualityBand.noService.bounds(for: .rsrp))
     }

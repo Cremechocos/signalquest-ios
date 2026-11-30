@@ -730,7 +730,7 @@ final class MapColorScalePillTests: XCTestCase {
         XCTAssertEqual(rsrp.spoken.count, 5)
 
         let sinr = MapColorScale(.coverage(.sinr), marketCode: "FR")
-        XCTAssertEqual(sinr.labels, ["20", "13", "5", "1", ""], "La sentinelle 0 commence à 1, comme la légende")
+        XCTAssertEqual(sinr.labels, ["20", "13", "5", "0", ""], "Une médiane de 0 dB est dessinée en Faible : la case commence à 0, comme la légende")
         XCTAssertEqual(sinr.unit, "dB")
 
         let generation = MapColorScale(.coverage(.generation), marketCode: "FR")
@@ -761,5 +761,17 @@ final class MapColorScalePillTests: XCTestCase {
         XCTAssertEqual(MapColorScaleSource.speedtest(.ping).siblings,
                        [.speedtest(.download), .speedtest(.upload), .speedtest(.ping)])
         XCTAssertEqual(Set(MapColorScaleSource.coverage(.rsrp).siblings.map(\.hint)).count, 4, "Un texte par mesure")
+    }
+
+    /// La pastille repliée porte un nom court, pour que la rangée des contrôles tienne sur une
+    /// ligne d'un iPhone de 402 pt ; l'échelle ouverte et VoiceOver gardent le nom complet.
+    func testTheFoldedPillUsesAShortNameForSpeeds() {
+        let french = Bundle.main.preferredLocalizations.first == "fr"
+        XCTAssertEqual(MapColorScaleSource.speedtest(.download).shortTitle, french ? "Débit ↓" : "Download")
+        XCTAssertEqual(MapColorScaleSource.speedtest(.upload).shortTitle, french ? "Débit ↑" : "Upload")
+        XCTAssertEqual(MapColorScaleSource.speedtest(.download).title, french ? "Débit descendant" : "Download speed")
+        for source in MapColorScaleSource.coverage(.rsrp).siblings + [.speedtest(.ping)] {
+            XCTAssertEqual(source.shortTitle, source.title, "\(source)")
+        }
     }
 }

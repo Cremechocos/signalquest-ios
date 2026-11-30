@@ -113,8 +113,9 @@ enum CoverageQualityBand: String, CaseIterable, Identifiable {
     }
 
     /// Bornes exactes du niveau dans la légende, après l'arrondi du contrat : en
-    /// RSRP celles de la 4G et de la 5G, en dBm ; en RSRQ et SINR, en dB. Une
-    /// borne qui serait la sentinelle 0 (SINR « Faible ») commence à 1.
+    /// RSRP celles de la 4G et de la 5G, en dBm ; en RSRQ et SINR, en dB. Le SINR
+    /// « Faible » commence à 0 : la carte colore des médianes, jamais des sentinelles
+    /// (coverage-signal-medians-v1), et une médiane de 0 dB y est dessinée en Faible.
     func bounds(for measure: SQQualityScale.Signal.Measure) -> String? {
         let metric: SQQualityScale.Signal.Metric
         switch measure {
@@ -125,7 +126,6 @@ enum CoverageQualityBand: String, CaseIterable, Identifiable {
         let unit = measure == .rsrp ? "dBm" : "dB"
         let thresholds = metric.thresholds
         func number(_ value: Int) -> String { "\(value)".replacingOccurrences(of: "-", with: "\u{2212}") }
-        func lower(_ value: Int) -> Int { metric.isSentinel(value) ? value + 1 : value }
         let index: Int
         switch self {
         case .excellent: return String(localized: "≥ \(number(thresholds[0])) \(unit)")
@@ -135,7 +135,7 @@ enum CoverageQualityBand: String, CaseIterable, Identifiable {
         case .poor: return String(localized: "< \(number(thresholds[3])) \(unit)")
         case .noService, .unknown: return nil
         }
-        return String(localized: "\(number(lower(thresholds[index]))) à \(number(thresholds[index - 1] - 1)) \(unit)")
+        return String(localized: "\(number(thresholds[index])) à \(number(thresholds[index - 1] - 1)) \(unit)")
     }
 
     private var scale: SQQualityScale.Signal {

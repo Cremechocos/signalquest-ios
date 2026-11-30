@@ -1279,6 +1279,17 @@ enum MapColorScaleSource: Hashable, Identifiable {
         }
     }
 
+    /// Le nom court de la pastille repliée : « Débit descendant » faisait passer la rangée
+    /// des contrôles sur deux lignes d'un iPhone de 402 pt. L'échelle ouverte et VoiceOver
+    /// gardent le nom complet.
+    var shortTitle: String {
+        switch self {
+        case .speedtest(.download): return String(localized: "Débit ↓")
+        case .speedtest(.upload): return String(localized: "Débit ↑")
+        default: return title
+        }
+    }
+
     /// Ce que mesure chaque choix du menu, sous son nom.
     var hint: String {
         switch self {
@@ -1331,11 +1342,10 @@ struct MapColorScale: Equatable {
             case .rsrq: metric = .rsrq
             case .sinr: metric = .sinr
             }
-            // Le seuil bas de chaque case ; une sentinelle 0 (SINR « Faible ») commence à 1,
-            // comme dans la légende.
-            let bounds = metric.thresholds.map { metric.isSentinel($0) ? $0 + 1 : $0 }
+            // Le seuil bas de chaque case, comme dans la légende : le SINR « Faible »
+            // commence à 0, puisque la carte dessine une médiane de 0 dB en Faible.
             hexes = bands.map(\.colorHex)
-            labels = bounds.map(number) + [""]
+            labels = metric.thresholds.map(number) + [""]
             labelsAreNames = false
             unit = measure == .rsrp ? "dBm" : "dB"
             best = CoverageQualityBand.excellent.title
@@ -1366,34 +1376,20 @@ struct MapColorScale: Equatable {
 /// l'échelle ouvre les autres mesures de la couche. Le même choix reste dans la feuille Carte.
 struct MapColorScalePill: View {
     let source: MapColorScaleSource
-    let marketCode: String?
-    let onSelect: (MapColorScaleSource) -> Void
-
-    /// Ouverte ou repliée, gardé d'une visite à l'autre.
-    @AppStorage("map_color_scale_open") private var isOpen = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// L'échelle ouverte (`MapColorScaleCard`) se pose au-dessus de la rangée des
+    /// contrôles. Repliée à chaque retour sur la carte (choix d'Alexandre du 29/11) :
+    /// ouverte une fois, elle cachait la carte à chaque visite.
+    @Binding var isOpen: Bool
 
     var body: some View {
-        let scale = MapColorScale(source, marketCode: marketCode)
-        VStack(alignment: .trailing, spacing: SQSpace.sm) {
-            if isOpen {
-                card(scale)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
-            }
-            pill(scale)
-        }
-        .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: isOpen)
-    }
-
-    private func pill(_ scale: MapColorScale) -> some View {
+        let scale = MapColorScale(source, marketCode: nil)
         Button {
             Haptics.light()
             isOpen.toggle()
         } label: {
             HStack(spacing: SQSpace.sm2) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: source.title)
+                    Text(verbatim: source.shortTitle)
                         .font(SQFont.body(13, .heavy, relativeTo: .footnote))
                         .foregroundStyle(SQColor.label)
                     Self.bar(scale.hexes)
@@ -1414,11 +1410,34 @@ struct MapColorScalePill: View {
             .sqShadowCard()
         }
         .buttonStyle(SQPressButtonStyle())
-        // À sa largeur propre, plafonnée pour rester à côté du bouton Carte sur un iPhone étroit.
+        // À sa largeur propre, plafonnée pour tenir dans la rangée des contrôles d'un iPhone étroit.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityLabel(Text("Couleurs de la carte : \(source.title)"))
         .accessibilityHint(Text(isOpen ? "Masquer l’échelle" : "Afficher l’échelle"))
         .accessibilityIdentifier("map.colorScale")
+    }
+
+    /// Les teintes en une barre arrondie, cases égales.
+    static func bar(_ hexes: [UInt32]) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(hexes.enumerated()), id: \.offset) { _, hex in
+                Rectangle().fill(Color(hex: hex))
+            }
+        }
+        .clipShape(Capsule(style: .continuous))
+        .accessibilityHidden(true)
+    }
+}
+
+/// L'échelle ouverte de `MapColorScalePill` : la couche en surtitre, la mesure en menu,
+/// une case par niveau avec ses seuils.
+struct MapColorScaleCard: View {
+    let source: MapColorScaleSource
+    let marketCode: String?
+    let onSelect: (MapColorScaleSource) -> Void
+
+    var body: some View {
+        card(MapColorScale(source, marketCode: marketCode))
     }
 
     private func card(_ scale: MapColorScale) -> some View {
@@ -1471,7 +1490,9 @@ struct MapColorScalePill: View {
         }
         .padding(.top, SQSpace.sm)
         .padding([.horizontal, .bottom], SQSpace.md2)
-        .frame(width: dynamicTypeSize.isAccessibilitySize ? 320 : 252, alignment: .leading)
+        // Toute la largeur de la rangée (choix d'Alexandre du 30/11 : plus de place pour les
+        // seuils), au plus celle des bandeaux de l'app sur iPad.
+        .frame(maxWidth: 520, alignment: .leading)
         .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .sqShadowCard()
     }
@@ -1511,16 +1532,5 @@ struct MapColorScalePill: View {
         .accessibilityLabel(Text(verbatim: source.title))
         .accessibilityHint(Text("Changer de mesure"))
         .accessibilityIdentifier("map.colorScale.measure")
-    }
-
-    /// Les teintes en une barre arrondie, cases égales.
-    static func bar(_ hexes: [UInt32]) -> some View {
-        HStack(spacing: 0) {
-            ForEach(Array(hexes.enumerated()), id: \.offset) { _, hex in
-                Rectangle().fill(Color(hex: hex))
-            }
-        }
-        .clipShape(Capsule(style: .continuous))
-        .accessibilityHidden(true)
     }
 }

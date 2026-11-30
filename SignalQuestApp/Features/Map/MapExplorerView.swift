@@ -1885,6 +1885,8 @@ struct MapExplorerView: View {
     @AppStorage("map_zone_compare_tip_done") private var zoneCompareTipDone = false
     /// Feuille Carte : opérateur, couches, fond, pays, légende et registre ANFR.
     @State private var showLayersSheet = false
+    /// L'échelle de la pastille ouverte : repliée en quittant la carte ou l'app.
+    @State private var colorScaleOpen = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var filterSheetDetent: PresentationDetent = .large
     // Écrans ANFR, repris du menu Profil : c'est ici qu'on cherche une carte.
@@ -2286,6 +2288,7 @@ struct MapExplorerView: View {
             }
         }
         .onDisappear {
+            colorScaleOpen = false
             viewportGate.pause()
             services.livePresence.mapDidDisappear()
             fetchTask?.cancel()
@@ -2297,6 +2300,10 @@ struct MapExplorerView: View {
         }
         .onChangeCompat(of: selectedFriendFilterID) { _, _ in
             refreshFriendsRender()
+        }
+        // Sans calque coloré, l'échelle n'a plus de pastille : elle se rouvre repliée.
+        .onChangeCompat(of: colorScaleSource == nil) { _, hidden in
+            if hidden { colorScaleOpen = false }
         }
         .onChangeCompat(of: model.operatorSet) { _, _ in
             // Plusieurs opérateurs : mêmes données « Tous », autre tri à l'affichage.
@@ -2349,6 +2356,7 @@ struct MapExplorerView: View {
             handlePrivacyZoneMapChange()
         }
         .onChangeCompat(of: scenePhase) { _, phase in
+            if phase == .background { colorScaleOpen = false }
             guard phase == .active, router.selectedTab == .map else { return }
             fetchTask?.cancel()
             // Retour au premier plan : chargement ordinaire, les caches de tuiles
@@ -2912,24 +2920,33 @@ struct MapExplorerView: View {
                 MapContextControls(limitMessages: showsDisplayLimit ? limitMessages : [])
                 mapStatusToast
             }
-            // Deux rangées : la pastille d'état ne partage la sienne qu'avec le recentrage.
-            // Dans une seule HStack, la colonne de droite gardait sur toute sa hauteur la
-            // largeur de sa rangée la plus large (mesure + bouton Carte) et la pastille se
-            // coupait (« Or… · Ant… », retour d'Alexandre du 21/11).
-            VStack(alignment: .trailing, spacing: SQSpace.sm2) {
-                mapLayersRow
-                HStack(alignment: .bottom) {
-                    mapStatePill
-                    Spacer(minLength: SQSpace.sm)
-                    mapFab(icon: "location", tint: SQColor.brandRed, label: "Recentrer sur ma position") {
-                        centerOnCurrentLocation()
-                    }
+            // L'échelle ouverte se pose au-dessus de la rangée, alignée à droite. Sur iPhone,
+            // la mention légale de Plans court juste au-dessus de la rangée, à gauche : l'échelle
+            // monte d'une ligne pour ne pas la couvrir (sur iPad, elle est loin à gauche).
+            if let source = colorScaleSource, colorScaleOpen {
+                MapColorScaleCard(source: source, marketCode: model.marketFilter) { selectColorScale($0) }
+                    .padding(.bottom, horizontalSizeClass == .regular ? 0 : 24)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+            }
+            // Une seule rangée au-dessus du dock (choix d'Alexandre du 29/11, les deux
+            // rangées cachaient la carte) : la pastille d'état, l'échelle, le recentrage.
+            // Le bouton Carte est retiré : la pastille d'état ouvre la même feuille. Si
+            // la rangée ne tient pas, la pastille d'état se replie d'abord (« ● Orange +3 »,
+            // l'opérateur jamais coupé, choix du 21/11), puis l'échelle passe au-dessus.
+            ViewThatFits(in: .horizontal) {
+                mapControlsRow(compactState: false)
+                mapControlsRow(compactState: true)
+                VStack(alignment: .trailing, spacing: SQSpace.sm2) {
+                    colorScalePill
+                    mapControlsRow(compactState: nil, showsScale: false)
                 }
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, SQSpace.md)
         .padding(.bottom, mapControlsBottomInset)
+        .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: colorScaleOpen)
         .animation(SQMotion.resolve(SQMotion.standard, reduceMotion), value: showsCoverageKey)
         .animation(SQMotion.resolve(SQMotion.standard, reduceMotion), value: sessionFocus?.id)
         .animation(SQMotion.resolve(SQMotion.standard, reduceMotion), value: showsDisplayLimit)
@@ -3254,7 +3271,8 @@ struct MapExplorerView: View {
     /// Si elle ne tient pas en entier (très grand texte, iPhone étroit), le nom de la
     /// couche s'efface et le nombre compte toutes les couches (« ● Orange +3 ») :
     /// l'opérateur n'est jamais coupé pour garder la couche (choix d'Alexandre du 21/11).
-    private var mapStatePill: some View {
+    /// `compact` : forme imposée par la rangée ; `nil`, la pastille choisit seule.
+    private func mapStatePill(compact: Bool?) -> some View {
         let layers = shownLayers
         let primary = layers.first.map { MapLayersSheet.layerTitle($0, communityOnly: model.isCommunityOnlyMarket) }
         let operatorText = model.operatorSummaryLabel
@@ -3262,9 +3280,15 @@ struct MapExplorerView: View {
             Haptics.light()
             showLayersSheet = true
         } label: {
-            ViewThatFits(in: .horizontal) {
-                statePillContent(operatorText: operatorText, primary: primary, layerCount: layers.count, compact: false)
-                statePillContent(operatorText: operatorText, primary: primary, layerCount: layers.count, compact: true)
+            Group {
+                if let compact {
+                    statePillContent(operatorText: operatorText, primary: primary, layerCount: layers.count, compact: compact)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        statePillContent(operatorText: operatorText, primary: primary, layerCount: layers.count, compact: false)
+                        statePillContent(operatorText: operatorText, primary: primary, layerCount: layers.count, compact: true)
+                    }
+                }
             }
             .lineLimit(1)
             .padding(.horizontal, SQSpace.md2)
@@ -3325,20 +3349,24 @@ struct MapExplorerView: View {
         return "\(operatorText), \(layersText)"
     }
 
-    /// Rangée flottante au-dessus du recentrage GPS (bas-droite) : la pastille de
-    /// l'échelle (ce que colore la carte), puis la feuille Carte. La carte recharge seule à chaque
-    /// déplacement : pas de bouton « rafraîchir ».
-    private var mapLayersRow: some View {
+    /// Rangée flottante du bas : la pastille d'état (qui ouvre la feuille Carte), la pastille
+    /// de l'échelle (ce que colore la carte) et le recentrage GPS. La carte recharge seule à
+    /// chaque déplacement : pas de bouton « rafraîchir ».
+    private func mapControlsRow(compactState: Bool?, showsScale: Bool = true) -> some View {
         HStack(alignment: .bottom, spacing: SQSpace.sm) {
-            if let source = colorScaleSource {
-                MapColorScalePill(source: source, marketCode: model.marketFilter) { selectColorScale($0) }
+            mapStatePill(compact: compactState)
+            if showsScale { colorScalePill }
+            Spacer(minLength: SQSpace.sm)
+            mapFab(icon: "location", tint: SQColor.brandRed, label: "Recentrer sur ma position") {
+                centerOnCurrentLocation()
             }
-            // Même nom que la pastille d'état et que la feuille qu'il ouvre.
-            mapFab(icon: "square.3.layers.3d", label: "Carte") {
-                showLayersSheet = true
-            }
-            .accessibilityHint(Text("Choisir l’opérateur, les couches et le fond"))
-            .accessibilityIdentifier("map.layers")
+        }
+    }
+
+    @ViewBuilder
+    private var colorScalePill: some View {
+        if let source = colorScaleSource {
+            MapColorScalePill(source: source, isOpen: $colorScaleOpen)
         }
     }
 
