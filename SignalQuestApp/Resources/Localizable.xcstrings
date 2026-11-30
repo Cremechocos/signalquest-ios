@@ -121187,6 +121187,839 @@
           }
         }
       }
+    },
+    "%@ · Toutes bandes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · All bands"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Toutes bandes"
+          }
+        }
+      }
+    },
+    "Aucun référentiel officiel n’est chargé pour ce marché : on compte les sites identifiés par la communauté, sans pourcentage ni sites « à identifier »." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No official reference is loaded for this market: these are the sites identified by the community, without a percentage or sites “to identify”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun référentiel officiel n’est chargé pour ce marché : on compte les sites identifiés par la communauté, sans pourcentage ni sites « à identifier »."
+          }
+        }
+      }
+    },
+    "Aucun site identifié pour l’instant" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No site identified yet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun site identifié pour l’instant"
+          }
+        }
+      }
+    },
+    "Chargement des statistiques" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading statistics"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement des statistiques"
+          }
+        }
+      }
+    },
+    "Déclarés : %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Declared: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déclarés : %@"
+          }
+        }
+      }
+    },
+    "France métropolitaine" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mainland France"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "France métropolitaine"
+          }
+        }
+      }
+    },
+    "Hors réf." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outside ref."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hors réf."
+          }
+        }
+      }
+    },
+    "Identifiés : %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identified: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identifiés : %@"
+          }
+        }
+      }
+    },
+    "La part du réseau que la communauté a identifiée, opérateur par opérateur." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The share of the network the community has identified, operator by operator."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La part du réseau que la communauté a identifiée, opérateur par opérateur."
+          }
+        }
+      }
+    },
+    "La source ne distingue ni la 4G de la 5G, ni les bandes : une seule part par opérateur, sans détail par bande." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The source distinguishes neither 4G from 5G nor bands: one share per operator, without band detail."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La source ne distingue ni la 4G de la 5G, ni les bandes : une seule part par opérateur, sans détail par bande."
+          }
+        }
+      }
+    },
+    "Le référentiel officiel de ce marché est momentanément indisponible. Nouvel essai possible dans une minute." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This market’s official reference is temporarily unavailable. Try again in a minute."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le référentiel officiel de ce marché est momentanément indisponible. Nouvel essai possible dans une minute."
+          }
+        }
+      }
+    },
+    "Le tableau défile de côté." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The table scrolls sideways."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le tableau défile de côté."
+          }
+        }
+      }
+    },
+    "Les comptes apparaîtront dès qu’un membre aura rattaché un opérateur à un site depuis la carte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Counts will appear as soon as a member links an operator to a site from the map."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les comptes apparaîtront dès qu’un membre aura rattaché un opérateur à un site depuis la carte."
+          }
+        }
+      }
+    },
+    "Les parts apparaîtront dès qu’un membre aura rattaché un opérateur à un site depuis la carte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shares will appear as soon as a member links an operator to a site from the map."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les parts apparaîtront dès qu’un membre aura rattaché un opérateur à un site depuis la carte."
+          }
+        }
+      }
+    },
+    "Les statistiques d’identification sont momentanément indisponibles." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identification statistics are temporarily unavailable."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les statistiques d’identification sont momentanément indisponibles."
+          }
+        }
+      }
+    },
+    "Mis à jour le %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mis à jour le %@"
+          }
+        }
+      }
+    },
+    "Nœuds identifiés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identified nodes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nœuds identifiés"
+          }
+        }
+      }
+    },
+    "Par bande" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By band"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Par bande"
+          }
+        }
+      }
+    },
+    "Par région" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By region"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Par région"
+          }
+        }
+      }
+    },
+    "Part des sites identifiés dans la région, pour chaque opérateur." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share of sites identified in the region, for each operator."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part des sites identifiés dans la région, pour chaque opérateur."
+          }
+        }
+      }
+    },
+    "Part des sites identifiés en %@ dans la région, pour chaque opérateur." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share of sites identified in %@ in the region, for each operator."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part des sites identifiés en %@ dans la région, pour chaque opérateur."
+          }
+        }
+      }
+    },
+    "Part des supports identifiés dans la région, pour chaque opérateur." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share of sites identified in the region, for each operator."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part des supports identifiés dans la région, pour chaque opérateur."
+          }
+        }
+      }
+    },
+    "Part des supports identifiés en %@ dans la région, pour chaque opérateur." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share of sites identified in %@ in the region, for each operator."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part des supports identifiés en %@ dans la région, pour chaque opérateur."
+          }
+        }
+      }
+    },
+    "Région" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Region"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Région"
+          }
+        }
+      }
+    },
+    "Sites identifiés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites identified"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites identifiés"
+          }
+        }
+      }
+    },
+    "Sites identifiés hors référence pour %@ : %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identified sites outside the reference for %1$@: %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites identifiés hors référence pour %@ : %@."
+          }
+        }
+      }
+    },
+    "Sites identifiés sans bande en %@ : %@. Ils comptent dans le total, dans aucune bande." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites identified without a band in %1$@: %2$@. They count in the total, in no band."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites identifiés sans bande en %@ : %@. Ils comptent dans le total, dans aucune bande."
+          }
+        }
+      }
+    },
+    "Sites où un membre a identifié l’opérateur, sur les sites que la source %@ lui attribue en %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites where a member identified the operator, out of the sites the %1$@ source assigns to it in %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites où un membre a identifié l’opérateur, sur les sites que la source %@ lui attribue en %@."
+          }
+        }
+      }
+    },
+    "Sites où un membre a identifié l’opérateur, sur les sites que la source %@ lui attribue." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites where a member identified the operator, out of the sites the %@ source assigns to it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites où un membre a identifié l’opérateur, sur les sites que la source %@ lui attribue."
+          }
+        }
+      }
+    },
+    "Statistiques d’identification" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identification statistics"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Statistiques d’identification"
+          }
+        }
+      }
+    },
+    "Supports identifiés sans bande en %@ : %@. Ils comptent dans le total, dans aucune bande." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites identified without a band in %1$@: %2$@. They count in the total, in no band."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supports identifiés sans bande en %@ : %@. Ils comptent dans le total, dans aucune bande."
+          }
+        }
+      }
+    },
+    "Supports où un membre a identifié l’opérateur, sur les supports que la source %@ lui attribue en %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites where a member identified the operator, out of the sites the %1$@ source assigns to it in %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supports où un membre a identifié l’opérateur, sur les supports que la source %@ lui attribue en %@."
+          }
+        }
+      }
+    },
+    "Supports où un membre a identifié l’opérateur, sur les supports que la source %@ lui attribue." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites where a member identified the operator, out of the sites the %@ source assigns to it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supports où un membre a identifié l’opérateur, sur les supports que la source %@ lui attribue."
+          }
+        }
+      }
+    },
+    "Total" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total"
+          }
+        }
+      }
+    },
+    "Un eNB ou un gNB compte une fois. Hors référence : sites identifiés absents de la source %@, comptés à part." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An eNB or gNB counts once. Outside reference: identified sites missing from the %@ source, counted apart."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un eNB ou un gNB compte une fois. Hors référence : sites identifiés absents de la source %@, comptés à part."
+          }
+        }
+      }
+    },
+    "Un site compte dans chaque bande où il est identifié." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A site counts in every band where it is identified."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un site compte dans chaque bande où il est identifié."
+          }
+        }
+      }
+    },
+    "Un support compte dans chaque bande où il est identifié." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A site counts in every band where it is identified."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un support compte dans chaque bande où il est identifié."
+          }
+        }
+      }
+    },
+    "distincts identifiés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "distinct, identified"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "distincts identifiés"
+          }
+        }
+      }
+    },
+    "eNB : %@, gNB : %@, hors référence : %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eNB: %1$@, gNB: %2$@, outside reference: %3$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eNB : %@, gNB : %@, hors référence : %@"
+          }
+        }
+      }
+    },
+    "eNB distincts identifiés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "distinct eNBs identified"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eNB distincts identifiés"
+          }
+        }
+      }
+    },
+    "eNB distincts identifiés : %@ ; gNB : %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distinct eNBs identified: %1$@; gNBs: %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eNB distincts identifiés : %@ ; gNB : %@."
+          }
+        }
+      }
+    },
+    "gNB distincts identifiés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "distinct gNBs identified"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gNB distincts identifiés"
+          }
+        }
+      }
+    },
+    "référence %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ reference"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "référence %@"
+          }
+        }
+      }
+    },
+    "référence %@ du %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ reference of %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "référence %@ du %@"
+          }
+        }
+      }
+    },
+    "un support compte une fois par opérateur" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a site counts once per operator"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un support compte une fois par opérateur"
+          }
+        }
+      }
+    },
+    "À identifier : %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To identify: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À identifier : %@"
+          }
+        }
+      }
+    },
+    "Identification par la communauté" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Community identification"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identification par la communauté"
+          }
+        }
+      }
+    },
+    "La part du réseau identifiée, par opérateur, bande et région" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The share of the network identified, by operator, band and region"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La part du réseau identifiée, par opérateur, bande et région"
+          }
+        }
+      }
+    },
+    "Échelle des barres : %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bar scale: %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échelle des barres : %@."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

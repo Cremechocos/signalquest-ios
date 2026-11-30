@@ -278,6 +278,7 @@ struct ANFRTrendSeries: Identifiable {
 
 struct ANFRStatsView: View {
     @StateObject private var model: ANFRStatsViewModel
+    @EnvironmentObject private var services: AppServices
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     /// Pilote l'animation des barres/donuts : passe à 1 après apparition.
@@ -315,6 +316,11 @@ struct ANFRStatsView: View {
                         .sqFadeUp()
                     bandsLink
                         .sqFadeUp()
+                    // Le Canada n'a pas de statistiques d'identification (décision du 30/11).
+                    if let identification = IdentificationStatsMarket(rawValue: model.market.rawValue) {
+                        identificationLink(identification)
+                            .sqFadeUp()
+                    }
                     // La carte des changements suit la métropole et le Canada.
                     if model.market != .drom {
                         changesMapLink
@@ -562,6 +568,32 @@ struct ANFRStatsView: View {
 
     /// Les chiffres de la semaine, vus sur la carte : les supports qui ont changé.
     /// Arrivé depuis la carte, on y retourne au lieu d'empiler un second écran.
+    /// La part du réseau que la communauté a identifiée (ticket cmx0ags9s5np801nuvpl2wmr0) :
+    /// l'onglet Identification de la page web /stats, ouvert sur le même marché.
+    private func identificationLink(_ market: IdentificationStatsMarket) -> some View {
+        NavigationLink {
+            IdentificationStatsView(service: IdentificationStatsService(api: services.api), markets: services.markets,
+                                    market: market)
+        } label: {
+            HStack(spacing: SQSpace.md) {
+                SQIconPastille(systemImage: "checkmark.seal.fill", size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Identification par la communauté").font(SQType.heading).foregroundStyle(SQColor.label)
+                    Text("La part du réseau identifiée, par opérateur, bande et région").font(SQType.caption)
+                        .foregroundStyle(SQColor.labelSecondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    .foregroundStyle(SQColor.labelTertiary).accessibilityHidden(true)
+            }
+            .padding(SQSpace.lg)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .sqCardBackground()
+        }
+        .buttonStyle(SQPressButtonStyle(scale: 0.98))
+        .accessibilityIdentifier("anfr.stats.identification")
+    }
+
     @ViewBuilder
     private var changesMapLink: some View {
         if cameFromMap {

@@ -737,7 +737,6 @@ final class MapColorScalePillTests: XCTestCase {
         XCTAssertTrue(generation.labelsAreNames)
         XCTAssertEqual(generation.labels, ["5G", "4G", "3G", "2G"])
         XCTAssertNil(generation.unit)
-        XCTAssertNil(generation.best, "Pas d'« Excellent / Critique » sous des générations")
         XCTAssertEqual(MapColorScale(.coverage(.generation), marketCode: "CA").labels[1], "LTE", "Comme le filtre au Canada")
     }
 

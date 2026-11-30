@@ -2931,12 +2931,9 @@ struct MapExplorerView: View {
                 MapContextControls(limitMessages: showsDisplayLimit ? limitMessages : [])
                 mapStatusToast
             }
-            // L'échelle ouverte se pose au-dessus de la rangée, alignée à droite. Sur iPhone,
-            // la mention légale de Plans court juste au-dessus de la rangée, à gauche : l'échelle
-            // monte d'une ligne pour ne pas la couvrir (sur iPad, elle est loin à gauche).
+            // L'échelle ouverte se pose au-dessus de la rangée, alignée à droite.
             if let source = colorScaleSource, colorScaleOpen {
                 MapColorScaleCard(source: source, marketCode: model.marketFilter) { selectColorScale($0) }
-                    .padding(.bottom, horizontalSizeClass == .regular ? 0 : 24)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
             }
@@ -2953,6 +2950,10 @@ struct MapExplorerView: View {
                     mapControlsRow(compactState: nil, showsScale: false)
                 }
             }
+            // Sur iPhone, la mention légale de Plans court juste au-dessus de la rangée, à gauche :
+            // tout ce qui s'empile au-dessus (échelle ouverte, messages, bandeaux) monte d'une
+            // ligne pour ne pas la couvrir. Sur iPad, elle passe au-dessus de la rangée, loin à gauche.
+            .padding(.top, horizontalSizeClass == .regular ? 0 : 24)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, SQSpace.md)

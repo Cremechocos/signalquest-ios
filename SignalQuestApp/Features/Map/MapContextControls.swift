@@ -1314,8 +1314,6 @@ struct MapColorScale: Equatable {
     /// Génération : un nom par case, centré dessous ; sinon un seuil à chaque frontière.
     let labelsAreNames: Bool
     let unit: String?
-    let best: String?
-    let worst: String?
     /// Ce que VoiceOver lit de l'échelle, une case après l'autre.
     let spoken: [String]
 
@@ -1330,8 +1328,6 @@ struct MapColorScale: Equatable {
                 labels = bands.map { $0.title(forMarket: marketCode) }
                 labelsAreNames = true
                 unit = nil
-                best = nil
-                worst = nil
                 spoken = labels
                 return
             }
@@ -1348,8 +1344,6 @@ struct MapColorScale: Equatable {
             labels = metric.thresholds.map(number) + [""]
             labelsAreNames = false
             unit = measure == .rsrp ? "dBm" : "dB"
-            best = CoverageQualityBand.excellent.title
-            worst = CoverageQualityBand.poor.title
             spoken = bands.map { [$0.title, $0.bounds(for: measure)].compactMap { $0 }.joined(separator: " ") }
         case .speedtest(let metric):
             let rows = metric.legendRows
@@ -1364,8 +1358,6 @@ struct MapColorScale: Equatable {
             }
             labelsAreNames = false
             unit = metric == .ping ? "ms" : "Mb/s"
-            best = SQQualityScale.Throughput.exceptional.label
-            worst = SQQualityScale.Throughput.verySlow.label
             spoken = rows.map(\.label)
         }
     }
@@ -1440,15 +1432,39 @@ struct MapColorScaleCard: View {
         card(MapColorScale(source, marketCode: marketCode))
     }
 
+    /// Ramassée le 30/11 (Alexandre : « le cadre énorme, le texte "excellent" "critique" n'est pas
+    /// utile ») comme Android 99d8fecc5 : une ligne de titre, la barre, les seuils.
     private func card(_ scale: MapColorScale) -> some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm2) {
-            measureMenu
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            HStack(alignment: .center, spacing: SQSpace.sm) {
+                measureMenu(unit: scale.unit)
+                Spacer(minLength: SQSpace.sm)
+                if let noService {
+                    HStack(spacing: SQSpace.xs2) {
+                        Group {
+                            if noService.hatched {
+                                SQHatchedSwatch(color: noService.color).clipShape(RoundedRectangle(cornerRadius: 2))
+                            } else {
+                                RoundedRectangle(cornerRadius: 2).fill(noService.color)
+                            }
+                        }
+                        .frame(width: 14, height: 8)
+                        .accessibilityHidden(true)
+                        Text(verbatim: noService.title)
+                            .font(SQType.caption)
+                            .foregroundStyle(SQColor.labelSecondary)
+                            .lineLimit(1)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("map.colorScale.noService")
+                }
+            }
             VStack(alignment: .leading, spacing: SQSpace.xs2) {
                 HStack(spacing: 3) {
                     ForEach(Array(scale.hexes.enumerated()), id: \.offset) { _, hex in
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
                             .fill(Color(hex: hex))
-                            .frame(height: 12)
+                            .frame(height: 8)
                     }
                 }
                 HStack(spacing: 3) {
@@ -1469,26 +1485,13 @@ struct MapColorScaleCard: View {
                 .monospacedDigit()
                 .foregroundStyle(SQColor.labelSecondary)
                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                if let best = scale.best, let worst = scale.worst {
-                    HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
-                        Text(verbatim: best)
-                        Spacer(minLength: 0)
-                        if let unit = scale.unit { Text(verbatim: unit) }
-                        Spacer(minLength: 0)
-                        Text(verbatim: worst)
-                    }
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                }
             }
             .padding(.trailing, SQSpace.sm)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: ListFormatter.localizedString(byJoining: scale.spoken)))
             .accessibilityIdentifier("map.colorScale.scale")
         }
-        .padding(.top, SQSpace.sm)
+        .padding(.top, SQSpace.xxs)
         .padding([.horizontal, .bottom], SQSpace.md2)
         // Toute la largeur de la rangée (choix d'Alexandre du 30/11 : plus de place pour les
         // seuils), au plus celle des bandeaux de l'app sur iPad.
@@ -1499,7 +1502,7 @@ struct MapColorScaleCard: View {
 
     /// Le titre de l'échelle est un menu : les autres mesures de la couche, chacune avec
     /// ce qu'elle mesure. Le choix est celui de la feuille Carte.
-    private var measureMenu: some View {
+    private func measureMenu(unit: String?) -> some View {
         Menu {
             Picker(selection: Binding(get: { source }, set: { onSelect($0) })) {
                 ForEach(source.siblings) { option in
@@ -1513,18 +1516,21 @@ struct MapColorScaleCard: View {
                 Text(verbatim: source.kicker)
             }
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: source.kicker).sqKicker()
-                // La flèche suit le nom de la mesure, pas le surtitre plus large.
-                HStack(alignment: .firstTextBaseline, spacing: SQSpace.xs2) {
-                    Text(verbatim: source.title)
-                        .font(SQFont.body(15, .heavy, relativeTo: .subheadline))
-                        .foregroundStyle(SQColor.label)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
+            // L'unité suit la mesure, en gris ; la flèche suit l'unité.
+            HStack(alignment: .firstTextBaseline, spacing: SQSpace.xs2) {
+                Text(verbatim: source.title)
+                    .font(SQFont.body(15, .heavy, relativeTo: .subheadline))
+                    .foregroundStyle(SQColor.label)
+                if let unit {
+                    Text(verbatim: unit)
+                        .font(SQFont.body(12, .semibold, relativeTo: .footnote).monospaced())
                         .foregroundStyle(SQColor.labelSecondary)
                 }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(SQColor.labelSecondary)
             }
+            .lineLimit(1)
             .frame(minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -1532,5 +1538,17 @@ struct MapColorScaleCard: View {
         .accessibilityLabel(Text(verbatim: source.title))
         .accessibilityHint(Text("Changer de mesure"))
         .accessibilityIdentifier("map.colorScale.measure")
+    }
+
+    /// « Sans service » au bout du titre, pour la couverture seulement : la carte le dessine
+    /// (hachuré en mesure du signal), les débits non.
+    private var noService: (title: String, color: Color, hatched: Bool)? {
+        guard case .coverage(let coloring) = source else { return nil }
+        if coloring.measure == nil {
+            let band = CoverageGenerationBand.none
+            return (band.title, band.swiftUIColor, false)
+        }
+        let band = CoverageQualityBand.noService
+        return (band.title, band.swiftUIColor, band.isHatched)
     }
 }
