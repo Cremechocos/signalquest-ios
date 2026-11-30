@@ -62,6 +62,43 @@ final class RadioLogsRenderingTests: XCTestCase {
         }
     }
 
+    private func neighbours(_ count: Int) -> [RadioLogCandidate] {
+        (0..<count).map { index in
+            RadioLogCandidate(id: "c\(index)", siteId: "\(1_000_000 + index)", latitude: 48.86, longitude: 2.34,
+                              operators: ["SFR"], technologies: ["4G"], address: "Rue \(index)",
+                              distanceMeters: 17 * (index + 1), confidenceScore: nil, isServerHypothesis: index == 0)
+        }
+    }
+
+    /// Sans anneaux, la feuille listait toutes les antennes de la zone (250 en plein Paris)
+    /// avant « Choisir sur la carte » (audit QA iOS, IOS-099) : dix, puis « Voir N autres ».
+    func testALongCandidateListShowsTenThenTheRest() {
+        let all = neighbours(250)
+        let first = RadioLogCandidateCard.split(all, selectedId: nil, expanded: false)
+        XCTAssertEqual(first.shownIds, (0..<10).map { "c\($0)" }, "la piste du serveur en tête, puis les plus proches")
+        XCTAssertEqual(first.hidden, 240)
+        let picked = RadioLogCandidateCard.split(all, selectedId: "c50", expanded: false)
+        XCTAssertEqual(picked.shownIds.last, "c50", "le choix en cours reste visible")
+        XCTAssertEqual(picked.hidden, 239)
+        XCTAssertEqual(RadioLogCandidateCard.split(all, selectedId: nil, expanded: true).hidden, 0)
+        XCTAssertEqual(RadioLogCandidateCard.split(neighbours(10), selectedId: nil, expanded: false).hidden, 0)
+        XCTAssertEqual(RadioLogCandidateCard.split(all, selectedId: "absent", expanded: false).shownIds.count, 10)
+    }
+
+    /// La carte rendue avec 250 voisines garde le choix sur la carte à portée de pouce.
+    func testALongCandidateListKeepsTheCardShort() throws {
+        let content = RadioLogCandidateCard(
+            candidates: neighbours(250), selectedId: "c0", mapLabel: "Choisir une autre antenne sur la carte",
+            onSelect: { _ in }, onOpenMap: {}
+        )
+        .frame(width: 390)
+        let renderer = ImageRenderer(content: content)
+        renderer.proposedSize = ProposedViewSize(width: 390, height: nil)
+        renderer.scale = 1
+        let image = try XCTUnwrap(renderer.uiImage)
+        XCTAssertLessThan(image.size.height, 1_500, "dix antennes, « Voir 240 autres antennes » et la carte")
+    }
+
     /// Lot 2 de la refonte Logs : candidats numérotés de la file, « Proposé » et
     /// « Le plus proche », rendus en français et en anglais.
     func testChainCandidatesRenderNumberedWithTheirEvidence() throws {

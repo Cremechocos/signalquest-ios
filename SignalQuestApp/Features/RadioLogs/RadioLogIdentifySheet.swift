@@ -390,8 +390,29 @@ struct RadioLogCandidateCard: View {
     var onRetryHypothesis: (() -> Void)?
     let onSelect: (RadioLogCandidate) -> Void
     let onOpenMap: () -> Void
+    @State private var expanded = false
+
+    /// Au-delà, « N autres antennes » (audit QA iOS, IOS-099) : sans anneaux, la zone de 3 km
+    /// compte des centaines d'antennes en ville, et le choix sur la carte n'arrivait qu'après.
+    nonisolated static let shownCandidates = 10
+
+    /// Les candidats montrés et le nombre de cachés, comme `splitCandidates` du Web : les
+    /// premiers (la piste du serveur est en tête), plus le choix en cours s'il est plus loin.
+    nonisolated static func split(
+        _ candidates: [RadioLogCandidate], selectedId: String?, expanded: Bool
+    ) -> (shownIds: [String], hidden: Int) {
+        guard !expanded, candidates.count > shownCandidates else { return (candidates.map(\.id), 0) }
+        var shown = candidates.prefix(shownCandidates).map(\.id)
+        if let selectedId, !shown.contains(selectedId), candidates.contains(where: { $0.id == selectedId }) {
+            shown.append(selectedId)
+        }
+        return (shown, candidates.count - shown.count)
+    }
 
     var body: some View {
+        let split = Self.split(candidates, selectedId: selectedId, expanded: expanded)
+        let shown = Set(split.shownIds)
+        let lastShownId = candidates.last { shown.contains($0.id) }?.id
         VStack(alignment: .leading, spacing: SQSpace.sm) {
             Text("Quelle antenne as-tu captée ?")
                 .font(SQFont.display(17, .bold, relativeTo: .headline))
@@ -421,7 +442,8 @@ struct RadioLogCandidateCard: View {
             }
             VStack(spacing: 0) {
                 let nearestId = numbered ? RadioLogCandidate.nearestId(in: candidates) : nil
-                ForEach(Array(candidates.enumerated()), id: \.element.id) { position, candidate in
+                // Positions prises dans la liste entière : les numéros restent ceux des repères.
+                ForEach(Array(candidates.enumerated()).filter { shown.contains($0.element.id) }, id: \.element.id) { position, candidate in
                     RadioLogCandidateRow(
                         candidate: candidate,
                         isSelected: selectedId == candidate.id,
@@ -432,7 +454,27 @@ struct RadioLogCandidateCard: View {
                         Haptics.selection()
                     }
                     Rectangle().fill(SQColor.separator).frame(height: 1)
-                        .padding(.leading, candidates.last?.id == candidate.id ? SQSpace.md : 48)
+                        .padding(.leading, lastShownId == candidate.id ? SQSpace.md : 48)
+                }
+                if split.hidden > 0 {
+                    Button {
+                        expanded = true
+                        Haptics.selection()
+                    } label: {
+                        Text(candidates.first?.isRanked == true
+                             ? String(localized: "Voir \(split.hidden) autres antennes, moins compatibles")
+                             : String(localized: "Voir \(split.hidden) autres antennes"))
+                            .font(SQFont.body(14, .semibold))
+                            .foregroundStyle(SQColor.accentInk)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, SQSpace.md)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("radioLogs.identify.moreCandidates")
+                    Rectangle().fill(SQColor.separator).frame(height: 1)
+                        .padding(.leading, SQSpace.md)
                 }
                 Button {
                     onOpenMap()
