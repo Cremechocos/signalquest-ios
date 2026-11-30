@@ -692,7 +692,10 @@ struct SQFactRow: View {
                 VStack(alignment: .leading, spacing: SQSpace.xxs) {
                     labelText
                     HStack(alignment: .firstTextBaseline, spacing: SQSpace.xs) {
+                        // Sous le libellé, une valeur sur deux lignes part du bord gauche
+                        // comme lui ; alignée à droite, sa seconde ligne était décalée.
                         valueText
+                            .multilineTextAlignment(.leading)
                         accessory
                     }
                 }
@@ -707,6 +710,7 @@ struct SQFactRow: View {
                         .frame(height: 1)
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
                     valueText
+                        .multilineTextAlignment(.trailing)
                         .layoutPriority(accessorySystemImage == nil ? 0 : 1)
                     accessory
                         .layoutPriority(1)
@@ -739,7 +743,6 @@ struct SQFactRow: View {
             // Chiffres tabulaires : sans eux, la police ne dessine pas l'espace
             // fine des milliers (« 1180 » au lieu de « 1 180 »).
             .monospacedDigit()
-            .multilineTextAlignment(.trailing)
     }
 }
 
