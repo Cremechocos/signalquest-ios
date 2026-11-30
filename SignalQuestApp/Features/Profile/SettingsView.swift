@@ -166,7 +166,7 @@ final class SettingsViewModel: ObservableObject {
 
 /// Écrans ouverts depuis les Réglages, poussés par `pushed`.
 private enum SettingsDestination: Hashable {
-    case password, devices, privacy, notifications, glossary, bugs, moderation
+    case password, devices, sessions, privacy, notifications, glossary, bugs, moderation
 }
 
 struct SettingsView: View {
@@ -238,6 +238,7 @@ struct SettingsView: View {
             // v2 (révocation et réinitialisation v2) n'est plus proposé
             // (E2EE-REVOKE-SYNC r1, 09/11).
             E2EEAutoDevicesView(api: services.api)
+        case .sessions: ActiveSessionsView(service: ActiveSessionsService(api: services.api))
         case .privacy: PrivacySettingsView(service: services.privacy)
         case .notifications: NotificationSettingsView(userService: services.users)
         case .glossary: SQGlossaryView()
@@ -275,6 +276,12 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("settings.apple")
+                // Les appareils connectés au compte, comme le Web : déconnecter ceux qu'on ne reconnaît pas.
+                Button { push(SettingsDestination.sessions) } label: {
+                    SQSettingsRowLabel("Sessions actives", systemImage: "laptopcomputer.and.iphone", showsChevron: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings.sessions")
                 // Masqué tant que le chiffrement automatique n'est pas vu actif :
                 // l'écran n'a rien à montrer avant (E2E-03).
                 if E2EEV2ServerGate.autoActive {
