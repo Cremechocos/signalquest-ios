@@ -735,8 +735,14 @@ private struct GenerationTile: View {
         ZStack {
             RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous)
                 .fill(color)
+            // Tuile de taille fixe : en très grand texte, « 4G » ne tenait plus et devenait « … »
+            // (audit QA iOS, IOS-104). La taille du texte est plafonnée, puis il se réduit.
             Text(label)
                 .font(SQFont.display(size > 48 ? 14 : 12, .bold))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 3)
                 .foregroundStyle(SQBrand.operatorBadgeForeground(for: color, colorScheme: colorScheme))
         }
         .frame(width: size, height: size)
@@ -774,7 +780,11 @@ private struct IdentificationNodeRow: View {
 
     var body: some View {
         HStack(spacing: SQSpace.md) {
-            GenerationTile(label: group.kind == .gnb ? "5G" : "4G")
+            // Très grand texte : la tuile laisse sa place au texte, qui se coupait au milieu des
+            // mots ; le titre (« eNB … », « gNB … ») dit déjà la génération (IOS-104).
+            if !dynamicTypeSize.isAccessibilitySize {
+                GenerationTile(label: group.kind == .gnb ? "5G" : "4G")
+            }
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: SQSpace.sm) {
@@ -811,8 +821,10 @@ private struct IdentificationNodeRow: View {
                 }
                 .font(SQType.micro)
                 .foregroundStyle(SQColor.labelSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                // Empilées, elles peuvent passer à la ligne : « Validée 1 fois » était coupé en AX5 (IOS-104).
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.85)
+                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
             }
             Spacer(minLength: 0)
             if isWithdrawing { SQSpinner() }
@@ -827,6 +839,7 @@ private struct IdentificationNodeRow: View {
 }
 
 private struct IdentificationCellRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let cell: IdentifiedCell
     let isWithdrawing: Bool
     var indented = true
@@ -847,12 +860,14 @@ private struct IdentificationCellRow: View {
 
     var body: some View {
         HStack(spacing: SQSpace.sm2) {
-            Image(systemName: "dot.radiowaves.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(SQColor.accentInk)
-                .frame(width: 30, height: 30)
-                .background(SQColor.accentSoft, in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
-                .accessibilityHidden(true)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "dot.radiowaves.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(SQColor.accentInk)
+                    .frame(width: 30, height: 30)
+                    .background(SQColor.accentSoft, in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: SQSpace.sm) {
                     Text(cell.label)
@@ -869,10 +884,12 @@ private struct IdentificationCellRow: View {
                     }
                 }
                 if let detail {
+                    // Sans plafond : en très grand texte, « Secteur 2 · CI 31604737 » finissait en
+                    // « CI 3… » sur deux lignes (IOS-104).
                     detail
                         .font(SQType.micro)
                         .foregroundStyle(SQColor.labelSecondary)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 // SECTOR-ORIGIN : l'étiquette remplace « Secteur à vérifier » ; l'attendu reste dessous.
                 if let status = cell.source.sectorStatus {
@@ -888,7 +905,8 @@ private struct IdentificationCellRow: View {
                 .foregroundStyle(SQColor.labelTertiary)
                 .accessibilityHidden(true)
         }
-        .padding(.leading, indented ? IdentificationNodeRow.textInset : 0)
+        // Sans tuile ni icône en très grand texte, plus de retrait à aligner.
+        .padding(.leading, indented && !dynamicTypeSize.isAccessibilitySize ? IdentificationNodeRow.textInset : 0)
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
     }
