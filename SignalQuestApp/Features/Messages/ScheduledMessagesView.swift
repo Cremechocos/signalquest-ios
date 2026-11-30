@@ -65,19 +65,31 @@ struct ScheduledMessagesView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
         .signalQuestBackground()
+        // Un programmé en échec ne partira plus : on le retire de la liste, on n'« annule » rien.
         .confirmationDialog(
-            "Annuler cet envoi programmé ?",
+            deletionTarget.map(Self.isFailed) == true
+                ? Text("Retirer ce message de la liste ?")
+                : Text("Annuler cet envoi programmé ?"),
             isPresented: Binding(get: { deletionTarget != nil }, set: { if !$0 { deletionTarget = nil } }),
             titleVisibility: .visible,
             presenting: deletionTarget
         ) { item in
-            Button("Annuler l’envoi", role: .destructive) {
-                deletionTarget = nil
-                Task { await delete(item) }
+            if Self.isFailed(item) {
+                Button("Retirer", role: .destructive) {
+                    deletionTarget = nil
+                    Task { await delete(item) }
+                }
+            } else {
+                Button("Annuler l’envoi", role: .destructive) {
+                    deletionTarget = nil
+                    Task { await delete(item) }
+                }
             }
             Button("Garder", role: .cancel) { deletionTarget = nil }
-        } message: { _ in
-            Text("Le message ne sera pas envoyé.")
+        } message: { item in
+            Self.isFailed(item)
+                ? Text("Il n’a pas été envoyé et ne le sera plus.")
+                : Text("Le message ne sera pas envoyé.")
         }
         .sheet(item: $editTarget) { item in
             ScheduledMessageEditSheet(
@@ -170,7 +182,22 @@ struct ScheduledMessagesView: View {
     private func cancelAccessibilityLabel(for item: ScheduledMessage) -> String {
         let when = item.sendAt.map { $0.sqFormatted(date: .medium) } ?? ""
         let text = String(content(for: item).prefix(40))
+        if Self.isFailed(item) { return String(localized: "Retirer le message en échec du \(when) : \(text)") }
         return String(localized: "Annuler l’envoi du \(when) : \(text)")
+    }
+
+    /// Programmé en échec (chiffré `FAILED`, ou ancien `failed_*`) : il ne partira plus. Le
+    /// DELETE de l'auteur le retire de la liste depuis le 24/11 (Backend #1571).
+    static func isFailed(_ item: ScheduledMessage) -> Bool {
+        isFailed(v3Status: item.v3?.status, status: item.status)
+    }
+
+    static func isFailed(v3Status: E2EEAutoScheduledMessage.Status?, status: String?) -> Bool {
+        if let v3Status {
+            if case .failed = v3Status { return true }
+            return false
+        }
+        return status?.lowercased().hasPrefix("failed") == true
     }
 
     private func statusLabel(_ item: ScheduledMessage) -> String? {
@@ -293,6 +320,14 @@ struct ScheduledMessagesView: View {
             try await service.deleteScheduledMessage(conversationId: conversation.id, scheduledId: target.id)
             items.removeAll { $0.id == target.id }
             Haptics.success()
+            // Le serveur répond « succès » même quand rien n'a bougé : la liste relue fait foi.
+            if let fresh = try? await service.scheduledMessages(conversationId: conversation.id),
+               fresh.contains(where: { $0.id == target.id }) {
+                items = fresh
+                await decryptAll()
+                errorMessage = String(localized: "Ce message n’a pas pu être retiré. Réessaie dans un instant.")
+                Haptics.error()
+            }
         } catch {
             errorMessage = error.userFacingMessage
             Haptics.error()

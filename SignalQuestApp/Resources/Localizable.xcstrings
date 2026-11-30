@@ -122628,6 +122628,86 @@
           }
         }
       }
+    },
+    "Retirer ce message de la liste ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove this message from the list?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer ce message de la liste ?"
+          }
+        }
+      }
+    },
+    "Il n’a pas été envoyé et ne le sera plus." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was not sent and won’t be."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il n’a pas été envoyé et ne le sera plus."
+          }
+        }
+      }
+    },
+    "Retirer le message en échec du %@ : %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the failed message scheduled for %@: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer le message en échec du %@ : %@"
+          }
+        }
+      }
+    },
+    "Ce message n’a pas pu être retiré. Réessaie dans un instant." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This message could not be removed. Try again in a moment."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce message n’a pas pu être retiré. Réessaie dans un instant."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce message n’a pas pu être retiré. Réessaie dans un instant." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce message n’a pas pu être retiré. Réessayez dans un instant."
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"
