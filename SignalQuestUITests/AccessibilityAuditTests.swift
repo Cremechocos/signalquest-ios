@@ -448,6 +448,12 @@ final class AccessibilityAuditTests: XCTestCase {
                name.hasPrefix("L’un de vous a ajouté") || name.hasPrefix("Le code a changé") {
                 return exclude("contraste mesuré sur les pixels à 12,2 et 13,3:1 (05/11)", name, issue.auditType)
             }
+            // Pastille d'état de la Carte, dans la rangée du bas de cc368a7b (audit QA iOS, 30/11) :
+            // encre sur la surface, mesurée sur les pixels à 14,4:1 dans le cadre même signalé,
+            // à 3 s et à 11 s de l'ouverture ; l'auditeur lit la carte sous la pastille.
+            if screen.hasPrefix("Carte"), issue.auditType == .contrast, name == "map.layers.primary" {
+                return exclude("contraste mesuré sur les pixels à 14,4:1 (30/11)", name, issue.auditType)
+            }
             // Appareils à AX XXL (05/11) : date d'ajout et avis de journal non vérifié
             // rendus entiers sur la capture au même réglage.
             if screen.hasPrefix("Chiffrement — devices"), issue.auditType == .textClipped,
