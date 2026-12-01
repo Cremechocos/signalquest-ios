@@ -87,4 +87,61 @@ final class SocialSearchTests: XCTestCase {
                        "un pseudo n'interroge pas la recherche classée")
         XCTAssertNil(model.searchHits)
     }
+
+    /// IOS-117 : la touche « Rechercher », touchée après la frappe, relançait la même recherche ;
+    /// chaque requête partait deux fois. Après un échec, le même texte relance bien la recherche.
+    @MainActor
+    func testTheSameQuerySubmittedAgainIsNotSentTwice() async throws {
+        let credentials = CredentialStore(tokenStore: InMemoryTokenStore())
+        try credentials.setAccessToken("test-token")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let client = APIClient(config: .test, credentials: credentials, session: URLSession(configuration: configuration))
+        let exploreFails = OSAllocatedUnfairLock(initialState: false)
+        let calls = OSAllocatedUnfairLock<[String]>(initialState: [])
+        MockURLProtocol.requestHandler = { @Sendable request in
+            let url = try XCTUnwrap(request.url)
+            calls.withLock { $0.append(url.path) }
+            let ok = { (body: String) in (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8)) }
+            switch url.path {
+            case "/api/social/explore":
+                if exploreFails.withLock({ $0 }) {
+                    return (HTTPURLResponse(url: url, statusCode: 500, httpVersion: nil, headerFields: nil)!, Data("{}".utf8))
+                }
+                return ok(#"{"posts":[],"people":[],"hashtags":[]}"#)
+            case "/api/social/search":
+                return ok(#"{"results":[{"id":"9","text":"Citation","authorName":"Léa"}],"query":"citations"}"#)
+            default:
+                return (HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data("{}".utf8))
+            }
+        }
+        addTeardownBlock { MockURLProtocol.requestHandler = nil }
+        let model = ExploreViewModel(service: SocialFeedService(api: client))
+        func explores() -> Int { calls.withLock { $0.filter { $0 == "/api/social/explore" }.count } }
+        func searches() -> Int { calls.withLock { $0.filter { $0 == "/api/social/search" }.count } }
+        func waitUntil(_ condition: () -> Bool) async throws {
+            let deadline = Date().addingTimeInterval(8)
+            while !condition() {
+                if Date() > deadline { return XCTFail("délai dépassé") }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        }
+
+        model.searchText = "citations"
+        model.scheduleSearch()            // la frappe
+        try await waitUntil { explores() == 1 && searches() == 1 && !model.isSearching && model.searchHits != nil }
+        model.scheduleSearch()            // puis la touche « Rechercher »
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertEqual(explores(), 1, "même texte : pas de seconde requête")
+        XCTAssertEqual(searches(), 1)
+
+        exploreFails.withLock { $0 = true }
+        model.searchText = "antennes"
+        model.scheduleSearch()
+        try await waitUntil { explores() == 2 && !model.isSearching && model.searchError != nil }
+        exploreFails.withLock { $0 = false }
+        model.scheduleSearch()            // « Réessayer » sur le même texte
+        try await waitUntil { explores() == 3 && !model.isSearching }
+        XCTAssertNil(model.searchError, "après un échec, le même texte relance la recherche")
+    }
 }

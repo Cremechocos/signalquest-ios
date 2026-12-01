@@ -271,10 +271,17 @@ final class ExploreViewModel: ObservableObject {
         }
     }
 
+    /// Requête planifiée, en cours ou finie sans échec. La touche « Rechercher », touchée après la
+    /// frappe, relançait la même recherche : chaque requête partait deux fois (IOS-117).
+    private var searchedQuery: String?
+
     /// Recherche avec un léger debounce pour ne pas marteler l'API.
     func scheduleSearch() {
-        searchTask?.cancel()
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Même texte, sans échec à reprendre : la recherche déjà lancée suffit.
+        if !query.isEmpty, query == searchedQuery, searchError == nil { return }
+        searchTask?.cancel()
+        searchedQuery = query.isEmpty ? nil : query
         guard !query.isEmpty else {
             searchResults = []
             searchPosts = []
