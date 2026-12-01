@@ -67,23 +67,29 @@ enum SocialSearchQuery {
 struct SocialSearchHitRow: View {
     let hit: SocialSearchHit
     let onOpen: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let stacked = dynamicTypeSize.isAccessibilitySize
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: SQSpace.md) {
                 SQAvatar(url: hit.authorAvatarUrl, name: hit.authorDisplayName, size: 36)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: SQSpace.xxs) {
-                    HStack(alignment: .firstTextBaseline, spacing: SQSpace.xs) {
+                    // Très grand texte : la date passe sous le nom ; sur une ligne, l'un et l'autre
+                    // se coupaient (« Ca… · il y a… », IOS-116).
+                    (stacked
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: SQSpace.xs))) {
                         Text(verbatim: hit.authorDisplayName)
                             .font(SQType.callout(.bold))
                             .foregroundStyle(SQColor.label)
-                            .lineLimit(1)
+                            .lineLimit(stacked ? 2 : 1)
                         if let createdAt = hit.createdAt {
-                            Text(verbatim: "· " + createdAt.formatted(.sqRelative))
+                            Text(verbatim: (stacked ? "" : "· ") + createdAt.formatted(.sqRelative))
                                 .font(SQType.caption)
                                 .foregroundStyle(SQColor.labelSecondary)
-                                .lineLimit(1)
+                                .lineLimit(stacked ? 2 : 1)
                         }
                     }
                     Text(verbatim: hit.text)
