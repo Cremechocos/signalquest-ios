@@ -123455,7 +123455,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your post, with this one inset"
+            "value" : "Your post, with this one embedded"
           }
         },
         "fr" : {
@@ -123640,6 +123640,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Navigateur"
+          }
+        }
+      }
+    },
+    "Application iOS" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS app"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Application iOS"
+          }
+        }
+      }
+    },
+    "Application Android" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Android app"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Application Android"
+          }
+        }
+      }
+    },
+    "sessions.browserOnSystem" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ on %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ sur %2$@"
           }
         }
       }

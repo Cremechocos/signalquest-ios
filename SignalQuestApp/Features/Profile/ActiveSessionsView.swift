@@ -104,12 +104,34 @@ enum ActiveSessionText {
     /// pour un modèle absent de la table (IOS-107).
     nonisolated static func readableModel(in label: String) -> String {
         var parts = label.components(separatedBy: " · ")
-        guard let model = parts.first,
-              model.range(of: #"^(iPhone|iPad|iPod)\d+,\d+$|^(arm64|x86_64|i386)$"#, options: .regularExpression) != nil
-        else { return label }
+        guard let model = parts.first else { return label }
+        guard model.range(of: #"^(iPhone|iPad|iPod)\d+,\d+$|^(arm64|x86_64|i386)$"#, options: .regularExpression) != nil
+        else {
+            parts[0] = localizedServerWords(model)
+            return parts.joined(separator: " · ")
+        }
         let name = AppleDeviceDescriptor.marketingName(for: model)
         parts[0] = name != model ? name : (model.hasPrefix("iPad") ? "iPad" : "iPhone")
         return parts.joined(separator: " · ")
+    }
+
+    /// Mots que le serveur écrit en français dans `deviceLabel` (« Navigateur sur iPhone »,
+    /// « Application iOS »…) : traduits dans la langue de l'app (IOS-110). Un nom de navigateur
+    /// ou d'appareil reste tel quel.
+    nonisolated static func localizedServerWords(_ label: String) -> String {
+        switch label {
+        case "Navigateur": return String(localized: "Navigateur")
+        case "Navigateur web": return String(localized: "Navigateur web")
+        case "Application iOS": return String(localized: "Application iOS")
+        case "Application Android": return String(localized: "Application Android")
+        default: break
+        }
+        guard let range = label.range(of: " sur ") else { return label }
+        let browser = String(label[..<range.lowerBound])
+        let system = String(label[range.upperBound...])
+        let name = browser == "Navigateur" ? String(localized: "Navigateur") : browser
+        // Clé propre : « %@ sur %@ » sert déjà à « 3 sur 5 » (« 3 of 5 » en anglais).
+        return String(localized: "sessions.browserOnSystem", defaultValue: "\(name) sur \(system)")
     }
 
     /// « Lyon, France · Dernière activité il y a 2 h ».

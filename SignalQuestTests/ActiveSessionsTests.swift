@@ -32,8 +32,21 @@ final class ActiveSessionsTests: XCTestCase {
         XCTAssertEqual(title("iPhone17,1 · iOS 27.0"), "iPhone 16 Pro · iOS 27.0")
         XCTAssertEqual(title("iPhone99,9 · iOS 28.0"), "iPhone · iOS 28.0", "modèle inconnu : jamais l'identifiant")
         XCTAssertEqual(title("iPad16,3 · iPadOS 27.0"), "iPad · iPadOS 27.0")
-        XCTAssertEqual(title("Safari sur iPhone"), "Safari sur iPhone", "un libellé lisible reste tel quel")
         XCTAssertEqual(title("Pixel 8 · Android 15"), "Pixel 8 · Android 15")
+    }
+
+    /// IOS-110 : le serveur écrit « Navigateur sur iPhone », « Application iOS » en français ; la
+    /// ligne les dit dans la langue de l'app, sans toucher au nom du navigateur ni de l'appareil.
+    func testServerWordsFollowTheAppLanguage() {
+        func title(_ label: String) -> String {
+            ActiveSessionText.title(ActiveSession(id: "s", current: false, platform: "web", deviceLabel: label))
+        }
+        let english = Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true
+        XCTAssertEqual(title("Safari sur iPhone"), english ? "Safari on iPhone" : "Safari sur iPhone")
+        XCTAssertEqual(title("Navigateur sur iPhone"), english ? "Browser on iPhone" : "Navigateur sur iPhone")
+        XCTAssertEqual(title("Navigateur web"), english ? "Web browser" : "Navigateur web")
+        XCTAssertEqual(title("Application iOS · iOS 27.0"), english ? "iOS app · iOS 27.0" : "Application iOS · iOS 27.0")
+        XCTAssertEqual(title("Safari · macOS"), "Safari · macOS", "un libellé sans mot français reste tel quel")
     }
 
     @MainActor
