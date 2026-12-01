@@ -368,6 +368,16 @@ final class SocialFeedService: SocialFeedServicing {
 
     private func feed(cursor: String?, hashtag: String?, tab: FeedTab?, near: FeedNearPoint? = nil,
                       sort: FeedSortChoice? = nil, include: String) async throws -> SocialFeedPage {
+        // Enregistrés : la route des favoris, le dernier enregistré en tête, comme Android
+        // (choix d'Alexandre du 01/12) ; `filter=saved` suivait la date des publications.
+        if tab == .saved, hashtag?.isEmpty ?? true {
+            var favorites = [URLQueryItem(name: "limit", value: "20")]
+            if let cursor { favorites.append(URLQueryItem(name: "cursor", value: cursor)) }
+            return try await api.request(
+                APIEndpoint(path: "/api/social/favorites", query: favorites, responseDeadline: .seconds(30)),
+                as: SocialFeedPage.self
+            )
+        }
         var query = [
             URLQueryItem(name: "limit", value: "20"),
             URLQueryItem(name: "filter", value: tab?.filter ?? "all"),

@@ -124521,6 +124521,23 @@
           }
         }
       }
+    },
+    "Ouvre l’onglet Communauté" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the Community tab"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre l’onglet Communauté"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -625,6 +625,17 @@ struct ProfileView: View {
                     FavoriteCountMenuRow(favorites: services.favoriteAntennas)
                 }
                 menuSeparator
+                // Publications enregistrées (choix d'Alexandre du 01/12) : la liste de Communauté,
+                // avec toutes ses actions, triée par date d'enregistrement.
+                Button {
+                    router.openSavedPosts = true
+                    router.selectedTab = .community
+                } label: {
+                    menuRow(title: "Enregistrés", icon: "bookmark")
+                }
+                .accessibilityHint(Text("Ouvre l’onglet Communauté"))
+                .accessibilityIdentifier("profile.menu.saved")
+                menuSeparator
                 Button { push(ProfileDestination.sentinelle) } label: {
                     menuRow(title: "Sentinelle", icon: "wifi.router")
                 }

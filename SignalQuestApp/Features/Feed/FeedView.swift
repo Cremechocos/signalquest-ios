@@ -1517,7 +1517,8 @@ struct FeedView: View {
             if shouldOpen { presentMessagesIfNeeded() }
         }
         // ⌘⇧N sur iPad : sans attendre le chargement du fil.
-        .onAppear { openComposerIfRequested() }
+        // Profil › Enregistrés arrive aussi par ici : l'onglet Communauté réapparaît.
+        .onAppear { openComposerIfRequested(); openSavedPostsIfRequested() }
         .onChangeCompat(of: router.openPostComposer) { _, requested in
             if requested { openComposerIfRequested() }
         }
@@ -1847,6 +1848,14 @@ struct FeedView: View {
         pop()
         try? await Task.sleep(for: .milliseconds(450))
         return !Task.isCancelled
+    }
+
+    /// Profil › Enregistrés : l'onglet des publications enregistrées, sans autre modificateur sur
+    /// un corps déjà très profond.
+    private func openSavedPostsIfRequested() {
+        guard router.openSavedPosts else { return }
+        router.openSavedPosts = false
+        Task { await model.select(.saved) }
     }
 
     private func openComposerIfRequested() {

@@ -235,6 +235,8 @@ final class AppRouter: ObservableObject {
     /// Demandes de message (DM-REQ-1) : la messagerie s'ouvre sur l'écran des demandes, jamais sur une conversation.
     @Published var openMessageRequests = false
     @Published var openPostComposer = false
+    /// Profil › Enregistrés : Communauté s'ouvre sur ses publications enregistrées.
+    @Published var openSavedPosts = false
     @Published var focusMapSearch = false
     @Published var showsCommandPalette = false
     /// Masque le dock flottant (conversation ouverte : le composer prend le bas).
