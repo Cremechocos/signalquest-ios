@@ -62,6 +62,11 @@ struct PostCardView: View {
                     FeedPollView(poll: poll, onVote: onPollVote, speaksAsOneElement: true)
                 }
 
+                // Note vocale (Android, Web), avant la photo comme sur le Web.
+                if let voiceNote = FeedVoiceNote(item: item) {
+                    FeedVoiceNoteView(note: voiceNote)
+                }
+
                 // Images seulement : une vidéo ou un audio n'a rien à faire dans un
                 // chargeur d'image. Les autres photos sont signalées par une pastille.
                 let images = item.imageAttachments

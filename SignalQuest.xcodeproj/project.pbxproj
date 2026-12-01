@@ -188,6 +188,7 @@
 		2AEED34D02B8E003B49062F9 /* SessionTraceSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CE5D724577121A59FCBE958 /* SessionTraceSelection.swift */; };
 		2B0A8A353E00456F4887BBEC /* ValidationCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48B0A1DB2B40E7DCA6398C55 /* ValidationCardView.swift */; };
 		2B4D7DDADD39133279E1C8E9 /* AuthModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DBC54E804678243BC1BCC4C /* AuthModels.swift */; };
+		2B6418EDD311423CC965229A /* FeedVoiceNoteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6CDFC9B733DFA3110A9F32D /* FeedVoiceNoteTests.swift */; };
 		2BAECD527A7C4A4229830ED6 /* AntennaMarketAdaptationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D7C53B1F380E7089AC55E11 /* AntennaMarketAdaptationTests.swift */; };
 		2BF6DDF5C9F16C08EFAE5FBA /* DriveTestCadence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7EA80407D2DB956C9BD564 /* DriveTestCadence.swift */; };
 		2C04B375B4E8E46796CEA65E /* ANFRBandsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92EDF67ED3ECB619E984D991 /* ANFRBandsView.swift */; };
@@ -655,6 +656,7 @@
 		9ECCBDC2B5D8AF1D0B06A7CC /* SessionGenerationClassificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 665B9E57E78551D9CF39D82D /* SessionGenerationClassificationTests.swift */; };
 		9F3FA39AD551015A10F4394A /* TwoFactorBackupCodesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B182DE05F0F0F97849C097C /* TwoFactorBackupCodesTests.swift */; };
 		9F82A1C1420C1DBE5D5CAEB8 /* TaRingSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C45256BB90E4667DA8BC79A1 /* TaRingSelectionTests.swift */; };
+		9F893F4DEA236C92C98C385E /* FeedVoiceNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EB38434B870DC0639E72AEC /* FeedVoiceNote.swift */; };
 		9FBCA5F1A88CB551F515FD7A /* SQShareFontsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1DBD2F29F237A7FEA3E4DA8 /* SQShareFontsTests.swift */; };
 		9FDFEE073CB76194E5204639 /* MapSnapshotMerging.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48094FF4D7DB822E5425DE54 /* MapSnapshotMerging.swift */; };
 		A009F9FA900BE707BC5DC5B4 /* E2EEAutoPostShareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFC228C254F5882BE1E6A5D3 /* E2EEAutoPostShareTests.swift */; };
@@ -1595,6 +1597,7 @@
 		7DE13CA2784C45B1F0EDF3B2 /* GamificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamificationService.swift; sourceTree = "<group>"; };
 		7DE4E9AF2E441E9BC074D737 /* MapNativeViewportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapNativeViewportTests.swift; sourceTree = "<group>"; };
 		7EA335C0E28D911E82A274ED /* RadioLogTaCandidates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioLogTaCandidates.swift; sourceTree = "<group>"; };
+		7EB38434B870DC0639E72AEC /* FeedVoiceNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedVoiceNote.swift; sourceTree = "<group>"; };
 		7EB76566DD42F7C4A5E81198 /* FeedPreferencesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedPreferencesView.swift; sourceTree = "<group>"; };
 		7EE528A7DF919DF61EAFCD95 /* CarPlayMapLayers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayMapLayers.swift; sourceTree = "<group>"; };
 		7EF6816E6565319D822C6C80 /* MapViewportLoadGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapViewportLoadGate.swift; sourceTree = "<group>"; };
@@ -1818,6 +1821,7 @@
 		B5CA16A2D1341E0245F06DB9 /* APIError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIError.swift; sourceTree = "<group>"; };
 		B5F29083EB3B03A129AE89B1 /* TaPlausibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaPlausibilityTests.swift; sourceTree = "<group>"; };
 		B65D805E20FB169DD0A865C6 /* TerrainService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerrainService.swift; sourceTree = "<group>"; };
+		B6CDFC9B733DFA3110A9F32D /* FeedVoiceNoteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedVoiceNoteTests.swift; sourceTree = "<group>"; };
 		B6E973B43C3108240D1CD5A6 /* MapProgressivePublicationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapProgressivePublicationTests.swift; sourceTree = "<group>"; };
 		B7FBE82FA919B1973379ED38 /* MapFilterSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapFilterSelection.swift; sourceTree = "<group>"; };
 		B856584816CDF401432EFC62 /* E2EEV2ConversationMessagingV2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEV2ConversationMessagingV2.swift; sourceTree = "<group>"; };
@@ -3006,6 +3010,7 @@
 				A497779B95276F8B69AB2B7D /* FeedPollView.swift */,
 				368ECDA45717D4835F946426 /* FeedQuoteParts.swift */,
 				60ACB464C0377414FD3BDB89 /* FeedTextKey.swift */,
+				7EB38434B870DC0639E72AEC /* FeedVoiceNote.swift */,
 				B011EA71E876281201D74D11 /* OutageCardView.swift */,
 				763622AD001158FA3157D839 /* PhotoCardView.swift */,
 				BA923675E56186A1BD8D5B7F /* PostCardView.swift */,
@@ -3363,6 +3368,7 @@
 				1CDCE02F16F705D9A8F45953 /* FeedContextTests.swift */,
 				3142722FE504FC0934903C62 /* FeedTabsAndSignalsTests.swift */,
 				513F70A15505AFF1865BF9E4 /* FeedTextKeysContractTests.swift */,
+				B6CDFC9B733DFA3110A9F32D /* FeedVoiceNoteTests.swift */,
 				71E4D5592689833F8992519D /* FhAzimuthsTests.swift */,
 				5C46AC3E6B133649421B3BC9 /* FollowedAntennaIntentTests.swift */,
 				1C3BF308ECA45FBF7B9E7DC0 /* FrequencyBlocksTests.swift */,
@@ -4279,6 +4285,7 @@
 				CFBA45A0F84A42EAA877DE8A /* FeedTab.swift in Sources */,
 				4D7D406164F6C2F1CB3AFB81 /* FeedTextKey.swift in Sources */,
 				E156E1B5171E02B1878DA63A /* FeedView.swift in Sources */,
+				9F893F4DEA236C92C98C385E /* FeedVoiceNote.swift in Sources */,
 				AFEA862A5C0C8720ACEE0A0C /* FollowedAntennaIntents.swift in Sources */,
 				1234F1B035A6A4539442AF80 /* ForcedUpdateView.swift in Sources */,
 				9464D1DD39528BC3A84252C4 /* ForgotPasswordView.swift in Sources */,
@@ -4846,6 +4853,7 @@
 				416E530A51D50131F275D2E4 /* FeedContextTests.swift in Sources */,
 				4F72E61936BCDEFC7E1147C9 /* FeedTabsAndSignalsTests.swift in Sources */,
 				8A79A6193F12C524B36E046F /* FeedTextKeysContractTests.swift in Sources */,
+				2B6418EDD311423CC965229A /* FeedVoiceNoteTests.swift in Sources */,
 				09FBCBE582166AF07D0AB645 /* FhAzimuthsTests.swift in Sources */,
 				5D41B2D3C4CE71E77E895534 /* FollowedAntennaIntentTests.swift in Sources */,
 				35875A809D217E065E4128AD /* FrequencyBlocksTests.swift in Sources */,

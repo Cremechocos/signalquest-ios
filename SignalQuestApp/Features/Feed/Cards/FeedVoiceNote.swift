@@ -1,0 +1,147 @@
+import SwiftUI
+
+// Notes vocales du fil (pièce jointe `audio`, publiée par Android et le Web) : iOS les écartait,
+// le post n'en montrait que le texte. Le lecteur est celui de la messagerie (`VoiceNotePlayer`,
+// une seule note à la fois, session audio rendue après) ; le fichier n'est téléchargé qu'au
+// premier toucher, pour ne pas tirer 5 Mo par post qui défile.
+
+/// La note vocale d'une publication, telle que le serveur la sert.
+struct FeedVoiceNote: Equatable, Sendable {
+    /// Identifiant de la pièce jointe : la clé du fichier dans le cache des notes.
+    let key: String
+    let url: URL
+    /// Durée mesurée par l'appareil qui a enregistré (`metadata.durationMs`), si elle est servie.
+    let durationMs: Int?
+    /// WebM et Ogg (Opus, enregistrés par Chrome et Firefox) : AVFoundation ne les ouvre pas.
+    let isPlayableOnIOS: Bool
+
+    /// La première pièce jointe `audio` avec une adresse ; un chemin relatif se lit sur l'API.
+    init?(item: UnifiedSocialFeedItem, apiBaseURL: URL = AppConfig.current.apiBaseURL) {
+        guard let attachment = item.attachments.first(where: { $0.kind.lowercased() == "audio" && $0.url != nil }),
+              let served = attachment.url else { return nil }
+        let url: URL
+        if served.scheme == nil {
+            guard served.relativeString.hasPrefix("/"),
+                  let absolute = URL(string: served.relativeString, relativeTo: apiBaseURL)?.absoluteURL else { return nil }
+            url = absolute
+        } else {
+            url = served
+        }
+        key = attachment.id
+        self.url = url
+        if case .number(let value)? = attachment.metadata?["durationMs"], value.isFinite, value > 0 {
+            durationMs = Int(value.rounded())
+        } else {
+            durationMs = nil
+        }
+        let contentType: String?
+        if case .string(let type)? = attachment.metadata?["contentType"] { contentType = type.lowercased() } else { contentType = nil }
+        let ext = url.pathExtension.lowercased()
+        isPlayableOnIOS = !(["webm", "ogg", "oga", "opus"].contains(ext)
+            || contentType?.hasPrefix("audio/webm") == true || contentType?.hasPrefix("audio/ogg") == true)
+    }
+
+    /// « 0:12 », ou nil sans durée servie.
+    var durationText: String? {
+        durationMs.map { VoiceNotePlayer.formatted(TimeInterval($0) / 1000) }
+    }
+
+    /// Barres de repos, stables pour une même note : la vraie forme d'onde arrive avec le fichier.
+    var placeholderLevels: [Float] {
+        let scalars = Array(key.unicodeScalars.map(\.value))
+        return (0..<32).map { index in
+            let seed = scalars.isEmpty ? UInt32(index) : scalars[index % scalars.count] &+ UInt32(index) &* 31
+            return 0.22 + Float(seed % 60) / 100
+        }
+    }
+}
+
+/// Le lecteur dans la carte : au repos, le bouton, des barres et la durée servie ; au premier
+/// toucher, le fichier est téléchargé puis lu par le lecteur de la messagerie.
+struct FeedVoiceNoteView: View {
+    let note: FeedVoiceNote
+
+    @State private var prepared: VoiceNoteFile?
+    @State private var isLoading = false
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let prepared {
+                VoiceNoteBubble(url: prepared.url, levels: prepared.levels, duration: prepared.duration, mine: false)
+            } else {
+                idle
+            }
+        }
+        .padding(SQSpace.sm2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(SQColor.chip.opacity(0.6), in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+        .accessibilityIdentifier("feed.voiceNote")
+    }
+
+    private var idle: some View {
+        Button {
+            guard note.isPlayableOnIOS, !isLoading else { return }
+            Haptics.selection()
+            Task { await loadAndPlay() }
+        } label: {
+            HStack(spacing: SQSpace.md) {
+                ZStack {
+                    Circle()
+                        .fill(note.isPlayableOnIOS ? SQColor.brandRed : SQColor.labelTertiary)
+                        .frame(width: 34, height: 34)
+                    if isLoading {
+                        SQSpinner()
+                            .controlSize(.small)
+                            .tint(SQColor.onAccent)
+                    } else {
+                        Image(systemName: failed ? "arrow.clockwise" : "play.fill")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(SQColor.onAccent)
+                    }
+                }
+                .frame(width: 44, height: 44)
+                // Au repos, aucune barre en accent : rien n'est encore lu.
+                VoiceWaveform(levels: note.placeholderLevels, tint: SQColor.labelTertiary, inactive: SQColor.labelTertiary)
+                    .frame(height: 26)
+                Text(verbatim: statusText)
+                    .font(SQType.micro)
+                    .monospacedDigit()
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!note.isPlayableOnIOS)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Note vocale"))
+        .accessibilityValue(Text(verbatim: accessibilityValue))
+        .accessibilityHint(note.isPlayableOnIOS ? Text(failed ? "Toucher pour réessayer" : "Toucher pour écouter") : Text(verbatim: ""))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var statusText: String {
+        if !note.isPlayableOnIOS { return String(localized: "Format non pris en charge") }
+        if failed { return String(localized: "Note vocale indisponible") }
+        return note.durationText ?? String(localized: "Note vocale")
+    }
+
+    private var accessibilityValue: String {
+        if !note.isPlayableOnIOS || failed { return statusText }
+        return note.durationText ?? ""
+    }
+
+    private func loadAndPlay() async {
+        isLoading = true
+        failed = false
+        defer { isLoading = false }
+        do {
+            let file = try await VoiceNoteCache.shared.file(for: note.url, key: note.key)
+            prepared = file
+            VoiceNotePlayer.shared.toggle(url: file.url)
+        } catch {
+            if !error.isCancellation { failed = true }
+        }
+    }
+}
