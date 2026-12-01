@@ -522,6 +522,34 @@ final class FeedContextTests: XCTestCase {
                      "même jour de rang : pas de second séparateur")
     }
 
+    /// IOS-113 : une publication ouverte hors des listes de l'écran (résultat classé absent des
+    /// cartes, post cité) suit les actions faites dans sa fiche, dans Explorer comme sur un profil ;
+    /// supprimée depuis Explorer, sa ligne de résultat part avec elle et revient avec « Annuler ».
+    func testAPostOpenedOutsideTheListsFollowsItsActions() {
+        let service = FeedContextFixture { _, _, _ in Self.page("page") }
+        let opened = Self.item("q1")
+        let explore = ExploreViewModel(service: service)
+        explore.remember(opened)
+        var liked = opened
+        liked.likedByMe = true
+        explore.accept(liked)
+        XCTAssertTrue(explore.currentItem(opened).likedByMe, "le « j'aime » confirmé se voit dans la fiche")
+        explore.commentPosted(on: opened)
+        XCTAssertEqual(explore.currentItem(opened).commentsCount, opened.commentsCount + 1)
+
+        explore.deletions = Self.isolatedDeletions()
+        explore.searchHits = [SocialSearchHit(id: "q1", text: "q1"), SocialSearchHit(id: "z", text: "z")]
+        explore.deletePost(opened, after: .seconds(30))
+        XCTAssertEqual(explore.searchHits?.map(\.id), ["z"], "la ligne du résultat part avec la publication")
+        explore.undoDeletion(opened)
+        XCTAssertEqual(explore.searchHits?.map(\.id), ["q1", "z"], "« Annuler » la remet à sa place")
+
+        let profile = UserProfileViewModel(userId: "qa-author", prefill: nil, service: service)
+        profile.remember(opened)
+        profile.commentPosted(on: opened)
+        XCTAssertEqual(profile.currentItem(opened).commentsCount, opened.commentsCount + 1)
+    }
+
     /// Jusqu'à 5 s : une seconde ne suffisait pas sous la charge des portes
     /// (simulateur partagé), le test passant pourtant seul.
     private func eventually(_ condition: () -> Bool) async {

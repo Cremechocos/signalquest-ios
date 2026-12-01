@@ -7,6 +7,9 @@ import SwiftUI
 final class UserProfileViewModel: ObservableObject {
     @Published var profile: SocialUserProfile?
     @Published var items: [UnifiedSocialFeedItem] = []
+    /// Publications ouvertes hors de la liste (post cité) : leur fiche suit aussi les actions ;
+    /// sans elles, un « j'aime » donné dans la fiche n'y apparaissait pas (IOS-113).
+    @Published private(set) var openedPosts: [UnifiedSocialFeedItem] = []
     @Published var nextCursor: String?
     @Published var isLoading = false
     @Published var isLoadingMore = false
@@ -330,10 +333,23 @@ final class UserProfileViewModel: ObservableObject {
         updateItem(id: item.id) { var copy = $0; copy.commentsCount += 1; return copy }
     }
 
+    /// Garde une publication ouverte hors de la liste (les 20 dernières).
+    func remember(_ item: UnifiedSocialFeedItem) {
+        openedPosts.removeAll { $0.id == item.id }
+        openedPosts.append(item)
+        if openedPosts.count > 20 { openedPosts.removeFirst(openedPosts.count - 20) }
+    }
+
+    /// Élément courant de la fiche ouverte, pas la copie prise à l'ouverture (SOC-17).
+    func currentItem(_ item: UnifiedSocialFeedItem) -> UnifiedSocialFeedItem {
+        items.first { $0.id == item.id } ?? openedPosts.first { $0.id == item.id } ?? item
+    }
+
     private func updateItem(id: String, _ transform: (UnifiedSocialFeedItem) -> UnifiedSocialFeedItem) {
         // Un post et ses repartages partagent `sourceId` (social-quotes r3 §B-2) : ensemble.
-        let postId = items.first { $0.id == id }?.backendPostId ?? id
+        let postId = (items.first { $0.id == id } ?? openedPosts.first { $0.id == id })?.backendPostId ?? id
         items = items.map { $0.id == id || $0.backendPostId == postId ? transform($0) : $0 }
+        openedPosts = openedPosts.map { $0.id == id || $0.backendPostId == postId ? transform($0) : $0 }
     }
 
     private func applyReactionResponse(itemId: String, response: ReactionResponse) {
@@ -353,6 +369,7 @@ final class UserProfileViewModel: ObservableObject {
 
     private func restore(_ item: UnifiedSocialFeedItem) {
         items = items.map { $0.id == item.id ? item : $0 }
+        openedPosts = openedPosts.map { $0.id == item.id ? item : $0 }
     }
 
     private static func updatedReactions(_ reactions: [SocialReactionSummary], emoji: String, selected: Bool) -> [SocialReactionSummary] {
@@ -587,7 +604,7 @@ struct UserProfileView: View {
             switch sheet {
             case .detail(let opened):
                 // Élément courant, pas la copie prise à l'ouverture (SOC-17).
-                let item = model.items.first { $0.id == opened.id } ?? opened
+                let item = model.currentItem(opened)
                 SignalDetailSheet(
                     item: item,
                     onLike: { model.react(item) },
@@ -599,6 +616,7 @@ struct UserProfileView: View {
                     onMute: { model.muteNotifications(item) },
                     onReport: { presentedSheet = .report(item) },
                     onPollVote: { option in model.votePoll(item, option: option) },
+                    onOpenQuotedPost: { openPost(id: $0) },
                     // Mêmes actions d'auteur que le ⋯ de la carte (signalement du 25/11) ;
                     // la fiche se ferme d'abord, la confirmation de suppression suit.
                     onEdit: { afterDetailDismiss { editingPost = item } },
@@ -626,6 +644,15 @@ struct UserProfileView: View {
             case .reportUser:
                 ReportSheet(target: .profile(model.userId), service: services.reports)
             }
+        }
+    }
+
+    /// Ouvre un post cité ; le modèle le garde, pour que sa fiche suive les actions (IOS-113).
+    private func openPost(id: String) {
+        Task {
+            guard let post = try? await services.feed.post(id: id) else { return }
+            model.remember(post)
+            presentedSheet = .detail(post)
         }
     }
 
@@ -1510,9 +1537,7 @@ struct UserProfileView: View {
                     .environment(\.feedCardShowsAuthor, item.author.id != model.userId)
                     // Citations (social-quotes r3) : le profil d'un membre nommé, le post cité.
                     .environment(\.feedOpenProfile, { services.router.route(toUserProfile: $0.id) })
-                    .environment(\.feedOpenPost, { id in
-                        Task { if let post = try? await services.feed.post(id: id) { presentedSheet = .detail(post) } }
-                    })
+                    .environment(\.feedOpenPost, { openPost(id: $0) })
                     .sqFadeUp()
                     .onAppear {
                         if item.id == model.items.last?.id {

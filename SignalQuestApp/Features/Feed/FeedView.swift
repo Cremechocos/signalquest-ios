@@ -1572,6 +1572,11 @@ struct FeedView: View {
                     onMute: { model.muteNotifications(item) },
                     onReport: { detailOverlay = .report(item) },
                     onPollVote: { option in model.votePoll(item, option: option) },
+                    // Comme l'encart d'une carte : le post cité s'ouvre en page, sous la fiche fermée.
+                    onOpenQuotedPost: { id in
+                        presentedSheet = nil
+                        Task { await openRoutedPost(id) }
+                    },
                     onAuthorTap: {
                         presentedSheet = nil
                         pushProfileAfterDismiss(item.author)

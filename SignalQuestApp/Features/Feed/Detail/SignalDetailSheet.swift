@@ -15,6 +15,9 @@ struct SignalDetailSheet: View {
     var onReport: () -> Void = {}
     /// Vote sur le sondage de la publication. Sans lui, le sondage n'est pas montré.
     var onPollVote: ((FeedPoll.Option) -> Void)? = nil
+    /// Ouvre le post cité depuis son encart, comme sur la carte de l'écran parent. Sans elle,
+    /// l'encart se lit sans s'ouvrir.
+    var onOpenQuotedPost: ((String) -> Void)? = nil
     /// Tap sur l'auteur — le parent ferme le sheet et pousse le profil.
     var onAuthorTap: (() -> Void)? = nil
     /// Actions de l'auteur, les mêmes que le ⋯ de la carte et sous la même condition
@@ -110,11 +113,19 @@ struct SignalDetailSheet: View {
                         .foregroundStyle(SQColor.label)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                // Citation et note vocale, comme sur la carte : la fiche les perdait (IOS-112).
+                if let quote = item.quote {
+                    FeedQuoteInset(quote: quote)
+                        .environment(\.feedOpenPost, onOpenQuotedPost)
+                }
                 if let poll = item.poll, let onPollVote {
                     FeedPollView(poll: poll, onVote: onPollVote)
                 }
                 if !item.hashtags.isEmpty {
                     CardHashtags(tags: item.hashtags)
+                }
+                if let voiceNote = FeedVoiceNote(item: item) {
+                    FeedVoiceNoteView(note: voiceNote)
                 }
                 media
                 photoSiteLink

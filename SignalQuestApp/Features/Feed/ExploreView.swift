@@ -58,16 +58,30 @@ final class ExploreViewModel: ObservableObject {
         self.service = service
     }
 
+    /// Publications ouvertes hors des listes de l'écran (résultat classé absent des cartes, post
+    /// cité) : leur fiche suit aussi les actions ; sans elles, un « j'aime » donné dans la fiche
+    /// n'y apparaissait pas et le toucher suivant le retirait sans rien montrer (IOS-113).
+    @Published private(set) var openedPosts: [UnifiedSocialFeedItem] = []
+
+    /// Garde une publication ouverte hors des listes (les 20 dernières).
+    func remember(_ item: UnifiedSocialFeedItem) {
+        openedPosts.removeAll { $0.id == item.id }
+        openedPosts.append(item)
+        if openedPosts.count > 20 { openedPosts.removeFirst(openedPosts.count - 20) }
+    }
+
     /// Reporte des interactions confirmées par le serveur sur les listes affichées.
     func accept(_ item: UnifiedSocialFeedItem) {
         searchPosts = searchPosts.map { $0.id == item.id ? $0.adoptingInteractions(from: item) : $0 }
         hashtagItems = hashtagItems.map { $0.id == item.id ? $0.adoptingInteractions(from: item) : $0 }
+        openedPosts = openedPosts.map { $0.id == item.id ? $0.adoptingInteractions(from: item) : $0 }
     }
 
     /// Élément tel qu'il est maintenant dans les listes de l'écran (la fiche
     /// ouverte suit ainsi les votes et la sourdine).
     func currentItem(_ item: UnifiedSocialFeedItem) -> UnifiedSocialFeedItem {
-        searchPosts.first { $0.id == item.id } ?? hashtagItems.first { $0.id == item.id } ?? item
+        searchPosts.first { $0.id == item.id } ?? hashtagItems.first { $0.id == item.id }
+            ?? openedPosts.first { $0.id == item.id } ?? item
     }
 
     /// Un commentaire publié depuis la feuille compte aussitôt sur la carte.
@@ -78,6 +92,7 @@ final class ExploreViewModel: ObservableObject {
     private func update(_ id: String, _ transform: (UnifiedSocialFeedItem) -> UnifiedSocialFeedItem) {
         searchPosts = searchPosts.map { $0.id == id ? transform($0) : $0 }
         hashtagItems = hashtagItems.map { $0.id == id ? transform($0) : $0 }
+        openedPosts = openedPosts.map { $0.id == id ? transform($0) : $0 }
     }
 
     // Mêmes actions que le fil principal (`FeedViewModel`) : les boutons des
@@ -128,6 +143,7 @@ final class ExploreViewModel: ObservableObject {
                 }
                 searchPosts = searchPosts.map(transform)
                 hashtagItems = hashtagItems.map(transform)
+                openedPosts = openedPosts.map(transform)
             } catch {
                 if !error.isCancellation { actionError = error.userFacingMessage }
             }
@@ -160,8 +176,9 @@ final class ExploreViewModel: ObservableObject {
         }
     }
 
-    /// Places d'origine des publications retirées en attente de leur suppression.
-    private var deferredDeletions: [String: (search: Int?, hashtag: Int?)] = [:]
+    /// Places d'origine des publications retirées en attente de leur suppression ; `hit` : sa ligne
+    /// de résultat classé, qui restait affichée après la suppression (IOS-113).
+    private var deferredDeletions: [String: (search: Int?, hashtag: Int?, hit: (index: Int, hit: SocialSearchHit)?)] = [:]
     /// File partagée des suppressions ; remplaçable en test.
     var deletions = PendingPostDeletions.shared
 
@@ -169,10 +186,12 @@ final class ExploreViewModel: ObservableObject {
     /// comme dans le fil. Elle revient à sa place si l'auteur annule ou si le serveur refuse.
     func deletePost(_ item: UnifiedSocialFeedItem, after delay: Duration = PendingPostDeletions.undoDelay) {
         guard deferredDeletions[item.id] == nil else { return }
+        let hit = searchHits?.firstIndex { $0.id == item.backendPostId }.flatMap { index in searchHits.map { (index, $0[index]) } }
         deferredDeletions[item.id] = (searchPosts.firstIndex { $0.id == item.id },
-                                      hashtagItems.firstIndex { $0.id == item.id })
+                                      hashtagItems.firstIndex { $0.id == item.id }, hit)
         searchPosts.removeAll { $0.id == item.id }
         hashtagItems.removeAll { $0.id == item.id }
+        searchHits?.removeAll { $0.id == item.backendPostId }
         deletions.schedule(postId: item.id, after: delay, service: service) { [weak self] result in
             guard let self, let places = self.deferredDeletions.removeValue(forKey: item.id),
                   case .failure(let error) = result else { return }
@@ -188,12 +207,16 @@ final class ExploreViewModel: ObservableObject {
         reinsert(item, at: places)
     }
 
-    private func reinsert(_ item: UnifiedSocialFeedItem, at places: (search: Int?, hashtag: Int?)) {
+    private func reinsert(_ item: UnifiedSocialFeedItem, at places: (search: Int?, hashtag: Int?, hit: (index: Int, hit: SocialSearchHit)?)) {
         if let index = places.search, !searchPosts.contains(where: { $0.id == item.id }) {
             searchPosts.insert(item, at: min(index, searchPosts.count))
         }
         if let index = places.hashtag, !hashtagItems.contains(where: { $0.id == item.id }) {
             hashtagItems.insert(item, at: min(index, hashtagItems.count))
+        }
+        if let place = places.hit, var hits = searchHits, !hits.contains(where: { $0.id == place.hit.id }) {
+            hits.insert(place.hit, at: min(place.index, hits.count))
+            searchHits = hits
         }
     }
 
@@ -653,6 +676,7 @@ struct ExploreView: View {
                     onMute: { model.muteNotifications(item) },
                     onReport: { presentedSheet = .report(item) },
                     onPollVote: { option in model.votePoll(item, option: option) },
+                    onOpenQuotedPost: { openPost(id: $0) },
                     onAuthorTap: {
                         presentedSheet = nil
                         pushProfileAfterDismiss(item.author)
@@ -880,7 +904,17 @@ struct ExploreView: View {
     /// Une publication trouvée s'ouvre entière, avec ses actions, comme un post cité.
     private func openSearchHit(_ hit: SocialSearchHit) {
         Haptics.light()
-        Task { if let post = try? await service.post(id: hit.id) { presentedSheet = .detail(post) } }
+        openPost(id: hit.id)
+    }
+
+    /// Ouvre une publication hors des listes (résultat classé, post cité) ; le modèle la garde,
+    /// pour que sa fiche suive les actions qu'on y fait (IOS-113).
+    private func openPost(id: String) {
+        Task {
+            guard let post = try? await service.post(id: id) else { return }
+            model.remember(post)
+            presentedSheet = .detail(post)
+        }
     }
 
     /// Lieux et antennes de la même recherche (plan 3, vague 2) : ils
@@ -1144,9 +1178,7 @@ struct ExploreView: View {
         .environment(\.feedCardMenu, AnyView(exploreMenu(for: item)))
         // Citations (social-quotes r3) : le profil d'un membre nommé, le post cité.
         .environment(\.feedOpenProfile, { profileAuthor = $0 })
-        .environment(\.feedOpenPost, { id in
-            Task { if let post = try? await service.post(id: id) { presentedSheet = .detail(post) } }
-        })
+        .environment(\.feedOpenPost, { openPost(id: $0) })
     }
 
     private func setLocation(_ item: UnifiedSocialFeedItem, to precision: String) {
