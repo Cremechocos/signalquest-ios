@@ -123881,6 +123881,561 @@
           }
         }
       }
+    },
+    "Nouveau membre" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New member"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouveau membre"
+          }
+        }
+      }
+    },
+    "Membre de confiance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trusted member"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membre de confiance"
+          }
+        }
+      }
+    },
+    "Palier de confiance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trust tier"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palier de confiance"
+          }
+        }
+      }
+    },
+    "Ouvre le détail du palier" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the tier details"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre le détail du palier"
+          }
+        }
+      }
+    },
+    "Prochain palier : %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next tier: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prochain palier : %@"
+          }
+        }
+      }
+    },
+    "encore %lld contributions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more contribution"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld more contributions"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "encore %lld contribution"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "encore %lld contributions"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "à partir du %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "from %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "à partir du %@"
+          }
+        }
+      }
+    },
+    "À portée de main" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Within reach"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À portée de main"
+          }
+        }
+      }
+    },
+    "Ton palier est plafonné à « Membre » après une décision de modération." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your tier is capped at Member after a moderation decision."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton palier est plafonné à « Membre » après une décision de modération."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton palier est plafonné à « Membre » après une décision de modération." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre palier est plafonné à « Membre » après une décision de modération."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton palier est plafonné à « Membre » jusqu’au %@ après une décision de modération." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your tier is capped at Member until %@ after a moderation decision."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton palier est plafonné à « Membre » jusqu’au %@ après une décision de modération."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton palier est plafonné à « Membre » jusqu’au %@ après une décision de modération." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre palier est plafonné à « Membre » jusqu’au %@ après une décision de modération."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Pas de « j’aime » dans le calcul : seules comptent tes identifications, photos approuvées, pannes confirmées, bugs résolus et sites communautaires encore en ligne." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Likes don’t count: only your identifications, approved photos, confirmed outages, resolved bugs, and community sites still online."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas de « j’aime » dans le calcul : seules comptent tes identifications, photos approuvées, pannes confirmées, bugs résolus et sites communautaires encore en ligne."
+          }
+        }
+      }
+    },
+    "SQFormal|Pas de « j’aime » dans le calcul : seules comptent tes identifications, photos approuvées, pannes confirmées, bugs résolus et sites communautaires encore en ligne." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas de « j’aime » dans le calcul : seules comptent vos identifications, photos approuvées, pannes confirmées, bugs résolus et sites communautaires encore en ligne."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton palier actuel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your current tier"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton palier actuel"
+          }
+        }
+      }
+    },
+    "SQFormal|Ton palier actuel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre palier actuel"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Tes premiers jours" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your first days"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tes premiers jours"
+          }
+        }
+      }
+    },
+    "SQFormal|Tes premiers jours" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos premiers jours"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Publications aujourd’hui" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posts today"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publications aujourd’hui"
+          }
+        }
+      }
+    },
+    "Monte à %lld par jour après une contribution" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rises to %lld a day after one contribution"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monte à %lld par jour après une contribution"
+          }
+        }
+      }
+    },
+    "Monte à %lld par jour après %lld contributions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rises to %1$lld a day after %2$lld contributions"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monte à %lld par jour après %lld contributions"
+          }
+        }
+      }
+    },
+    "Liens dans les messages" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Links in messages"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liens dans les messages"
+          }
+        }
+      }
+    },
+    "Autorisés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allowed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisés"
+          }
+        }
+      }
+    },
+    "À partir du %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À partir du %@"
+          }
+        }
+      }
+    },
+    "Contre le spam ; les photos d’antenne restent libres dès le premier jour." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To curb spam. Antenna photos are allowed from day one."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contre le spam ; les photos d’antenne restent libres dès le premier jour."
+          }
+        }
+      }
+    },
+    "Identifie un site, confirme une panne ou fais approuver une photo : chaque contribution comptée relève ta limite de publications." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identify a site, confirm an outage, or get a photo approved: every contribution that counts raises your posting limit."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identifie un site, confirme une panne ou fais approuver une photo : chaque contribution comptée relève ta limite de publications."
+          }
+        }
+      }
+    },
+    "SQFormal|Identifie un site, confirme une panne ou fais approuver une photo : chaque contribution comptée relève ta limite de publications." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identifiez un site, confirmez une panne ou faites approuver une photo : chaque contribution comptée relève votre limite de publications."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Contributions comptées" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Counted contributions"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contributions comptées"
+          }
+        }
+      }
+    },
+    "Identifications actives" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active identifications"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identifications actives"
+          }
+        }
+      }
+    },
+    "Photos approuvées" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approved photos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos approuvées"
+          }
+        }
+      }
+    },
+    "Pannes confirmées" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmed outages"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pannes confirmées"
+          }
+        }
+      }
+    },
+    "Bugs résolus" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolved bugs"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bugs résolus"
+          }
+        }
+      }
+    },
+    "Un retrait ou une décision de modération retire la contribution du compte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A withdrawal or a moderation decision removes the contribution from the count."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un retrait ou une décision de modération retire la contribution du compte."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

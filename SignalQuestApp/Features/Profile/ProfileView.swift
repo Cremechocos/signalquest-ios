@@ -84,6 +84,9 @@ struct ProfileView: View {
     @State private var isLoggingOut = false
     /// Bilan mensuel : rangée Premium, carte gratuite ou rien (D20).
     @State private var recapEntry: MonthlyRecapEntryState = .hidden
+    /// Palier de confiance REP-1 ; nil tant qu'il n'est pas lu, ou si la route échoue.
+    @State private var reputation: MyReputation?
+    @State private var showReputation = false
 
     init(user: AuthUser) {
         self.user = user
@@ -108,6 +111,10 @@ struct ProfileView: View {
                         Task { await loadStats() }
                     }
                         .sqFadeUp()
+                }
+                // REP-1 : les limites d'un nouveau compte, juste sous le palier qui les lève.
+                if let limits = reputation?.newAccount {
+                    ReputationFirstDaysCard(limits: limits)
                 }
 
                 // Récompenses et Classements : juste sous le niveau et les
@@ -503,6 +510,20 @@ struct ProfileView: View {
                     Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true)
                 }
                 progressionRows(level: progress.level, fraction: progress.fraction, remaining: progress.remaining)
+            }
+            if let reputation, let tier = reputation.level {
+                if stats != nil || progress != nil {
+                    Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true)
+                }
+                Button { showReputation = true } label: {
+                    ReputationSummaryRow(reputation: reputation, tier: tier)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.reputation")
+                // Sur la rangée plutôt qu'en bout du corps du Profil, déjà très long.
+                .sheet(isPresented: $showReputation) {
+                    ReputationSheet(reputation: reputation)
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -1000,6 +1021,7 @@ struct ProfileView: View {
         // GamificationView (service existant) ; en cas d'échec, la carte de
         // progression est simplement omise.
         async let profileTask = services.gamification.profile()
+        async let reputationTask = try? await ReputationService(api: services.api).mine()
         do {
             stats = try await services.users.stats()
             statsError = nil
@@ -1007,6 +1029,8 @@ struct ProfileView: View {
             statsError = error.userFacingMessage
         }
         progression = try? await profileTask
+        // Un échec de relecture garde le palier déjà montré.
+        if let value = await reputationTask { reputation = value }
         // Un rang n'a de sens qu'à plusieurs : seul, la tuile reste sans sous-titre.
         if let week = await weekTask, week.entries.count > 1 {
             weekRank = week.currentUserRank ?? week.entries.first { $0.userId == user.id }?.rank
