@@ -276,6 +276,7 @@ struct ReputationSheet: View {
 /// Détail du palier : les quatre paliers, le plafond éventuel, ce qui mène au suivant et les
 /// contributions qui comptent. Sans défilement, pour être rendu tel quel.
 struct ReputationDetail: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let reputation: MyReputation
 
     var body: some View {
@@ -323,17 +324,22 @@ struct ReputationDetail: View {
                 let rows = ReputationText.contributionRows(reputation.counts)
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     if index > 0 { Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true) }
-                    HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
+                    // Très grand texte : le nombre passe sous le libellé ; à côté, « Sites
+                    // communautaires » se coupait au milieu du mot (IOS-108).
+                    (dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xxs))
+                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: SQSpace.sm))) {
                         Text(verbatim: row.label)
                             .font(SQType.callout)
                             .foregroundStyle(SQColor.label)
                             .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: SQSpace.sm)
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: SQSpace.sm) }
                         Text(verbatim: row.value.formatted())
                             .font(SQType.callout(.bold))
                             .monospacedDigit()
                             .foregroundStyle(SQColor.label)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, SQSpace.sm)
                     .accessibilityElement(children: .combine)
                 }
