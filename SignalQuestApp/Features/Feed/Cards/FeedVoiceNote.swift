@@ -60,6 +60,7 @@ struct FeedVoiceNote: Equatable, Sendable {
 /// toucher, le fichier est téléchargé puis lu par le lecteur de la messagerie.
 struct FeedVoiceNoteView: View {
     let note: FeedVoiceNote
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var prepared: VoiceNoteFile?
     @State private var isLoading = false
@@ -85,31 +86,33 @@ struct FeedVoiceNoteView: View {
             Haptics.selection()
             Task { await loadAndPlay() }
         } label: {
-            HStack(spacing: SQSpace.md) {
-                ZStack {
-                    Circle()
-                        .fill(note.isPlayableOnIOS ? SQColor.brandRed : SQColor.labelTertiary)
-                        .frame(width: 34, height: 34)
-                    if isLoading {
-                        SQSpinner()
-                            .controlSize(.small)
-                            .tint(SQColor.onAccent)
-                    } else {
-                        Image(systemName: failed ? "arrow.clockwise" : "play.fill")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(SQColor.onAccent)
+            // Très grand texte : le statut passe sous l'onde ; à côté, « Format non pris en charge »
+            // tenait dans une colonne étroite et se coupait au milieu des mots (IOS-109).
+            VStack(alignment: .leading, spacing: SQSpace.xs) {
+                HStack(spacing: SQSpace.md) {
+                    ZStack {
+                        Circle()
+                            .fill(note.isPlayableOnIOS ? SQColor.brandRed : SQColor.labelTertiary)
+                            .frame(width: 34, height: 34)
+                        if isLoading {
+                            SQSpinner()
+                                .controlSize(.small)
+                                .tint(SQColor.onAccent)
+                        } else {
+                            Image(systemName: failed ? "arrow.clockwise" : "play.fill")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(SQColor.onAccent)
+                        }
                     }
+                    .frame(width: 44, height: 44)
+                    // Au repos, aucune barre en accent : rien n'est encore lu.
+                    VoiceWaveform(levels: note.placeholderLevels, tint: SQColor.labelTertiary, inactive: SQColor.labelTertiary)
+                        .frame(height: 26)
+                    if !dynamicTypeSize.isAccessibilitySize { status }
                 }
-                .frame(width: 44, height: 44)
-                // Au repos, aucune barre en accent : rien n'est encore lu.
-                VoiceWaveform(levels: note.placeholderLevels, tint: SQColor.labelTertiary, inactive: SQColor.labelTertiary)
-                    .frame(height: 26)
-                Text(verbatim: statusText)
-                    .font(SQType.micro)
-                    .monospacedDigit()
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if dynamicTypeSize.isAccessibilitySize { status }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -119,6 +122,14 @@ struct FeedVoiceNoteView: View {
         .accessibilityValue(Text(verbatim: accessibilityValue))
         .accessibilityHint(note.isPlayableOnIOS ? Text(failed ? "Toucher pour réessayer" : "Toucher pour écouter") : Text(verbatim: ""))
         .accessibilityAddTraits(.isButton)
+    }
+
+    private var status: some View {
+        Text(verbatim: statusText)
+            .font(SQType.micro)
+            .monospacedDigit()
+            .foregroundStyle(SQColor.labelSecondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var statusText: String {
