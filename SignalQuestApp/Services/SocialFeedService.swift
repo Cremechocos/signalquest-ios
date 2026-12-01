@@ -55,6 +55,20 @@ protocol SocialFeedServicing: Sendable {
         locationPrecision: String?,
         quotedPostId: String
     ) async throws -> UnifiedSocialFeedItem?
+    /// Note vocale (m4a, 60 s au plus) : le fichier reste dans la file d'envoi avec la publication,
+    /// part sur /api/social/uploads/audio puis est joint en `audio` avec sa durée.
+    func publishPost(
+        text: String,
+        visibility: String,
+        imageData: Data?,
+        imageMimeType: String,
+        targetType: String?,
+        targetId: String?,
+        extraMetadata: [String: JSONValue]?,
+        voiceNote: SocialVoiceNoteDraft,
+        poll: CreatePostPoll?,
+        locationPrecision: String?
+    ) async throws -> UnifiedSocialFeedItem?
     func retryPendingPosts() async
     func react(postId: String, emoji: String) async throws -> ReactionResponse
     func favorite(postId: String) async throws -> ReactionResponse
@@ -176,6 +190,15 @@ extension SocialFeedServicing {
     func publishPost(
         text: String, visibility: String, imageData: Data?, imageMimeType: String,
         poll: CreatePostPoll?, locationPrecision: String?, quotedPostId: String
+    ) async throws -> UnifiedSocialFeedItem? {
+        throw CancellationError()
+    }
+
+    /// Démo et doublures de test : pas de note vocale.
+    func publishPost(
+        text: String, visibility: String, imageData: Data?, imageMimeType: String,
+        targetType: String?, targetId: String?, extraMetadata: [String: JSONValue]?,
+        voiceNote: SocialVoiceNoteDraft, poll: CreatePostPoll?, locationPrecision: String?
     ) async throws -> UnifiedSocialFeedItem? {
         throw CancellationError()
     }
@@ -464,7 +487,18 @@ final class SocialFeedService: SocialFeedServicing {
                           locationPrecision: locationPrecision, quotedPostId: quotedPostId)
     }
 
-    /// Une publication, citation comprise (`quotedPostId`), gardée dans la file d'envoi jusqu'à l'accusé.
+    func publishPost(
+        text: String, visibility: String, imageData: Data?, imageMimeType: String,
+        targetType: String?, targetId: String?, extraMetadata: [String: JSONValue]?,
+        voiceNote: SocialVoiceNoteDraft, poll: CreatePostPoll?, locationPrecision: String?
+    ) async throws -> UnifiedSocialFeedItem? {
+        try await publish(text: text, visibility: visibility, imageData: imageData, imageMimeType: imageMimeType,
+                          targetType: targetType, targetId: targetId, extraMetadata: extraMetadata, poll: poll,
+                          locationPrecision: locationPrecision, quotedPostId: nil, voiceNote: voiceNote)
+    }
+
+    /// Une publication, citation (`quotedPostId`) et note vocale comprises, gardée dans la file
+    /// d'envoi jusqu'à l'accusé.
     private func publish(
         text: String,
         visibility: String,
@@ -475,7 +509,8 @@ final class SocialFeedService: SocialFeedServicing {
         extraMetadata: [String: JSONValue]?,
         poll: CreatePostPoll?,
         locationPrecision: String?,
-        quotedPostId: String?
+        quotedPostId: String?,
+        voiceNote: SocialVoiceNoteDraft? = nil
     ) async throws -> UnifiedSocialFeedItem? {
         guard let session = LocalAccountScope.sessionSnapshot() else {
             throw CancellationError()
@@ -493,6 +528,10 @@ final class SocialFeedService: SocialFeedServicing {
             imageMimeType = "image/jpeg"
         }
         let imageSha256 = imageData.map(Self.sha256Hex)
+        if let voiceNote, voiceNote.data.count > SocialPostOutboxStore.maximumAudioBytes {
+            throw SocialPostOutboxError.audioTooLarge
+        }
+        let audioSha256 = voiceNote.map { Self.sha256Hex($0.data) }
         // SOC-02 : un second appui sur « Publier » après un échec créait un
         // second envoi, et le premier repartait plus tard tout seul : doublon.
         // Si le même contenu attend déjà dans la file, on le renvoie avec son
@@ -506,6 +545,7 @@ final class SocialFeedService: SocialFeedServicing {
                 && staged.request.locationPrecision == locationPrecision
                 && staged.request.quotedPostId == quotedPostId
                 && staged.imageSha256 == imageSha256
+                && staged.audioSha256 == audioSha256
         }) {
             return try await submitPreparedPost(existing, session: session)
         }
@@ -538,9 +578,11 @@ final class SocialFeedService: SocialFeedServicing {
             imageMimeType: imageData == nil ? nil : imageMimeType,
             imageSha256: imageSha256,
             uploadedAttachment: nil,
-            createdAt: Date()
+            createdAt: Date(),
+            audioSha256: audioSha256,
+            audioDurationMs: voiceNote?.durationMs
         )
-        try await postOutbox.stage(record, imageData: imageData, session: session)
+        try await postOutbox.stage(record, imageData: imageData, audioData: voiceNote?.data, session: session)
         return try await submitPreparedPost(record, session: session)
     }
 
@@ -655,17 +697,32 @@ final class SocialFeedService: SocialFeedServicing {
                 clientRequestId: record.clientRequestId,
                 attachment: response.upload
             )
-            record = SocialPostOutboxRecord(
-                ownerScopeId: record.ownerScopeId,
-                sessionId: record.sessionId,
-                clientRequestId: record.clientRequestId,
-                request: record.request,
-                imageMimeType: record.imageMimeType,
-                imageSha256: record.imageSha256,
-                uploadedAttachment: response.upload,
-                createdAt: record.createdAt
-            )
+            // Copie complète : reconstruire champ par champ perdait ce qui n'était pas recopié (IOS-106).
+            record = record.with(uploadedAttachment: response.upload)
         }
+        var audio = record.uploadedAudio
+        if audio == nil, record.audioSha256 != nil {
+            let source = try await postOutbox.audioData(record, session: session)
+            let durationMs = record.audioDurationMs ?? 0
+            let response: SocialAudioUploadResponse = try await api.uploadMultipart(
+                path: "/api/social/uploads/audio",
+                fields: ["durationMs": String(durationMs)],
+                fileField: "file",
+                fileName: "signalquest-voice-\(record.clientRequestId).m4a",
+                mimeType: "audio/mp4",
+                data: source,
+                as: SocialAudioUploadResponse.self
+            )
+            let uploaded = try response.attachment(fallbackDurationMs: durationMs)
+            try await postOutbox.markUploadedAudio(
+                session: session,
+                clientRequestId: record.clientRequestId,
+                attachment: uploaded
+            )
+            audio = uploaded
+            record = record.with(uploadedAudio: uploaded)
+        }
+        let attachments = [attachment, audio].compactMap { $0 }
         let request = CreatePostRequest(
             text: record.request.text,
             visibility: record.request.visibility,
@@ -675,7 +732,7 @@ final class SocialFeedService: SocialFeedServicing {
             latitude: record.request.latitude,
             longitude: record.request.longitude,
             metadata: record.request.metadata,
-            attachments: attachment.map { [$0] },
+            attachments: attachments.isEmpty ? nil : attachments,
             attachRadio: record.request.attachRadio,
             poll: record.request.poll,
             clientRequestId: record.clientRequestId,
@@ -1097,6 +1154,9 @@ enum SocialPostOutboxError: Error, Equatable {
     case imageCorrupted
     case imageTooLarge
     case imageUnreadable
+    case audioMissing
+    case audioCorrupted
+    case audioTooLarge
 }
 
 extension SocialPostOutboxError: LocalizedError {
@@ -1106,6 +1166,8 @@ extension SocialPostOutboxError: LocalizedError {
             return String(localized: "Photo trop lourde. Choisis-en une plus légère.")
         case .imageUnreadable:
             return String(localized: "Photo illisible")
+        case .audioTooLarge:
+            return String(localized: "Note vocale trop volumineuse. Limite : 5 Mo.")
         default:
             return nil
         }
@@ -1121,10 +1183,63 @@ struct SocialPostOutboxRecord: Codable, Equatable, Sendable {
     let imageSha256: String?
     let uploadedAttachment: CreatePostAttachment?
     let createdAt: Date
+    /// Note vocale (m4a) gardée avec la publication jusqu'à l'accusé ; nil sans note. Absents des
+    /// envois mis en file avant la 191, d'où les valeurs par défaut.
+    var audioSha256: String? = nil
+    var audioDurationMs: Int? = nil
+    var uploadedAudio: CreatePostAttachment? = nil
+
+    /// Le même envoi, avec la photo déjà envoyée.
+    func with(uploadedAttachment: CreatePostAttachment) -> SocialPostOutboxRecord {
+        SocialPostOutboxRecord(ownerScopeId: ownerScopeId, sessionId: sessionId, clientRequestId: clientRequestId,
+                               request: request, imageMimeType: imageMimeType, imageSha256: imageSha256,
+                               uploadedAttachment: uploadedAttachment, createdAt: createdAt,
+                               audioSha256: audioSha256, audioDurationMs: audioDurationMs, uploadedAudio: uploadedAudio)
+    }
+
+    /// Le même envoi, avec la note vocale déjà envoyée.
+    func with(uploadedAudio: CreatePostAttachment) -> SocialPostOutboxRecord {
+        SocialPostOutboxRecord(ownerScopeId: ownerScopeId, sessionId: sessionId, clientRequestId: clientRequestId,
+                               request: request, imageMimeType: imageMimeType, imageSha256: imageSha256,
+                               uploadedAttachment: uploadedAttachment, createdAt: createdAt,
+                               audioSha256: audioSha256, audioDurationMs: audioDurationMs, uploadedAudio: uploadedAudio)
+    }
+}
+
+/// Note vocale enregistrée dans le composeur : le fichier m4a et sa durée mesurée.
+struct SocialVoiceNoteDraft: Equatable, Sendable {
+    let data: Data
+    let durationMs: Int
+}
+
+/// Réponse de POST /api/social/uploads/audio.
+struct SocialAudioUploadResponse: Decodable {
+    struct Upload: Decodable {
+        let url: URL?
+        let contentType: String?
+        let durationMs: Int?
+    }
+    let upload: Upload
+
+    /// La pièce jointe `audio` du post, avec `metadata { durationMs, contentType }` comme Android :
+    /// le serveur garde ces deux clés, et le lecteur du fil les lit.
+    func attachment(fallbackDurationMs: Int) throws -> CreatePostAttachment {
+        guard let url = upload.url else { throw APIError.decoding("Envoi audio sans adresse") }
+        let duration = upload.durationMs.flatMap { $0 > 0 ? $0 : nil } ?? fallbackDurationMs
+        return CreatePostAttachment(
+            kind: "audio",
+            url: url,
+            thumbnailUrl: nil,
+            altText: String(localized: "Note vocale"),
+            metadata: ["durationMs": .number(Double(duration)), "contentType": .string(upload.contentType ?? "audio/mp4")]
+        )
+    }
 }
 
 actor SocialPostOutboxStore {
     private static let maximumImageBytes = 20 * 1_024 * 1_024
+    /// Limite du serveur pour une note vocale (AUDIO_TOO_LARGE au-delà).
+    static let maximumAudioBytes = 5 * 1_024 * 1_024
     private let root: URL
     private let currentSession: MessageTextOutboxStore.CurrentSession
     private let publisher: MessageTextOutboxStore.Publisher
@@ -1161,6 +1276,7 @@ actor SocialPostOutboxStore {
     func stage(
         _ record: SocialPostOutboxRecord,
         imageData: Data?,
+        audioData: Data? = nil,
         session: LocalAccountSession
     ) throws {
         guard currentSession(session),
@@ -1176,25 +1292,38 @@ actor SocialPostOutboxStore {
         } else if record.imageSha256 != nil {
             throw SocialPostOutboxError.imageMissing
         }
+        if let audioData {
+            guard audioData.count <= Self.maximumAudioBytes else { throw SocialPostOutboxError.audioTooLarge }
+            guard Self.sha256Hex(audioData) == record.audioSha256 else {
+                throw SocialPostOutboxError.audioCorrupted
+            }
+        } else if record.audioSha256 != nil {
+            throw SocialPostOutboxError.audioMissing
+        }
         if let existing = try self.record(session: session, clientRequestId: record.clientRequestId) {
             guard existing == record else { throw SocialPostOutboxError.requestConflict }
             if existing.imageSha256 != nil { _ = try self.imageData(existing, session: session) }
+            if existing.audioSha256 != nil { _ = try self.audioData(existing, session: session) }
             return
         }
 
         let directory = ownerDirectory(session.ownerNamespace)
         let metadataURL = self.metadataURL(record.clientRequestId, ownerNamespace: session.ownerNamespace)
         let imageURL = self.imageURL(record.clientRequestId, ownerNamespace: session.ownerNamespace)
+        let audioURL = self.audioURL(record.clientRequestId, ownerNamespace: session.ownerNamespace)
         let metadata = try encoder.encode(record)
         try publisher(session) {
             try Self.prepareDirectory(directory)
             do {
                 if let imageData { try imageData.write(to: imageURL, options: [.atomic]) }
+                if let audioData { try audioData.write(to: audioURL, options: [.atomic]) }
                 try metadata.write(to: metadataURL, options: [.atomic])
                 if imageData != nil { Self.protect(imageURL) }
+                if audioData != nil { Self.protect(audioURL) }
                 Self.protect(metadataURL)
             } catch {
                 try? FileManager.default.removeItem(at: imageURL)
+                try? FileManager.default.removeItem(at: audioURL)
                 try? FileManager.default.removeItem(at: metadataURL)
                 throw error
             }
@@ -1246,6 +1375,17 @@ actor SocialPostOutboxStore {
         return data
     }
 
+    func audioData(_ record: SocialPostOutboxRecord, session: LocalAccountSession) throws -> Data {
+        guard currentSession(session), record.ownerScopeId == session.ownerScopeId,
+              record.sessionId == session.sessionId else { throw SocialPostOutboxError.sessionChanged }
+        guard let expected = record.audioSha256 else { throw SocialPostOutboxError.audioMissing }
+        let url = audioURL(record.clientRequestId, ownerNamespace: session.ownerNamespace)
+        guard FileManager.default.fileExists(atPath: url.path) else { throw SocialPostOutboxError.audioMissing }
+        let data = try Data(contentsOf: url)
+        guard Self.sha256Hex(data) == expected else { throw SocialPostOutboxError.audioCorrupted }
+        return data
+    }
+
     func markUploaded(
         session: LocalAccountSession,
         clientRequestId: String,
@@ -1254,17 +1394,22 @@ actor SocialPostOutboxStore {
         guard let current = try record(session: session, clientRequestId: clientRequestId) else {
             throw SocialPostOutboxError.imageMissing
         }
-        let updated = SocialPostOutboxRecord(
-            ownerScopeId: current.ownerScopeId,
-            sessionId: current.sessionId,
-            clientRequestId: current.clientRequestId,
-            request: current.request,
-            imageMimeType: current.imageMimeType,
-            imageSha256: current.imageSha256,
-            uploadedAttachment: attachment,
-            createdAt: current.createdAt
-        )
-        let url = metadataURL(clientRequestId, ownerNamespace: session.ownerNamespace)
+        try write(current.with(uploadedAttachment: attachment), session: session)
+    }
+
+    func markUploadedAudio(
+        session: LocalAccountSession,
+        clientRequestId: String,
+        attachment: CreatePostAttachment
+    ) throws {
+        guard let current = try record(session: session, clientRequestId: clientRequestId) else {
+            throw SocialPostOutboxError.audioMissing
+        }
+        try write(current.with(uploadedAudio: attachment), session: session)
+    }
+
+    private func write(_ updated: SocialPostOutboxRecord, session: LocalAccountSession) throws {
+        let url = metadataURL(updated.clientRequestId, ownerNamespace: session.ownerNamespace)
         let data = try encoder.encode(updated)
         try publisher(session) {
             try data.write(to: url, options: [.atomic])
@@ -1282,12 +1427,16 @@ actor SocialPostOutboxStore {
     private func remove(_ record: SocialPostOutboxRecord, session: LocalAccountSession) throws {
         let metadata = metadataURL(record.clientRequestId, ownerNamespace: session.ownerNamespace)
         let image = imageURL(record.clientRequestId, ownerNamespace: session.ownerNamespace)
+        let audio = audioURL(record.clientRequestId, ownerNamespace: session.ownerNamespace)
         try publisher(session) {
             if FileManager.default.fileExists(atPath: metadata.path) {
                 try FileManager.default.removeItem(at: metadata)
             }
             if FileManager.default.fileExists(atPath: image.path) {
                 try FileManager.default.removeItem(at: image)
+            }
+            if FileManager.default.fileExists(atPath: audio.path) {
+                try FileManager.default.removeItem(at: audio)
             }
         }
     }
@@ -1302,6 +1451,10 @@ actor SocialPostOutboxStore {
 
     private func imageURL(_ requestId: String, ownerNamespace: String) -> URL {
         ownerDirectory(ownerNamespace).appendingPathComponent(Self.fileStem(requestId)).appendingPathExtension("blob")
+    }
+
+    private func audioURL(_ requestId: String, ownerNamespace: String) -> URL {
+        ownerDirectory(ownerNamespace).appendingPathComponent(Self.fileStem(requestId)).appendingPathExtension("audio")
     }
 
     private static func fileStem(_ requestId: String) -> String {

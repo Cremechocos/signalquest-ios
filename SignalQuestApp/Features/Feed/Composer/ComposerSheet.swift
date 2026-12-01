@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import PhotosUI
 
@@ -143,6 +144,11 @@ final class ComposerViewModel: ObservableObject {
     @Published var locationPrecision = "city"
     @Published var isLoadingSpeedtest = false
 
+    /// Note vocale du post, 60 s au plus comme Android : l'enregistreur de la messagerie. Seuls ses
+    /// changements d'état redessinent le composeur, pas chaque niveau du micro.
+    let voiceRecorder = VoiceNoteRecorder(limit: 60)
+    private var voiceStateObservation: AnyCancellable?
+
     // Current user profile loaded for live preview
     @Published var currentUser: AuthUser? = nil
 
@@ -153,6 +159,20 @@ final class ComposerViewModel: ObservableObject {
         self.service = service
         self.userService = userService
         loadDraft()
+        voiceStateObservation = voiceRecorder.$state.dropFirst().sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.objectWillChange.send() }
+        }
+    }
+
+    /// Note vocale terminée, prête à partir avec le post.
+    var finishedVoiceNote: (url: URL, duration: TimeInterval)? {
+        if case let .finished(url, duration) = voiceRecorder.state { return (url, duration) }
+        return nil
+    }
+
+    /// Retire la note, enregistrement en cours compris, et son fichier.
+    func discardVoiceNote() {
+        voiceRecorder.cancel()
     }
 
     /// Recalcule le jeton actif et relance les suggestions.
@@ -372,11 +392,12 @@ final class ComposerViewModel: ObservableObject {
         // Un sondage seul suffit, comme dans `publish()` : le bouton restait
         // désactivé alors que l'envoi l'acceptait (SOC-18).
         let hasContent = !body.isEmpty || previewImage != nil || attachedSpeedtest != nil || preparedPoll != nil
+            || finishedVoiceNote != nil
         // En modification, seuls le texte et la visibilité partent (`saveEdit`) :
         // une photo ajoutée ne rendait pas « Enregistrer » utile (AF-FIL-05).
         if isEditing { return !body.isEmpty && !isTextTooLong && !isBusy }
         if isQuoting { return !body.isEmpty && !isTextTooLong && !isBusy && !isQueued }
-        return hasContent && !isTextTooLong && !isBusy && !isQueued
+        return hasContent && !isTextTooLong && !isBusy && !isQueued && !voiceRecorder.isRecording
     }
 
     var previewAuthor: SocialFeedAuthor {
@@ -589,6 +610,7 @@ final class ComposerViewModel: ObservableObject {
         }
         if preparedPoll != nil { return String(localized: "Sondage") }
         if attachedSpeedtest != nil { return String(localized: "Mon dernier speedtest SignalQuest") }
+        if finishedVoiceNote != nil, previewImage == nil { return String(localized: "Note vocale") }
         return String(localized: "Photo SignalQuest")
     }
 
@@ -600,8 +622,9 @@ final class ComposerViewModel: ObservableObject {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Un sondage seul suffit : la question porte le message, exiger un
         // texte en plus obligerait à se répéter.
-        guard !body.isEmpty || previewImage != nil || attachedSpeedtest != nil || preparedPoll != nil else { return }
-        guard !isTextTooLong else { return }
+        guard !body.isEmpty || previewImage != nil || attachedSpeedtest != nil || preparedPoll != nil
+                || finishedVoiceNote != nil else { return }
+        guard !isTextTooLong, !voiceRecorder.isRecording else { return }
         isBusy = true
         defer { isBusy = false }
         do {
@@ -610,19 +633,36 @@ final class ComposerViewModel: ObservableObject {
             // l'accusé serveur.
             let imageData = imageDataForUpload
             let safeBody = body.isEmpty ? fallbackBody : body
-            _ = try await service.publishPost(
-                text: safeBody,
-                visibility: visibility.rawValue,
-                imageData: imageData,
-                imageMimeType: "image/jpeg",
-                targetType: attachedSpeedtest != nil ? "speedtest" : nil,
-                targetId: attachedSpeedtest?.id,
-                extraMetadata: attachedSpeedtest.map { ["speedtestId": .string($0.id)] },
-                poll: preparedPoll,
-                locationPrecision: locationPrecisionToSend
-            )
+            if let voiceNote = try finishedVoiceNote.map(Self.voiceNoteDraft) {
+                // La note part par la même file que la photo : gardée sur disque jusqu'à l'accusé.
+                _ = try await service.publishPost(
+                    text: safeBody,
+                    visibility: visibility.rawValue,
+                    imageData: imageData,
+                    imageMimeType: "image/jpeg",
+                    targetType: attachedSpeedtest != nil ? "speedtest" : nil,
+                    targetId: attachedSpeedtest?.id,
+                    extraMetadata: attachedSpeedtest.map { ["speedtestId": .string($0.id)] },
+                    voiceNote: voiceNote,
+                    poll: preparedPoll,
+                    locationPrecision: locationPrecisionToSend
+                )
+            } else {
+                _ = try await service.publishPost(
+                    text: safeBody,
+                    visibility: visibility.rawValue,
+                    imageData: imageData,
+                    imageMimeType: "image/jpeg",
+                    targetType: attachedSpeedtest != nil ? "speedtest" : nil,
+                    targetId: attachedSpeedtest?.id,
+                    extraMetadata: attachedSpeedtest.map { ["speedtestId": .string($0.id)] },
+                    poll: preparedPoll,
+                    locationPrecision: locationPrecisionToSend
+                )
+            }
             didPublish = true
             clearDraft()
+            discardVoiceNote()
             Haptics.success()
         } catch where Self.staysQueued(error) {
             // Le post attend dans la file d'envoi : on le dit et on vide le
@@ -630,6 +670,7 @@ final class ComposerViewModel: ObservableObject {
             isQueued = true
             errorMessage = nil
             clearDraft()
+            discardVoiceNote()
         } catch {
             errorMessage = error.userFacingMessage
             Haptics.error()
@@ -656,6 +697,11 @@ final class ComposerViewModel: ObservableObject {
             errorMessage = Self.quoteFailureMessage(error) ?? error.userFacingMessage
             Haptics.error()
         }
+    }
+
+    /// Le fichier de la note et sa durée en millisecondes, tels qu'ils partent dans la file.
+    nonisolated static func voiceNoteDraft(_ note: (url: URL, duration: TimeInterval)) throws -> SocialVoiceNoteDraft {
+        SocialVoiceNoteDraft(data: try Data(contentsOf: note.url), durationMs: Int((note.duration * 1000).rounded()))
     }
 
     /// Refus propres à une citation (§A-1) ; nil pour les autres erreurs.
@@ -695,6 +741,7 @@ enum ComposerStartAttachment: String {
 struct ComposerSheet: View {
     @EnvironmentObject private var services: AppServices
     @StateObject private var model: ComposerViewModel
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @State private var selectedMode: ComposerMode = .edit
     /// Éditeur « Flouter » de la photo jointe (plan 3, vague 1).
@@ -928,6 +975,9 @@ struct ComposerSheet: View {
                                 .accessibilityIdentifier("composer.quote")
                         }
 
+                        // Note vocale : la barre d'enregistrement de la messagerie, puis l'aperçu à réécouter.
+                        ComposerVoiceNoteSection(recorder: model.voiceRecorder)
+
                         if model.pollEnabled {
                             pollEditor
                                 .overlay(alignment: .topTrailing) {
@@ -1064,7 +1114,13 @@ struct ComposerSheet: View {
             }
         }
         .onDisappear {
+            // Fermer le composeur coupe le micro : la session audio resterait active (AF-MSG-10).
+            if model.voiceRecorder.isRecording { model.discardVoiceNote() }
             if model.didPublish || model.isQueued { onPublished() }
+        }
+        // Arrière-plan : le micro s'arrête, la note reste en aperçu.
+        .onChangeCompat(of: scenePhase) { _, phase in
+            if phase == .background, model.voiceRecorder.isRecording { model.voiceRecorder.stop() }
         }
         .sqSheet()
     }
@@ -1314,6 +1370,21 @@ struct ComposerSheet: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Sondage")
             .accessibilityAddTraits(model.pollEnabled ? [.isButton, .isSelected] : .isButton)
+
+            // Une note vocale (60 s), comme Android ; pas dans une citation, qui reste un commentaire écrit.
+            if !model.isQuoting {
+                let hasVoice = model.finishedVoiceNote != nil
+                Button {
+                    Haptics.selection()
+                    if hasVoice { model.discardVoiceNote() } else { Task { await model.voiceRecorder.start() } }
+                } label: {
+                    ComposerToolChip(title: "Note vocale", systemImage: "mic", isOn: hasVoice, showsLabel: showsLabels)
+                }
+                .buttonStyle(.plain)
+                .disabled(model.voiceRecorder.isRecording)
+                .accessibilityLabel(hasVoice ? "Retirer la note vocale" : "Enregistrer une note vocale")
+                .accessibilityIdentifier("composer.voiceNote")
+            }
         }
     }
 
@@ -1485,5 +1556,96 @@ private struct ComposerToolChip: View {
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+    }
+}
+
+/// Note vocale dans le composeur : l'enregistrement en cours, puis l'aperçu à réécouter ou retirer.
+struct ComposerVoiceNoteSection: View {
+    @ObservedObject var recorder: VoiceNoteRecorder
+    @ObservedObject private var player = VoiceNotePlayer.shared
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        switch recorder.state {
+        case .recording:
+            VoiceNoteRecordingBar(recorder: recorder, onCancel: { recorder.cancel() }, onStop: { _ = recorder.stop() })
+        case let .finished(url, duration):
+            finished(url: url, duration: duration)
+        case .permissionDenied:
+            failure(String(localized: "Autorise le micro dans les Réglages pour enregistrer."), showsSettings: true)
+        case let .failed(message):
+            failure(message, showsSettings: false)
+        case .idle:
+            EmptyView()
+        }
+    }
+
+    private func finished(url: URL, duration: TimeInterval) -> some View {
+        let active = player.isActive(url)
+        return HStack(spacing: SQSpace.sm) {
+            Button {
+                Haptics.selection()
+                player.toggle(url: url)
+            } label: {
+                Image(systemName: player.isPlaying(url) ? "pause.fill" : "play.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(SQColor.onAccent)
+                    .frame(width: 34, height: 34)
+                    .background(SQColor.brandRed, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(player.isPlaying(url) ? "Mettre en pause" : (active ? "Reprendre la lecture" : "Toucher pour écouter"))
+            .accessibilityValue(Text(verbatim: VoiceNotePlayer.formatted(duration)))
+            .accessibilityIdentifier("composer.voiceNote.play")
+            VoiceWaveform(levels: VoiceNoteRecorder.waveform(from: recorder.levels), progress: active ? player.progress : 0)
+                .frame(height: 26)
+            Text(verbatim: VoiceNotePlayer.formatted(active ? player.elapsed : duration))
+                .font(SQType.caption)
+                .monospacedDigit()
+                .foregroundStyle(SQColor.labelSecondary)
+                .accessibilityHidden(true)
+            Button {
+                Haptics.medium()
+                recorder.cancel()
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(SQColor.dangerInk)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Retirer la note vocale")
+            .accessibilityIdentifier("composer.voiceNote.delete")
+        }
+        .padding(.horizontal, SQSpace.xs)
+        .padding(.vertical, SQSpace.xxs)
+        .background(SQColor.chip.opacity(0.6), in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("composer.voiceNote.ready")
+    }
+
+    private func failure(_ message: String, showsSettings: Bool) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            Text(verbatim: message)
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.dangerInk)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("composer.voiceNote.error")
+            HStack(spacing: SQSpace.md) {
+                Button("Réessayer") { Task { await recorder.start() } }
+                    .frame(minHeight: 44)
+                if showsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Ouvrir les Réglages") { openURL(url) }
+                        .frame(minHeight: 44)
+                }
+                Button("Annuler") { recorder.cancel() }
+                    .frame(minHeight: 44)
+            }
+            .font(SQType.caption(.semibold))
+            .foregroundStyle(SQColor.brandRed)
+        }
     }
 }

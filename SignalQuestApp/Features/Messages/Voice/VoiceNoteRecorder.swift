@@ -18,6 +18,13 @@ final class VoiceNoteRecorder: NSObject, ObservableObject {
     /// Durée maximale. Au-delà, ce n'est plus une note vocale mais un fichier —
     /// et le coût de transcription grimpe avec la durée.
     static let maximumDuration: TimeInterval = 120
+    /// Limite de CET enregistreur : 120 s en messagerie, 60 s pour une note du fil (comme Android).
+    let limit: TimeInterval
+
+    init(limit: TimeInterval = VoiceNoteRecorder.maximumDuration) {
+        self.limit = limit
+        super.init()
+    }
     /// Une note plus courte est un appui accidentel, pas un message.
     static let minimumDuration: TimeInterval = 0.6
     /// Nombre de barres de la forme d'onde. Fixé pour que l'affichage ne dépende
@@ -96,7 +103,7 @@ final class VoiceNoteRecorder: NSObject, ObservableObject {
             let recorder = try AVAudioRecorder(url: url, settings: settings)
             recorder.isMeteringEnabled = true
             recorder.delegate = self
-            guard recorder.record(forDuration: Self.maximumDuration) else {
+            guard recorder.record(forDuration: limit) else {
                 releaseAudioSession()
                 state = .failed(String(localized: "Impossible de démarrer l'enregistrement."))
                 return
@@ -129,7 +136,7 @@ final class VoiceNoteRecorder: NSObject, ObservableObject {
         meterTask = nil
         guard let recorder else { return nil }
         let url = recorder.url
-        let elapsed = min(Self.maximumDuration, startedAt.map { Date().timeIntervalSince($0) } ?? 0)
+        let elapsed = min(limit, startedAt.map { Date().timeIntervalSince($0) } ?? 0)
         recorder.stop()
         self.recorder = nil
         releaseAudioSession()
@@ -151,7 +158,7 @@ final class VoiceNoteRecorder: NSObject, ObservableObject {
     func restoreFinishedDraft(url: URL, duration: TimeInterval) -> Bool {
         guard duration >= Self.minimumDuration,
               FileManager.default.fileExists(atPath: url.path) else { return false }
-        let boundedDuration = min(Self.maximumDuration, duration)
+        let boundedDuration = min(limit, duration)
         self.duration = boundedDuration
         state = .finished(url, duration: boundedDuration)
         return true
@@ -264,7 +271,7 @@ final class VoiceNoteRecorder: NSObject, ObservableObject {
 
 extension VoiceNoteRecorder: AVAudioRecorderDelegate {
     nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
-        // Atteinte de `maximumDuration` : le système arrête tout seul, il faut
+        // Atteinte de `limit` : le système arrête tout seul, il faut
         // refléter l'état sans quoi l'UI resterait en « enregistrement ».
         Task { @MainActor [weak self] in
             guard let self, self.state == .recording else { return }

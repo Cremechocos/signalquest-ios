@@ -124436,6 +124436,40 @@
           }
         }
       }
+    },
+    "Retirer la note vocale" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove voice note"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer la note vocale"
+          }
+        }
+      }
+    },
+    "Note vocale trop volumineuse. Limite : 5 Mo." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice note too large. Limit: 5 MB."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note vocale trop volumineuse. Limite : 5 Mo."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
