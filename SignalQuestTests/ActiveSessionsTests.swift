@@ -23,6 +23,19 @@ final class ActiveSessionsTests: XCTestCase {
         XCTAssertEqual(ActiveSessionText.title(ActiveSession(id: "x", current: false, platform: "tv")), "Appareil inconnu")
     }
 
+    /// IOS-107 : le serveur sert l'identifiant matériel envoyé par l'app (« iPhone17,1 · iOS 27.0 ») ;
+    /// la ligne montre le nom commercial, « iPhone » ou « iPad » si le modèle est inconnu.
+    func testHardwareIdentifiersReadAsModelNames() {
+        func title(_ label: String) -> String {
+            ActiveSessionText.title(ActiveSession(id: "s", current: false, platform: "ios", deviceLabel: label))
+        }
+        XCTAssertEqual(title("iPhone17,1 · iOS 27.0"), "iPhone 16 Pro · iOS 27.0")
+        XCTAssertEqual(title("iPhone99,9 · iOS 28.0"), "iPhone · iOS 28.0", "modèle inconnu : jamais l'identifiant")
+        XCTAssertEqual(title("iPad16,3 · iPadOS 27.0"), "iPad · iPadOS 27.0")
+        XCTAssertEqual(title("Safari sur iPhone"), "Safari sur iPhone", "un libellé lisible reste tel quel")
+        XCTAssertEqual(title("Pixel 8 · Android 15"), "Pixel 8 · Android 15")
+    }
+
     @MainActor
     func testThisDeviceComesFirstAndOnlyOthersAreSignedOut() async {
         let service = SessionsStub()

@@ -90,13 +90,26 @@ final class ActiveSessionsService: ActiveSessionsServicing {
 enum ActiveSessionText {
     /// Nom servi (« iPhone 15 · iOS 18.1 »), sinon la plateforme.
     nonisolated static func title(_ session: ActiveSession) -> String {
-        if let label = session.deviceLabel, !label.isEmpty { return label }
+        if let label = session.deviceLabel, !label.isEmpty { return readableModel(in: label) }
         switch session.platform?.lowercased() {
         case "ios": return "iPhone"
         case "android": return "Android"
         case "web": return String(localized: "Navigateur")
         default: return String(localized: "Appareil inconnu")
         }
+    }
+
+    /// Le serveur compose « <modèle> · <OS> » avec l'identifiant matériel que l'app envoie
+    /// (`X-Client-Model`, « iPhone17,1 ») : on montre le nom commercial, ou « iPhone » / « iPad »
+    /// pour un modèle absent de la table (IOS-107).
+    nonisolated static func readableModel(in label: String) -> String {
+        var parts = label.components(separatedBy: " · ")
+        guard let model = parts.first,
+              model.range(of: #"^(iPhone|iPad|iPod)\d+,\d+$|^(arm64|x86_64|i386)$"#, options: .regularExpression) != nil
+        else { return label }
+        let name = AppleDeviceDescriptor.marketingName(for: model)
+        parts[0] = name != model ? name : (model.hasPrefix("iPad") ? "iPad" : "iPhone")
+        return parts.joined(separator: " · ")
     }
 
     /// « Lyon, France · Dernière activité il y a 2 h ».
@@ -242,10 +255,11 @@ struct ActiveSessionsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sqRefreshable { await model.load() }
         .task { await model.load() }
-        .confirmationDialog(
+        // Alertes et non `confirmationDialog` (IOS-107) : posé sur la liste, ce dernier s'ouvrait en
+        // bulle pointée sur « Cet appareil », quelle que soit la ligne, et sans « Annuler » visible.
+        .alert(
             sessionToRevoke.map { String(localized: "Déconnecter \(ActiveSessionText.title($0)) ?") } ?? "",
             isPresented: Binding(get: { sessionToRevoke != nil }, set: { if !$0 { sessionToRevoke = nil } }),
-            titleVisibility: .visible,
             presenting: sessionToRevoke
         ) { session in
             Button("Déconnecter", role: .destructive) {
@@ -255,10 +269,9 @@ struct ActiveSessionsView: View {
         } message: { _ in
             Text("Il faudra se reconnecter sur cet appareil.")
         }
-        .confirmationDialog(
+        .alert(
             "Déconnecter toutes les autres sessions ?",
-            isPresented: $confirmsOthers,
-            titleVisibility: .visible
+            isPresented: $confirmsOthers
         ) {
             Button("Déconnecter ailleurs", role: .destructive) {
                 Task { await model.revokeOthers() }
