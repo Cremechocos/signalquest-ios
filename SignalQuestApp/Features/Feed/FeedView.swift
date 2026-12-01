@@ -1507,7 +1507,9 @@ struct FeedView: View {
         .onChangeCompat(of: router.openPostId) { _, _ in
             Task { await consumeFeedRoutesIfNeeded() }
         }
-        .onChangeCompat(of: router.openFriendRequests) { _, _ in
+        // Amis et Profil › Enregistrés (IOS-115) : le même observateur, pour ne pas en ajouter un
+        // sur un corps déjà très profond.
+        .onChangeCompat(of: [router.openFriendRequests, router.openSavedPosts]) { _, _ in
             Task { await consumeFeedRoutesIfNeeded() }
         }
         .onChangeCompat(of: router.openConversationId) { _, conversationId in
@@ -1517,8 +1519,7 @@ struct FeedView: View {
             if shouldOpen { presentMessagesIfNeeded() }
         }
         // ⌘⇧N sur iPad : sans attendre le chargement du fil.
-        // Profil › Enregistrés arrive aussi par ici : l'onglet Communauté réapparaît.
-        .onAppear { openComposerIfRequested(); openSavedPostsIfRequested() }
+        .onAppear { openComposerIfRequested() }
         .onChangeCompat(of: router.openPostComposer) { _, requested in
             if requested { openComposerIfRequested() }
         }
@@ -1792,6 +1793,7 @@ struct FeedView: View {
     /// (.task) ET sur changement du routeur, pour ne pas perdre une route au lancement
     /// à froid (NAV-BUG-01).
     private func consumeFeedRoutesIfNeeded() async {
+        await openSavedPostsIfRequested()
         if router.openFriendRequests {
             router.openFriendRequests = false
             showFriends = true
@@ -1855,12 +1857,21 @@ struct FeedView: View {
         return !Task.isCancelled
     }
 
-    /// Profil › Enregistrés : l'onglet des publications enregistrées, sans autre modificateur sur
-    /// un corps déjà très profond.
-    private func openSavedPostsIfRequested() {
+    /// Profil › Enregistrés : Communauté revient d'abord à sa racine (Explorer, Messages, un profil
+    /// ou un post pouvaient y être ouverts, IOS-115), puis montre l'onglet des publications enregistrées.
+    private func openSavedPostsIfRequested() async {
         guard router.openSavedPosts else { return }
         router.openSavedPosts = false
-        Task { await model.select(.saved) }
+        let pushed = showFriends || showNotifications || showCalls || showFeedPreferences || showExplore || showMessages
+            || profileAuthor != nil || routedProfileId != nil || routedPostItem != nil || routedPostMissing
+        if pushed {
+            guard await popRoutedDestination({
+                showFriends = false; showNotifications = false; showCalls = false; showFeedPreferences = false
+                showExplore = false; showMessages = false
+                profileAuthor = nil; routedProfileId = nil; routedPostItem = nil; routedPostMissing = false
+            }) else { return }
+        }
+        await model.select(.saved)
     }
 
     private func openComposerIfRequested() {
