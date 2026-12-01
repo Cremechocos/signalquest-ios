@@ -104,6 +104,9 @@ protocol SocialFeedServicing: Sendable {
     /// iOS n'interrogeait que les utilisateurs, et la recherche de publications
     /// n'existait pas.
     func explore(query: String?) async throws -> SocialExploreResult
+    /// Publications par pertinence (GET /api/social/search) : plein texte en français, publiques
+    /// seulement, 50 au plus ; un aperçu par publication.
+    func searchPosts(query: String, limit: Int) async throws -> [SocialSearchHit]
     /// Bilan hebdomadaire de l'utilisateur (mis en cache 5 min côté serveur).
     func weeklyRecap() async throws -> WeeklyRecapStats?
     /// Publie le bilan sous forme de story. Idempotent sur la semaine : le
@@ -152,6 +155,11 @@ protocol SocialFeedServicing: Sendable {
 }
 
 extension SocialFeedServicing {
+    /// Démo et doublures de test : pas de recherche classée, Explorer garde sa recherche.
+    func searchPosts(query: String, limit: Int) async throws -> [SocialSearchHit] {
+        throw CancellationError()
+    }
+
     func loadFeedItems(cursor: String?, hashtag: String?, tab: FeedTab?) async throws -> SocialFeedPage {
         try await loadFeed(cursor: cursor, hashtag: hashtag, tab: tab)
     }
@@ -888,6 +896,17 @@ final class SocialFeedService: SocialFeedServicing {
                 method: muted ? .post : .delete
             )
         )
+    }
+
+    func searchPosts(query: String, limit: Int) async throws -> [SocialSearchHit] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await api.request(
+            APIEndpoint(path: "/api/social/search", query: [
+                URLQueryItem(name: "q", value: trimmed),
+                URLQueryItem(name: "limit", value: String(min(50, max(1, limit))))
+            ]),
+            as: SocialSearchResponse.self
+        ).results
     }
 
     func explore(query: String?) async throws -> SocialExploreResult {

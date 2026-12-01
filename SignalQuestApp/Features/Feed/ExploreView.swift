@@ -19,6 +19,9 @@ final class ExploreViewModel: ObservableObject {
     @Published var searchResults: [SocialUserSearchResult] = []
     /// Publications correspondant à la recherche — jusqu'ici jamais peuplées.
     @Published var searchPosts: [UnifiedSocialFeedItem] = []
+    /// Publications classées par pertinence (/api/social/search, choix d'Alexandre du 01/12) ;
+    /// nil quand la recherche classée ne s'applique pas ou a échoué : `searchPosts` prend le relais.
+    @Published var searchHits: [SocialSearchHit]?
     /// Lieux et antennes trouvés en même temps (plan 3, vague 2) : la même
     /// recherche mène aussi à la carte.
     @Published var searchPlaces: [PlaceResult] = []
@@ -194,9 +197,16 @@ final class ExploreViewModel: ObservableObject {
         }
     }
 
+    /// Des publications à montrer : classées si la recherche classée a répondu, sinon celles d'Explorer.
+    var hasPostResults: Bool {
+        if let searchHits { return !searchHits.isEmpty }
+        return !searchPosts.isEmpty
+    }
+
     /// Membre bloqué ou mis en sourdine : ses publications quittent les listes d'Explorer.
     func removeAuthor(_ userId: String) {
         searchPosts.removeAll { $0.author.id == userId }
+        searchHits?.removeAll { $0.authorId == userId }
         hashtagItems.removeAll { $0.author.id == userId }
     }
 
@@ -245,6 +255,7 @@ final class ExploreViewModel: ObservableObject {
         guard !query.isEmpty else {
             searchResults = []
             searchPosts = []
+            searchHits = nil
             searchError = nil
             searchPlaces = []
             searchSites = []
@@ -262,6 +273,7 @@ final class ExploreViewModel: ObservableObject {
         searchError = nil
         if AppEnvironment.usesDemoData {
             searchPosts = []
+            searchHits = nil
             searchResults = Self.demoSearchResults.filter {
                 $0.displayName.localizedCaseInsensitiveContains(query) ||
                 ($0.handle?.localizedCaseInsensitiveContains(query) ?? false)
@@ -276,6 +288,10 @@ final class ExploreViewModel: ObservableObject {
         let antennasService = antennas
         let center = Self.placesCenter(location: location)
         async let map = Self.mapResults(for: query, antennas: antennasService, near: center)
+        // En parallèle : les publications par pertinence ; un échec rend la main aux cartes d'Explorer.
+        let feedService = service
+        let ranks = SocialSearchQuery.usesRankedSearch(query)
+        async let ranked: [SocialSearchHit]? = ranks ? (try? await feedService.searchPosts(query: query, limit: 20)) : nil
         do {
             // UN appel au lieu de deux, et surtout : la recherche renvoie enfin
             // des PUBLICATIONS. `searchUsers` n'en rapportait aucune, si bien
@@ -296,7 +312,9 @@ final class ExploreViewModel: ObservableObject {
             }
         }
         let found = await map
+        let hits = await ranked
         guard !Task.isCancelled else { return }
+        searchHits = hits
         searchPlaces = Self.placesToShow(found.places, query: query, members: searchResults, center: center)
         searchSites = found.sites
     }
@@ -772,12 +790,12 @@ struct ExploreView: View {
                     .tint(SQColor.brandRed)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, SQSpace.lg)
-            } else if let searchError = model.searchError, model.searchResults.isEmpty && model.searchPosts.isEmpty {
+            } else if let searchError = model.searchError, model.searchResults.isEmpty && !model.hasPostResults {
                 // Échec : ce n'est pas « aucun résultat ».
                 ErrorStateView(title: "Recherche indisponible", message: searchError) {
                     model.scheduleSearch()
                 }
-            } else if model.searchResults.isEmpty && model.searchPosts.isEmpty
+            } else if model.searchResults.isEmpty && !model.hasPostResults
                         && model.searchPlaces.isEmpty && model.searchSites.isEmpty {
                 EmptyStateView(
                     title: "Aucun résultat",
@@ -831,7 +849,16 @@ struct ExploreView: View {
                 }
 
                 }
-                if !model.searchPosts.isEmpty {
+                if let hits = model.searchHits {
+                    // Par pertinence : un aperçu par publication, la publication entière au toucher.
+                    if !hits.isEmpty {
+                        sectionTitle("Publications")
+                            .padding(.top, SQSpace.md)
+                        ForEach(hits) { hit in
+                            SocialSearchHitRow(hit: hit) { openSearchHit(hit) }
+                        }
+                    }
+                } else if !model.searchPosts.isEmpty {
                     // Les publications trouvées : c'est la moitié de la
                     // recherche qui n'existait pas côté iOS.
                     sectionTitle("Publications")
@@ -847,7 +874,13 @@ struct ExploreView: View {
     }
 
     private var hasOtherSearchResults: Bool {
-        !model.searchPosts.isEmpty || !model.searchPlaces.isEmpty || !model.searchSites.isEmpty
+        model.hasPostResults || !model.searchPlaces.isEmpty || !model.searchSites.isEmpty
+    }
+
+    /// Une publication trouvée s'ouvre entière, avec ses actions, comme un post cité.
+    private func openSearchHit(_ hit: SocialSearchHit) {
+        Haptics.light()
+        Task { if let post = try? await service.post(id: hit.id) { presentedSheet = .detail(post) } }
     }
 
     /// Lieux et antennes de la même recherche (plan 3, vague 2) : ils
