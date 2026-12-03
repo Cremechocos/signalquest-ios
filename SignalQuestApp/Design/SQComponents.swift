@@ -830,9 +830,11 @@ struct SQNotice: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: SQSpace.xxs) {
                 if let title {
+                    // Comme le message : aux grandes tailles, le titre passe à la ligne au lieu de se couper.
                     Text(LocalizedStringKey(title))
                         .font(SQType.callout(.bold))
                         .foregroundStyle(SQColor.label)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Text(LocalizedStringKey(message))
                     .font(SQType.callout)

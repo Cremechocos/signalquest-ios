@@ -154,6 +154,8 @@ enum APIError: Error, LocalizedError, Equatable {
         "RATE_LIMITED": String(localized: "Trop de requêtes. Patiente un instant avant de réessayer."),
         "UNAUTHORIZED": String(localized: "Session expirée. Reconnecte-toi."),
         "CAPTCHA_FAILED": String(localized: "La vérification a été refusée. Recommence-la pour continuer."),
+        // Contrat last-sign-in-method v1 : le serveur écrit au neutre, l'app suit le tu ou le vous.
+        "LAST_SIGN_IN_METHOD": String(localized: "C’est ton dernier moyen de connexion : choisis d’abord un mot de passe."),
         "INVALID_RESET_LINK": String(localized: "Ce lien est invalide ou déjà utilisé. Demande un nouveau lien."),
         "RESET_LINK_ALREADY_USED": String(localized: "Ce lien est invalide ou déjà utilisé. Demande un nouveau lien."),
         "RESET_LINK_EXPIRED": String(localized: "Ce lien a expiré. Demande un nouveau lien."),
@@ -307,6 +309,13 @@ extension Error {
         if (self as? E2EEError) == .autoEncryptionRequired { return true }
         guard let api = self as? APIError, case .http(409, let code, _, _, _) = api else { return false }
         return code == "E2EE_AUTO_REQUIRED"
+    }
+
+    /// `409 LAST_SIGN_IN_METHOD` : la dissociation laisserait le compte sans aucun moyen de
+    /// connexion (contrat last-sign-in-method v1). Rien n'a été modifié.
+    var isLastSignInMethod: Bool {
+        guard let api = self as? APIError, case .http(409, let code, _, _, _) = api else { return false }
+        return code == "LAST_SIGN_IN_METHOD"
     }
 
     var isPermanentRequestFailure: Bool {

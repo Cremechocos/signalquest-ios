@@ -124538,6 +124538,127 @@
           }
         }
       }
+    },
+    "C’est ton dernier moyen de connexion : choisis d’abord un mot de passe." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is your last way to sign in: set a password first."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est ton dernier moyen de connexion : choisis d’abord un mot de passe."
+          }
+        }
+      }
+    },
+    "SQFormal|C’est ton dernier moyen de connexion : choisis d’abord un mot de passe." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est votre dernier moyen de connexion : choisissez d’abord un mot de passe."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Aucun mot de passe choisi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No password set"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun mot de passe choisi"
+          }
+        }
+      }
+    },
+    "Choisis-en un avec le lien reçu par e-mail : tu pourras ensuite dissocier Apple sans perdre l’accès. Valider le lien te déconnecte de tous tes appareils." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set one with the link sent by email, then you can unlink Apple without losing access. Using the link signs you out on all your devices."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisis-en un avec le lien reçu par e-mail : tu pourras ensuite dissocier Apple sans perdre l’accès. Valider le lien te déconnecte de tous tes appareils."
+          }
+        }
+      }
+    },
+    "SQFormal|Choisis-en un avec le lien reçu par e-mail : tu pourras ensuite dissocier Apple sans perdre l’accès. Valider le lien te déconnecte de tous tes appareils." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez-en un avec le lien reçu par e-mail : vous pourrez ensuite dissocier Apple sans perdre l’accès. Valider le lien vous déconnecte de tous vos appareils."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Recevoir le lien par e-mail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email me the link"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recevoir le lien par e-mail"
+          }
+        }
+      }
+    },
+    "Lien envoyé à l’adresse de ton compte. Ouvre-le pour choisir ton mot de passe." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link sent to your account’s email address. Open it to choose your password."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lien envoyé à l’adresse de ton compte. Ouvre-le pour choisir ton mot de passe."
+          }
+        }
+      }
+    },
+    "SQFormal|Lien envoyé à l’adresse de ton compte. Ouvre-le pour choisir ton mot de passe." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lien envoyé à l’adresse de votre compte. Ouvrez-le pour choisir votre mot de passe."
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

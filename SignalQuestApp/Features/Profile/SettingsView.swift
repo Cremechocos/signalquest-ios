@@ -206,9 +206,23 @@ struct SettingsView: View {
     /// Décisions de modération jamais vues, relues à chaque affichage de la ligne.
     @State private var unseenModerationDecisions = 0
     @State private var showAppleSheet = false
+    /// Le serveur a refusé la dissociation : Apple est le dernier moyen de connexion.
+    @State private var applePasswordRequired = false
+    /// Lien « choisir un mot de passe » demandé depuis la feuille Apple, sans se déconnecter.
+    @State private var passwordLink: ApplePasswordLink.Phase = .idle
+    @StateObject private var passwordLinkChallenge = MobileChallengePresenter()
+    @Environment(\.locale) private var locale
 
     private var appleLinked: Bool {
         if case .authenticated(let user) = session.state { return user.appleLinked == true }
+        return false
+    }
+
+    /// Aucun mot de passe choisi (servi par /api/auth/me), ou refus déjà reçu : la feuille Apple
+    /// propose d'en choisir un avant de dissocier. Un serveur muet laisse la feuille inchangée.
+    private var applePasswordMissing: Bool {
+        if applePasswordRequired { return true }
+        if case .authenticated(let user) = session.state { return user.passwordSet == false }
         return false
     }
 
@@ -752,6 +766,9 @@ struct SettingsView: View {
                 if let appleError {
                     SQNotice(message: appleError, systemImage: "exclamationmark.triangle", tone: .danger)
                 }
+                if appleLinked, applePasswordMissing {
+                    ApplePasswordLink(phase: passwordLink, onSend: sendPasswordLink)
+                }
                 if appleLinked {
                     GradientButton("Dissocier le compte Apple", systemImage: "minus.circle", style: .destructive) {
                         showUnlinkAppleConfirm = true
@@ -780,6 +797,37 @@ struct SettingsView: View {
             Button("Dissocier", role: .destructive) { unlinkApple() }
         } message: {
             Text("Tu ne pourras plus te connecter via Apple. Si ton compte a été créé avec Apple, définis d'abord un mot de passe via « Mot de passe oublié » pour ne pas perdre l'accès.")
+        }
+        // La vérification du lien s'ouvre par-dessus la feuille Apple.
+        .mobileChallenge(using: passwordLinkChallenge)
+    }
+
+    /// Envoie le lien « Mot de passe oublié » à l'adresse du compte, sans déconnexion
+    /// (contrat last-sign-in-method v1). Le valider pose le mot de passe et ferme toutes
+    /// les sessions (SEC-21) ; Apple se dissocie ensuite.
+    private func sendPasswordLink() {
+        guard case .authenticated(let user) = session.state, !user.email.isEmpty, passwordLink != .sending else { return }
+        passwordLink = .sending
+        Task {
+            do {
+                let proof = try await passwordLinkChallenge.request(
+                    origin: AppConfig.current.appBaseURL, action: .passwordReset,
+                    language: locale.language.languageCode?.identifier ?? "en",
+                    theme: colorScheme == .dark ? "dark" : "light"
+                )
+                let token = try proof.consume(for: .passwordReset)
+                try await services.auth.forgotPassword(email: user.email, turnstileToken: token)
+                passwordLink = .sent
+                Haptics.success()
+            } catch {
+                // Vérification fermée : rien n'est parti, le bouton revient.
+                if (error as? MobileChallengeError) == .cancelled {
+                    passwordLink = .idle
+                    return
+                }
+                passwordLink = .failed(error.userFacingMessage)
+                Haptics.error()
+            }
         }
     }
 
@@ -822,7 +870,39 @@ struct SettingsView: View {
                 showAppleSheet = false
             } catch {
                 appleError = error.userFacingMessage
+                // Dernier moyen de connexion : la feuille propose aussitôt le lien.
+                if error.isLastSignInMethod { applePasswordRequired = true }
                 Haptics.error()
+            }
+        }
+    }
+}
+
+/// Compte sans mot de passe choisi (contrat last-sign-in-method v1) : la feuille Apple
+/// propose de recevoir le lien « Mot de passe oublié », puis confirme son envoi.
+struct ApplePasswordLink: View {
+    enum Phase: Equatable { case idle, sending, sent, failed(String) }
+
+    let phase: Phase
+    let onSend: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm) {
+            if phase == .sent {
+                SQNotice(message: String(localized: "Lien envoyé à l’adresse de ton compte. Ouvre-le pour choisir ton mot de passe."),
+                         systemImage: "envelope", tone: .success)
+                    .accessibilityIdentifier("settings.apple.passwordLink.sent")
+            } else {
+                SQNotice(message: String(localized: "Choisis-en un avec le lien reçu par e-mail : tu pourras ensuite dissocier Apple sans perdre l’accès. Valider le lien te déconnecte de tous tes appareils."),
+                         title: String(localized: "Aucun mot de passe choisi"), systemImage: "key", tone: .warning)
+                    .accessibilityIdentifier("settings.apple.passwordLink.notice")
+                if case .failed(let message) = phase {
+                    SQNotice(message: message, tone: .danger)
+                }
+                GradientButton("Recevoir le lien par e-mail", systemImage: "envelope", isBusy: phase == .sending,
+                               style: .secondary, allowsMultiline: true, action: onSend)
+                    .disabled(phase == .sending)
+                    .accessibilityIdentifier("settings.apple.passwordLink")
             }
         }
     }

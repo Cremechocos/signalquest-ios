@@ -33,6 +33,9 @@ struct AuthUser: Codable, Identifiable, Equatable, Sendable {
     let callsDoNotDisturb: Bool?
     /// Vrai si un Apple ID est associé à ce compte (Sign in with Apple).
     let appleLinked: Bool?
+    /// Faux pour un compte créé par Apple ou Google tant qu'aucun mot de passe n'a été choisi
+    /// (contrat last-sign-in-method v1) ; `nil` d'un serveur qui ne le sert pas, donc inconnu.
+    var passwordSet: Bool? = nil
     /// Carte « Protège ton compte » (contrat 2FA r3.4, §6) ; absente des anciennes API.
     var securityPrompt: SecurityPrompt? = nil
 
@@ -75,7 +78,7 @@ extension AuthUser {
     private enum Keys: String, CodingKey {
         case id, email, emailVerified, name, handle, handleChangedAt, handleConfirmedAt, handleCooldownDays, avatarUrl, bio, role
         case twoFactorEnabled, notifyMessagesPush, notifySocialPush, notifyMessagesInApp
-        case callsDoNotDisturb, appleLinked, securityPrompt
+        case callsDoNotDisturb, appleLinked, passwordSet, securityPrompt
     }
 
     /// Seul `id` est indispensable : une URL d'avatar vide ou invalide, un champ
@@ -102,6 +105,7 @@ extension AuthUser {
         notifyMessagesInApp = optional(Bool.self, .notifyMessagesInApp)
         callsDoNotDisturb = optional(Bool.self, .callsDoNotDisturb)
         appleLinked = optional(Bool.self, .appleLinked)
+        passwordSet = optional(Bool.self, .passwordSet)
         securityPrompt = optional(SecurityPrompt.self, .securityPrompt)
     }
 }
