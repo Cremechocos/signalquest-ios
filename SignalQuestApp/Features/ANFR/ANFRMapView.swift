@@ -2577,8 +2577,8 @@ struct ANFRGridKey: Hashable {
     }
 }
 
-/// Amas calculé par l'app aux zooms larges : les supports d'une case de la grille,
-/// posé à leur barycentre. MapKit ne regroupe plus lui-même des milliers de repères.
+/// Amas calculé par l'app (`ANFRMapClustering`) : des supports proches, posé à leur
+/// barycentre. MapKit ne regroupe plus lui-même les repères.
 final class ANFRGridClusterMK: NSObject, MKAnnotation {
     let members: [ANFRSiteAnnotationMK]
     let coordinate: CLLocationCoordinate2D
@@ -2588,6 +2588,94 @@ final class ANFRGridClusterMK: NSObject, MKAnnotation {
         let x = members.reduce(0) { $0 + $1.mapPoint.x } / Double(members.count)
         let y = members.reduce(0) { $0 + $1.mapPoint.y } / Double(members.count)
         coordinate = MKMapPoint(x: x, y: y).coordinate
+    }
+}
+
+/// Regroupement des supports de la zone affichée, à tous les zooms. Une grille de cases
+/// d'environ 64 pt les répartit, puis les groupes dont les disques se toucheraient sont
+/// fusionnés, jusqu'à ce qu'aucun n'en touche un autre. Chaque support est ainsi dessiné
+/// une seule fois, seul ou dans un amas : MapKit, qui masque sans prévenir les repères
+/// qui se chevauchent, cachait sinon des amas entiers (la moitié d'un relevé de 3 000
+/// supports à l'ouverture, mesuré le 03/12).
+@MainActor
+enum ANFRMapClustering {
+    /// Un repère (un seul membre) ou un amas : les indices de ses supports dans la liste
+    /// reçue, son centre (leur barycentre), son rayon dessiné et la case qui le désigne.
+    struct Group {
+        var members: [Int]
+        var center: MKMapPoint
+        /// En points d'écran.
+        var radius: Double
+        var index: SIMD2<Int>
+    }
+
+    /// Espace minimal entre deux disques, en points d'écran.
+    static let gap: Double = 4
+
+    /// Diamètre du disque dessiné : un repère seul ou un amas de `count` supports.
+    static func diameter(count: Int) -> Double {
+        count <= 1 ? Double(ANFRSiteAnnotationView.diameter) : Double(ANFRClusterAnnotationView.diameter(count: count))
+    }
+
+    /// - Parameters:
+    ///   - points: positions projetées des supports.
+    ///   - cell: côté d'une case de la grille, en points de carte.
+    ///   - scale: points de carte par point d'écran, au zoom affiché.
+    static func groups(_ points: [MKMapPoint], cell: Double, scale: Double) -> [Group] {
+        var buckets: [SIMD2<Int>: [Int]] = [:]
+        for (i, point) in points.enumerated() {
+            buckets[SIMD2(Int((point.x / cell).rounded(.down)), Int((point.y / cell).rounded(.down))), default: []].append(i)
+        }
+        var groups = buckets.map { index, members in group(members, index: index, in: points) }
+        // Deux disques ne se touchent qu'en deçà des deux plus grands rayons et de l'espace :
+        // des cases de cette taille, et leurs voisines, suffisent à trouver les contacts.
+        let reach = (Double(ANFRClusterAnnotationView.largestDiameter) + gap) * scale
+        var merged = true
+        while merged {
+            merged = false
+            // Les plus gros d'abord, puis la case : le résultat ne dépend pas de l'ordre reçu.
+            groups.sort { a, b in
+                a.members.count != b.members.count ? a.members.count > b.members.count : (a.index.x, a.index.y) < (b.index.x, b.index.y)
+            }
+            var kept: [Group] = []
+            var near: [SIMD2<Int>: [Int]] = [:]
+            for candidate in groups {
+                let key = SIMD2(Int((candidate.center.x / reach).rounded(.down)), Int((candidate.center.y / reach).rounded(.down)))
+                var target: Int?
+                search: for dx in -1...1 {
+                    for dy in -1...1 {
+                        for k in near[SIMD2(key.x + dx, key.y + dy)] ?? [] where touches(kept[k], candidate, scale: scale) {
+                            target = k
+                            break search
+                        }
+                    }
+                }
+                guard let target else {
+                    near[key, default: []].append(kept.count)
+                    kept.append(candidate)
+                    continue
+                }
+                // Le groupe fusionné grandit et se déplace : un nouveau passage revérifie tout.
+                let first = kept[target].index, second = candidate.index
+                kept[target] = group(kept[target].members + candidate.members,
+                                     index: (first.x, first.y) < (second.x, second.y) ? first : second, in: points)
+                merged = true
+            }
+            groups = kept
+        }
+        return groups
+    }
+
+    private static func group(_ members: [Int], index: SIMD2<Int>, in points: [MKMapPoint]) -> Group {
+        let x = members.reduce(0) { $0 + points[$1].x } / Double(members.count)
+        let y = members.reduce(0) { $0 + points[$1].y } / Double(members.count)
+        return Group(members: members, center: MKMapPoint(x: x, y: y), radius: diameter(count: members.count) / 2, index: index)
+    }
+
+    private static func touches(_ a: Group, _ b: Group, scale: Double) -> Bool {
+        let limit = (a.radius + b.radius + gap) * scale
+        let dx = a.center.x - b.center.x, dy = a.center.y - b.center.y
+        return dx * dx + dy * dy < limit * limit
     }
 }
 
@@ -2603,14 +2691,16 @@ private extension UIColor {
 /// Repère d'un support : une pastille ronde à la couleur de l'opérateur dominant, le
 /// symbole du changement le plus marquant au centre, comme dans la légende.
 final class ANFRSiteAnnotationView: MKAnnotationView {
-    private static let diameter: CGFloat = 30
+    /// Diamètre du disque : `ANFRMapClustering` espace les repères d'après lui.
+    static let diameter: CGFloat = 30
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         canShowCallout = false
         collisionMode = .circle
-        clusteringIdentifier = "anfr"
-        displayPriority = .defaultLow
+        // Ni regroupé ni masqué par MapKit : `ANFRMapClustering` a déjà réparti les
+        // supports sans chevauchement.
+        displayPriority = .required
     }
 
     @available(*, unavailable)
@@ -2622,7 +2712,6 @@ final class ANFRSiteAnnotationView: MKAnnotationView {
     override func prepareForReuse() {
         super.prepareForReuse()
         transform = .identity
-        displayPriority = .defaultLow
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -2691,7 +2780,8 @@ final class ANFRClusterAnnotationView: MKAnnotationView {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         canShowCallout = false
         collisionMode = .circle
-        displayPriority = .defaultHigh
+        // Jamais masquée : un amas caché faisait disparaître tous ses supports.
+        displayPriority = .required
         isAccessibilityElement = true
         accessibilityTraits = .button
     }
@@ -2711,14 +2801,27 @@ final class ANFRClusterAnnotationView: MKAnnotationView {
         configure(count: applied.count, segments: applied.segments)
     }
 
+    /// Nombre affiché au centre : « 1,2k » au-delà de mille.
+    static func countText(_ count: Int) -> String {
+        count >= 1000
+            ? (Double(count) / 1000).formatted(.number.precision(.fractionLength(0...1))) + "k"
+            : String(count)
+    }
+
+    /// Diamètre du disque selon la longueur du nombre : `ANFRMapClustering` espace les amas d'après lui.
+    static func diameter(count: Int) -> CGFloat {
+        let length = countText(count).count
+        return length >= 4 ? largestDiameter : (length == 3 ? 48 : 40)
+    }
+
+    static let largestDiameter: CGFloat = 54
+
     func configure(count: Int, segments: [Segment]) {
         applied = (count, segments)
         let fill = UIColor(SQColor.surface).resolvedColor(with: traitCollection)
         let ink = UIColor(SQColor.label).resolvedColor(with: traitCollection)
-        let text = count >= 1000
-            ? (Double(count) / 1000).formatted(.number.precision(.fractionLength(0...1))) + "k"
-            : String(count)
-        let diameter: CGFloat = text.count >= 4 ? 54 : (text.count == 3 ? 48 : 40)
+        let text = Self.countText(count)
+        let diameter = Self.diameter(count: count)
         let ringWidth: CGFloat = 5
         let size = CGSize(width: diameter + 6, height: diameter + 6)
         let resolved = segments.map { (color: $0.color.resolvedColor(with: traitCollection), count: $0.count) }
@@ -3027,7 +3130,7 @@ struct ANFRMapKitView: UIViewRepresentable {
         func applyHighlight(_ supId: String?, on map: MKMapView) {
             guard supId != appliedHighlight else { return }
             appliedHighlight = supId
-            // Aux zooms larges, le support ouvert est peut-être dans un amas de la grille.
+            // Le support ouvert est peut-être dans un amas.
             refreshDisplayed(on: map)
             if let supId, let annotation = annotations[supId] {
                 if !map.selectedAnnotations.contains(where: { $0 === annotation }) {
@@ -3059,13 +3162,11 @@ struct ANFRMapKitView: UIViewRepresentable {
             refreshDisplayed(on: map)
         }
 
-        /// Au-delà, MapKit met plus d'une seconde à regrouper les repères à chaque zoom
-        /// (mesuré : 5 100 supports, gels de 1,2 à 5 s) ; en deçà, il reste fluide.
-        private static let individualLimit = 600
-
         /// Pose ce qui se voit : la zone visible et une demi-zone autour, pour qu'un
-        /// déplacement ne découvre pas de vide. Peu de supports : chacun son repère,
-        /// regroupés par MapKit. Beaucoup : une grille d'amas calculée ici.
+        /// déplacement ne découvre pas de vide. Les amas sont calculés ici à tous les zooms
+        /// (`ANFRMapClustering`) : MapKit mettait plus d'une seconde à regrouper des milliers
+        /// de repères (gels de 1,2 à 5 s mesurés sur 5 100 supports), et masquait ceux qui
+        /// se chevauchaient.
         func refreshDisplayed(on map: MKMapView) {
             guard map.bounds.width > 0 else { return }
             let visible = map.visibleMapRect
@@ -3077,25 +3178,18 @@ struct ANFRMapKitView: UIViewRepresentable {
             }
             var wantedSites: [ANFRSiteAnnotationMK] = highlighted.map { [$0] } ?? []
             var wantedGrid: [ANFRGridKey: ANFRGridClusterMK] = [:]
-            if inArea.count <= Self.individualLimit {
-                wantedSites += inArea
-            } else {
-                // Cases d'environ 64 pt, calées sur une puissance de deux : elles ne bougent
-                // pas tant que le zoom ne change pas, et leurs amas non plus.
-                let cell = pow(2, ceil(log2(visible.width / Double(map.bounds.width) * 64)))
-                var buckets: [SIMD2<Int>: [ANFRSiteAnnotationMK]] = [:]
-                for annotation in inArea {
-                    let index = SIMD2(Int(annotation.mapPoint.x / cell), Int(annotation.mapPoint.y / cell))
-                    buckets[index, default: []].append(annotation)
+            // Cases d'environ 64 pt, calées sur une puissance de deux : elles ne bougent
+            // pas tant que le zoom ne change pas, et leurs amas non plus.
+            let scale = visible.width / Double(map.bounds.width)
+            let cell = pow(2, ceil(log2(scale * 64)))
+            for group in ANFRMapClustering.groups(inArea.map(\.mapPoint), cell: cell, scale: scale) {
+                if group.members.count == 1 {
+                    wantedSites.append(inArea[group.members[0]])
+                    continue
                 }
-                for (index, members) in buckets {
-                    if members.count == 1 {
-                        wantedSites.append(members[0])
-                        continue
-                    }
-                    let key = ANFRGridKey(cell: cell, index: index, members: members)
-                    wantedGrid[key] = shownGrid[key] ?? ANFRGridClusterMK(members: members)
-                }
+                let members = group.members.map { inArea[$0] }
+                let key = ANFRGridKey(cell: cell, index: group.index, members: members)
+                wantedGrid[key] = shownGrid[key] ?? ANFRGridClusterMK(members: members)
             }
 
             var nextShown: [String: ANFRSiteAnnotationMK] = [:]
@@ -3141,13 +3235,7 @@ struct ANFRMapKitView: UIViewRepresentable {
         }
 
         func mapView(_ map: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
-            let clusterMembers: [ANFRSiteAnnotationMK]?
-            if let cluster = annotation as? MKClusterAnnotation {
-                clusterMembers = cluster.memberAnnotations.compactMap { $0 as? ANFRSiteAnnotationMK }
-            } else {
-                clusterMembers = (annotation as? ANFRGridClusterMK)?.members
-            }
-            if let members = clusterMembers {
+            if let members = (annotation as? ANFRGridClusterMK)?.members {
                 let view = map.dequeueReusableAnnotationView(withIdentifier: "anfr-cluster", for: annotation) as? ANFRClusterAnnotationView
                     ?? ANFRClusterAnnotationView(annotation: annotation, reuseIdentifier: "anfr-cluster")
                 // Un segment par opérateur, le plus présent d'abord ; les non suivis en gris, à la fin.
@@ -3172,25 +3260,16 @@ struct ANFRMapKitView: UIViewRepresentable {
         }
 
         func mapView(_ map: MKMapView, didSelect view: MKAnnotationView) {
-            if let cluster = view.annotation as? MKClusterAnnotation {
-                selectCluster(cluster.memberAnnotations.compactMap { $0 as? ANFRSiteAnnotationMK }, on: map)
-                map.deselectAnnotation(cluster, animated: false)
-            } else if let cluster = view.annotation as? ANFRGridClusterMK {
+            if let cluster = view.annotation as? ANFRGridClusterMK {
                 selectCluster(cluster.members, on: map)
                 map.deselectAnnotation(cluster, animated: false)
             } else if let annotation = view.annotation as? ANFRSiteAnnotationMK {
-                // Le repère le plus marquant reste devant, et sélectionné tant que la fiche est ouverte.
-                view.displayPriority = .required
                 // Sélection posée par la liste : la fiche est déjà demandée.
                 if annotation.site.supId != appliedHighlight {
                     recenterAboveSheet(annotation.coordinate, on: map)
                     onSelectSite(annotation.site)
                 }
             }
-        }
-
-        func mapView(_ map: MKMapView, didDeselect view: MKAnnotationView) {
-            if view.annotation is ANFRSiteAnnotationMK { view.displayPriority = .defaultLow }
         }
 
         /// Un amas de supports au même point ne se découpe jamais en zoomant : il

@@ -140,6 +140,7 @@
 		1EC17F2A5E383435467A6EB1 /* SQBrand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 342AD252F576AA2664A4C655 /* SQBrand.swift */; };
 		1ED81414650F7C221C124090 /* NewScreensTourQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 262F4840634C90DB85AD2353 /* NewScreensTourQATests.swift */; };
 		1EF63FFE668545D35C37E403 /* MyMeasurementsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA556BEE2D1EA6BAA5FB0800 /* MyMeasurementsView.swift */; };
+		1F4D797A74990216786B8979 /* ANFRMapClusteringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD16B98AD72F853C065E4112 /* ANFRMapClusteringTests.swift */; };
 		1F82967F785A22929F2CB246 /* E2EEV2NotificationContextBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9736EDBCABC5CAF864BB5244 /* E2EEV2NotificationContextBridge.swift */; };
 		1F8C1DCA6F43C1E6ECF1C518 /* MapKitMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F39D38251CE95547ECFA065 /* MapKitMapView.swift */; };
 		208D0F70197B5396850F5F4C /* OutageReportDraftStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 808A687924991326F85D1C6F /* OutageReportDraftStore.swift */; };
@@ -1917,6 +1918,7 @@
 		CC968C7F3CE0B636BDDD5341 /* UserOverviewService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserOverviewService.swift; sourceTree = "<group>"; };
 		CC9F1BED6E989DF4BF2C5168 /* LiveTelemetryDeliveryState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTelemetryDeliveryState.swift; sourceTree = "<group>"; };
 		CCD6222075659C3A25BB5CAA /* SpeedtestVerdictTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedtestVerdictTests.swift; sourceTree = "<group>"; };
+		CD16B98AD72F853C065E4112 /* ANFRMapClusteringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ANFRMapClusteringTests.swift; sourceTree = "<group>"; };
 		CD352558B0E98E08EE91AFF6 /* MessageShareModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageShareModels.swift; sourceTree = "<group>"; };
 		CD5CE895431C6656F170B5EE /* ISEDCarriersPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ISEDCarriersPage.swift; sourceTree = "<group>"; };
 		CD92F7CAEF5CE9D9F233D172 /* NearbyNetworkQualityDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyNetworkQualityDetailSheet.swift; sourceTree = "<group>"; };
@@ -3231,6 +3233,7 @@
 				BBB8ACBAA6C439B8BBD42B0A /* ANFRBandStatsTests.swift */,
 				DFDCF405C41F61A45C664C0D /* ANFRBandsViewModelTests.swift */,
 				2FC6A2458D5BCC866A93A543 /* ANFRDromStatsTests.swift */,
+				CD16B98AD72F853C065E4112 /* ANFRMapClusteringTests.swift */,
 				F15C9BD73BA0CBDA0985842E /* ANFRShareCardTests.swift */,
 				6272799437D816FFE9DACCBD /* AntennaLeaderReportTests.swift */,
 				B4EBB8F2A133C7E7E8BFE147 /* AntennaMarkerDecodeTests.swift */,
@@ -4717,6 +4720,7 @@
 				D8BBBE58DB8D297BDE5309E5 /* ANFRBandStatsTests.swift in Sources */,
 				80AAAAD0BBB45AD9789B812A /* ANFRBandsViewModelTests.swift in Sources */,
 				CD364DE1A13B9877DEC434D6 /* ANFRDromStatsTests.swift in Sources */,
+				1F4D797A74990216786B8979 /* ANFRMapClusteringTests.swift in Sources */,
 				0EB3A07330E4BD04960B5AEA /* ANFRShareCardTests.swift in Sources */,
 				FD8C8A4E55F6F7F937636C0E /* APIClientTests.swift in Sources */,
 				98F094F8C9ECBFF7928001B1 /* ActiveCellularServiceTests.swift in Sources */,
