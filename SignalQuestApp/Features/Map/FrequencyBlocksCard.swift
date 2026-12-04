@@ -485,13 +485,16 @@ private struct FrequencyUnpublishedLine: View {
 struct FrequencyGenerationTag: View {
     let generation: String
     let planned: Bool
+    /// Libellé de cette génération chez cet opérateur (« 5G+ » d'après ses bandes), sinon celui de l'écran.
+    var label: String? = nil
+    @Environment(\.networkVocabulary) private var vocabulary
 
     var body: some View {
         let color = SQNetworkColors.generationChartColor(generation)
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         // Encre sur la teinte de la génération : le bleu 4G sur sa propre teinte restait
         // sous 4,5:1, comme la pastille du Classement (audit du 25/11).
-        Text(verbatim: generation)
+        Text(verbatim: label ?? vocabulary.label(generation))
             .font(SQType.micro(.bold))
             .foregroundStyle(SQColor.label)
             .padding(.horizontal, 6)

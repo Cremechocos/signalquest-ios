@@ -1059,10 +1059,10 @@ struct ISEDChangeItem: Decodable, Equatable, Sendable {
         self.siteKey = siteKey
     }
 
-    /// « 5G AWS », « 4G 1900 MHz » : la famille AWS n'a pas d'unité.
+    /// « 5G AWS », « LTE 1900 MHz » : la famille AWS n'a pas d'unité ; la 4G se dit LTE au Canada.
     var title: String {
         let band = Int(band) != nil ? "\(band) MHz" : band
-        return [technology, band].filter { !$0.isEmpty }.joined(separator: " ")
+        return [NetworkVocabulary(marketCode: "CA").label(technology), band].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     /// Ce qui a changé sur un émetteur modifié.

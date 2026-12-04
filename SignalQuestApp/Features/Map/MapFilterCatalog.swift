@@ -122,29 +122,19 @@ enum MapFilterCatalog {
     struct TechOption: Hashable {
         /// Valeur canonique du filtre : "2G" | "3G" | "4G" | "5G".
         let value: String
-        /// Libellé affiché, adapté au marché (Amérique du Nord : 4G → « LTE »).
+        /// Libellé affiché, adapté au marché (Canada, États-Unis, Corée : 4G → « LTE »).
         let label: String
     }
 
     /// Générations proposées (ordre croissant, comme historiquement sur iOS).
-    /// Les libellés s'adaptent : sur les marchés nord-américains (CA/US), la 4G
-    /// s'affiche « LTE » — convention locale honnête, valeur de filtre inchangée.
+    /// Les libellés suivent le pays de la carte : au Canada, aux États-Unis et en
+    /// Corée, la 4G s'affiche « LTE » ; valeur de filtre inchangée.
     static func technologies(forMarket code: String) -> [TechOption] {
-        let northAmerican = isNorthAmerican(code)
-        return ["2G", "3G", "4G", "5G"].map { tech in
-            let label = (tech == "4G" && northAmerican) ? "LTE" : tech
-            return TechOption(value: tech, label: label)
-        }
+        let vocabulary = NetworkVocabulary(marketCode: code)
+        return ["2G", "3G", "4G", "5G"].map { TechOption(value: $0, label: vocabulary.label($0)) }
     }
 
     // MARK: - Helpers
-
-    private static func isNorthAmerican(_ code: String) -> Bool {
-        switch normalize(code) {
-        case "CA", "US": return true
-        default: return false
-        }
-    }
 
     private static func normalize(_ code: String) -> String {
         code.trimmingCharacters(in: .whitespaces).uppercased()

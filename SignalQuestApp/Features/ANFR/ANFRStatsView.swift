@@ -15,6 +15,8 @@ struct ANFRFilterType: Identifiable, Hashable {
     var bands: Set<String> { [key] }
 
     static let g4 = ANFRFilterType(key: "4g", label: String(localized: "4G"), generation: .g4)
+    /// La même 4G, dite « LTE » au Canada (décision du 04/12) : clé ISED inchangée.
+    static let lte = ANFRFilterType(key: "4g", label: "LTE", generation: .g4)
 
     /// La 4G et les trois bandes 5G de la métropole et de l'outre-mer.
     static let france: [ANFRFilterType] = [
@@ -27,7 +29,7 @@ struct ANFRFilterType: Identifiable, Hashable {
     /// Clés ISED (contrat §11) : tous réseaux, une génération entière, ou une famille.
     static let canada: [ANFRFilterType] = [
         ANFRFilterType(key: "all", label: String(localized: "Tous réseaux"), generation: nil),
-        .g4,
+        .lte,
         ANFRFilterType(key: "5g", label: String(localized: "5G"), generation: .g5),
         ANFRFilterType(key: "5g-3500", label: String(localized: "5G 3,5 GHz"), generation: .g5)
     ]
@@ -96,7 +98,10 @@ final class ANFRStatsViewModel: ObservableObject {
         stats = loadedByMarket[market]
         // ISED ne connaît pas les sites en projet ; les bandes changent de clés.
         if market == .ca { showProjected = false }
-        if !filters.contains(selectedFilter), let first = filters.first { selectedFilter = first }
+        // La 4G reste choisie d'un marché à l'autre, sous son nom local (« LTE » au Canada).
+        if !filters.contains(selectedFilter), let first = filters.first {
+            selectedFilter = filters.first { $0.key == selectedFilter.key } ?? first
+        }
         keepSelectedOperator()
         guard stats == nil else { return }
         await load()

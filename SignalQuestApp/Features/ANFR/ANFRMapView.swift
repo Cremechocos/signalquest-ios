@@ -1418,7 +1418,8 @@ private struct ANFRMapContent: View {
             })
         }
         if !model.displaysLite, model.selectedGenerations.count != ANFRGeneration.allCases.count {
-            let names = ANFRGeneration.allCases.filter { model.selectedGenerations.contains($0) }.map(\.label)
+            let vocabulary = NetworkVocabulary(marketCode: model.market.rawValue)
+            let names = ANFRGeneration.allCases.filter { model.selectedGenerations.contains($0) }.map { vocabulary.label($0.label) }
                 .formatted(.list(type: .and, width: .narrow))
             filters.append(ActiveFilter(id: "generations", label: names, spoken: String(localized: "Générations : \(names)")) {
                 model.selectedGenerations = Set(ANFRGeneration.allCases)
@@ -2182,7 +2183,8 @@ struct ANFRMapFilterSheet: View {
                 section(title: "Génération") {
                     FlexibleChips(ANFRGeneration.allCases) { generation in
                         SQChip(
-                            label: generation.label, isSelected: model.selectedGenerations.contains(generation),
+                            label: NetworkVocabulary(marketCode: model.market.rawValue).label(generation.label),
+                            isSelected: model.selectedGenerations.contains(generation),
                             selectedSystemImage: "checkmark", dot: generation.color, selectedFill: generation.color,
                             selectedInk: SQBrand.operatorBadgeForeground(for: generation.color, colorScheme: colorScheme)
                         ) {

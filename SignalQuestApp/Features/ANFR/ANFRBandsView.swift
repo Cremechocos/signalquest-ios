@@ -320,11 +320,14 @@ struct ANFRBandsView: View {
         .sqCardBackground()
     }
 
+    /// « LTE » en vue Canada : le pays des sites décrits, jamais celui du lecteur (décision du 04/12).
+    private var vocabulary: NetworkVocabulary { NetworkVocabulary(marketCode: model.market == .ca ? "CA" : "FR") }
+
     private func generationRow(_ row: ANFRBandsViewModel.GenerationRow) -> some View {
         let selected = row.key == model.generation
         let trend = [ANFRBandsFormat.yearChange(row.summary), ANFRBandsFormat.peak(row.summary)].compactMap { $0 }
         let count = HStack(alignment: .firstTextBaseline, spacing: SQSpace.md) {
-            SQEditorialTag(text: row.generation, color: SQNetworkColors.generationChartColor(row.generation))
+            SQEditorialTag(text: vocabulary.label(row.generation), color: SQNetworkColors.generationChartColor(row.generation))
             VStack(alignment: .leading, spacing: 2) {
                 Text(ANFRBandsFormat.sites(row.summary.latest.operational))
                     .font(SQFont.display(17, .bold))
@@ -377,7 +380,7 @@ struct ANFRBandsView: View {
     private var detailCard: some View {
         if let generation = model.selectedGeneration, let summary = model.selectedSummary {
             VStack(alignment: .leading, spacing: SQSpace.md) {
-                sectionHeader(String(localized: "\(generation.generation) par bande"), systemImage: "waveform")
+                sectionHeader(String(localized: "\(vocabulary.label(generation.generation)) par bande"), systemImage: "waveform")
                 HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
                     Text(ANFRBandsFormat.sites(summary.latest.operational))
                         .font(SQFont.display(32, .bold))
@@ -398,7 +401,7 @@ struct ANFRBandsView: View {
                 ANFRBandsTrendChart(
                     points: model.selectedSeries,
                     color: SQNetworkColors.generationChartColor(generation.generation),
-                    title: generation.localizedLabel(),
+                    title: vocabulary.label(generation.localizedLabel()),
                     authorized: model.market == .ca
                 )
                 .frame(height: 150)

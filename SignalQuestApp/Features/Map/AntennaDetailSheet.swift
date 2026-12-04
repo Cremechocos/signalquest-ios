@@ -350,6 +350,7 @@ struct AntennaDetailSheet: View {
             // Relancé quand la fiche ajoute un opérateur absent de la tuile.
             .task(id: supportOperators) { await loadOtherOperatorBands() }
         }
+        .environment(\.networkVocabulary, networkVocabulary)
         .presentationDetents([.medium, .large])
         .sqSheet(background: SQColor.bg)
         .fullScreenCover(item: $viewerPhoto) { photo in
@@ -370,6 +371,7 @@ struct AntennaDetailSheet: View {
                 operatorAccent: registryColor,
                 site: photoViewerSite
             )
+            .environment(\.networkVocabulary, networkVocabulary)
         }
         // `alert` et non `confirmationDialog`, pour la même raison que la page « Pannes signalées »
         // et la feuille de panne : les deux issues doivent être NOMMÉES et la phrase de portée
@@ -1124,12 +1126,14 @@ struct AntennaDetailSheet: View {
                 if let rows = bandRows(for: op) {
                     HStack(spacing: 4) {
                         ForEach(Self.generationTags(rows), id: \.generation) {
-                            FrequencyGenerationTag(generation: $0.generation, planned: $0.planned)
+                            FrequencyGenerationTag(generation: $0.generation, planned: $0.planned,
+                                                   label: generationLabel($0.generation, in: rows))
                         }
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(verbatim: Self.generationTags(rows).map {
-                        $0.planned ? String(localized: "\($0.generation) en projet") : $0.generation
+                        let label = generationLabel($0.generation, in: rows)
+                        return $0.planned ? String(localized: "\(label) en projet") : label
                     }.joined(separator: ", ")))
                 } else if (isActive && model.details == nil && model.error == nil) || (!isActive && loadingOtherOperators.contains(op)) {
                     // La fiche scopée charge et la tuile ne lui attribue rien :
@@ -1288,6 +1292,24 @@ struct AntennaDetailSheet: View {
         rows.reversed().map { ($0.generation, $0.bands.isEmpty) }
     }
 
+    /// « LTE » au Canada, et « 5G+ » quand la 5G de CET opérateur passe par 3 500 ou 3 800 MHz
+    /// (n77/n78) : sur un pylône partagé, celui qui n'en a pas garde « 5G » (décision du 04/12).
+    private func generationLabel(_ generation: String, in rows: [GenerationBands]) -> String {
+        let evidence = rows.filter { $0.generation == "5G" }
+            .flatMap { row in (row.bands + row.plannedBands).map { "5G NR \(row.name($0))" } }
+        return NetworkVocabulary(marketCode: market, nrEvidence: evidence).label(generation)
+    }
+
+    /// Les mots du pays du site pour l'opérateur affiché : « LTE » au Canada, « 5G+ » si ses
+    /// porteuses ou ses bandes déclarées passent par n77/n78. Posé sur toute la fiche.
+    private var networkVocabulary: NetworkVocabulary {
+        let core = model.details?.core
+        let carriers = core?.radioCarriers ?? []
+        let evidence = carriers.compactMap(\.bandId) + ISEDBandFamily.siteSystems(carriers)
+            + (core?.frequencyBands ?? []) + (model.details?.bands ?? [])
+        return NetworkVocabulary(marketCode: market, nrEvidence: evidence)
+    }
+
     /// « Bandes par opérateur » (onglet Identifiants) : « 4G ····· 800 · 1800 » sous chaque
     /// opérateur, puis les projets du support et « Mêmes bandes déclarées par … ».
     private var operatorBandsContent: some View {
@@ -1434,12 +1456,13 @@ struct AntennaDetailSheet: View {
             value = value + Text(verbatim: active.isEmpty ? "" : " · ")
                 + Text("\(planned) en projet").foregroundColor(SQColor.labelTertiary)
         }
-        var spoken = Text(verbatim: "\(row.generation), \(row.bands.map(row.name).joined(separator: ", "))")
+        let generation = generationLabel(row.generation, in: [row])
+        var spoken = Text(verbatim: "\(generation), \(row.bands.map(row.name).joined(separator: ", "))")
         if !planned.isEmpty {
             spoken = spoken + Text(verbatim: ", ") + Text("\(row.plannedBands.map(row.name).joined(separator: ", ")) en projet")
         }
         return HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
-            Text(verbatim: row.generation)
+            Text(verbatim: generation)
                 .font(SQType.caption(.bold))
                 .foregroundStyle(SQColor.label)
                 .frame(minWidth: 24, alignment: .leading)
@@ -2152,7 +2175,7 @@ struct AntennaDetailSheet: View {
 
     private func technicalContent(_ core: AntennaCoreDetails) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-                detailRow("Technologies", core.technologies.joined(separator: " / "))
+                detailRow("Technologies", networkVocabulary.labels(core.technologies).joined(separator: " / "))
                 if !core.technologiesInProject.isEmpty {
                     // Déclaré à l'ANFR mais pas allumé : la distinction n'était
                     // visible que sur le site web.

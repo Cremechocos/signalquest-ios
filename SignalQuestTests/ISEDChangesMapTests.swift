@@ -27,7 +27,7 @@ final class ISEDChangesMapTests: XCTestCase {
         XCTAssertEqual(new.summary?.catchUp, 0)
         XCTAssertEqual(new.displayName, "4660 RUE VILLENEUVE", "ISED site names are shown as published")
         XCTAssertEqual(new.summary?.ised?.province, "QC")
-        XCTAssertEqual(new.summary?.ised?.items.first?.title, "4G 1900 MHz")
+        XCTAssertEqual(new.summary?.ised?.items.first?.title, "LTE 1900 MHz", "Canada : la 4G se dit LTE (décision du 04/12)")
 
         let regional = diff.sites[1]
         XCTAssertEqual(regional.summary?.ised?.holderName, "Xplore Inc.")
@@ -40,7 +40,7 @@ final class ISEDChangesMapTests: XCTestCase {
 
         let azimuths = diff.sites[3].summary?.ised?.items.compactMap(\.whatLabel)
         XCTAssertTrue(azimuths?.contains(String(localized: "Azimuts modifiés")) == true)
-        XCTAssertEqual(diff.sites[3].summary?.ised?.items.first?.title, "4G AWS")
+        XCTAssertEqual(diff.sites[3].summary?.ised?.items.first?.title, "LTE AWS")
     }
 
     func testCanadaNeverSaysActivatedAndRenamesModified() {

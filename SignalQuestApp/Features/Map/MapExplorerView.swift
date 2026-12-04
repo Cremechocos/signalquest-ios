@@ -4109,7 +4109,11 @@ struct MapExplorerView: View {
             }
         }
         .lineLimit(1)
+        .environment(\.networkVocabulary, mapVocabulary)
     }
+
+    /// Les sites de la carte sont ceux de son marché : « LTE » sur la carte du Canada (décision du 04/12).
+    private var mapVocabulary: NetworkVocabulary { NetworkVocabulary(marketCode: model.marketFilter) }
 
     /// Distance depuis la dernière position connue, si elle est récente.
     private func searchDistance(_ result: MapSearchResult) -> String? {
@@ -4130,7 +4134,7 @@ struct MapExplorerView: View {
         switch result {
         case .antenna(let site):
             parts = [site.address ?? String(localized: "Site \(site.siteId ?? site.id)"), antennaSearchSubtitle(site)]
-            parts.append(contentsOf: Array(Set(site.technologies.map { $0.uppercased() })).sorted(by: >))
+            parts.append(contentsOf: Array(Set(site.technologies.map { $0.uppercased() })).sorted(by: >).map(mapVocabulary.label))
         case .place(let place):
             parts = [place.name, place.subtitle ?? ""]
         }
@@ -4417,7 +4421,7 @@ struct MapExplorerView: View {
                     id: "antenna-\(site.id)",
                     kind: .antenna,
                     title: String(localized: "Site \(site.siteId ?? site.id)"),
-                    subtitle: [site.operators.joined(separator: "/"), site.technologies.prefix(3).joined(separator: "/")]
+                    subtitle: [site.operators.joined(separator: "/"), mapVocabulary.labels(Array(site.technologies.prefix(3))).joined(separator: "/")]
                         .filter { !$0.isEmpty }
                         .joined(separator: " · "),
                     coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),

@@ -794,15 +794,17 @@ struct SiteShareCardBubble: View {
 
     private var primary: Color { mine ? SQColor.onInk : SQColor.label }
     private var secondary: Color { mine ? SQColor.onInk : SQColor.labelSecondary }
+    /// « LTE » pour un site canadien : le pays du site, pas celui du lecteur.
+    private var vocabulary: NetworkVocabulary { NetworkVocabulary(marketCode: card.market) }
 
     /// Une phrase par carte pour VoiceOver, pas dix éléments épars.
     private var spokenLabel: String {
         var parts = [card.operatorName.map { String(localized: "Site \($0)") } ?? String(localized: "Site")]
         if !card.technologies.isEmpty {
-            parts.append("\(String(localized: "Technologies")) : \(card.technologies.joined(separator: ", "))")
+            parts.append("\(String(localized: "Technologies")) : \(vocabulary.labels(card.technologies).joined(separator: ", "))")
         }
         for line in card.operatorTechnologies {
-            parts.append("\(operatorLabel(line.operatorCode)) : \(line.generations.joined(separator: ", "))")
+            parts.append("\(operatorLabel(line.operatorCode)) : \(vocabulary.labels(line.generations).joined(separator: ", "))")
         }
         if let enb = card.enb { parts.append("eNB \(enb)") }
         if let pci = card.pci { parts.append("PCI \(pci)") }
@@ -855,7 +857,7 @@ struct SiteShareCardBubble: View {
                     ForEach(card.technologies, id: \.self) { technology in
                         HStack(spacing: 4) {
                             Circle().fill(SQBrand.techColor(technology)).frame(width: 6, height: 6)
-                            Text(verbatim: technology)
+                            Text(verbatim: vocabulary.label(technology))
                                 .font(SQType.micro)
                                 .foregroundStyle(secondary)
                         }
@@ -906,7 +908,7 @@ struct SiteShareCardBubble: View {
                             .font(SQType.caption.weight(.semibold))
                             .foregroundStyle(primary)
                         Spacer(minLength: SQSpace.sm)
-                        Text(verbatim: line.generations.joined(separator: "\u{00A0}· "))
+                        Text(verbatim: vocabulary.labels(line.generations).joined(separator: "\u{00A0}· "))
                             .font(SQType.caption.weight(.medium))
                             .foregroundStyle(secondary)
                             .multilineTextAlignment(.trailing)

@@ -828,9 +828,10 @@ struct MapCheckbox: View {
 struct MapTechTag: View {
     let technology: String
     let label: String
+    @Environment(\.networkVocabulary) private var vocabulary
 
     var body: some View {
-        Text(label)
+        Text(vocabulary.label(label))
             .font(SQFont.body(11, .heavy, relativeTo: .caption2))
             .foregroundStyle(Color(hex: 0x0F1312))
             .padding(.horizontal, 7)

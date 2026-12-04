@@ -22,6 +22,7 @@ struct AntennaRadioIdentifiersView: View {
     @State private var copiedValue: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.networkVocabulary) private var vocabulary
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -40,7 +41,7 @@ struct AntennaRadioIdentifiersView: View {
     private var siteIdentityRow: some View {
         HStack(spacing: 8) {
             if !identifiers.enb.isEmpty {
-                identityTile(label: "eNB · 4G", values: identifiers.enb, color: SQBrand.techColor("4G"))
+                identityTile(label: "eNB · \(vocabulary.label("4G"))", values: identifiers.enb, color: SQBrand.techColor("4G"))
             }
             if !identifiers.gnb.isEmpty {
                 identityTile(label: "gNB · 5G", values: identifiers.gnb, color: SQBrand.techColor("5G"))
@@ -103,7 +104,7 @@ struct AntennaRadioIdentifiersView: View {
                             .foregroundStyle(SQColor.label)
                         Spacer(minLength: 0)
                         ForEach(sector.technologies, id: \.self) { tech in
-                            Text(tech)
+                            Text(vocabulary.label(tech))
                                 .font(SQFont.body(12, .bold))
                                 .foregroundStyle(SQBrand.operatorBadgeForeground(for: SQBrand.techColor(tech), colorScheme: colorScheme))
                                 .padding(.horizontal, 7)

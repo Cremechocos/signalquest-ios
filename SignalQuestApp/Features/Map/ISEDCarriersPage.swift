@@ -180,7 +180,7 @@ struct ISEDCarrierSheet: Equatable {
         let bandId = carrier.bandId?.trimmed
         let detail = carrier.technologyDetail?.uppercased() ?? bandId.map { $0.hasPrefix("n") ? "5GNR" : "LTE" }
         switch detail {
-        case "LTE": return (bandId, String(localized: "4G LTE"), "4G")
+        case "LTE": return (bandId, "LTE", "4G")
         case "5GNR": return (bandId, String(localized: "5G NR"), "5G")
         case "5GDSS": return (bandId, String(localized: "5G DSS"), "5G")
         default: return (bandId, nil, nil)

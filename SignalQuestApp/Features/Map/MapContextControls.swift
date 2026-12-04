@@ -1154,11 +1154,14 @@ struct MapSessionTraceSection: View {
         case .generation:
             let order: [SQQualityScale.Generation] = [.fiveG, .fourG, .threeG, .twoG, .none]
             let present = Set(points.map { SQQualityScale.Generation(technology: $0.tech) })
+            // « LTE » sur un réseau canadien, américain ou coréen : le MCC capté du trajet, sinon son marché.
+            let point = points.first { $0.observedMcc != nil || $0.observedPlmn != nil } ?? points.first
+            let vocabulary = NetworkVocabulary(marketCode: point?.marketCode, mcc: point?.observedMcc ?? point?.observedPlmn)
             return order.filter(present.contains).map { generation in
                 let label: String
                 switch generation {
                 case .fiveG: label = "5G"
-                case .fourG: label = "4G"
+                case .fourG: label = vocabulary.label("4G")
                 case .threeG: label = "3G"
                 case .twoG: label = "2G"
                 case .none: label = String(localized: "Techno inconnue")

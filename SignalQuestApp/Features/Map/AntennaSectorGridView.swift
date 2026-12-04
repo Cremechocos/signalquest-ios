@@ -33,6 +33,7 @@ struct AntennaSectorGridView: View {
     var isDistributedSystem: Bool = false
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.networkVocabulary) private var vocabulary
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -92,7 +93,7 @@ struct AntennaSectorGridView: View {
     private var technologyRow: some View {
         FlowLayout(spacing: 5) {
             ForEach(technologies, id: \.self) { tech in
-                Text(tech)
+                Text(vocabulary.label(tech))
                     .font(SQFont.body(12, .bold))
                     .foregroundStyle(SQBrand.operatorBadgeForeground(for: SQBrand.techColor(tech), colorScheme: colorScheme))
                     .padding(.horizontal, 8)
