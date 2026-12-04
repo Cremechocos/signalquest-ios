@@ -797,12 +797,16 @@ struct SpeedtestRunResult: Codable, Identifiable, Equatable {
         return brand
     }
 
+    /// Les mots du pays du réseau mesuré : le PLMN observé, sinon le marché du test (position ou
+    /// serveur). Jamais `networkOperatorMcc`, qui vient de la SIM sur un test fait ici.
+    var networkVocabulary: NetworkVocabulary { NetworkVocabulary(marketCode: marketCode, mcc: observedPlmn) }
+
     var networkDisplayName: String {
         switch connectionType {
         case .wifi:
             return "Wi‑Fi"
         case .cellular:
-            return cellularTechnology?.displayName ?? String(localized: "Cellulaire")
+            return cellularTechnology?.displayName(in: networkVocabulary) ?? String(localized: "Cellulaire")
         case .wired:
             return "Ethernet"
         case .other:
@@ -820,7 +824,7 @@ struct SpeedtestRunResult: Codable, Identifiable, Equatable {
             }
             return "Wi‑Fi"
         case .cellular:
-            let technology = cellularTechnology?.displayName
+            let technology = cellularTechnology?.displayName(in: networkVocabulary)
             // MVNO-1 r3 : « <marque> · réseau <réseau> » quand l'API sert une marque.
             if let brand = servedBrand?.trimmingCharacters(in: .whitespacesAndNewlines), !brand.isEmpty {
                 let network = networkOperatorName?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1469,6 +1473,8 @@ struct SpeedtestDetail: Decodable, Identifiable, Equatable {
     let operatorDisplay: SpeedtestServedOperatorDisplay?
     let mcc: Int?
     let mnc: Int?
+    /// Marché du test, servi par le détail : il choisit les mots du réseau (« LTE » au Canada).
+    let marketCode: String?
     let latitude: Double?
     let longitude: Double?
     let address: String?
@@ -1516,7 +1522,7 @@ struct SpeedtestDetail: Decodable, Identifiable, Equatable {
         case city, engine, downloadServerHost, downloadServerPort, carriers
         case measurementTrace, methodologyVersion, pingServerHost, pingServerPort, uploadServerHost, uploadServerPort, uploadMeasurementSource
         case id, timestamp, measuredAt, createdAt, downloadSpeed, maxSpeed, averageSpeed, downloadAvg, downloadP90, downloadP95, downloadMax, downloadPeakMbps, testDuration, streams, uploadSpeed, uploadAvg, uploadMax, uploadP90, uploadP95, uploadPeakMbps, ping, pingAvg, pingMedian, pingMin, pingMax, pingProtocol, jitter, server, downloadServerId, downloadServerName, connectionType, connectionKind, networkType, mobileOperator, operatorDisplay, mcc, mnc, latitude, longitude, address, locationBlurred, deviceType, deviceModel, isPublic, isVisibleOnMap, shareExactLocation, isOwner, rsrp, rsrq, snr, timingAdvance
-        case pingDl, jitterDl, pingUl, jitterUl
+        case pingDl, jitterDl, pingUl, jitterUl, marketCode
     }
 
     init(from decoder: Decoder) throws {
@@ -1570,6 +1576,7 @@ struct SpeedtestDetail: Decodable, Identifiable, Equatable {
         operatorDisplay = (try? c.decodeIfPresent(SpeedtestServedOperatorDisplay.self, forKey: .operatorDisplay)) ?? nil
         mcc = try? c.decodeIfPresent(Int.self, forKey: .mcc)
         mnc = try? c.decodeIfPresent(Int.self, forKey: .mnc)
+        marketCode = c.decodeFlexibleString(forKey: .marketCode)
         latitude = try? c.decodeIfPresent(Double.self, forKey: .latitude)
         longitude = try? c.decodeIfPresent(Double.self, forKey: .longitude)
         address = c.decodeFlexibleString(forKey: .address)

@@ -163,7 +163,7 @@ enum SpeedtestTemplateBuilder {
             let raw = result.operatorKey ?? result.displayOperatorName ?? result.carrierName
             let name = SQBrand.operatorShortName(raw) ?? raw.flatMap { $0.isEmpty ? nil : $0 }
             let generation = SQQualityScale.Generation(technology: result.cellularTechnology?.rawValue)
-            let parts = [name, generation == .none ? nil : generation.label].compactMap { $0 }
+            let parts = [name, generation == .none ? nil : result.networkVocabulary.label(generation.label)].compactMap { $0 }
             return parts.isEmpty ? nil : parts.joined(separator: " ")
         case .wired, .other:
             return nil

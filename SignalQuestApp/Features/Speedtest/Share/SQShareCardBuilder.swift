@@ -213,7 +213,7 @@ enum SQShareCardBuilder {
         switch result.connectionType {
         case .wifi: link = "Wi-Fi"
         case .wired: link = "Ethernet"
-        case .cellular, .other: link = result.cellularTechnology.map(generation)
+        case .cellular, .other: link = result.cellularTechnology.map { result.networkVocabulary.label(generation($0)) }
         }
         if let name = operatorDisplayName(for: result) {
             // Barre seulement pour un opérateur de la palette : le gris ardoise du

@@ -73,4 +73,52 @@ final class NetworkVocabularyTests: XCTestCase {
         XCTAssertEqual(ISEDChangeItem(type: .new, technology: "5G", band: "3500", operatorKey: "BELL").title, "5G 3500 MHz",
                        "la bande est écrite : pas de « 5G+ » devant")
     }
+
+    /// Un test canadien se lit « LTE » partout où il s'affiche ; ce qui est envoyé reste « 4G ».
+    @MainActor
+    func testACanadianSpeedtestReadsLTEButStillSendsFourG() throws {
+        func result(market: String?, mcc: Int? = nil, observed: String? = nil) -> SpeedtestRunResult {
+            SpeedtestRunResult(label: "t", downloadMbps: 80, downloadAverageMbps: 80, downloadMaxMbps: 90,
+                               durationSeconds: 10, connectionType: .cellular, cellularTechnology: .fourG,
+                               networkOperatorName: "Bell", networkOperatorMcc: mcc, observedPlmn: observed, marketCode: market)
+        }
+        let canadian = result(market: "CA")
+        XCTAssertEqual(canadian.networkDisplayName, "LTE")
+        XCTAssertTrue(canadian.networkShareDisplayName.hasSuffix(" LTE"), canadian.networkShareDisplayName)
+        XCTAssertEqual(canadian.speedtestConnectionType, "4G", "la valeur envoyée ne change pas")
+        XCTAssertEqual(SQShareCardBuilder.networkLine(for: canadian)?.detail, "LTE")
+        XCTAssertEqual(SpeedtestTemplateBuilder.networkLabel(canadian)?.hasSuffix("LTE"), true)
+
+        XCTAssertEqual(result(market: "FR").networkDisplayName, "4G")
+        XCTAssertEqual(result(market: "FR", mcc: 302).networkDisplayName, "4G",
+                       "le MCC d'un test fait ici vient de la SIM : il ne décide jamais")
+        XCTAssertEqual(result(market: "FR", observed: "302720").networkDisplayName, "LTE",
+                       "le PLMN observé l'emporte sur le marché")
+        XCTAssertEqual(result(market: nil).networkDisplayName, "4G")
+        XCTAssertEqual(CellularRadioTechnology.fiveGNSA.displayName(in: NetworkVocabulary(marketCode: "CA")), "5G NSA")
+    }
+
+    /// Un test du compte relit le marché servi : son détail et sa ligne d'historique disent « LTE ».
+    @MainActor
+    func testAnAccountSpeedtestReadsItsServedMarket() throws {
+        let detail = try JSONDecoder.signalQuest.decode(SpeedtestDetail.self, from: Data("""
+        {"id":"t1","timestamp":"2026-12-04T10:00:00.000Z","averageSpeed":80,"testDuration":10,
+         "connectionType":"CELLULAR","networkType":"4G","mobileOperator":"Bell","mcc":302,"marketCode":"CA"}
+        """.utf8))
+        XCTAssertEqual(detail.marketCode, "CA")
+        XCTAssertEqual(SpeedtestAccountHistory.runResult(from: detail).networkDisplayName, "LTE")
+
+        let list = try JSONDecoder.signalQuest.decode(UserSpeedtestsResponse.self, from: Data("""
+        {"speedtests":[{"id":"t1","averageSpeed":80,"networkType":"4G","mobileOperator":"Bell","marketCode":"CA"},
+                       {"id":"t2","averageSpeed":80,"networkType":"4G","mobileOperator":"Orange","marketCode":"FR"},
+                       {"id":"t3","averageSpeed":80,"networkType":"LTE","mobileOperator":"Orange"}]}
+        """.utf8))
+        let lines = list.speedtests.map { AccountSpeedtestRow(test: $0).subtitleLine }
+        XCTAssertTrue(lines[0].hasPrefix("LTE"), lines[0])
+        XCTAssertTrue(lines[1].hasPrefix("4G"), lines[1])
+        XCTAssertTrue(lines[2].hasPrefix("4G"), "sans marché servi : « 4G » (\(lines[2]))")
+        let reencoded = try JSONDecoder.signalQuest.decode(SocialShareableSpeedtest.self,
+                                                           from: JSONEncoder().encode(list.speedtests[0]))
+        XCTAssertEqual(reencoded.marketCode, "CA", "le cache garde le marché")
+    }
 }

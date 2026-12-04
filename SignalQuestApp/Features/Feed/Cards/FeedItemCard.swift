@@ -37,9 +37,12 @@ struct FeedItemCard: View {
         }
     }
 
-    /// Le bandeau d'un repartage (§B-2) est lu par l'en-tête de chaque type de carte.
+    /// Le bandeau d'un repartage (§B-2) est lu par l'en-tête de chaque type de carte. Les
+    /// générations suivent le réseau du post : PLMN observé, sinon son marché (« LTE » au Canada).
     private func repostEnvironment<V: View>(_ card: V) -> some View {
         card.environment(\.feedCardRepost, item.repostedBy)
+            .environment(\.networkVocabulary,
+                         NetworkVocabulary(marketCode: item.metadataString("marketCode"), mcc: item.signal?.observedPlmn))
     }
 
     @ViewBuilder

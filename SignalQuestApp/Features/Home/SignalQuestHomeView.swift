@@ -514,8 +514,12 @@ struct SignalQuestHomeView: View {
     }
 
     /// « 5G » suffit en un coup d'œil : la nuance NSA/SA reste aux écrans de mesure (TRX-28).
+    /// « LTE » dans le pays de la position quand ses réseaux nomment ainsi leur 4G (décision du 04/12) :
+    /// iOS ne dit pas le réseau servant, la SIM ne le prouve pas.
     private var generation: String? {
-        networkStatus.cellularTechnology.map { $0 == .fiveGNSA || $0 == .fiveGSA ? "5G" : $0.displayName }
+        networkStatus.cellularTechnology.map {
+            $0 == .fiveGNSA || $0 == .fiveGSA ? "5G" : $0.displayName(in: NetworkVocabulary(marketCode: marketEntry?.code))
+        }
     }
 
     private var networkTitle: String {
@@ -873,7 +877,7 @@ struct SignalQuestHomeView: View {
 
     /// Capsule techno du dernier test : « 5G » / « 4G » / « Wi-Fi ».
     private func measurementTech(_ measurement: SpeedtestRunResult) -> String? {
-        if let tech = measurement.cellularTechnology?.displayName {
+        if let tech = measurement.cellularTechnology?.displayName(in: measurement.networkVocabulary) {
             return tech.hasPrefix("5G") ? "5G" : tech
         }
         switch measurement.connectionType {

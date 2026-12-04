@@ -2905,7 +2905,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         if result.connectionType == .cellular {
             WidgetSharedStore.saveNetworkGlance(NetworkGlanceSnapshot(
                 operatorLabel: result.displayOperatorName,
-                generation: result.cellularTechnology?.rawValue,
+                // Libellé affiché par le widget : « LTE » pour un test canadien (décision du 04/12).
+                generation: result.cellularTechnology?.displayName(in: result.networkVocabulary),
                 nearestDistanceMeters: nil,
                 nearestOperator: nil,
                 lastDownloadMbps: result.downloadMbps,

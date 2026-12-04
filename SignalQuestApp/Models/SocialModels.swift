@@ -1659,10 +1659,12 @@ struct SocialShareableSpeedtest: Codable, Identifiable, Equatable {
     var city: String? = nil
     /// Test public ET sur la carte des débits : il y reste même si le post masque son lieu.
     var isSharedOnMap: Bool? = nil
+    /// Marché du test : « LTE » pour un test canadien, américain ou coréen (décision du 04/12).
+    var marketCode: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, downloadSpeed, averageSpeed, uploadSpeed, ping, networkType, mobileOperator, timestamp, measuredAt, operatorDisplay
-        case city, isSharedOnMap
+        case city, isSharedOnMap, marketCode
     }
 
     /// La réception à afficher : la moyenne quand le serveur la donne.
@@ -1701,6 +1703,7 @@ struct SocialShareableSpeedtest: Codable, Identifiable, Equatable {
         city = ((try? c.decodeIfPresent(String.self, forKey: .city)) ?? nil)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
         isSharedOnMap = (try? c.decodeIfPresent(Bool.self, forKey: .isSharedOnMap)) ?? nil
+        marketCode = c.decodeFlexibleString(forKey: .marketCode)
         // Heure de Paris sans fuseau : voir `SQDateParsing.parseParisWallClock`.
         if let raw = try? c.decodeIfPresent(String.self, forKey: .timestamp) {
             timestamp = SQDateParsing.parseParisWallClock(raw)

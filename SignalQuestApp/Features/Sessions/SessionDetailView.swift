@@ -66,6 +66,15 @@ final class SessionDetailViewModel: ObservableObject {
         }
     }
 
+    /// « LTE » sur un trajet canadien, américain ou coréen (décision du 04/12) : le MCC observé
+    /// d'un point, sinon le marché des points, sinon celui du trajet. Jamais la SIM ni la langue.
+    var networkVocabulary: NetworkVocabulary {
+        let points = detail?.points ?? []
+        let observed = points.first { $0.observedMcc != nil || $0.observedPlmn != nil }
+        let market = points.lazy.compactMap(\.marketCode).first ?? (detail?.session ?? session).marketCodes.first
+        return NetworkVocabulary(marketCode: market, mcc: observed?.observedMcc ?? observed?.observedPlmn)
+    }
+
     /// Répartition des points par génération et état (inconnu ≠ sans réseau).
     /// Celle du serveur couvre toute la session, même avant la dernière page.
     var generationBreakdown: [GenerationShare] {
@@ -754,10 +763,10 @@ struct SessionDetailView: View {
 
     /// Légende GÉNÉRATION (couverture iOS) — couleurs de `SessionGenerationColor`,
     /// identiques aux points de la carte (correspondance légende ↔ tracé).
-    static var generationLegend: some View {
+    static func generationLegend(_ vocabulary: NetworkVocabulary) -> some View {
         HStack(spacing: SQSpace.sm) {
             legendDot(SessionGenerationColor.ui("5G"), "5G")
-            legendDot(SessionGenerationColor.ui("4G"), "4G")
+            legendDot(SessionGenerationColor.ui("4G"), vocabulary.label("4G"))
             legendDot(SessionGenerationColor.ui("3G"), "3G")
             legendDot(SessionGenerationColor.ui("2G"), "2G")
             legendDot(SessionGenerationColor.ui("Inconnu"), "Inconnu")
@@ -769,7 +778,7 @@ struct SessionDetailView: View {
     }
 
     private var rsrpLegend: some View { Self.rsrpLegend }
-    private var generationLegend: some View { Self.generationLegend }
+    private var generationLegend: some View { Self.generationLegend(model.networkVocabulary) }
 
     private static func legendDot(_ color: UIColor, _ label: String) -> some View {
         HStack(spacing: 3) {
@@ -816,7 +825,7 @@ struct SessionDetailView: View {
                             .fill(Color(uiColor: SessionGenerationColor.ui(genColorKey(s.generation))))
                             .frame(width: 9, height: 9)
                             .accessibilityHidden(true)
-                        Text(LocalizedStringKey(s.generation))
+                        Text(LocalizedStringKey(model.networkVocabulary.label(s.generation)))
                             .font(SQFont.body(14, .semibold, relativeTo: .subheadline))
                             .foregroundStyle(SQColor.label)
                         Spacer()
@@ -1761,7 +1770,7 @@ private struct SessionTraceFullScreen: View {
                 Divider()
             }
             if coloring == .generation {
-                SessionDetailView.generationLegend
+                SessionDetailView.generationLegend(model.networkVocabulary)
             } else {
                 SessionDetailView.rsrpLegend
             }

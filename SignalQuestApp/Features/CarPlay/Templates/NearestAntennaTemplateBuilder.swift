@@ -244,7 +244,7 @@ enum NearestAntennaTemplateBuilder {
         let ranked = Set(raw.map { SQQualityScale.Generation(technology: $0) })
             .filter { $0 != .none }
             .sorted { $0.rank > $1.rank }
-        return ranked.map(generationLabel).joined(separator: ", ")
+        return ranked.map { siteVocabulary.label(generationLabel($0)) }.joined(separator: ", ")
     }
 
     /// « 5G » : la plus récente seulement, pour une ligne où la place manque.
@@ -252,7 +252,14 @@ enum NearestAntennaTemplateBuilder {
         raw.map { SQQualityScale.Generation(technology: $0) }
             .filter { $0 != .none }
             .max { $0.rank < $1.rank }
-            .map(generationLabel)
+            .map { siteVocabulary.label(generationLabel($0)) }
+    }
+
+    /// Les sites viennent du marché que CarPlay charge : « LTE » sur un marché canadien,
+    /// américain ou coréen (décision du 04/12). La pastille de connexion, elle, garde « 4G » :
+    /// iOS ne dit pas le réseau servant.
+    private static var siteVocabulary: NetworkVocabulary {
+        NetworkVocabulary(marketCode: MapMarketStore.initialMarketCode())
     }
 
     private static func generationLabel(_ generation: SQQualityScale.Generation) -> String {

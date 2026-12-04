@@ -143,6 +143,7 @@ struct FeedNetworkLine: View {
     let operatorName: String?
     let technologies: [String]
     var detail: String? = nil
+    @Environment(\.networkVocabulary) private var vocabulary
 
     init(operator rawOperator: String?, technology: String?, detail: String? = nil) {
         self.init(operator: rawOperator, technologies: technology.map { [$0] } ?? [], detail: detail)
@@ -184,7 +185,7 @@ struct FeedNetworkLine: View {
                             .foregroundStyle(SQColor.label)
                     }
                     ForEach(generations, id: \.self) { generation in
-                        Text(verbatim: generation.label)
+                        Text(verbatim: vocabulary.label(generation.label))
                             .font(SQFont.body(11.5, .bold, relativeTo: .caption))
                             // Teintes foncées du contrat : le blanc y reste lisible.
                             .foregroundStyle(Color.white)
@@ -211,7 +212,7 @@ struct FeedNetworkLine: View {
             parts.append(operatorName.map { "Wi-Fi (\($0))" } ?? "Wi-Fi")
         } else {
             if let operatorName { parts.append(SQBrand.operatorName(operatorName) ?? operatorName) }
-            parts += generations.map(\.label)
+            parts += generations.map { vocabulary.label($0.label) }
         }
         if let detail { parts.append(detail) }
         return parts.joined(separator: ", ")

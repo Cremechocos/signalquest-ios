@@ -185,7 +185,7 @@ struct SpeedtestDetailContent: View {
     private var generation: String? {
         switch result.connectionType {
         case .wifi: return "Wi‑Fi"
-        case .cellular: return result.cellularTechnology?.displayName ?? String(localized: "Cellulaire")
+        case .cellular: return result.cellularTechnology?.displayName(in: result.networkVocabulary) ?? String(localized: "Cellulaire")
         case .wired: return "Ethernet"
         case .other: return nil
         }

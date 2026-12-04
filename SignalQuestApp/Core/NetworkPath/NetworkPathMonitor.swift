@@ -13,6 +13,10 @@ enum CellularRadioTechnology: String, Codable, Equatable, CaseIterable, Sendable
 
     var displayName: String { rawValue }
 
+    /// Libellé affiché dans les mots du pays du réseau (« LTE » au Canada, décision du 04/12) ;
+    /// `rawValue` et `displayName` restent ce qui est envoyé et stocké.
+    func displayName(in vocabulary: NetworkVocabulary) -> String { vocabulary.label(rawValue) }
+
     static func map(_ radioAccessTechnology: String?) -> CellularRadioTechnology? {
         switch radioAccessTechnology {
         case CTRadioAccessTechnologyGPRS,

@@ -61,7 +61,7 @@ struct AccountSpeedtestRow: View {
         return parts.joined(separator: " · ")
     }
 
-    /// « 5G · Orange » : le nom complet de l'opérateur, pas la clé « ORANGE » du serveur.
+    /// « 5G · Orange », « LTE · Bell » : le nom complet de l'opérateur, pas la clé « BELL » du serveur.
     var subtitleLine: String {
         let raw = test.mobileOperator?.trimmingCharacters(in: .whitespacesAndNewlines)
         // MVNO-1 r3 servi : « <marque> · réseau <réseau> » ou le réseau reconnu ; sinon un
@@ -69,7 +69,8 @@ struct AccountSpeedtestRow: View {
         let operatorName = test.operatorDisplay != nil
             ? SpeedtestAccountHistory.operatorLabel(display: test.operatorDisplay, raw: raw)
             : raw.flatMap { SQBrand.operatorName($0) }
-        return [TechAccent.shortLabel(for: test.networkType), operatorName]
+        let technology = TechAccent.shortLabel(for: test.networkType).map(NetworkVocabulary(marketCode: test.marketCode).label)
+        return [technology, operatorName]
             .compactMap { $0?.isEmpty == false ? $0 : nil }
             .joined(separator: " · ")
     }

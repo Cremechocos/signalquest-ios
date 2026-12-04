@@ -110,6 +110,7 @@ extension SpeedtestAccountHistory {
             networkOperatorName: operatorName(of: detail),
             networkOperatorMcc: detail.mcc,
             networkOperatorMnc: detail.mnc,
+            marketCode: detail.marketCode,
             // Le serveur ne le rend qu'au propriétaire ; jamais montré à un autre lecteur.
             wifiSSID: includesPrivateDetails ? detail.wifiSsid : nil,
             city: includesPrivateDetails ? detail.city : nil,
