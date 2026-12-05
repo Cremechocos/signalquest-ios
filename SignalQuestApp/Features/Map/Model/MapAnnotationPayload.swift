@@ -100,11 +100,8 @@ struct MapAnnotationPayload: Identifiable, Equatable {
     var tripPoint: TripPointDetail? = nil
     /// Nombre de photos publiques sur le site (antennes) → badge appareil-photo.
     var contributionPhotos: Int = 0
-    /// eNB du site identifié par la communauté → coche verte sur le marqueur.
-    var hasEnb: Bool = false
-    /// gNB identifié → l'anneau 5G passe au vert (sinon il reste à la couleur
-    /// opérateur : le site émet en 5G, mais personne ne l'a encore identifiée).
-    var hasGnb: Bool = false
+    /// Ce que la communauté a identifié (dès le zoom 13) → une coche verte, dorée ou violette.
+    var identification: AntennaIdentification? = nil
     /// Le site porte de la 5G → anneau fin autour de la pastille.
     var has5G: Bool = false
     /// Longueur des lobes d'azimut, en points d'écran. 0 = pas de lobes. Croît
@@ -166,6 +163,7 @@ struct MapAnnotationPayload: Identifiable, Equatable {
         var parts = [title]
         if !subtitle.isEmpty { parts.append(subtitle) }
         if let metric, !metric.isEmpty { parts.append(metric) }
+        if let identification { parts.append(identification.label) }
         if carriesCommunity { parts.append(String(localized: "Signalée aussi par la communauté")) }
         return parts.joined(separator: ", ")
     }
@@ -192,8 +190,7 @@ struct MapAnnotationPayload: Identifiable, Equatable {
         lhs.isTripSpeedDot == rhs.isTripSpeedDot &&
         lhs.tripPoint == rhs.tripPoint &&
         lhs.contributionPhotos == rhs.contributionPhotos &&
-        lhs.hasEnb == rhs.hasEnb &&
-        lhs.hasGnb == rhs.hasGnb &&
+        lhs.identification == rhs.identification &&
         lhs.has5G == rhs.has5G &&
         lhs.azimuthReachPoints == rhs.azimuthReachPoints &&
         lhs.operatorTints == rhs.operatorTints &&

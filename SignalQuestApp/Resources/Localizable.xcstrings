@@ -47646,22 +47646,6 @@
         }
       }
     },
-    "Anneau : le site émet en 5G, vert quand son identifiant 5G est connu" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ring: the site broadcasts 5G, green when its 5G identifier is known"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anneau : le site émet en 5G, vert quand son identifiant 5G est connu"
-          }
-        }
-      }
-    },
     "Annuel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -54951,22 +54935,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clôturé · %@"
-          }
-        }
-      }
-    },
-    "Coche : identifiant 4G connu" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check mark: 4G identifier known"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coche : identifiant 4G connu"
           }
         }
       }
@@ -124643,6 +124611,70 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "eNB identifié" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eNB identified"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eNB identifié"
+          }
+        }
+      }
+    },
+    "eNB et gNB identifiés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eNB and gNB identified"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eNB et gNB identifiés"
+          }
+        }
+      }
+    },
+    "gNB identifié" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gNB identified"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gNB identifié"
+          }
+        }
+      }
+    },
+    "Anneau : le site émet en 5G" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ring: the site broadcasts 5G"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anneau : le site émet en 5G"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

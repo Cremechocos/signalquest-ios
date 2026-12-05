@@ -859,11 +859,14 @@ struct MapLegendPage: View {
                     entry(String(localized: "Trait : direction d’un secteur"), term: .azimuth) {
                         Capsule().fill(SQColor.label).frame(width: 18, height: 3)
                     }
-                    entry(String(localized: "Anneau : le site émet en 5G, vert quand son identifiant 5G est connu"), term: .cellIdentifiers) {
-                        Circle().strokeBorder(SQColor.success, lineWidth: 3).frame(width: 16, height: 16)
+                    entry(String(localized: "Anneau : le site émet en 5G")) {
+                        Circle().strokeBorder(SQColor.labelSecondary, lineWidth: 3).frame(width: 16, height: 16)
                     }
-                    entry(String(localized: "Coche : identifiant 4G connu")) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(SQColor.success)
+                    // Une coche par point, dès le zoom 13 (planche commune du 05/12).
+                    ForEach([AntennaIdentification.enb, .enbGnb, .gnb], id: \.self) { identification in
+                        entry(identification.label, term: identification == .enb ? .cellIdentifiers : nil) {
+                            AntennaIdentificationBadge(identification: identification)
+                        }
                     }
                 }
             }

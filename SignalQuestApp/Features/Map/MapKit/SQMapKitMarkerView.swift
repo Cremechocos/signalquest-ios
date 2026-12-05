@@ -179,10 +179,12 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
     /// par style d'interface) quand le thème bascule sans resynchronisation.
     private var appliedPayload: MapAnnotationPayload?
 
+    /// Sombre, mais aussi le mode terrain (son trait change l'apparence des couleurs) : les
+    /// coches d'identification ont des couleurs propres au plein soleil (planche du 05/12).
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         guard let payload = appliedPayload,
-              traitCollection.userInterfaceStyle != previousTraitCollection?.userInterfaceStyle else { return }
+              traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
         apply(payload)
     }
 
@@ -556,9 +558,9 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
             endAngle: .pi * 2,
             clockwise: true
         ).cgPath
-        // Vert = le gNB de ce site 5G est identifié. Couleur opérateur = il émet
-        // en 5G mais personne n'a encore trouvé son gNB.
-        ring.strokeColor = (payload.hasGnb ? UIColor(SQColor.success) : color).cgColor
+        // L'anneau dit seulement « le site émet en 5G » : ce qui est identifié, la coche
+        // le dit (décision du 05/12, la même règle sur le web et Android).
+        ring.strokeColor = color.cgColor
     }
 
     /// Un arc d'anneau par opérateur 5G, aligné sur sa part de camembert.
@@ -598,9 +600,7 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
                 endAngle: start + step - gap,
                 clockwise: true
             ).cgPath
-            // Vert quand le gNB du SITE est identifié : la donnée n'est pas
-            // ventilée par opérateur, on ne prétend donc pas qu'elle l'est.
-            arc.strokeColor = (payload.hasGnb ? UIColor(SQColor.success) : UIColor(tints[slot])).cgColor
+            arc.strokeColor = UIColor(tints[slot]).cgColor
         }
     }
 
@@ -652,7 +652,8 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
 
     private func applyBadges(_ payload: MapAnnotationPayload, size: CGFloat) {
         let isAntenna = payload.kind == .antenna
-        let showsCheck = isAntenna && payload.hasEnb
+        let identification = isAntenna ? payload.identification : nil
+        let showsCheck = identification != nil
         let showsPhoto = isAntenna && payload.contributionPhotos > 0
         // Le badge de panne n'est PAS réservé aux antennes officielles : un site posé à la main
         // en porte un aussi, et dans les marchés sans référentiel public c'est le seul point qui
@@ -676,8 +677,8 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
         let distance = size / 2 + badge / 2 - 3
         let offset = distance * CGFloat(2).squareRoot() / 2
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        if showsCheck {
-            checkBadge.image = Self.checkBadgeImage(size: badge, traits: traitCollection)
+        if let identification {
+            checkBadge.image = Self.checkBadgeImage(identification, size: badge, traits: traitCollection)
             checkBadge.frame = CGRect(
                 x: center.x + offset - badge / 2,
                 y: center.y - offset - badge / 2,
@@ -767,6 +768,7 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
     var ringColorForTesting: CGColor? { ring.strokeColor }
     var lobeTransformForTesting: CATransform3D { lobes.transform }
     var checkBadgeIsHiddenForTesting: Bool { checkBadge.isHidden }
+    var checkBadgeImageForTesting: UIImage? { checkBadge.image }
     var photoBadgeIsHiddenForTesting: Bool { photoBadge.isHidden }
     var operatorDotIsHiddenForTesting: Bool { operatorDot.isHidden }
     var outageBadgeIsHiddenForTesting: Bool { outageBadge.isHidden }
@@ -931,13 +933,20 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
         }
     }
 
-    private static func checkBadgeImage(size: CGFloat, traits: UITraitCollection) -> UIImage {
-        cachedImage("check-\(Int(size.rounded()))", traits: traits) {
+    /// Coche verte (eNB), dorée (eNB et gNB) ou violette (gNB seul), aux couleurs de la planche
+    /// commune : leur liseré suit le thème, à la différence des autres badges.
+    private static func checkBadgeImage(_ identification: AntennaIdentification, size: CGFloat,
+                                        traits: UITraitCollection) -> UIImage {
+        let theme = AntennaIdentification.theme(dark: traits.userInterfaceStyle == .dark)
+        let colors = identification.colors(theme)
+        return cachedImage("check-\(identification.rawValue)-\(theme.rawValue)-\(Int(size.rounded()))", traits: traits) {
             badgeImage(
                 size: size,
-                fill: UIColor(SQColor.success),
+                fill: colors.fill,
                 symbol: "checkmark",
-                symbolColor: outlineColor
+                symbolColor: colors.tick,
+                outline: colors.outline,
+                border: theme == .sun ? 2 : 1.6
             )
         }
     }
@@ -956,13 +965,13 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
     /// Pastille de badge : disque plein, liseré crème, symbole centré. Le liseré
     /// est ce qui garde le badge lisible quand il chevauche l'anneau 5G ou un
     /// lobe voisin.
-    private static func badgeImage(size: CGFloat, fill: UIColor, symbol: String, symbolColor: UIColor) -> UIImage {
+    private static func badgeImage(size: CGFloat, fill: UIColor, symbol: String, symbolColor: UIColor,
+                                   outline: UIColor = outlineColor, border: CGFloat = 1.5) -> UIImage {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
         return renderer.image { context in
-            let border: CGFloat = 1.5
             let rect = CGRect(x: 0, y: 0, width: size, height: size)
             let cg = context.cgContext
-            cg.setFillColor(outlineColor.cgColor)
+            cg.setFillColor(outline.cgColor)
             cg.fillEllipse(in: rect)
             cg.setFillColor(fill.cgColor)
             cg.fillEllipse(in: rect.insetBy(dx: border, dy: border))

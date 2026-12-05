@@ -849,11 +849,11 @@ struct AndroidAntennaMarker: Decodable, Identifiable, Equatable, Sendable {
     /// au zoom ≥ 13). Sert le badge « photos disponibles » sur le marqueur.
     let photoCount: Int
     let validationCount: Int
-    /// eNB / gNB du site identifiés par la communauté (backend, zoom ≥ 13).
-    /// Absents des tuiles servies avant le déploiement de l'enrichissement →
-    /// `false`, et le marqueur se rend simplement sans coche.
+    /// eNB / gNB du site identifiés par la communauté (backend, zoom ≥ 13), pour le filtre.
     let hasEnb: Bool
     let hasGnb: Bool
+    /// La coche du point (#1745, zoom ≥ 13) : eNB, eNB et gNB, ou gNB seul ; absente → aucune.
+    let identification: AntennaIdentification?
 
     /// Hauteur et nature du support, telles que les tuiles les portent déjà.
     ///
@@ -875,7 +875,7 @@ struct AndroidAntennaMarker: Decodable, Identifiable, Equatable, Sendable {
     let caStructureHeightMeters: Double?
 
     enum CodingKeys: String, CodingKey {
-        case id, supId, anfrCode, lat, lng, `operator`, operators, sharingType, crozonLeader, zbLeader, technologies, azimuts, azimutsByOperator, operators5G, technologiesByOperator, bands, address, isZTD, photoCount, validationCount, hasEnb, hasGnb
+        case id, supId, anfrCode, lat, lng, `operator`, operators, sharingType, crozonLeader, zbLeader, technologies, azimuts, azimutsByOperator, operators5G, technologiesByOperator, bands, address, isZTD, photoCount, validationCount, hasEnb, hasGnb, identification
         case commissionedAt = "derniere_mise_en_service"
         case txPowerMaxW
         case txAntennaGainMax = "tx_antenna_gain_max"
@@ -947,6 +947,7 @@ struct AndroidAntennaMarker: Decodable, Identifiable, Equatable, Sendable {
         validationCount = (try? c.decodeIfPresent(Int.self, forKey: .validationCount)) ?? 0
         hasEnb = (try? c.decodeIfPresent(Bool.self, forKey: .hasEnb)) ?? false
         hasGnb = (try? c.decodeIfPresent(Bool.self, forKey: .hasGnb)) ?? false
+        identification = AntennaIdentification(served: c.decodeFlexibleString(forKey: .identification))
         let support = (try? c.decodeIfPresent(SupportInfo.self, forKey: .supportInfo)) ?? nil
         supportHeightMeters = support?.meters
         supportNature = support?.resolvedNature

@@ -22,11 +22,11 @@ struct AntennaSite: Decodable, Identifiable, Equatable {
     /// backend au zoom ≥ 13. Pilotent le badge « photos » sur le marqueur.
     var photoCount: Int = 0
     var validationCount: Int = 0
-    /// Identifiants radio connus de la communauté (backend, zoom ≥ 13). La coche
-    /// du marqueur porte sur l'eNB ; sur un site 5G, l'anneau ne passe au vert
-    /// que si le gNB l'est aussi.
+    /// Identifiants radio connus de la communauté (backend, zoom ≥ 13), pour le filtre.
     var hasEnb: Bool = false
     var hasGnb: Bool = false
+    /// La coche du point : servie par les tuiles et par /api/antennas (#1745).
+    var identification: AntennaIdentification?
     /// Nature du support et systèmes radio, connus dès la carte grâce aux tuiles.
     /// Ils permettent à la fiche de dessiner le bon support et de calculer une
     /// ligne de visée juste sans attendre la réponse du détail.
@@ -149,6 +149,7 @@ struct AntennaSite: Decodable, Identifiable, Equatable {
         case owner, proprietaire, sta_nm_anfr
         case siteKey, site_key
         case derniere_mise_en_service
+        case identification
     }
 
     init(
@@ -199,6 +200,7 @@ struct AntennaSite: Decodable, Identifiable, Equatable {
         // vaut donc avec un filtre de technologie, de bande ou de partage (IOS-037).
         commissionedAt = c.decodeFlexibleString(forKey: .derniere_mise_en_service)
             .flatMap(AndroidAntennaMarker.commissioningDate)
+        identification = AntennaIdentification(served: c.decodeFlexibleString(forKey: .identification))
         let latPrimary: Double? = (try? c.decodeIfPresent(Double.self, forKey: .latitude)) ?? nil
         let latFallback: Double? = (try? c.decodeIfPresent(Double.self, forKey: .lat)) ?? nil
         latitude = latPrimary ?? latFallback

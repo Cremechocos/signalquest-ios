@@ -13,8 +13,7 @@ final class AntennaMarkerRenderTests: XCTestCase {
     private func payload(
         azimuths: [Double] = [30, 150, 270],
         reach: CGFloat = 24,
-        hasEnb: Bool = false,
-        hasGnb: Bool = false,
+        identification: AntennaIdentification? = nil,
         has5G: Bool = false,
         photos: Int = 0,
         clusterCount: Int? = nil
@@ -24,7 +23,7 @@ final class AntennaMarkerRenderTests: XCTestCase {
             coordinate: CLLocationCoordinate2D(latitude: 45.18, longitude: 5.72),
             metric: nil, backendId: "3079254", details: nil, antennaId: "3079254",
             clusterCount: clusterCount, azimuths: azimuths, showsAzimuths: reach > 0,
-            contributionPhotos: photos, hasEnb: hasEnb, hasGnb: hasGnb, has5G: has5G,
+            contributionPhotos: photos, identification: identification, has5G: has5G,
             azimuthReachPoints: reach
         )
     }
@@ -206,9 +205,41 @@ final class AntennaMarkerRenderTests: XCTestCase {
 
     // MARK: Badges et anneau
 
-    func testCheckAppearsOnlyWhenTheEnbIsKnown() {
+    /// Une seule coche par point, de la couleur de ce qui est identifié (planche du 05/12) :
+    /// verte (eNB), dorée (eNB et gNB), violette (gNB seul) ; rien sans identification.
+    func testOneCheckPerPointInTheColourOfWhatIsIdentified() throws {
         XCTAssertTrue(markerView(payload()).checkBadgeIsHiddenForTesting)
-        XCTAssertFalse(markerView(payload(hasEnb: true)).checkBadgeIsHiddenForTesting)
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        for identification in [AntennaIdentification.enb, .enbGnb, .gnb] {
+            let view = markerView(payload(identification: identification))
+            XCTAssertFalse(view.checkBadgeIsHiddenForTesting, identification.rawValue)
+            let image = try XCTUnwrap(view.checkBadgeImageForTesting)
+            // Le pixel juste sous le liseré, hors du glyphe : la pastille.
+            let fill = try XCTUnwrap(Self.color(in: image, at: CGPoint(x: image.size.width / 2, y: 2.4)))
+            let expected = identification.colors(.light).fill.resolvedColor(with: light)
+            XCTAssertTrue(Self.close(fill, expected), "\(identification.rawValue) : \(fill) au lieu de \(expected)")
+        }
+        XCTAssertTrue(markerView(payload(identification: .enb, clusterCount: 3)).checkBadgeIsHiddenForTesting,
+                      "un cluster ne porte pas de coche")
+    }
+
+    private static func color(in image: UIImage, at point: CGPoint) -> UIColor? {
+        guard let cg = image.cgImage else { return nil }
+        let x = Int(point.x * image.scale), y = Int(point.y * image.scale)
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.draw(cg, in: CGRect(x: -x, y: y - cg.height + 1, width: cg.width, height: cg.height))
+        return UIColor(red: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: 1)
+    }
+
+    private static func close(_ a: UIColor, _ b: UIColor) -> Bool {
+        var (ar, ag, ab, aa): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        var (br, bg, bb, ba): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        a.getRed(&ar, green: &ag, blue: &ab, alpha: &aa)
+        b.getRed(&br, green: &bg, blue: &bb, alpha: &ba)
+        return abs(ar - br) < 0.04 && abs(ag - bg) < 0.04 && abs(ab - bb) < 0.04
     }
 
     func testPhotoBadgeFollowsContributions() {
@@ -216,30 +247,29 @@ final class AntennaMarkerRenderTests: XCTestCase {
         XCTAssertFalse(markerView(payload(photos: 4)).photoBadgeIsHiddenForTesting)
     }
 
-    /// L'anneau ne concerne que les sites 5G, et sa couleur porte l'information :
-    /// vert = gNB identifié, couleur opérateur = 5G présente mais gNB inconnu.
+    /// L'anneau ne concerne que les sites 5G, et dit seulement « le site émet en 5G ».
     func testRingAppearsOnlyOnFiveGSites() {
         XCTAssertNil(markerView(payload(has5G: false)).ringPathForTesting)
         XCTAssertNotNil(markerView(payload(has5G: true)).ringPathForTesting)
     }
 
-    func testRingTurnsGreenWhenTheGnbIsKnown() throws {
-        let unknown = markerView(payload(hasGnb: false, has5G: true))
-        let known = markerView(payload(hasGnb: true, has5G: true))
-        // `SQColor.success` est une couleur d'asset dynamique : on compare les
-        // composantes RÉSOLUES, pas les objets — deux `UIColor` équivalents à
-        // l'écran ne sont pas égaux si l'un est encore un fournisseur dynamique.
+    /// La 5G du point ne change jamais avec le gNB : seule la coche le dit (décision du 05/12).
+    func testRingNeverChangesWithTheGnb() throws {
+        let unknown = markerView(payload(has5G: true))
         let green: [CGFloat] = try XCTUnwrap(UIColor(SQColor.success).cgColor.components)
-        let knownComponents: [CGFloat] = try XCTUnwrap(known.ringColorForTesting?.components)
         let unknownComponents: [CGFloat] = try XCTUnwrap(unknown.ringColorForTesting?.components)
-        XCTAssertEqual(knownComponents, green)
-        XCTAssertNotEqual(unknownComponents, green)
+        for identification in [AntennaIdentification.enb, .enbGnb, .gnb] {
+            let known = markerView(payload(identification: identification, has5G: true))
+            let knownComponents: [CGFloat] = try XCTUnwrap(known.ringColorForTesting?.components)
+            XCTAssertEqual(knownComponents, unknownComponents, identification.rawValue)
+            XCTAssertNotEqual(knownComponents, green)
+        }
     }
 
     /// Un cluster reste une pastille numérotée : lui coller des lobes ou une
     /// coche prêterait ces attributs à des dizaines de sites d'un coup.
     func testClusterCarriesNoAntennaSignals() {
-        let view = markerView(payload(hasEnb: true, has5G: true, photos: 3, clusterCount: 42))
+        let view = markerView(payload(identification: .enbGnb, has5G: true, photos: 3, clusterCount: 42))
         XCTAssertNil(view.lobePathForTesting)
         XCTAssertNil(view.ringPathForTesting)
         XCTAssertTrue(view.checkBadgeIsHiddenForTesting)
@@ -612,9 +642,9 @@ final class AntennaMarkerRenderTests: XCTestCase {
         }
         let states: [(String, MapAnnotationPayload)] = [
             ("z14 · 4G", payload(reach: 24)),
-            ("z15 · eNB", payload(reach: 32, hasEnb: true)),
-            ("z16 · 5G, gNB inconnu", payload(reach: 44, hasEnb: true, has5G: true)),
-            ("z16 · 5G identifié + photos", payload(reach: 44, hasEnb: true, hasGnb: true, has5G: true, photos: 3)),
+            ("z15 · eNB", payload(reach: 32, identification: .enb)),
+            ("z16 · 5G, eNB et gNB", payload(reach: 44, identification: .enbGnb, has5G: true)),
+            ("z16 · 5G, gNB seul + photos", payload(reach: 44, identification: .gnb, has5G: true, photos: 3)),
             ("z16 · sans identification", payload(reach: 44, has5G: true)),
             ("partagé · Secteurs", shared([AzimuthBeam(azimuth: 0, tints: [.red]),
                                            AzimuthBeam(azimuth: 120, tints: [.blue, .orange]),

@@ -1739,6 +1739,7 @@ final class MapExplorerViewModel: ObservableObject {
             site.validationCount = marker.validationCount
             site.hasEnb = marker.hasEnb
             site.hasGnb = marker.hasGnb
+            site.identification = marker.identification
             site.supportNature = marker.supportNature
             site.radioSystems = marker.radioSystems
             site.azimuthsByOperator = marker.azimutsByOperator
@@ -4440,8 +4441,7 @@ struct MapExplorerView: View {
                             : model.operatorFilter
                     ),
                     contributionPhotos: site.photoCount,
-                    hasEnb: site.hasEnb,
-                    hasGnb: site.hasGnb,
+                    identification: AntennaIdentification.shown(site.identification, zoom: mapZoom),
                     has5G: site.has5G,
                     azimuthReachPoints: Self.azimuthReach(for: mapZoom),
                     operatorTints: operatorTints(for: site),
@@ -5038,8 +5038,9 @@ struct MapExplorerView: View {
                 // — qui ne connaît que la France — rendait en gris neutre. Le nom
                 // libre (« BH Mobile ») retombe sur la résolution tolérante.
                 tint: marker.operatorTint(resolve: { model.operatorAccent($0) }),
+                // Un site communautaire « validé » ne porte aucune coche : son statut reste
+                // dans la fiche (planche du 05/12).
                 contributionPhotos: marker.photoCount,
-                hasEnb: marker.isValidated,
                 communityOutage: outageMarks[marker.id]
             )
         }

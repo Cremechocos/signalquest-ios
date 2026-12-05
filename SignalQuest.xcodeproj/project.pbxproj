@@ -710,6 +710,7 @@
 		AB9235DDDF648868D2871F40 /* GenerationBandsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70E80ABDCA0DF655F39F48AA /* GenerationBandsTests.swift */; };
 		ABC8DD56868B3F5E0F9BC4DE /* SQOledPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 764597B2F05EB51056FE2ECD /* SQOledPalette.swift */; };
 		ABC9F8282F99A9040260EFCE /* AntennaProfileGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1910B256F9C57AE17860A42A /* AntennaProfileGeometryTests.swift */; };
+		ABDE8427B9A061661F007E05 /* AntennaIdentification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07FAF9C9275A2FB0BF6558F7 /* AntennaIdentification.swift */; };
 		AC0E3A17246AC53079793B7E /* RadioLogsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2BA4BE9B82CEBAF420AC06 /* RadioLogsService.swift */; };
 		AC94D51B2FCCA7EE1B96BA59 /* AntennaSightGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50E224DF9C30B2416798A0F5 /* AntennaSightGeometryTests.swift */; };
 		ACAEDB3BBE46BF9E61B5CCC4 /* ExperienceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A31733DF1B64B581224773 /* ExperienceTests.swift */; };
@@ -849,6 +850,7 @@
 		CE66573428F3BB839C2DF76B /* PaywallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53842ADB5CE6AC861978B14B /* PaywallView.swift */; };
 		CE8B237C2246E46949991896 /* OperatorBadgeContrastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84F212DE136A70B29A2C43DE /* OperatorBadgeContrastTests.swift */; };
 		CE95584F4ACE2E99447F86D8 /* CarPlayMapLayers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EE528A7DF919DF61EAFCD95 /* CarPlayMapLayers.swift */; };
+		CF5ACFF8DC6C13140239CA59 /* AntennaIdentificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F686B96FDB1F10856942911 /* AntennaIdentificationTests.swift */; };
 		CF75B90E565F83CD57C5323C /* runtime-plmn-cases-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = 766FB16A823E5BAC3F99F9E7 /* runtime-plmn-cases-v1.json */; };
 		CFB2D1FBE55E4AA0E34CFA32 /* E2EEAutoDeviceDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 874D0BF68DE8BA708F809AB3 /* E2EEAutoDeviceDirectory.swift */; };
 		CFBA45A0F84A42EAA877DE8A /* FeedTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F7194ED546885B8FCFAFCB /* FeedTab.swift */; };
@@ -1126,6 +1128,7 @@
 		076CFD0CB1CB34BEB0F0E9C3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		07A7DA9468B6B3940F6BF5A4 /* UsernameAvailabilityModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsernameAvailabilityModelTests.swift; sourceTree = "<group>"; };
 		07F171B3F68A705687228A73 /* ModerationDecisionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModerationDecisionModels.swift; sourceTree = "<group>"; };
+		07FAF9C9275A2FB0BF6558F7 /* AntennaIdentification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntennaIdentification.swift; sourceTree = "<group>"; };
 		08085CAF5AC02754C4042714 /* E2EEV2MessageSenderV2Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEV2MessageSenderV2Tests.swift; sourceTree = "<group>"; };
 		08089438698C62E48DCF7EDD /* IdentificationStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentificationStatsTests.swift; sourceTree = "<group>"; };
 		0830E8B030A7AC99A32FF917 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -1547,6 +1550,7 @@
 		6E569663F0441B4DA32B4BF6 /* VoiceNoteViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceNoteViews.swift; sourceTree = "<group>"; };
 		6E9816756A77B99C80C56487 /* MessageComposerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageComposerBar.swift; sourceTree = "<group>"; };
 		6EA4D0BB001B42B60B305DB5 /* E2EEAutoHistoryEpochBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoHistoryEpochBackupTests.swift; sourceTree = "<group>"; };
+		6F686B96FDB1F10856942911 /* AntennaIdentificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntennaIdentificationTests.swift; sourceTree = "<group>"; };
 		6F8487B690EEC1DAED017BE3 /* DiskCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskCache.swift; sourceTree = "<group>"; };
 		6F96E85885FA5E8B97999EAA /* AuthCookieStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthCookieStore.swift; sourceTree = "<group>"; };
 		6FB50D1B352DB3D0600EA5DB /* DriveTestPreflight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveTestPreflight.swift; sourceTree = "<group>"; };
@@ -2484,6 +2488,7 @@
 		3AAE84DCCA4CD689F68F65BF /* Model */ = {
 			isa = PBXGroup;
 			children = (
+				07FAF9C9275A2FB0BF6558F7 /* AntennaIdentification.swift */,
 				90B0A00F01799457A250D3FE /* MapAnnotationPayload.swift */,
 				E4D38E0CB180E8E0F533A27D /* MapBands.swift */,
 				3FA954636DB0A4A82D56EFD1 /* MapBounds+Geometry.swift */,
@@ -3242,6 +3247,7 @@
 				2FC6A2458D5BCC866A93A543 /* ANFRDromStatsTests.swift */,
 				CD16B98AD72F853C065E4112 /* ANFRMapClusteringTests.swift */,
 				F15C9BD73BA0CBDA0985842E /* ANFRShareCardTests.swift */,
+				6F686B96FDB1F10856942911 /* AntennaIdentificationTests.swift */,
 				6272799437D816FFE9DACCBD /* AntennaLeaderReportTests.swift */,
 				B4EBB8F2A133C7E7E8BFE147 /* AntennaMarkerDecodeTests.swift */,
 				FCC9C691A3F3F1874DAD506F /* AntennaMarkerRenderTests.swift */,
@@ -4099,6 +4105,7 @@
 				5D4E6FA318972C48443A9F8A /* AntennaDetailSheet.swift in Sources */,
 				34DA60E5756AEF582D44BEFE /* AntennaGlossary.swift in Sources */,
 				B1553F600EEACD650C4103BE /* AntennaGlossaryIllustrations.swift in Sources */,
+				ABDE8427B9A061661F007E05 /* AntennaIdentification.swift in Sources */,
 				223A9CEC6280B585F98FB578 /* AntennaModels.swift in Sources */,
 				CD5F4C1007589144E693B08C /* AntennaProfileView.swift in Sources */,
 				136460726EEEE4093C9E2856 /* AntennaRadioIdentifiersView.swift in Sources */,
@@ -4736,6 +4743,7 @@
 				98F094F8C9ECBFF7928001B1 /* ActiveCellularServiceTests.swift in Sources */,
 				189BADE5E5BD42D22623A58E /* ActiveSessionsTests.swift in Sources */,
 				04C40798186FDC0CA90ABD9C /* AndroidDataPresenceTests.swift in Sources */,
+				CF5ACFF8DC6C13140239CA59 /* AntennaIdentificationTests.swift in Sources */,
 				86F184C1C1490F85706371D7 /* AntennaLeaderReportTests.swift in Sources */,
 				2D45A38C6DD966DDBFB53451 /* AntennaMarkerDecodeTests.swift in Sources */,
 				2D7B3DBF75B6EA5D1E059052 /* AntennaMarkerRenderTests.swift in Sources */,
