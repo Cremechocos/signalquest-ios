@@ -862,7 +862,7 @@ struct MapLegendPage: View {
                     entry(String(localized: "Anneau : le site émet en 5G")) {
                         Circle().strokeBorder(SQColor.labelSecondary, lineWidth: 3).frame(width: 16, height: 16)
                     }
-                    // Une coche par point, dès le zoom 13 (planche commune du 05/12).
+                    // Une coche par point, dès le zoom 12 (planche commune du 05/12).
                     ForEach([AntennaIdentification.enb, .enbGnb, .gnb], id: \.self) { identification in
                         entry(identification.label, term: identification == .enb ? .cellIdentifiers : nil) {
                             AntennaIdentificationBadge(identification: identification)

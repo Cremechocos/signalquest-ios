@@ -215,9 +215,13 @@ final class AntennaMarkerRenderTests: XCTestCase {
             XCTAssertFalse(view.checkBadgeIsHiddenForTesting, identification.rawValue)
             let image = try XCTUnwrap(view.checkBadgeImageForTesting)
             // Le pixel juste sous le liseré, hors du glyphe : la pastille.
-            let fill = try XCTUnwrap(Self.color(in: image, at: CGPoint(x: image.size.width / 2, y: 2.4)))
+            let fill = try XCTUnwrap(Self.color(in: image, at: CGPoint(x: image.size.width / 2, y: 2.7)))
             let expected = identification.colors(.light).fill.resolvedColor(with: light)
             XCTAssertTrue(Self.close(fill, expected), "\(identification.rawValue) : \(fill) au lieu de \(expected)")
+            // Liseré de 2 pt (planche du 05/12, d'abord 1,6) : à 1,8 pt du bord, encore le liseré.
+            let rim = try XCTUnwrap(Self.color(in: image, at: CGPoint(x: image.size.width / 2, y: 1.8)))
+            let outline = identification.colors(.light).outline.resolvedColor(with: light)
+            XCTAssertTrue(Self.close(rim, outline), "\(identification.rawValue) : liseré \(rim) au lieu de \(outline)")
         }
         XCTAssertTrue(markerView(payload(identification: .enb, clusterCount: 3)).checkBadgeIsHiddenForTesting,
                       "un cluster ne porte pas de coche")

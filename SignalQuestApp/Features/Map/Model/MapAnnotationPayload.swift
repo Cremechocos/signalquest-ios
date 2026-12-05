@@ -100,7 +100,7 @@ struct MapAnnotationPayload: Identifiable, Equatable {
     var tripPoint: TripPointDetail? = nil
     /// Nombre de photos publiques sur le site (antennes) → badge appareil-photo.
     var contributionPhotos: Int = 0
-    /// Ce que la communauté a identifié (dès le zoom 13) → une coche verte, dorée ou violette.
+    /// Ce que la communauté a identifié (dès le zoom 12) → une coche verte, dorée ou violette.
     var identification: AntennaIdentification? = nil
     /// Le site porte de la 5G → anneau fin autour de la pastille.
     var has5G: Bool = false

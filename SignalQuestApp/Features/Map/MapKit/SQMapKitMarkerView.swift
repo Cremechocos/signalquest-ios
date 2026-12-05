@@ -946,7 +946,7 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
                 symbol: "checkmark",
                 symbolColor: colors.tick,
                 outline: colors.outline,
-                border: theme == .sun ? 2 : 1.6
+                border: 2
             )
         }
     }

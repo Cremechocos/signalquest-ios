@@ -3,7 +3,7 @@ import CoreLocation
 @testable import SignalQuest
 
 /// Coches d'identification des points d'antenne (planche commune du 05/12, #1745) : la
-/// valeur servie, le seuil du zoom 13, les couleurs de la planche et ce que lit VoiceOver.
+/// valeur servie, le seuil du zoom 12, les couleurs de la planche et ce que lit VoiceOver.
 final class AntennaIdentificationTests: XCTestCase {
     func testServedValuesAndUnknownOnes() throws {
         XCTAssertEqual(AntennaIdentification(served: "enb"), .enb)
@@ -26,8 +26,9 @@ final class AntennaIdentificationTests: XCTestCase {
         XCTAssertEqual(rows.map(\.identification), [.gnb, nil])
     }
 
-    func testNothingBelowZoomThirteen() {
-        XCTAssertNil(AntennaIdentification.shown(.enb, zoom: 12.9))
+    func testNothingBelowZoomTwelve() {
+        XCTAssertNil(AntennaIdentification.shown(.enb, zoom: 11.9))
+        XCTAssertEqual(AntennaIdentification.shown(.enb, zoom: 12), .enb, "dès le zoom 12 (décision du 05/12)")
         XCTAssertEqual(AntennaIdentification.shown(.enb, zoom: 13), .enb)
         XCTAssertEqual(AntennaIdentification.shown(.gnb, zoom: 16), .gnb)
         XCTAssertNil(AntennaIdentification.shown(nil, zoom: 16))

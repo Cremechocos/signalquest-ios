@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Ce que la communauté a identifié pour l'opérateur d'un point d'antenne, servi par le
-/// serveur (`identification`, #1745) dans les tuiles dès le zoom 13 et dans /api/antennas.
+/// serveur (`identification`, #1745) dans les tuiles dès le zoom 12 (#1750) et dans /api/antennas.
 /// Une seule coche par point (planche commune au web, à Android et à iOS, validée par
 /// Alexandre le 05/12) : verte pour l'eNB, dorée pour l'eNB et le gNB, violette pour le gNB
 /// seul. Le PCI et le Cell ID ne comptent pas ; la 5G du point ne change pas avec le gNB.
@@ -17,9 +17,10 @@ enum AntennaIdentification: String, Equatable, Sendable {
         self.init(rawValue: raw)
     }
 
-    /// Rien sous le zoom 13, comme sur le web et Android : /api/antennas la sert à tout zoom.
+    /// Rien sous le zoom 12, comme sur le web et Android (décision du 05/12, d'abord 13) :
+    /// /api/antennas la sert à tout zoom.
     static func shown(_ value: AntennaIdentification?, zoom: Double) -> AntennaIdentification? {
-        zoom >= 13 ? value : nil
+        zoom >= 12 ? value : nil
     }
 
     /// Entrée de légende, et ce que VoiceOver lit sur le point.
