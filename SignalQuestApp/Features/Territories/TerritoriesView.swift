@@ -386,7 +386,7 @@ struct TerritoriesView: View {
     }
 
     /// Légende complète (SOC-39) : les cinq états dessinés sur la carte, dont
-    /// « À rafraîchir », et le contour brique des zones où tu as contribué.
+    /// « Anciens », et le contour brique des carrés où tu as contribué.
     private var legend: some View {
         let statuses: [TerritoryCell.Status] = [.virgin, .observed, .reliable, .complete, .stale]
         let counts = !model.isZoomedOut
@@ -396,7 +396,7 @@ struct TerritoriesView: View {
             spacing: SQSpace.sm
         ) {
             ForEach(statuses, id: \.self) { status in
-                legendItem(Self.sample(status).statusLabel, count: counts ? model.grid?.count(of: status) : nil) {
+                legendItem(Self.sample(status).legendLabel, count: counts ? model.grid?.count(of: status) : nil) {
                     swatch(for: status)
                 }
             }

@@ -325,7 +325,7 @@ enum SQTerm: String, CaseIterable, Identifiable {
         case .territories:
             return SQGlossaryEntry(
                 title: String(localized: "Conquête"),
-                definition: String(localized: "La carte découpée en zones que les mesures de la communauté font passer d’inexplorée à observée, fiable puis complète."),
+                definition: String(localized: "La carte découpée en carrés que les mesures de la communauté font passer de vierge à observé, fiable puis complet."),
                 related: related
             )
         case .networkPulse:

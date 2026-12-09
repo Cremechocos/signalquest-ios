@@ -152,15 +152,26 @@ extension TerritoryCell {
             : UIColor(SQColor.label).withAlphaComponent(0.12)
     }
 
-    /// « Zone blanche » veut dire « sans réseau » en France : une zone que
-    /// personne n'a encore explorée est « inexplorée » (SOC-39).
+    /// Les mots d'Android, accordés à « carré » (choix d'Alexandre du 09/12, C-266) ;
+    /// jamais « zone blanche », qui veut dire « sans réseau » en France (SOC-39).
     var statusLabel: String {
         switch status {
-        case .virgin: return String(localized: "Zone inexplorée")
-        case .observed: return String(localized: "Observée")
+        case .virgin: return String(localized: "Vierge")
+        case .observed: return String(localized: "Observé")
         case .reliable: return String(localized: "Fiable")
-        case .complete: return String(localized: "Complète")
-        case .stale: return String(localized: "À rafraîchir")
+        case .complete: return String(localized: "Complet")
+        case .stale: return String(localized: "Ancien")
+        }
+    }
+
+    /// Le même état dans la légende, au pluriel comme sur Android et le Web.
+    var legendLabel: String {
+        switch status {
+        case .virgin: return String(localized: "Vierges")
+        case .observed: return String(localized: "Observés")
+        case .reliable: return String(localized: "Fiables")
+        case .complete: return String(localized: "Complets")
+        case .stale: return String(localized: "Anciens")
         }
     }
 }

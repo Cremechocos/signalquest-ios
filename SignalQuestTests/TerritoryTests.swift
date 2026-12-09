@@ -24,8 +24,8 @@ final class TerritoryTests: XCTestCase {
     /// était inatteignable avant le refactor SQL du backend.
     func testVirginIsARealStatus() {
         XCTAssertEqual(cell("virgin").status, .virgin)
-        // « Zone blanche » veut dire « sans réseau » en France (SOC-39).
-        XCTAssertEqual(cell("virgin").statusLabel, "Zone inexplorée")
+        // « Zone blanche » veut dire « sans réseau » en France (SOC-39) : « Vierge », comme Android.
+        XCTAssertEqual(cell("virgin").statusLabel, "Vierge")
     }
 
     /// Un statut inconnu ne doit PAS faire échouer le décodage : la carte
@@ -130,5 +130,39 @@ final class TerritoryTests: XCTestCase {
         }
         // « Territoire » seul reste celui des DROM (statistiques ANFR, marché affiché).
         XCTAssertEqual(french["Territoire"], "Territoire")
+    }
+
+    /// Choix d'Alexandre du 09/12 : les états d'un carré prennent les mots d'Android,
+    /// accordés à « carré », au singulier sur un carré et au pluriel dans la légende ;
+    /// l'anglais reprend values-en d'Android.
+    func testStatesUseTheAndroidWordsAgreedWithSquare() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Localizable", withExtension: "strings",
+            subdirectory: "fr.lproj"))
+        let french = try XCTUnwrap(PropertyListSerialization.propertyList(
+            from: Data(contentsOf: url), options: [], format: nil) as? [String: String])
+        let englishURL = try XCTUnwrap(Bundle.main.url(forResource: "Localizable", withExtension: "strings",
+            subdirectory: "en.lproj"))
+        let english = try XCTUnwrap(PropertyListSerialization.propertyList(
+            from: Data(contentsOf: englishURL), options: [], format: nil) as? [String: String])
+        let states: [(String, TerritoryCell.Status, String, String, String)] = [
+            ("virgin", .virgin, "Vierge", "Vierges", "Untouched"),
+            ("observed", .observed, "Observé", "Observés", "Observed"),
+            ("reliable", .reliable, "Fiable", "Fiables", "Reliable"),
+            ("complete", .complete, "Complet", "Complets", "Complete"),
+            ("stale", .stale, "Ancien", "Anciens", "Outdated")
+        ]
+        for (raw, status, one, many, englishWord) in states {
+            let sample = cell(raw)
+            XCTAssertEqual(sample.status, status)
+            XCTAssertEqual(sample.statusLabel, String(localized: String.LocalizationValue(one)))
+            XCTAssertEqual(sample.legendLabel, String(localized: String.LocalizationValue(many)))
+            XCTAssertEqual(french[one], one)
+            XCTAssertEqual(french[many], many)
+            XCTAssertEqual(english[one], englishWord)
+            XCTAssertEqual(english[many], englishWord)
+        }
+        for old in ["Zone inexplorée", "Observée", "Complète", "À rafraîchir"] {
+            XCTAssertNil(french[old], old)
+        }
     }
 }

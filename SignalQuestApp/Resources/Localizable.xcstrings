@@ -55430,8 +55430,7 @@
         }
       }
     },
-    "Complète" : {
-      "extractionState" : "stale",
+    "Complet" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -55442,7 +55441,23 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Complète"
+            "value" : "Complet"
+          }
+        }
+      }
+    },
+    "Complets" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Complete"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Complets"
           }
         }
       }
@@ -61583,6 +61598,22 @@
         }
       }
     },
+    "Fiables" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reliable"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fiables"
+          }
+        }
+      }
+    },
     "Fichiers et notes vocales" : {
       "localizations" : {
         "en" : {
@@ -64709,18 +64740,18 @@
         }
       }
     },
-    "La carte découpée en zones que les mesures de la communauté font passer d’inexplorée à observée, fiable puis complète." : {
+    "La carte découpée en carrés que les mesures de la communauté font passer de vierge à observé, fiable puis complet." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The map split into zones that community measurements move from unexplored to observed, reliable, then complete."
+            "value" : "The map split into squares that community measurements move from untouched to observed, reliable, then complete."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La carte découpée en zones que les mesures de la communauté font passer d’inexplorée à observée, fiable puis complète."
+            "value" : "La carte découpée en carrés que les mesures de la communauté font passer de vierge à observé, fiable puis complet."
           }
         }
       }
@@ -72720,8 +72751,7 @@
         }
       }
     },
-    "Observée" : {
-      "extractionState" : "stale",
+    "Observé" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -72732,7 +72762,23 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Observée"
+            "value" : "Observé"
+          }
+        }
+      }
+    },
+    "Observés" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Observed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Observés"
           }
         }
       }
@@ -92443,18 +92489,34 @@
         }
       }
     },
-    "Zone inexplorée" : {
+    "Vierge" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unexplored area"
+            "value" : "Untouched"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zone inexplorée"
+            "value" : "Vierge"
+          }
+        }
+      }
+    },
+    "Vierges" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untouched"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vierges"
           }
         }
       }
@@ -95988,19 +96050,34 @@
         }
       }
     },
-    "À rafraîchir" : {
-      "extractionState" : "stale",
+    "Ancien" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Needs refresh"
+            "value" : "Outdated"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "À rafraîchir"
+            "value" : "Ancien"
+          }
+        }
+      }
+    },
+    "Anciens" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outdated"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anciens"
           }
         }
       }
