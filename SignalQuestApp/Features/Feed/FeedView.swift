@@ -2445,7 +2445,7 @@ struct FeedView: View {
             Button {
                 Task { await model.select(.saved) }
             } label: {
-                Label("Enregistrés", systemImage: "bookmark")
+                Label("Enregistrées", systemImage: "bookmark")
             }
             // « Pour toi » est le fil classé : l'ordre chronologique n'est qu'une option, pour
             // l'onglet affiché, gardée avec le compte (feedSort). Remplace « Pertinence | Récent ».

@@ -708,7 +708,7 @@ struct CardActionsBar: View {
         .accessibilityActions {
             let like: LocalizedStringKey = item.likedByMe ? "Ne plus aimer" : "J’aime"
             let repost: LocalizedStringKey = item.repostedByMe ? "Annuler le repartage" : "Repartager"
-            let favorite: LocalizedStringKey = item.favoritedByMe ? "Retirer des enregistrés" : "Enregistrer la publication"
+            let favorite: LocalizedStringKey = item.favoritedByMe ? "Retirer des enregistrées" : "Enregistrer la publication"
             if let menu { menu }
             // Le sélecteur d'emojis s'ouvre à l'appui long, introuvable au
             // lecteur d'écran : chaque réaction est une action nommée.
@@ -776,7 +776,7 @@ struct CardActionsBar: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel(item.favoritedByMe ? "Retirer des enregistrés" : "Enregistrer la publication")
+        .accessibilityLabel(item.favoritedByMe ? "Retirer des enregistrées" : "Enregistrer la publication")
         .accessibilityAddTraits(item.favoritedByMe ? .isSelected : [])
         .sqLikePop(trigger: item.favoritedByMe)
         // Post en zone privée : rien ne le partage, sans mention à l'écran (v4, §4).

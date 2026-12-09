@@ -631,7 +631,7 @@ struct ProfileView: View {
                     router.openSavedPosts = true
                     router.selectedTab = .community
                 } label: {
-                    menuRow(title: "Enregistrés", icon: "bookmark")
+                    menuRow(title: "Enregistrées", icon: "bookmark")
                 }
                 .accessibilityHint(Text("Ouvre l’onglet Communauté"))
                 .accessibilityIdentifier("profile.menu.saved")

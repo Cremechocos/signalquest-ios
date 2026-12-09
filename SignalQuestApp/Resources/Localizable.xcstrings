@@ -60691,8 +60691,7 @@
         }
       }
     },
-    "Enregistrés" : {
-      "extractionState" : "stale",
+    "Enregistrées" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -60703,7 +60702,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enregistrés"
+            "value" : "Enregistrées"
           }
         }
       }
@@ -80318,7 +80317,7 @@
         }
       }
     },
-    "Retirer des enregistrés" : {
+    "Retirer des enregistrées" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -80329,7 +80328,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer des enregistrés"
+            "value" : "Retirer des enregistrées"
           }
         }
       }

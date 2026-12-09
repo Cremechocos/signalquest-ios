@@ -59,7 +59,7 @@ enum FeedTab: String, CaseIterable, Identifiable, Sendable {
         case .following: return "Suivis"
         case .nearby: return "Autour"
         case .photos: return "Photos"
-        case .saved: return "Enregistrés"
+        case .saved: return "Enregistrées"
         }
     }
 

@@ -40,6 +40,26 @@ final class FeedTabsTests: XCTestCase {
         XCTAssertEqual(FeedTab.allCases.filter(\.needsPosition), [.nearby])
     }
 
+    /// Choix d'Alexandre du 09/12 (C-276) : les publications gardées s'appellent
+    /// « Enregistrées », accordé à « publications », comme le Web ; « Saved » en anglais.
+    /// Les messages enregistrés gardent le masculin.
+    func testSavedPostsReadFeminineInFrenchAndSavedInEnglish() throws {
+        XCTAssertEqual(FeedTab.saved.title, "Enregistrées")
+        let app = Bundle.main
+        let english = try XCTUnwrap(app.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)))
+        let frenchURL = try XCTUnwrap(app.url(forResource: "Localizable", withExtension: "strings",
+            subdirectory: "fr.lproj"))
+        let french = try XCTUnwrap(PropertyListSerialization.propertyList(
+            from: Data(contentsOf: frenchURL), options: [], format: nil) as? [String: String])
+        for (key, value) in ["Enregistrées": "Saved", "Retirer des enregistrées": "Remove from saved"] {
+            XCTAssertEqual(french[key], key)
+            XCTAssertEqual(String(localized: String.LocalizationValue(key), bundle: english,
+                locale: Locale(identifier: "en")), value)
+        }
+        XCTAssertNil(french["Enregistrés"])
+        XCTAssertEqual(french["Retirer des enregistrés : %@"], "Retirer des enregistrés : %@")
+    }
+
     /// Plan Fil Communauté du 24/11 (C9) : « Autour » s'ouvre en ordre chronologique,
     /// comme le Web ; « Pour toi » et « Photos » restent classés.
     func testNearbyIsChronologicalByDefault() {
