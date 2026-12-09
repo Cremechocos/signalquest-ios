@@ -72,7 +72,7 @@ struct TerritoriesView: View {
         .toolbar(.hidden, for: .navigationBar)
         // Barre masquée : UIKit coupe le balayage retour, rétabli ici.
         .sqKeepsSwipeBack()
-        .navigationTitle("Territoires")
+        .navigationTitle("Conquête")
         .task { await loadFallbackCenter() }
         .onAppear { refreshLocationAuthorization() }
         .sheet(isPresented: $showsCellList) {
@@ -109,7 +109,7 @@ struct TerritoriesView: View {
     private var mapHeader: some View {
         HStack(spacing: SQSpace.sm) {
             MapFloatingIconButton(systemImage: "chevron.left", label: "Retour", identifier: "territories.back") { dismiss() }
-            MapFloatingTitle(title: "Territoires", identifier: "territories.title")
+            MapFloatingTitle(title: "Conquête", identifier: "territories.title")
             Spacer(minLength: 0)
             MapFloatingIconButton(systemImage: trackingSymbol, label: "Recentrer sur ma position",
                                   identifier: "territories.userTracking",
@@ -151,12 +151,12 @@ struct TerritoriesView: View {
         if model.isZoomedOut {
             // Message HONNÊTE : on ne prétend pas afficher une grille
             // complète, on explique pourquoi elle ne l'est pas.
-            notice("Zoome pour voir les territoires", icon: "plus.magnifyingglass", tint: SQColor.label)
+            notice("Zoome pour voir les carrés", icon: "plus.magnifyingglass", tint: SQColor.label)
         } else if model.grid?.truncated == true {
-            notice("Zone trop large : certains territoires ne sont pas affichés",
+            notice("Zone trop large : certains carrés ne sont pas affichés",
                    icon: "exclamationmark.triangle", tint: OutageTint.degradedInk)
         } else if model.errorMessage == nil, model.grid?.cells.isEmpty == true, !model.isLoading {
-            notice("Aucun territoire dans cette zone", icon: "square.grid.3x3", tint: SQColor.label)
+            notice("Aucun carré dans cette zone", icon: "square.grid.3x3", tint: SQColor.label)
         } else if model.isLoading {
             SQSpinner()
                 .tint(SQColor.brandRed)
@@ -221,7 +221,7 @@ struct TerritoriesView: View {
                 .foregroundStyle(SQColor.dangerInk)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Territoires non chargés")
+                Text("Carte de conquête non chargée")
                     .font(SQFont.body(14, .semibold, relativeTo: .subheadline))
                     .foregroundStyle(SQColor.label)
                 Group {
@@ -316,7 +316,7 @@ struct TerritoriesView: View {
                     .font(SQFont.body(17, .semibold, relativeTo: .headline))
                     .foregroundStyle(SQColor.label)
                 if cell.mine {
-                    Text("Ma zone")
+                    Text("À toi")
                         .font(SQFont.body(11, .bold, relativeTo: .caption2))
                         .foregroundStyle(SQColor.accentInk)
                         .padding(.horizontal, 7)
@@ -400,7 +400,7 @@ struct TerritoriesView: View {
                     swatch(for: status)
                 }
             }
-            legendItem(String(localized: "Mes zones"), count: counts ? model.grid?.cells.filter(\.mine).count : nil) {
+            legendItem(String(localized: "À toi"), count: counts ? model.grid?.cells.filter(\.mine).count : nil) {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .strokeBorder(SQColor.brandRed, lineWidth: 2.5)
                     .frame(width: 18, height: 18)
@@ -550,7 +550,7 @@ final class TerritoriesViewModel: ObservableObject {
             guard requestGeneration == generation, !Task.isCancelled, !error.isCancellation else { return }
             // Conserver la dernière grille, mais signaler explicitement qu'elle
             // n'est pas le résultat du viewport demandé.
-            errorMessage = String(localized: "Impossible de charger les territoires. Réessaie.")
+            errorMessage = String(localized: "Impossible de charger la carte de conquête. Réessaie.")
         }
     }
 }
@@ -858,7 +858,7 @@ struct TerritoryCellListSheet: View {
         NavigationStack {
             List {
                 Section {
-                    Toggle("Mes zones seulement", isOn: $onlyMine)
+                    Toggle("Seulement les carrés à toi", isOn: $onlyMine)
                         .accessibilityIdentifier("territories.cellList.onlyMine")
                 }
                 Section {
@@ -892,7 +892,7 @@ struct TerritoryCellListSheet: View {
                     .font(SQFont.body(15, .semibold, relativeTo: .subheadline))
                     .foregroundStyle(SQColor.label)
                 if cell.mine {
-                    Text("Ma zone")
+                    Text("À toi")
                         .font(SQFont.body(11, .bold, relativeTo: .caption2))
                         .foregroundStyle(SQColor.accentInk)
                 }

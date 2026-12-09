@@ -90,4 +90,45 @@ final class TerritoryTests: XCTestCase {
         XCTAssertGreaterThan(threshold, 0.5)
         XCTAssertLessThan(threshold, 3.0)
     }
+
+    /// Choix d'Alexandre du 09/12 (C-266) : la carte des carrés s'appelle « Conquête »
+    /// sur les trois clients, comme le calque d'Android ; l'entrée du Profil dit
+    /// « Carte de conquête », comme la Progression du Web. Plus aucun « territoire ».
+    /// Un carré qui porte ta mesure est « À toi », comme sur Android (choix du même jour).
+    func testTheSquaresMapIsCalledConquest() throws {
+        func compiled(_ language: String) throws -> [String: String] {
+            let url = try XCTUnwrap(Bundle.main.url(forResource: "Localizable", withExtension: "strings",
+                subdirectory: "\(language).lproj"))
+            return try XCTUnwrap(PropertyListSerialization.propertyList(
+                from: Data(contentsOf: url), options: [], format: nil) as? [String: String])
+        }
+        let french = try compiled("fr")
+        let english = try compiled("en")
+        let expected: [(String, String)] = [
+            ("Conquête", "Conquest"),
+            ("Carte de conquête", "Conquest map"),
+            ("Carte de conquête non chargée", "Conquest map not loaded"),
+            ("Impossible de charger la carte de conquête. Réessaie.", "Couldn't load the conquest map. Try again."),
+            ("Zoome pour voir les carrés", "Zoom in to see the squares"),
+            ("Zone trop large : certains carrés ne sont pas affichés", "Area too wide: some squares aren't shown"),
+            ("Aucun carré dans cette zone", "No squares in this area"),
+            ("À toi", "Yours"),
+            ("Seulement les carrés à toi", "Only yours")
+        ]
+        for (key, value) in expected {
+            XCTAssertEqual(french[key], key)
+            XCTAssertEqual(english[key], value)
+        }
+        XCTAssertEqual(french["SQFormal|Zoome pour voir les carrés"], "Zoomez pour voir les carrés")
+        XCTAssertEqual(french["SQFormal|Impossible de charger la carte de conquête. Réessaie."],
+            "Impossible de charger la carte de conquête. Réessayez.")
+        XCTAssertEqual(french["SQFormal|À toi"], "À vous")
+        XCTAssertEqual(french["SQFormal|Seulement les carrés à toi"], "Seulement les carrés à vous")
+        XCTAssertEqual(SQTerm.territories.entry.title, String(localized: "Conquête"))
+        for old in ["Territoires", "Ma zone", "Mes zones", "Mes zones seulement"] {
+            XCTAssertNil(french[old], old)
+        }
+        // « Territoire » seul reste celui des DROM (statistiques ANFR, marché affiché).
+        XCTAssertEqual(french["Territoire"], "Territoire")
+    }
 }

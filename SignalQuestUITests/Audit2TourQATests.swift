@@ -279,7 +279,7 @@ final class Audit2TourQATests: XCTestCase {
         let rows: [(String, String, String)] = [
             ("Sentinelle", "Sentinel", "sentinelle"),
             ("Antennes suivies", "Followed antennas", "antennes-suivies"),
-            ("Territoires", "Territories", "territoires"),
+            ("Carte de conquête", "Conquest map", "territoires"),
             ("Trajets", "Trips", "trajets"),
             ("Mes mesures", "My measurements", "mes-mesures"),
             ("Logs antennes", "Antenna logs", "logs-antennes"),

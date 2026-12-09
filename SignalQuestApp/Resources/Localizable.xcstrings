@@ -27298,21 +27298,33 @@
         }
       }
     },
-    "Ma zone" : {
+    "À toi" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "My area"
+            "value" : "Yours"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ma zone"
+            "value" : "À toi"
           }
         }
       }
+    },
+    "SQFormal|À toi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À vous"
+          }
+        }
+      },
+      "shouldTranslate" : false
     },
     "Masquer" : {
       "localizations" : {
@@ -27573,21 +27585,33 @@
         }
       }
     },
-    "Mes zones seulement" : {
+    "Seulement les carrés à toi" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "My areas only"
+            "value" : "Only yours"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mes zones seulement"
+            "value" : "Seulement les carrés à toi"
           }
         }
       }
+    },
+    "SQFormal|Seulement les carrés à toi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seulement les carrés à vous"
+          }
+        }
+      },
+      "shouldTranslate" : false
     },
     "Message distribué" : {
       "localizations" : {
@@ -32800,18 +32824,34 @@
         }
       }
     },
-    "Territoires non chargés" : {
+    "Carte de conquête non chargée" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Territories not loaded"
+            "value" : "Conquest map not loaded"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Territoires non chargés"
+            "value" : "Carte de conquête non chargée"
+          }
+        }
+      }
+    },
+    "Carte de conquête" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conquest map"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte de conquête"
           }
         }
       }
@@ -49672,19 +49712,19 @@
         }
       }
     },
-    "Aucun territoire dans cette zone" : {
+    "Aucun carré dans cette zone" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No territories in this area"
+            "value" : "No squares in this area"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun territoire dans cette zone"
+            "value" : "Aucun carré dans cette zone"
           }
         }
       }
@@ -63551,30 +63591,30 @@
         }
       }
     },
-    "Impossible de charger les territoires. Réessaie." : {
+    "Impossible de charger la carte de conquête. Réessaie." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't load territories. Try again."
+            "value" : "Couldn't load the conquest map. Try again."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger les territoires. Réessaie."
+            "value" : "Impossible de charger la carte de conquête. Réessaie."
           }
         }
       }
     },
-    "SQFormal|Impossible de charger les territoires. Réessaie." : {
+    "SQFormal|Impossible de charger la carte de conquête. Réessaie." : {
       "extractionState" : "manual",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger les territoires. Réessayez."
+            "value" : "Impossible de charger la carte de conquête. Réessayez."
           }
         }
       },
@@ -70096,22 +70136,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mes tests partagés"
-          }
-        }
-      }
-    },
-    "Mes zones" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "My areas"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mes zones"
           }
         }
       }
@@ -87406,18 +87430,18 @@
         }
       }
     },
-    "Territoires" : {
+    "Conquête" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Territories"
+            "value" : "Conquest"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Territoires"
+            "value" : "Conquête"
           }
         }
       }
@@ -92435,19 +92459,18 @@
         }
       }
     },
-    "Zone trop large : certains territoires ne sont pas affichés" : {
-      "extractionState" : "stale",
+    "Zone trop large : certains carrés ne sont pas affichés" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Area too wide: some territories aren't shown"
+            "value" : "Area too wide: some squares aren't shown"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zone trop large : certains territoires ne sont pas affichés"
+            "value" : "Zone trop large : certains carrés ne sont pas affichés"
           }
         }
       }
@@ -92568,30 +92591,29 @@
       },
       "shouldTranslate" : false
     },
-    "Zoome pour voir les territoires" : {
-      "extractionState" : "stale",
+    "Zoome pour voir les carrés" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zoom in to see territories"
+            "value" : "Zoom in to see the squares"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zoome pour voir les territoires"
+            "value" : "Zoome pour voir les carrés"
           }
         }
       }
     },
-    "SQFormal|Zoome pour voir les territoires" : {
+    "SQFormal|Zoome pour voir les carrés" : {
       "extractionState" : "manual",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zoomez pour voir les territoires"
+            "value" : "Zoomez pour voir les carrés"
           }
         }
       },

@@ -29,12 +29,12 @@ final class NewScreensTourQATests: XCTestCase {
         static let french = Labels(
             locale: "fr", community: "Communauté", profile: "Profil",
             recap: "Ma semaine", close: "Fermer",
-            territories: "Territoires", feedPreferences: "Préférences du fil"
+            territories: "Carte de conquête", feedPreferences: "Préférences du fil"
         )
         static let english = Labels(
             locale: "en", community: "Community", profile: "Profile",
             recap: "My week", close: "Close",
-            territories: "Territories", feedPreferences: "Feed preferences"
+            territories: "Conquest map", feedPreferences: "Feed preferences"
         )
     }
 

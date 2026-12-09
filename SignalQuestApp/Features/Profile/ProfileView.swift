@@ -673,7 +673,7 @@ struct ProfileView: View {
                 menuSeparator
                 // Territoires : plus en tuile sous le niveau (décision du 29/09).
                 Button { push(ProfileDestination.territories) } label: {
-                    menuRow(title: "Territoires", icon: "square.grid.3x3")
+                    menuRow(title: "Carte de conquête", icon: "square.grid.3x3")
                 }
             }
 
