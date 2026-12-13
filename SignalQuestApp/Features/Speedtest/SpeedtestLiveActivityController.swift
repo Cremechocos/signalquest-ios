@@ -10,6 +10,8 @@ import ActivityKit
 @MainActor
 final class SpeedtestLiveActivityController {
 
+    private let queue = SpeedtestActivityQueue()
+
     // PERF-LA-01 : throttle des pushes ActivityKit (le moteur speedtest émet ~7/s).
     private var lastPushDate: Date?
     private var lastPhaseLabel: String?
@@ -22,8 +24,9 @@ final class SpeedtestLiveActivityController {
     /// l'Île dynamique jusqu'à sa fin forcée par iOS, des heures plus tard (MES-06).
     static func endLeftoversFromPreviousLaunch() {
         guard #available(iOS 16.2, *) else { return }
+        let leftovers = Set(Activity<SpeedtestActivityAttributes>.activities.map { $0.id })
         Task {
-            for activity in Activity<SpeedtestActivityAttributes>.activities {
+            for activity in Activity<SpeedtestActivityAttributes>.activities where leftovers.contains(activity.id) {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
         }
@@ -46,15 +49,15 @@ final class SpeedtestLiveActivityController {
             downloadMbps: 0, uploadMbps: 0, pingMs: 0, progress: 0.04,
             runIndex: runIndex, runTotal: runTotal, finished: false
         )
-        if !Activity<SpeedtestActivityAttributes>.activities.isEmpty {
+        if let activityID = queue.activityID, Activity<SpeedtestActivityAttributes>.activities.contains(where: { $0.id == activityID }) {
             push(state)
             return
         }
         let attributes = SpeedtestActivityAttributes(serverName: serverName, network: network)
-        _ = try? Activity.request(
+        queue.activityID = try? Activity.request(
             attributes: attributes,
             content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(Self.staleAfter))
-        )
+        ).id
     }
 
     func update(
@@ -99,8 +102,8 @@ final class SpeedtestLiveActivityController {
             ),
             staleDate: nil
         )
-        Task {
-            for activity in Activity<SpeedtestActivityAttributes>.activities {
+        queue.enqueue(finishing: true) { id in
+            for activity in Activity<SpeedtestActivityAttributes>.activities where activity.id == id {
                 await activity.end(content, dismissalPolicy: keepsVisible ? .default : .after(.now + 4))
             }
         }
@@ -110,8 +113,8 @@ final class SpeedtestLiveActivityController {
     func cancel() {
         guard #available(iOS 16.2, *) else { return }
         lastPushDate = nil; lastPhaseLabel = nil
-        Task {
-            for activity in Activity<SpeedtestActivityAttributes>.activities {
+        queue.enqueue(finishing: true) { id in
+            for activity in Activity<SpeedtestActivityAttributes>.activities where activity.id == id {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
         }
@@ -120,10 +123,28 @@ final class SpeedtestLiveActivityController {
     @available(iOS 16.2, *)
     private func push(_ state: SpeedtestActivityAttributes.ContentState) {
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(Self.staleAfter))
-        Task {
-            for activity in Activity<SpeedtestActivityAttributes>.activities {
+        queue.enqueue(finishing: false) { id in
+            for activity in Activity<SpeedtestActivityAttributes>.activities where activity.id == id {
                 await activity.update(content)
             }
+        }
+    }
+}
+
+@MainActor
+final class SpeedtestActivityQueue {
+    // Chaque pilote ne touche qu’à sa propre activité. Capturer l’identifiant
+    // avant de suspendre évite de terminer la mesure suivante par accident.
+    var activityID: String?
+    private(set) var lastOperation: Task<Void, Never>?
+
+    func enqueue(finishing: Bool, operation: @escaping @MainActor (String) async -> Void) {
+        guard let id = activityID else { return }
+        if finishing { activityID = nil }
+        let previous = lastOperation
+        lastOperation = Task {
+            await previous?.value
+            await operation(id)
         }
     }
 }

@@ -306,3 +306,56 @@ final class DriveTestTraceTests: XCTestCase {
         XCTAssertEqual(last.longitude, next.longitude, accuracy: 0.0000001)
     }
 }
+
+final class DriveAttemptTests: XCTestCase {
+    func testDelayedSaveDoesNotCommitAfterCancellation() async throws {
+        let attempt = UUID()
+        let coordinator = SpeedtestSubmissionCoordinator()
+        let entered = expectation(description: "Sauvegarde commencée")
+        let gate = AsyncStream<Void>.makeStream()
+        let pending = Task {
+            try await coordinator.submit(id: "fixture") {
+                entered.fulfill()
+                for await _ in gate.stream {}
+            }
+            return DriveTestViewModel.acceptsResult(attempt, active: attempt)
+        }
+        await fulfillment(of: [entered], timeout: 3)
+        pending.cancel()
+        gate.continuation.finish()
+        let accepted = try await pending.value
+        XCTAssertFalse(accepted)
+    }
+
+    func testLateProgressAfterPauseOrRestartIsIgnored() {
+        let first = UUID()
+        let next = UUID()
+        XCTAssertTrue(DriveTestViewModel.acceptsResult(first, active: first))
+        XCTAssertFalse(DriveTestViewModel.acceptsResult(first, active: nil))
+        XCTAssertFalse(DriveTestViewModel.acceptsResult(first, active: next))
+        XCTAssertTrue(DriveTestViewModel.acceptsResult(next, active: next))
+    }
+}
+
+@MainActor
+final class SpeedtestActivityQueueTests: XCTestCase {
+    func testRestartDoesNotRedirectPendingFinishToNewActivity() async {
+        let queue = SpeedtestActivityQueue()
+        var events: [String] = []
+        let gate = AsyncStream<Void>.makeStream()
+        queue.activityID = "A"
+        queue.enqueue(finishing: false) { id in
+            for await _ in gate.stream {}
+            events.append("update " + id)
+        }
+        queue.enqueue(finishing: true) { events.append("end " + $0) }
+        XCTAssertNil(queue.activityID)
+        queue.enqueue(finishing: false) { _ in XCTFail("Progress after finish") }
+        queue.activityID = "B"
+        queue.enqueue(finishing: false) { events.append("update " + $0) }
+        gate.continuation.finish()
+        await queue.lastOperation?.value
+        XCTAssertEqual(events, ["update A", "end A", "update B"])
+        XCTAssertEqual(queue.activityID, "B")
+    }
+}
