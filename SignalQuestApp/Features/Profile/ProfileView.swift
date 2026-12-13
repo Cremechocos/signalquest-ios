@@ -390,7 +390,16 @@ struct ProfileView: View {
     /// Photo, nom et @ sur une ligne, « Modifier » à droite. En très grand
     /// texte, les trois s'empilent pour que le nom garde toute la largeur.
     private var profileHeader: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
+        ViewThatFits(in: .horizontal) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                profileHeader(stacked: false)
+            }
+            profileHeader(stacked: true)
+        }
+    }
+
+    private func profileHeader(stacked: Bool) -> some View {
+        let layout = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.md))
             : AnyLayout(HStackLayout(alignment: .center, spacing: SQSpace.md2))
         return layout {
@@ -402,6 +411,7 @@ struct ProfileView: View {
                     .foregroundStyle(SQColor.label)
                     .lineLimit(user.name == nil ? 1 : 2)
                     .truncationMode(.middle)
+                    .fixedSize(horizontal: !stacked, vertical: true)
                     .accessibilityIdentifier("profile.displayName")
                     .sqHeader()
                 if let handle = user.handle, !handle.isEmpty {

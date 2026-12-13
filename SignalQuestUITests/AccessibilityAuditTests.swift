@@ -557,6 +557,10 @@ final class AccessibilityAuditTests: XCTestCase {
             }
             tab.tap()
             _ = app.staticTexts.firstMatch.waitForExistence(timeout: 5)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Standard · \(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
             audit(app, screen: name, blocking: true)
             visited += 1
         }
@@ -653,6 +657,10 @@ final class AccessibilityAuditTests: XCTestCase {
             }
             tab.tap()
             _ = app.staticTexts.firstMatch.waitForExistence(timeout: 5)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "AX XXL · \(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
             audit(
                 app,
                 screen: "\(name) — texte accessibilité",

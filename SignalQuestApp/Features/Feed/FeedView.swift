@@ -1080,6 +1080,8 @@ final class FeedViewModel: ObservableObject {
 }
 
 struct FeedView: View {
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.scenePhase) private var scenePhase
     @State private var isFeedVisible = false
     @StateObject private var model: FeedViewModel
@@ -1324,7 +1326,20 @@ struct FeedView: View {
                     }
                 }
                 } header: {
-                    feedTabs
+                    if pinsComposeButton && !model.emptyStateOffersPublish {
+                        // Sur écran compact ou en grand texte, le crayon reste disponible pendant le défilement
+                        // sans masquer les dernières lignes de la publication.
+                        HStack(spacing: SQSpace.lg) {
+                            feedTabs
+                            headerRoundButton(identifier: "publish", systemImage: "square.and.pencil",
+                                              label: "Créer une publication") {
+                                composerRequest = ComposerRequest(start: nil)
+                            }
+                        }
+                        .background(SQColor.bg)
+                    } else {
+                        feedTabs
+                    }
                 }
             }
             .padding(.horizontal, SQSpace.lg)
@@ -1347,7 +1362,7 @@ struct FeedView: View {
         }
         // Publier, depuis n'importe où dans le fil (Fil Communauté, haut du fil du 25/11).
         .overlay(alignment: .bottomTrailing) {
-            if !model.emptyStateOffersPublish { composeButton }
+            if !pinsComposeButton && !model.emptyStateOffersPublish { composeButton }
         }
         .sqAnimation(SQMotion.snappy, value: model.pendingCount > 0)
         // Pastille annoncée sans déplacer le focus de VoiceOver (C7).
@@ -2103,10 +2118,28 @@ struct FeedView: View {
         .accessibilityIdentifier("community.networkPulse.method")
     }
 
+    private var pinsComposeButton: Bool {
+        widthClass == .compact || textSize.isAccessibilitySize
+    }
+
     private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: SQSpace.sm) {
+                headerTitle.fixedSize(horizontal: true, vertical: true)
+                Spacer(minLength: SQSpace.xs)
+                headerActions
+            }
+            VStack(alignment: .leading, spacing: SQSpace.xs) {
+                headerTitle
+                headerActions.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .padding(.top, SQSpace.xs)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var headerActions: some View {
         HStack(spacing: SQSpace.sm) {
-            headerTitle(singleLine: true)
-            Spacer(minLength: SQSpace.xs)
             headerRoundButton(identifier: "explore", systemImage: "magnifyingglass",
                               label: "Explorer") {
                 showExplore = true
@@ -2120,18 +2153,13 @@ struct FeedView: View {
                                 : "\(services.unreadConversations) conversation non lue")
             communityMenu
         }
-        .padding(.top, SQSpace.xs)
-        .accessibilityElement(children: .contain)
     }
 
-    /// Titre sur une ligne, qui se réduit plutôt que de sortir de l'écran en
-    /// très grand texte et de pousser les boutons (UI-15).
-    private func headerTitle(singleLine: Bool) -> some View {
+    private var headerTitle: some View {
         Text("Communauté")
             .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
             .foregroundStyle(SQColor.label)
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("feed.header")
     }
