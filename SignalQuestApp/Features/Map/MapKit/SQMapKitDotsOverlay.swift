@@ -11,7 +11,6 @@ final class SQMapKitDotsOverlay: NSObject, MKOverlay {
         let color: CGColor
         /// « Sans réseau constaté » : anneau et hachures plutôt qu'un disque plein.
         var hatched = false
-        var outline: CGColor? = nil
     }
     let dots: [Dot]
     let boundingMapRect: MKMapRect
@@ -30,7 +29,7 @@ final class SQMapKitDotsOverlay: NSObject, MKOverlay {
 final class SQMapKitDotsRenderer: MKOverlayRenderer {
     override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
         guard let overlay = overlay as? SQMapKitDotsOverlay else { return }
-        // Le filet des débits préserve la couleur de la mesure au centre. Taille
+        // Points PLEINS : disque de couleur opaque, sans halo ni aucun contour. Taille
         // écran ~constante via `k / zoomScale` → nettement visibles à TOUS les zooms.
         let radius = max(2.6, 4.6 / zoomScale)
         let pad = radius * 3
@@ -45,11 +44,6 @@ final class SQMapKitDotsRenderer: MKOverlayRenderer {
             } else {
                 context.setFillColor(dot.color)
                 context.fillEllipse(in: r)
-                if let outline = dot.outline {
-                    context.setStrokeColor(outline)
-                    context.setLineWidth(radius / 4.6)
-                    context.strokeEllipse(in: r)
-                }
             }
         }
     }

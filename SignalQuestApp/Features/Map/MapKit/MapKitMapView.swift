@@ -560,11 +560,9 @@ struct MapKitMapView: UIViewRepresentable {
                 updateSpeedtestAccessibility(on: map)
                 return
             }
-            let outline = UIColor.label.resolvedColor(with: map.traitCollection)
-                .withAlphaComponent(0.8).cgColor
             let dots = features.map { f -> SQMapKitDotsOverlay.Dot in
                 .init(point: MKMapPoint(f.coordinate),
-                      color: UIColor(hex: speedtestMetric.hex(for: f)).withAlphaComponent(0.9).cgColor, outline: outline)
+                      color: UIColor(hex: speedtestMetric.hex(for: f)).withAlphaComponent(0.9).cgColor)
             }
             let overlay = SQMapKitDotsOverlay(dots: dots)
             speedtestOverlay = overlay
