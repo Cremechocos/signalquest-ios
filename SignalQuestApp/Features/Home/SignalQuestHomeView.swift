@@ -613,6 +613,11 @@ struct SignalQuestHomeView: View {
                 Text(verbatim: generation)
                     .font(SQFont.display(15, .bold))
                     .foregroundStyle(SQColor.label)
+                    // Le médaillon reste à 48 pt, mais « 5G » et « LTE » doivent y tenir
+                    // en entier. Le sous-titre reprend la génération à pleine taille.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+                    .padding(.horizontal, SQSpace.xs)
                     .frame(width: 48, height: 48)
                     .sqSurface(SQColor.chip, in: shape)
             } else {
