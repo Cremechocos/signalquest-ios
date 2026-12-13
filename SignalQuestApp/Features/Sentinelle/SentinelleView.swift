@@ -340,10 +340,18 @@ struct SentinelleView: View {
                 }
             } else if let errorMessage = model.errorMessage, model.targets.isEmpty {
                 withActionBar {
-                    ErrorStateView(title: "Chargement impossible", message: errorMessage) {
-                        Task { await model.load() }
+                    // Garder le retour fixe et laisser le message et « Réessayer »
+                    // défiler ensemble quand le texte dépasse la hauteur disponible.
+                    GeometryReader { viewport in
+                        ScrollView {
+                            ErrorStateView(title: "Chargement impossible", message: errorMessage) {
+                                Task { await model.load() }
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(SQSpace.lg)
+                            .frame(minHeight: viewport.size.height)
+                        }
                     }
-                    .padding(SQSpace.lg)
                 }
             } else if model.targets.isEmpty && model.following.isEmpty {
                 ScrollView {
