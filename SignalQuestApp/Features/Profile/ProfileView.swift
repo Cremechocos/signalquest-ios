@@ -387,93 +387,75 @@ struct ProfileView: View {
 
     // MARK: - En-tête
 
-    /// Photo, nom et @ sur une ligne, « Modifier » à droite. En très grand
-    /// texte, les trois s'empilent pour que le nom garde toute la largeur.
     private var profileHeader: some View {
-        ViewThatFits(in: .horizontal) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                profileHeader(stacked: false)
-            }
-            profileHeader(stacked: true)
-        }
-    }
-
-    private func profileHeader(stacked: Bool) -> some View {
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.md))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: SQSpace.md2))
-        return layout {
-            SQAvatar(url: user.avatarUrl, name: user.displayName, size: 64)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: SQSpace.xxs) {
+        VStack(spacing: SQSpace.sm) {
+            editableAvatar
+            VStack(spacing: SQSpace.xxs) {
                 Text(user.displayName)
-                    .font(SQFont.display(22, .bold, relativeTo: .title2))
+                    .font(SQFont.display(23, .bold, relativeTo: .title2))
                     .foregroundStyle(SQColor.label)
-                    .lineLimit(user.name == nil ? 1 : 2)
-                    .truncationMode(.middle)
-                    .fixedSize(horizontal: !stacked, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("profile.displayName")
                     .sqHeader()
                 if let handle = user.handle, !handle.isEmpty {
-                    // Sans nom affiché, le titre montre déjà « @nom d'utilisateur ».
+                    // Sans nom affiché, le titre montre déjà le pseudo.
                     if MemberIdentity.name(user.name, handle: nil) != nil {
                         Text("@\(handle)")
                             .font(SQType.callout)
                             .foregroundStyle(SQColor.labelSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
-                    Button {
-                        showHandleSheet = true
-                    } label: {
+                    Button { showHandleSheet = true } label: {
                         Text("Ajoute un nom d’utilisateur")
                             .font(SQType.callout(.semibold))
                             .foregroundStyle(SQColor.accentInk)
-                            .multilineTextAlignment(.leading)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("profile.chooseHandle")
                 }
-                // Sans bio, l'invitation à en écrire une : elle s'affiche en tête du profil vu
-                // par les autres membres (refonte du profil membre, 25/11).
-                if (user.bio ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button {
-                        showEdit = true
-                    } label: {
-                        Text("Ajoute une bio")
-                            .font(SQType.callout(.semibold))
-                            .foregroundStyle(SQColor.accentInk)
-                            .multilineTextAlignment(.leading)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("profile.addBio")
+            }
+            if (user.bio ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button { showEdit = true } label: {
+                    Label("Ajoute une bio", systemImage: "plus")
+                        .font(SQType.callout(.semibold))
+                        .foregroundStyle(SQColor.accentInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.addBio")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-                showEdit = true
-            } label: {
-                Label("Modifier", systemImage: "pencil")
-                    .font(SQType.callout(.bold))
-                    .foregroundStyle(SQColor.label)
-                    .padding(.horizontal, SQSpace.md2)
-                    .frame(minHeight: 36)
-                    .background(SQColor.surface, in: Capsule(style: .continuous))
-                    .overlay(Capsule(style: .continuous).stroke(SQColor.separator, lineWidth: 1))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(SQPressButtonStyle())
-            .accessibilityLabel("Modifier le profil")
-            .accessibilityIdentifier("profile.edit")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
         .padding(.top, SQSpace.xs)
+    }
+
+    private var editableAvatar: some View {
+        // Réserver le débord du crayon des deux côtés pour garder l’avatar
+        // centré et toute la cible de 44 pt au-dessus du nom.
+        SQAvatar(url: user.avatarUrl, name: user.displayName, size: 76)
+            .accessibilityHidden(true)
+            .padding([.horizontal, .bottom], 13)
+            .overlay(alignment: .bottomTrailing) {
+                Button { showEdit = true } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(SQColor.onInk)
+                        .frame(width: 32, height: 32)
+                        .background(SQColor.label, in: Circle())
+                        .overlay(Circle().stroke(SQColor.bg, lineWidth: 3))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(SQPressButtonStyle())
+                .accessibilityLabel("Modifier le profil")
+                .accessibilityIdentifier("profile.edit")
+            }
     }
 
     // MARK: - Stats et niveau
