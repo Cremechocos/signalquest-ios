@@ -668,46 +668,47 @@ struct SpeedtestView: View {
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .sqHeader()
-            if mode == .throughput, !isRunning, let result {
-                headerButton(systemImage: "square.and.arrow.up", label: "Partager le résultat") {
-                    Haptics.light()
-                    sharePreviewResult = result
-                }
-                .accessibilityIdentifier("speedtest.share")
-            }
-            if mode == .throughput {
-                headerButton(systemImage: "clock.arrow.circlepath", label: "Historique", action: showHistory)
-                    .accessibilityIdentifier("speedtest.historyButton")
-            }
-            Menu {
-                Button { showDriveTest = true } label: {
-                    Label("Drive Test", systemImage: "location.north.line.fill")
-                }
-                .accessibilityIdentifier("speedtest.driveTest")
-                Picker(selection: $burstCount) {
-                    Text("1 test").tag(1)
-                    ForEach([3, 5, 10], id: \.self) { count in
-                        Text("Rafale de \(count) tests").tag(count)
+            SQHeaderActions {
+                if mode == .throughput, !isRunning, let result {
+                    headerButton(systemImage: "square.and.arrow.up", label: "Partager le résultat") {
+                        Haptics.light()
+                        sharePreviewResult = result
                     }
+                    .accessibilityIdentifier("speedtest.share")
+                }
+                if mode == .throughput {
+                    headerButton(systemImage: "clock.arrow.circlepath", label: "Historique", action: showHistory)
+                        .accessibilityIdentifier("speedtest.historyButton")
+                }
+                Menu {
+                    Button { showDriveTest = true } label: {
+                        Label("Drive Test", systemImage: "location.north.line.fill")
+                    }
+                    .accessibilityIdentifier("speedtest.driveTest")
+                    Picker(selection: $burstCount) {
+                        Text("1 test").tag(1)
+                        ForEach([3, 5, 10], id: \.self) { count in
+                            Text("Rafale de \(count) tests").tag(count)
+                        }
+                    } label: {
+                        Label("Rafale", systemImage: "bolt.fill")
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(isRunning)
+                    Button { showSettings = true } label: {
+                        Label("Réglages du test", systemImage: "slider.horizontal.3")
+                    }
+                    .accessibilityIdentifier("speedtest.settings")
                 } label: {
-                    Label("Rafale", systemImage: "bolt.fill")
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(SQColor.label)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .pickerStyle(.menu)
-                .disabled(isRunning)
-                Button { showSettings = true } label: {
-                    Label("Réglages du test", systemImage: "slider.horizontal.3")
-                }
-                .accessibilityIdentifier("speedtest.settings")
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(SQColor.label)
-                    .frame(width: 44, height: 44)
-                    .sqSurface(SQColor.chip, in: Circle())
-                    .contentShape(Circle())
+                .accessibilityLabel(Text("Plus : Drive Test, rafale, réglages"))
+                .accessibilityIdentifier("speedtest.more")
             }
-            .accessibilityLabel(Text("Plus : Drive Test, rafale, réglages"))
-            .accessibilityIdentifier("speedtest.more")
         }
         .frame(maxWidth: .infinity)
     }
@@ -718,8 +719,7 @@ struct SpeedtestView: View {
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(SQColor.label)
                 .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityLabel(LocalizedStringKey(label))

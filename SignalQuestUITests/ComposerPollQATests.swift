@@ -27,6 +27,20 @@ final class ComposerPollQATests: XCTestCase {
         XCTAssertTrue(pencil.waitForExistence(timeout: 10))
         let header = app.descendants(matching: .any)["feed.header"].firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: 10))
+        let actions = ["Explorer", "Messages", "Options du fil"].map { app.buttons[$0].firstMatch }
+        for action in actions {
+            XCTAssertTrue(action.isHittable)
+            XCTAssertGreaterThanOrEqual(action.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(action.frame.height, 44)
+        }
+        for (left, right) in zip(actions, actions.dropFirst()) {
+            XCTAssertEqual(left.frame.midY, right.frame.midY, accuracy: 1)
+            XCTAssertLessThanOrEqual(left.frame.maxX, right.frame.minX + 1)
+        }
+        if !largeText {
+            XCTAssertEqual(header.frame.midY, actions[0].frame.midY, accuracy: 3)
+            XCTAssertLessThanOrEqual(header.frame.maxX, actions[0].frame.minX)
+        }
         let start = pencil.frame
         XCTAssertGreaterThan(start.midY, app.frame.height * 0.6)
         XCTAssertGreaterThan(start.midX, app.frame.width * 0.7)

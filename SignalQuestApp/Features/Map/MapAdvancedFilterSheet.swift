@@ -675,6 +675,7 @@ struct MapChipIconButton: View {
     let systemImage: String
     let label: LocalizedStringKey
     let identifier: String
+    var grouped = false
     let action: () -> Void
 
     var body: some View {
@@ -682,12 +683,15 @@ struct MapChipIconButton: View {
             Haptics.light()
             action()
         } label: {
-            Image(systemName: systemImage)
+            let icon = Image(systemName: systemImage)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(SQColor.label)
                 .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
+            if grouped {
+                icon.contentShape(Rectangle())
+            } else {
+                icon.sqSurface(SQColor.chip, in: Circle()).contentShape(Circle())
+            }
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityLabel(label)

@@ -429,17 +429,16 @@ struct ANFRStatsView: View {
             HStack {
                 MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "anfr.stats.back") { dismiss() }
                 Spacer(minLength: SQSpace.md)
-                // Le web n'a pas d'image pour le Canada.
-                if model.stats != nil, model.market != .ca {
-                    MapChipIconButton(systemImage: "square.and.arrow.up", label: "Partager l’image", identifier: "anfr.stats.share") {
-                        showShare = true
-                    }
-                }
                 if model.stats != nil {
-                    MapChipIconButton(systemImage: "slider.horizontal.3", label: "Filtres", identifier: "anfr.stats.filters") {
-                        showFilters = true
+                    SQHeaderActions {
+                        if model.market != .ca {
+                            MapChipIconButton(systemImage: "square.and.arrow.up", label: "Partager l’image",
+                                              identifier: "anfr.stats.share", grouped: true) { showShare = true }
+                        }
+                        MapChipIconButton(systemImage: "slider.horizontal.3", label: "Filtres",
+                                          identifier: "anfr.stats.filters", grouped: true) { showFilters = true }
+                            .accessibilityValue(Text(verbatim: filtersSummary))
                     }
-                    .accessibilityValue(Text(verbatim: filtersSummary))
                 }
             }
             VStack(alignment: .leading, spacing: SQSpace.xs) {

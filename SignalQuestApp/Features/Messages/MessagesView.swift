@@ -1346,7 +1346,7 @@ struct MessagesView: View {
         showNewConversation = true
     }
 
-    /// En-tête Halo : retour rond, « Nouvelle conversation » en rond encre, puis
+    /// En-tête Halo : retour rond, actions de la liste regroupées, puis
     /// le grand titre et le nombre de conversations non lues.
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
@@ -1374,7 +1374,7 @@ struct MessagesView: View {
     @ViewBuilder
     private var headerActions: some View {
         if !showingShelved && !showingRequests {
-            HStack(spacing: SQSpace.sm) {
+            SQHeaderActions {
                 listMenu
                 Button {
                     Haptics.light()
@@ -1382,10 +1382,9 @@ struct MessagesView: View {
                 } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(SQColor.onInk)
+                        .foregroundStyle(SQColor.label)
                         .frame(width: 44, height: 44)
-                        .background(SQColor.label, in: Circle())
-                        .contentShape(Circle())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(SQPressButtonStyle())
                 .accessibilityLabel("Nouvelle conversation")
@@ -1449,8 +1448,7 @@ struct MessagesView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(SQColor.label)
                 .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("Options de la liste")
         .accessibilityIdentifier("messages.menu")
