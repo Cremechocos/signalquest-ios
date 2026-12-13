@@ -88,6 +88,15 @@ final class CarPlayDetailTests: XCTestCase {
 
     /// Le tri par distance est la raison d'être de cette liste sur les véhicules
     /// à molette : le plus proche doit être le premier atteignable.
+    func testListOnlyAtDepthLimitStillGivesDistance() throws {
+        let entries = NearbyListTemplateBuilder.entries(from: [payload()], userLocation: paris)
+        let list = NearbyListTemplateBuilder.make(entries: entries, allowsDetails: false) { _ in XCTFail() }
+        let item = try XCTUnwrap(list.sections.first?.items.first as? CPListItem)
+        XCTAssertNil(item.handler)
+        XCTAssertFalse(item.isEnabled)
+        XCTAssertEqual(item.detailText, NearbyListTemplateBuilder.subtitle(for: try XCTUnwrap(entries.first)))
+    }
+
     func testNearbyEntriesAreSortedByDistance() {
         let far = payload(id: "far", coordinate: .init(latitude: 49.5, longitude: 2.35))
         let near = payload(id: "near", coordinate: .init(latitude: 48.857, longitude: 2.353))

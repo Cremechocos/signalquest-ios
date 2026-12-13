@@ -38,10 +38,11 @@ enum NearbyListTemplateBuilder {
             .map { $0 }
     }
 
-    static func make(entries: [Entry],
+    static func make(entries: [Entry], allowsDetails: Bool = true,
                      onSelect: @escaping (MapAnnotationPayload) -> Void) -> CPListTemplate {
         let items: [CPListItem] = entries.map { entry in
             let item = CPListItem(text: entry.payload.title, detailText: subtitle(for: entry))
+            guard allowsDetails else { item.isEnabled = false; return item }
             item.handler = { _, completion in
                 onSelect(entry.payload)
                 completion()
