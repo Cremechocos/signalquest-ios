@@ -50,6 +50,12 @@ final class ConversationMediaQATests: XCTestCase {
         screenshot.name = "conversation-media-\(locale)"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+
+        let back = app.buttons["conversationMedia.back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["composer.field"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(fileRows.firstMatch.exists)
     }
 
     /// La feuille de déverrouillage du chiffrement peut arriver après la liste,
