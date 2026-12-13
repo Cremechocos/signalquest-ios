@@ -753,7 +753,13 @@ struct TerritoryMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
-            onRegionChange(mapView.region, mapView.region.span)
+            // setRegion peut rappeler le délégué de façon synchrone pendant
+            // updateUIView. Publier la zone après le rendu, si la carte vit encore.
+            DispatchQueue.main.async { [weak self, weak mapView] in
+                guard let self, let mapView else { return }
+                let region = mapView.region
+                self.onRegionChange(region, region.span)
+            }
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
