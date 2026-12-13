@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import CoreLocation
 // `UIApplication.connectedScenes` : depuis que le manifeste autorise plusieurs
 // scènes (CarPlay, fenêtres iPad), le cycle de vie ne peut plus se déduire du
@@ -182,7 +183,13 @@ final class AppServices: ObservableObject {
     /// par la vue, une boucle de mesure survivait à la déconnexion ou à une mise
     /// à jour forcée, sans plus rien pour l'arrêter : GPS, tests, Live Activity
     /// et écran allumé continuaient.
-    lazy var driveTest = DriveTestViewModel(services: self)
+    // La session CarPlay peut survivre au changement de compte ou à un arrêt imposé.
+    // Émettre après le remplacement permet de se réabonner au bon moteur, quel que
+    // soit l'ordre des notifications de session et de la mise à jour de la vue.
+    let driveTestReplaced = PassthroughSubject<Void, Never>()
+    lazy var driveTest = DriveTestViewModel(services: self) {
+        didSet { driveTestReplaced.send() }
+    }
     /// Session des tests d'expérience, détenue ici comme le Drive Test : un test lancé
     /// survit au changement d'onglet, l'arrière-plan et le changement de compte l'arrêtent.
     private(set) var experienceSessionIfCreated: ExperienceTestsModel?
