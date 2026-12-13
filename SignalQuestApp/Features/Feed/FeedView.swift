@@ -1080,8 +1080,6 @@ final class FeedViewModel: ObservableObject {
 }
 
 struct FeedView: View {
-    @Environment(\.horizontalSizeClass) private var widthClass
-    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.scenePhase) private var scenePhase
     @State private var isFeedVisible = false
     @StateObject private var model: FeedViewModel
@@ -1326,20 +1324,7 @@ struct FeedView: View {
                     }
                 }
                 } header: {
-                    if pinsComposeButton && !model.emptyStateOffersPublish {
-                        // Sur écran compact ou en grand texte, le crayon reste disponible pendant le défilement
-                        // sans masquer les dernières lignes de la publication.
-                        HStack(spacing: SQSpace.lg) {
-                            feedTabs
-                            headerRoundButton(identifier: "publish", systemImage: "square.and.pencil",
-                                              label: "Créer une publication") {
-                                composerRequest = ComposerRequest(start: nil)
-                            }
-                        }
-                        .background(SQColor.bg)
-                    } else {
-                        feedTabs
-                    }
+                    feedTabs
                 }
             }
             .padding(.horizontal, SQSpace.lg)
@@ -1362,7 +1347,7 @@ struct FeedView: View {
         }
         // Publier, depuis n'importe où dans le fil (Fil Communauté, haut du fil du 25/11).
         .overlay(alignment: .bottomTrailing) {
-            if !pinsComposeButton && !model.emptyStateOffersPublish { composeButton }
+            if !model.emptyStateOffersPublish { composeButton }
         }
         .sqAnimation(SQMotion.snappy, value: model.pendingCount > 0)
         // Pastille annoncée sans déplacer le focus de VoiceOver (C7).
@@ -2116,10 +2101,6 @@ struct FeedView: View {
         .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("community.networkPulse.method")
-    }
-
-    private var pinsComposeButton: Bool {
-        widthClass == .compact || textSize.isAccessibilitySize
     }
 
     private var header: some View {
