@@ -2956,10 +2956,14 @@ struct MapExplorerView: View {
             // l'opérateur jamais coupé, choix du 21/11), puis l'échelle passe au-dessus.
             ViewThatFits(in: .horizontal) {
                 mapControlsRow()
+                // Réduire les intervalles avant de passer à deux rangées sur petit écran.
+                mapControlsRow(compact: true)
                 // Très grand texte : l'échelle passe au-dessus, en pastille, la capsule garde
                 // Réseau et Calques.
                 VStack(alignment: .leading, spacing: SQSpace.sm2) {
                     colorScalePill
+                        // Le repli doit dégager lui aussi la ligne d’attribution de Plans.
+                        .padding(.bottom, horizontalSizeClass == .regular ? 0 : 24)
                     mapControlsRow(showsScale: false)
                 }
             }
@@ -3380,9 +3384,9 @@ struct MapExplorerView: View {
     /// Rangée du bas, piste A (validée par Alexandre le 30/11, comme Android c79ddcab3) : une capsule
     /// Réseau · Échelle · Calques, puis Ma position. Chaque case ouvre ce qu'elle annonce, au-dessus
     /// d'elle. La carte recharge seule à chaque déplacement : pas de bouton « rafraîchir ».
-    private func mapControlsRow(showsScale: Bool = true) -> some View {
+    private func mapControlsRow(showsScale: Bool = true, compact: Bool = false) -> some View {
         HStack(alignment: .center, spacing: SQSpace.sm) {
-            mapDockCapsule(showsScale: showsScale)
+            mapDockCapsule(showsScale: showsScale, compact: compact)
             Spacer(minLength: 0)
             mapFab(icon: "location", tint: SQColor.brandRed, label: "Recentrer sur ma position") {
                 centerOnCurrentLocation()
@@ -3390,12 +3394,12 @@ struct MapExplorerView: View {
         }
     }
 
-    private func mapDockCapsule(showsScale: Bool) -> some View {
+    private func mapDockCapsule(showsScale: Bool, compact: Bool) -> some View {
         HStack(spacing: 0) {
-            networkCell
+            networkCell(compact: compact)
             if showsScale, let source = colorScaleSource {
                 Self.capsuleDivider
-                MapColorScaleCell(source: source, isOpen: $colorScaleOpen)
+                MapColorScaleCell(source: source, isOpen: $colorScaleOpen, compact: compact)
             }
             Self.capsuleDivider
             layersCell
@@ -3409,7 +3413,7 @@ struct MapExplorerView: View {
 
     /// Case Réseau : le trait à la couleur de l'opérateur et son nom. Son menu met le pays en tête,
     /// puis les réseaux, une coche sur celui affiché ; « Plusieurs réseaux… » ouvre la feuille Carte.
-    private var networkCell: some View {
+    private func networkCell(compact: Bool) -> some View {
         let name = model.operatorSummaryLabel
         let key = model.operatorFilter
         return Menu {
@@ -3453,7 +3457,7 @@ struct MapExplorerView: View {
                 }
             }
         } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: compact ? SQSpace.xs : 9) {
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(key.uppercased() == "ALL" ? SQColor.label : model.operatorAccent(key))
                     .frame(width: 3, height: 16)
@@ -3465,8 +3469,8 @@ struct MapExplorerView: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(SQColor.labelSecondary)
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 12)
+            .padding(.leading, compact ? SQSpace.sm2 : 16)
+            .padding(.trailing, compact ? SQSpace.sm : 12)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
         }

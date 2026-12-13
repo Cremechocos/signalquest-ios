@@ -1444,6 +1444,7 @@ struct MapColorScalePill: View {
 struct MapColorScaleCell: View {
     let source: MapColorScaleSource
     @Binding var isOpen: Bool
+    var compact = false
 
     var body: some View {
         let scale = MapColorScale(source, marketCode: nil)
@@ -1451,7 +1452,7 @@ struct MapColorScaleCell: View {
             Haptics.light()
             isOpen.toggle()
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: compact ? SQSpace.xs : 6) {
                 Text(verbatim: source.cellTitle)
                     .font(SQFont.body(12, .bold, relativeTo: .footnote).monospaced())
                     .foregroundStyle(isOpen ? SQColor.accentInk : SQColor.label)
@@ -1460,7 +1461,7 @@ struct MapColorScaleCell: View {
                     ForEach(Array(scale.hexes.enumerated()), id: \.offset) { _, hex in
                         RoundedRectangle(cornerRadius: 3, style: .continuous)
                             .fill(Color(hex: hex))
-                            .frame(width: 7, height: 6)
+                            .frame(width: compact ? 5 : 7, height: 6)
                     }
                 }
                 .accessibilityHidden(true)
@@ -1469,8 +1470,8 @@ struct MapColorScaleCell: View {
                     .foregroundStyle(isOpen ? SQColor.accentInk : SQColor.labelSecondary)
             }
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.leading, 12)
-            .padding(.trailing, 10)
+            .padding(.leading, compact ? SQSpace.xs : 12)
+            .padding(.trailing, compact ? SQSpace.xs : 10)
             .frame(maxHeight: .infinity)
             .background(isOpen ? SQColor.accentSoft : Color.clear)
             .contentShape(Rectangle())
