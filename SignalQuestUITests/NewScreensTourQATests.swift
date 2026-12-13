@@ -22,18 +22,18 @@ final class NewScreensTourQATests: XCTestCase {
         let community: String
         let profile: String
         let recap: String
-        let close: String
+        let options: String
         let territories: String
         let feedPreferences: String
 
         static let french = Labels(
             locale: "fr", community: "Communauté", profile: "Profil",
-            recap: "Ma semaine", close: "Fermer",
+            recap: "Ma semaine", options: "Options du fil",
             territories: "Carte de conquête", feedPreferences: "Préférences du fil"
         )
         static let english = Labels(
             locale: "en", community: "Community", profile: "Profile",
-            recap: "My week", close: "Close",
+            recap: "My week", options: "Feed options",
             territories: "Conquest map", feedPreferences: "Feed preferences"
         )
     }
@@ -77,15 +77,17 @@ final class NewScreensTourQATests: XCTestCase {
         _ = app.staticTexts.firstMatch.waitForExistence(timeout: 6)
         capture(app, named: "\(prefix)-communaute-onglets")
 
+        // Le bilan a rejoint le même menu que les préférences.
+        let feedOptions = app.buttons[labels.options].firstMatch
+        XCTAssertTrue(feedOptions.waitForExistence(timeout: 6))
+        feedOptions.tap()
         let recap = app.buttons[labels.recap].firstMatch
-        if recap.waitForExistence(timeout: 5) {
-            recap.tap()
-            _ = app.staticTexts.firstMatch.waitForExistence(timeout: 6)
-            capture(app, named: "\(prefix)-bilan-hebdo")
-            app.buttons[labels.close].firstMatch.tap()
-        } else {
-            print("SQ_TOUR MANQUANT \(labels.recap)")
-        }
+        XCTAssertTrue(recap.waitForExistence(timeout: 5))
+        recap.tap()
+        let close = app.buttons["weeklyRecap.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 6))
+        capture(app, named: "\(prefix)-bilan-hebdo")
+        close.tap()
 
         // Profil : territoires et préférences du fil.
         let profile = SignalQuestUITestSupport.tab(named: labels.profile, in: app)
@@ -108,28 +110,28 @@ final class NewScreensTourQATests: XCTestCase {
         } else {
             // Signalé, jamais silencieux : un `guard … else { return }` muet
             // faisait passer le test en ne capturant RIEN — un faux vert.
-            print("SQ_TOUR MANQUANT \(labels.territories)")
+            XCTFail("SQ_TOUR MANQUANT \(labels.territories)")
         }
 
         // « Préférences du fil » a rejoint le menu `⋯` de Communauté : c'est un
         // réglage du fil, il n'avait rien à faire dans le menu du Profil.
         let communityTab = SignalQuestUITestSupport.tab(named: labels.community, in: app)
         guard communityTab.waitForExistence(timeout: 10) else {
-            print("SQ_TOUR MANQUANT \(labels.community)")
+            XCTFail("SQ_TOUR MANQUANT \(labels.community)")
             return
         }
         communityTab.tap()
         _ = app.staticTexts.firstMatch.waitForExistence(timeout: 6)
 
-        let overflow = app.buttons["Options du fil"].firstMatch
+        let overflow = app.buttons[labels.options].firstMatch
         guard overflow.waitForExistence(timeout: 6) else {
-            print("SQ_TOUR MANQUANT menu Options du fil")
+            XCTFail("SQ_TOUR MANQUANT menu Options du fil")
             return
         }
         overflow.tap()
         let preferences = app.buttons[labels.feedPreferences].firstMatch
         guard preferences.waitForExistence(timeout: 6) else {
-            print("SQ_TOUR MANQUANT \(labels.feedPreferences)")
+            XCTFail("SQ_TOUR MANQUANT \(labels.feedPreferences)")
             return
         }
         preferences.tap()
