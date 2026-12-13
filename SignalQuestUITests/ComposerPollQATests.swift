@@ -7,6 +7,48 @@ import XCTest
 final class ComposerPollQATests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testFloatingComposerRemainsAvailableWhileScrolling() {
+        checkFloatingComposer(largeText: false)
+    }
+
+    func testFloatingComposerRemainsAvailableWithAccessibilityText() {
+        checkFloatingComposer(largeText: true)
+    }
+
+    private func checkFloatingComposer(largeText: Bool) {
+        let app = XCUIApplication()
+        let size = largeText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"] : []
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-demo-friends"] + size)
+        defer { app.terminate() }
+        let tab = SignalQuestUITestSupport.tab(named: "Communauté", in: app)
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        let pencil = app.buttons["community.header.action.publish"].firstMatch
+        XCTAssertTrue(pencil.waitForExistence(timeout: 10))
+        let header = app.descendants(matching: .any)["feed.header"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 10))
+        let start = pencil.frame
+        XCTAssertGreaterThan(start.midY, app.frame.height * 0.6)
+        XCTAssertGreaterThan(start.midX, app.frame.width * 0.7)
+        XCTAssertGreaterThanOrEqual(start.width, 44)
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name + (largeText ? "-AX" : "-standard")
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        capture("avant")
+        app.swipeUp()
+        XCTAssertTrue(!header.exists || !header.isHittable, "Le fil doit avoir défilé")
+        XCTAssertTrue(pencil.isHittable)
+        XCTAssertEqual(pencil.frame.midX, start.midX, accuracy: 1)
+        XCTAssertEqual(pencil.frame.midY, start.midY, accuracy: 1)
+        capture("après")
+        pencil.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["feed.composer.text"].firstMatch.waitForExistence(timeout: 10))
+        capture("composition")
+    }
+
     func testRemovingAnOptionWhileTypingDoesNotCrash() {
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-demo-friends"], locale: "fr")
