@@ -285,9 +285,22 @@ final class SignalQuestUITests: XCTestCase {
 
     func testMapRendersMockedAnnotations() {
         let app = XCUIApplication()
-        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"])
-        SignalQuestUITestSupport.tab(named: "Carte", in: app).tap()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--reset-map", "--qa-demo-friends"], locale: "fr")
+        defer { app.terminate() }
+        let tab = SignalQuestUITestSupport.tab(named: "Carte", in: app)
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
         XCTAssertTrue(app.buttons["map.filters"].waitForExistence(timeout: 5))
+        let marker = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ AND label == %@", "map.marker", "Ami Camille")
+        ).firstMatch
+        guard marker.waitForExistence(timeout: 12) else { return XCTFail("Marqueur de Camille absent") }
+        let value = marker.value as? String
+        XCTAssertTrue(value?.contains("5G") == true)
+        XCTAssertTrue(value?.contains("Orange") == true)
+        marker.tap()
+        XCTAssertTrue(app.staticTexts["Camille"].firstMatch.waitForExistence(timeout: 5))
+        attachScreenshot(app, name: "Carte — fiche ouverte depuis le marqueur")
     }
 
     func testSpeedtestIdleState() {

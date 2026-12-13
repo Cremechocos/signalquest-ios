@@ -913,8 +913,6 @@ struct MapKitMapView: UIViewRepresentable {
                 view.annotation = annotation
                 view.canShowCallout = false
                 view.apply(info, displayScale: max(map.traitCollection.displayScale, 2))
-                view.isAccessibilityElement = true
-                view.accessibilityLabel = sq.payload.accessibilityLabel
                 return view
             }
             // Speedtest d'un trajet vu seul : pastille nette au-dessus du tracé.
@@ -933,8 +931,6 @@ struct MapKitMapView: UIViewRepresentable {
                 view.annotation = annotation
                 view.canShowCallout = false
                 view.apply(url: thumbnail, displayScale: max(map.traitCollection.displayScale, 2))
-                view.isAccessibilityElement = true
-                view.accessibilityLabel = sq.payload.accessibilityLabel
                 return view
             }
             let view = map.dequeueReusableAnnotationView(withIdentifier: SQMapKitMarkerView.reuseID, for: annotation) as? SQMapKitMarkerView
@@ -943,8 +939,7 @@ struct MapKitMapView: UIViewRepresentable {
             view.canShowCallout = false
             // `apply` pose déjà l'accessibilité complète (label + value + hint) via
             // `MapAccessibility`. On ne réécrit surtout pas le label derrière avec
-            // `payload.accessibilityLabel`, comme pour les deux marqueurs ci-dessus
-            // qui, eux, n'ont pas de description : cette réécriture perdait la
+            // `payload.accessibilityLabel` : cette réécriture perdait la
             // NATURE de l'élément (« Antenne », « Panne confirmée »…) et laissait
             // VoiceOver annoncer un titre nu.
             view.apply(sq.payload)

@@ -288,11 +288,12 @@ final class MapExplorerViewModel: ObservableObject {
     func recoverAfterNetworkReturn(wasOnline: Bool, isOnline: Bool, isVisible: Bool,
                                    bounds: MapBounds?, zoom: Double,
                                    filters: Set<MapDisplayItem.Kind>) async {
-        guard !wasOnline, isOnline, isVisible, let bounds,
+        // A recovery queued on the main actor may have been superseded by
+        // a camera change before it even starts. Never reserve its load then.
+        guard !Task.isCancelled, !wasOnline, isOnline, isVisible, let bounds,
               errorMessage != nil || !hasCurrentResponse else { return }
         let requestID = prepareLoad(filters: filters)
         await mapService.invalidateTiles()
-        guard !Task.isCancelled else { return }
         await load(bounds: bounds, zoom: zoom, filters: filters, requestID: requestID, refresh: true)
     }
 
@@ -911,9 +912,15 @@ final class MapExplorerViewModel: ObservableObject {
     }
 
     func load(bounds: MapBounds, zoom: Double, filters: Set<MapDisplayItem.Kind>, lightweight: Bool = true, requestID: UUID? = nil, refresh: Bool = false) async {
-        guard !Task.isCancelled else { return }
+        // A cancelled caller with an existing reservation still owns its
+        // spinner until a newer request takes over.
+        guard requestID != nil || !Task.isCancelled else { return }
         let id = requestID ?? prepareLoad(filters: filters, lightweight: lightweight)
-        guard let context = activeLoad?.context, isCurrentLoad(id, context: context) else { return }
+        guard activeLoad?.id == id, let context = activeLoad?.context else { return }
+        guard !Task.isCancelled, isCurrentLoad(id, context: context) else {
+            cancelPendingLoad()
+            return
+        }
         defer {
             // An older operation must never stop the newer operation's spinner.
             if activeLoad?.id == id {
@@ -5916,7 +5923,6 @@ struct MapExplorerView: View {
         let requestID = model.prepareLoad(filters: requestedFilters)
         fetchTask = Task {
             try? await Task.sleep(nanoseconds: 450_000_000)
-            guard !Task.isCancelled else { return }
             await model.load(bounds: viewport.bounds, zoom: viewport.zoom, filters: requestedFilters,
                              lightweight: true, requestID: requestID)
         }
@@ -5948,11 +5954,10 @@ struct MapExplorerView: View {
     /// `forced` purge les caches et redemande tout (après une écriture, un
     /// réessai) ; sinon, la vue courante est rechargée comme après un déplacement.
     private func reloadCurrentRegion(forced: Bool = true) async {
-        guard let viewport = viewportGate.admitted else { return }
+        guard !Task.isCancelled, let viewport = viewportGate.admitted else { return }
         let requestedFilters = filters
         let requestID = model.prepareLoad(filters: requestedFilters)
         if forced { await model.mapService.invalidateTiles() }
-        guard !Task.isCancelled else { return }
         await model.load(bounds: viewport.bounds, zoom: viewport.zoom, filters: requestedFilters,
                          requestID: requestID, refresh: forced)
     }

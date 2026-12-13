@@ -8,6 +8,41 @@ final class MapPartialTilesTests: XCTestCase {
     private let bounds = MapBounds(north: 0.001, south: -0.001, east: 0.001, west: -0.001)
     private let remainingIDs: Set<String> = ["SFR-8191-8191", "SFR-8191-8192", "SFR-8192-8191"]
 
+    func testCancelledRecoveryMustNotStealTheVisibleRequest() async throws {
+        let harness = try makeHarness()
+        defer { harness.cleanUp() }
+        let model = harness.model
+        let filters: Set<MapDisplayItem.Kind> = [.speedtest]
+        let bounds = self.bounds
+        let recovery = Task { @MainActor in
+            await model.recoverAfterNetworkReturn(wasOnline: false, isOnline: true, isVisible: true,
+                                                  bounds: bounds, zoom: 14, filters: filters)
+        }
+        recovery.cancel()
+        let visible = model.prepareLoad(filters: filters)
+        await recovery.value
+        await model.load(bounds: bounds, zoom: 14, filters: filters, requestID: visible)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertTrue(model.hasCurrentResponse)
+        XCTAssertFalse(harness.fixture.requests.isEmpty)
+    }
+
+    func testAccountChangedDuringDebounceReleasesOnlyItsOwnSpinner() async throws {
+        let harness = try makeHarness()
+        defer { harness.cleanUp() }
+        let model = harness.model
+        let filters: Set<MapDisplayItem.Kind> = [.speedtest]
+        let first = model.prepareLoad(filters: filters)
+        let next = model.prepareLoad(filters: filters)
+        try harness.credentials.setAccessToken("synthetic-replacement")
+        await model.load(bounds: bounds, zoom: 14, filters: filters, requestID: first)
+        XCTAssertTrue(model.isLoading)
+        await model.load(bounds: bounds, zoom: 14, filters: filters, requestID: next)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertFalse(model.hasCurrentResponse)
+        XCTAssertTrue(harness.fixture.requests.isEmpty)
+    }
+
     /// C13 (audit du 21/11) : une tuile lente ne retient plus les tuiles déjà reçues du lot.
     /// Elles partent après `progressInterval` ; un lot rapide reste publié d'un seul coup.
     func testSlowTileNoLongerHoldsBackTheTilesAlreadyReceived() async throws {
