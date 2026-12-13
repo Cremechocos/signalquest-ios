@@ -1,6 +1,23 @@
 import MapKit
 import SwiftUI
 
+/// Seul le recadrage sur les relevés doit invalider la fiche. MapKit écrit
+/// aussi la région pendant son propre rendu. Ces déplacements restent locaux
+/// à la caméra et ne publient donc aucun changement SwiftUI. Un nouveau cadrage
+/// installe une autre caméra, indépendante des rappels de la précédente.
+@MainActor
+final class RadioLogDetailCamera {
+    private var region: MKCoordinateRegion
+
+    init(_ region: MKCoordinateRegion) {
+        self.region = region
+    }
+
+    var binding: Binding<MKCoordinateRegion> {
+        Binding(get: { self.region }, set: { self.region = $0 })
+    }
+}
+
 private typealias M = RadioLogsMetrics
 private typealias P = RadioLogsPalette
 
@@ -29,7 +46,7 @@ struct RadioLogSiteDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var readings: [Reading] = []
     @State private var supportCoordinate: CLLocationCoordinate2D?
-    @State private var region: MKCoordinateRegion
+    @State private var camera: RadioLogDetailCamera
     @State private var showsConfirmation = false
     /// Cellule dont on lit les relevés (IOS-037, comme Android).
     @State private var openedCell: RadioLogCell?
@@ -67,10 +84,10 @@ struct RadioLogSiteDetailView: View {
         self.antennas = antennas
         self.onIdentify = onIdentify
         self.onConfirmProposal = onConfirmProposal
-        _region = State(initialValue: MKCoordinateRegion(
+        _camera = State(initialValue: RadioLogDetailCamera(MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: site.latitude ?? 46.6, longitude: site.longitude ?? 2.5),
             span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
-        ))
+        )))
     }
 
     var body: some View {
@@ -224,7 +241,7 @@ struct RadioLogSiteDetailView: View {
 
     private var mapCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SQRegionMap(region: $region, items: mapItems) { item in
+            SQRegionMap(region: camera.binding, items: mapItems) { item in
                 MapAnnotation(coordinate: item.coordinate) {
                     mapMarker(item)
                 }
@@ -556,13 +573,13 @@ struct RadioLogSiteDetailView: View {
         guard let minLat = coordinates.map(\.latitude).min(), let maxLat = coordinates.map(\.latitude).max(),
               let minLng = coordinates.map(\.longitude).min(), let maxLng = coordinates.map(\.longitude).max()
         else { return }
-        region = MKCoordinateRegion(
+        camera = RadioLogDetailCamera(MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: (minLat + maxLat) / 2, longitude: (minLng + maxLng) / 2),
             span: MKCoordinateSpan(
                 latitudeDelta: max(0.006, (maxLat - minLat) * 1.4),
                 longitudeDelta: max(0.006, (maxLng - minLng) * 1.4)
             )
-        )
+        ))
     }
 }
 
