@@ -123,12 +123,27 @@ enum SignalQuestUITestSupport {
         return element.isHittable
     }
 
+    /// Les tests ANFR et Orange exigent la France. La langue du test ne
+    /// détermine pas le pays, notamment au premier démarrage sur appareil.
+    static func selectFranceInLayers(in app: XCUIApplication) -> Bool {
+        let country = app.buttons["map.filters.market"].firstMatch
+        guard country.waitForExistence(timeout: 10) else { return false }
+        if country.label.contains("France") { return true }
+        guard scrollToHittable(country, in: app), country.isEnabled else { return false }
+        country.tap()
+        let france = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "France")).firstMatch
+        guard france.waitForExistence(timeout: 5) else { return false }
+        france.tap()
+        return true
+    }
+
     /// Le Registre ANFR s'ouvre depuis la feuille Carte, par un menu qui
     /// propose la carte et les statistiques.
     static func openMapANFRMenu(in app: XCUIApplication) -> Bool {
         let layers = app.buttons["map.layers"].firstMatch
         guard layers.waitForExistence(timeout: 15) else { return false }
         layers.tap()
+        guard selectFranceInLayers(in: app) else { return false }
         let anfr = app.buttons["map.anfr"].firstMatch
         guard anfr.waitForExistence(timeout: 10), scrollToHittable(anfr, in: app) else { return false }
         anfr.tap()
