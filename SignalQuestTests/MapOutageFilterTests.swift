@@ -12,6 +12,16 @@ import CoreLocation
 @MainActor
 final class MapOutageFilterTests: XCTestCase {
 
+    func testUnresolvedCountryOffersAChoiceWithoutAssumingFrance() throws {
+        let markets = try registry()
+        let unresolved = MapMarketStore.resolvedLocaleMarketCode(nil)
+        XCTAssertEqual(sheet(market: unresolved, markets: markets).countryLabel, String(localized: "À choisir"))
+        XCTAssertEqual(sheet(market: unresolved, markets: []).countryLabel, String(localized: "Indisponible"))
+        XCTAssertEqual(sheet(market: "CA", markets: []).countryLabel, "CA")
+        let france = try XCTUnwrap(markets.first { $0.marketCode == "FR" })
+        XCTAssertEqual(sheet(market: "FR", markets: markets).countryLabel, MapMarketNaming.name(france))
+    }
+
     func testLocaleWithoutRegionDoesNotInventFrance() {
         XCTAssertEqual(MapMarketStore.resolvedLocaleMarketCode(nil), "UNKNOWN")
         XCTAssertEqual(MapMarketStore.resolvedLocaleMarketCode("   "), "UNKNOWN")

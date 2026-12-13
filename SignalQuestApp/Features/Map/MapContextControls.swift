@@ -144,6 +144,15 @@ struct MapLayersSheet: View {
         allMarkets.first { $0.code.caseInsensitiveCompare(market) == .orderedSame
             || $0.marketCode.caseInsensitiveCompare(market) == .orderedSame }
     }
+
+    var countryLabel: String {
+        if let selectedEntry { return MapMarketNaming.name(selectedEntry) }
+        // Sans région, le code interne ne désigne aucun pays. N’inviter à
+        // choisir que si le menu dispose effectivement de pays à proposer.
+        guard market.isEmpty || market.uppercased() == "UNKNOWN" else { return market }
+        return allMarkets.isEmpty ? String(localized: "Indisponible") : String(localized: "À choisir")
+    }
+
     private var communityOnly: Bool { selectedEntry?.isCommunityOnly == true }
     private var communityAvailable: Bool { selectedEntry?.hasCommunityCells == true }
     private var plannedAvailable: Bool { selectedEntry?.capabilities.previsionnel == true }
@@ -512,7 +521,7 @@ struct MapLayersSheet: View {
                 }
             } label: {
                 MapSheetRow(title: String(localized: "Pays"),
-                            value: selectedEntry.map(MapMarketNaming.name) ?? market) {
+                            value: countryLabel) {
                     Text(selectedEntry.map { MapMarketNaming.flag($0.countryCode) } ?? "🌐")
                 }
             }
