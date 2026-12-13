@@ -14,7 +14,7 @@ final class MonthlyRecapTests: XCTestCase {
         try JSONDecoder().decode(MonthlyRecap.self, from: Data(json.utf8))
     }
 
-    private func full() throws -> MonthlyRecap { try recap(MonthlyRecapQAService.fullJSON) }
+    private func full() throws -> MonthlyRecap { try recap(MonthlyRecapContractFixture.fullJSON) }
 
     private func presentation(_ recap: MonthlyRecap, units: SQUnitsSystem = .metric) -> MonthlyRecapPresentation {
         MonthlyRecapPresentation(recap: recap, units: units, language: language,
@@ -214,7 +214,7 @@ final class MonthlyRecapTests: XCTestCase {
     // MARK: Lignes nulles et unités
 
     func testNullOrZeroLinesDisappearAndEmptyCardsToo() throws {
-        let view = presentation(try recap(MonthlyRecapQAService.partialJSON))
+        let view = presentation(try recap(MonthlyRecapContractFixture.partialJSON))
         XCTAssertEqual(view.storySentences, [isFrench ? "Tu as identifié 3 antennes." : "You identified 3 antennas."])
         XCTAssertEqual(view.figures.map(\.value), ["4", "3"])
         XCTAssertEqual(view.sections.map(\.id), ["measures", "contributions"])
@@ -375,10 +375,51 @@ private actor RecordingRecapService: MonthlyRecapServicing {
     func recap(month: String) async throws -> MonthlyRecap {
         requested.append(month)
         if let recapFailure { throw recapFailure }
-        let json = MonthlyRecapQAService.fullJSON.replacingOccurrences(of: "\"2026-10\"", with: "\"\(month)\"")
+        let json = MonthlyRecapContractFixture.fullJSON.replacingOccurrences(of: "\"2026-10\"", with: "\"\(month)\"")
         return try JSONDecoder().decode(MonthlyRecap.self, from: Data(json.utf8))
     }
 
     func image(month: String, options: MonthlyRecapImageOptions) async throws -> Data { Data() }
     func eraseLocalData(ownerScopeId: String) async {}
+}
+
+/// Les tests du contrat doivent tourner sur appareil, où le service de démonstration
+/// du simulateur n’existe pas. Garder ces exemples de réponse dans la cible de tests.
+private enum MonthlyRecapContractFixture {
+    /// Le Bilan d'octobre 2026 de l'exemple du contrat, jours actifs complétés.
+    static let fullJSON = """
+    {"month":"2026-10","timeZone":"Europe/Paris",
+     "period":{"start":"2026-10-01T00:00:00+02:00","end":"2026-11-01T00:00:00+01:00"},
+     "frozenAt":"2026-11-01T04:02:11+01:00",
+     "story":[{"key":"distanceAndIdentifications","params":{"distanceM":312000,"identifications":18,"firsts":2}},
+              {"key":"bestDownload","params":{"bps":612000000,"generation":"5G","at":"2026-10-14T17:20:00+02:00","nearPlace":"Crest"}}],
+     "field":{"sessions":9,"distanceM":312000,"longestSession":{"distanceM":84000,"at":"2026-10-14T09:12:00+02:00"}},
+     "measures":{"speedtests":46,"medianDownloadBps":182000000,
+                 "bestDownload":{"bps":612000000,"operatorKey":"sfr","generation":"5G","at":"2026-10-14T17:20:00+02:00","nearPlace":"Crest"},
+                 "topNetwork":{"operatorKey":"sfr","speedtests":31}},
+     "contributions":{"identifications":18,"firstIdentifications":2,"photos":11,"outagesReported":1},
+     "progress":{"points":1240,"rank":{"position":37,"scope":"market","marketCode":"FR"},"longestStreakDays":12,
+                 "badges":[{"id":"explorer_rural","unlockedAt":"2026-10-21T10:00:00+02:00"}]},
+     "activeDays":{"daysInMonth":31,"days":[
+       {"date":"2026-10-01","intensity":1},{"date":"2026-10-02","intensity":2},{"date":"2026-10-04","intensity":1},
+       {"date":"2026-10-05","intensity":3},{"date":"2026-10-06","intensity":2},{"date":"2026-10-08","intensity":1},
+       {"date":"2026-10-09","intensity":1},{"date":"2026-10-11","intensity":2},{"date":"2026-10-12","intensity":3},
+       {"date":"2026-10-13","intensity":3},{"date":"2026-10-14","intensity":2},{"date":"2026-10-16","intensity":1},
+       {"date":"2026-10-17","intensity":1},{"date":"2026-10-18","intensity":2},{"date":"2026-10-19","intensity":3},
+       {"date":"2026-10-20","intensity":1},{"date":"2026-10-23","intensity":2},{"date":"2026-10-24","intensity":1},
+       {"date":"2026-10-25","intensity":2},{"date":"2026-10-26","intensity":3},{"date":"2026-10-31","intensity":1}]},
+     "previous":{"month":"2026-09","distanceM":223000,"speedtests":50,"identifications":12,"rankPosition":52}}
+    """
+
+    /// Un mois sans terrain ni progression : seules les mesures et une contribution restent.
+    static let partialJSON = """
+    {"month":"2026-10","timeZone":"Europe/Paris","frozenAt":"2026-11-01T04:02:11+01:00",
+     "story":[{"key":"distanceAndIdentifications","params":{"distanceM":null,"identifications":3,"firsts":0}}],
+     "field":null,
+     "measures":{"speedtests":4,"medianDownloadBps":null,"bestDownload":null,"topNetwork":null},
+     "contributions":{"identifications":3,"firstIdentifications":0,"photos":0,"outagesReported":null},
+     "progress":{"points":null,"rank":null,"longestStreakDays":null,"badges":[]},
+     "activeDays":{"daysInMonth":31,"days":[{"date":"2026-10-07","intensity":1},{"date":"2026-10-21","intensity":2}]},
+     "previous":null}
+    """
 }
