@@ -20,6 +20,9 @@ struct SQDock: View {
     @Namespace private var pillSpace
     /// Onglet sous le doigt pendant un glissé ; nil hors glissé.
     @State private var scrubbedTab: AppRouter.AppTab?
+    /// Vrai tant que le doigt glisse sur la rangée. Revient seul à faux si le geste
+    /// est interrompu (appel, geste système), cas où `onEnded` n'est pas appelé.
+    @GestureState private var isScrubGestureActive = false
     @State private var rowWidth: CGFloat = 0
 
     /// Écart entre le bas du dock et la safe area : la barre y est posée à ras.
@@ -71,6 +74,14 @@ struct SQDock: View {
         .background(widthReader)
         .overlay(alignment: .topLeading) { scrubLabel }
         .simultaneousGesture(scrubGesture)
+        .onChangeCompat(of: isScrubGestureActive) { _, active in
+            // Glissé interrompu : le voile se retire sans changer d'onglet.
+            guard !active, scrubbedTab != nil else { return }
+            withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
+                scrubbedTab = nil
+                scroll.setScrubbing(false)
+            }
+        }
         .padding(.horizontal, SQSpace.md)
         .padding(.top, SQSpace.sm)
         .padding(.bottom, SQSpace.xs)
@@ -137,14 +148,22 @@ struct SQDock: View {
     /// Glisser sur la rangée : la pastille et l'étiquette suivent le doigt, un
     /// retour haptique marque chaque onglet franchi, l'onglet est choisi au
     /// relâché (changer d'écran à chaque onglet survolé chargerait la carte
-    /// pour rien). Simultané : un simple toucher reste celui du bouton.
+    /// pour rien). Comme dans l'app Claude, la page s'efface pendant le glissé
+    /// (`SQDockScrubVeil`) et la nouvelle apparaît en fondu au relâché.
+    /// Simultané : un simple toucher reste celui du bouton.
     private var scrubGesture: some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .local)
+            .updating($isScrubGestureActive) { _, active, _ in active = true }
             .onChanged { value in
                 guard let index = Self.itemIndex(at: value.location.x, width: rowWidth, count: Self.items.count) else { return }
                 let tab = Self.items[index].tab
                 guard scrubbedTab != tab else { return }
                 if scrubbedTab != nil || tab != selection { Haptics.selection() }
+                if scrubbedTab == nil {
+                    withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
+                        scroll.setScrubbing(true)
+                    }
+                }
                 withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
                     scrubbedTab = tab
                 }
@@ -154,6 +173,9 @@ struct SQDock: View {
                 withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
                     scrubbedTab = nil
                     selection = tab
+                }
+                withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
+                    scroll.setScrubbing(false)
                 }
             }
     }
@@ -200,6 +222,8 @@ final class SQDockScroll: ObservableObject {
     static let hideDistance: CGFloat = 120
 
     @Published private(set) var offset: CGFloat = 0
+    /// Vrai pendant un glissé sur la rangée : la page s'efface sous le dock.
+    @Published private(set) var isScrubbing = false
 
     /// 0 = déployé, 1 = masqué.
     var progress: CGFloat { offset / Self.hideDistance }
@@ -218,10 +242,30 @@ final class SQDockScroll: ObservableObject {
         withAnimation(animation) { offset = target }
     }
 
+    func setScrubbing(_ scrubbing: Bool) {
+        if isScrubbing != scrubbing { isScrubbing = scrubbing }
+    }
+
     /// Redéploie le dock (haut du contenu, changement d'onglet, écran poussé).
     func reveal(_ animation: Animation?) {
         guard offset != 0 else { return }
         withAnimation(animation) { offset = 0 }
+    }
+}
+
+/// Voile posé entre les onglets et le dock : pendant un glissé sur la rangée,
+/// la page s'efface sous le papier (seuls le dock et l'étiquette restent), puis
+/// la nouvelle page apparaît en fondu au relâché, comme dans l'app Claude.
+/// N'observe que `SQDockScroll` : rien d'autre ne se recalcule.
+struct SQDockScrubVeil: View {
+    @ObservedObject var scroll: SQDockScroll
+
+    var body: some View {
+        SQColor.bg
+            .ignoresSafeArea()
+            .opacity(scroll.isScrubbing ? 1 : 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

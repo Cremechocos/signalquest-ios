@@ -1434,6 +1434,8 @@ struct MainTabView: View {
             .tag(AppRouter.AppTab.profile)
         }
         .tint(SQColor.brandRed)
+        // Glissé sur le dock : la page s'efface sous le dock (voir `SQDockScrubVeil`).
+        .overlay { SQDockScrubVeil(scroll: router.dockScroll) }
         .overlay(alignment: .bottom) {
             // Onglets posés DANS la safe area, jamais sur l'indicateur home ;
             // seul le fond papier de la barre descend jusqu'au bord.

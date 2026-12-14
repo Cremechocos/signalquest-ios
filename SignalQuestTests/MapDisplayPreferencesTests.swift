@@ -234,8 +234,20 @@ final class SQDockScrollTests: XCTestCase {
         router.dockScroll.follow(60)
         router.dockScroll.settle(nil)
         router.dockScroll.reveal(nil)
+        router.dockScroll.setScrubbing(true)
+        router.dockScroll.setScrubbing(false)
         XCTAssertEqual(published, 0)
         subscription.cancel()
+    }
+
+    /// Glissé sur la rangée : la page s'efface (voile) le temps du geste, puis revient.
+    func testScrubbingTogglesTheVeil() {
+        let scroll = SQDockScroll()
+        XCTAssertFalse(scroll.isScrubbing)
+        scroll.setScrubbing(true)
+        XCTAssertTrue(scroll.isScrubbing)
+        scroll.setScrubbing(false)
+        XCTAssertFalse(scroll.isScrubbing)
     }
 
     /// Le glissé choisit l'onglet sous le doigt, borné aux deux bouts.
