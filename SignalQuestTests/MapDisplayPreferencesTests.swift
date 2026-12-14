@@ -244,10 +244,14 @@ final class SQDockScrollTests: XCTestCase {
     func testScrubbingTogglesTheVeil() {
         let scroll = SQDockScroll()
         XCTAssertFalse(scroll.isScrubbing)
-        scroll.setScrubbing(true)
+        scroll.setScrubbing(true, icon: "map")
         XCTAssertTrue(scroll.isScrubbing)
+        XCTAssertEqual(scroll.scrubIcon, "map", "Icône de l'onglet survolé sur la page effacée")
+        scroll.setScrubbing(true, icon: "speedometer")
+        XCTAssertEqual(scroll.scrubIcon, "speedometer")
         scroll.setScrubbing(false)
         XCTAssertFalse(scroll.isScrubbing)
+        XCTAssertEqual(scroll.scrubIcon, "speedometer", "Gardée le temps du fondu de sortie")
     }
 
     /// Le glissé choisit l'onglet sous le doigt, borné aux deux bouts.

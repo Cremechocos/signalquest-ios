@@ -23,6 +23,10 @@ struct SQDock: View {
     /// Vrai tant que le doigt glisse sur la rangée. Revient seul à faux si le geste
     /// est interrompu (appel, geste système), cas où `onEnded` n'est pas appelé.
     @GestureState private var isScrubGestureActive = false
+    /// Au relâché d'un glissé, le bouton sous le premier toucher valide aussi son
+    /// tap (iOS tolère qu'un doigt sorte un peu d'un bouton) : il ramenait l'onglet
+    /// de départ. Ses taps sont ignorés jusqu'à cette heure.
+    @State private var tapsSuppressedUntil = Date.distantPast
     @State private var rowWidth: CGFloat = 0
 
     /// Écart entre le bas du dock et la safe area : la barre y est posée à ras.
@@ -75,12 +79,12 @@ struct SQDock: View {
         .overlay(alignment: .topLeading) { scrubLabel }
         .simultaneousGesture(scrubGesture)
         .onChangeCompat(of: isScrubGestureActive) { _, active in
-            // Glissé interrompu : le voile se retire sans changer d'onglet.
-            guard !active, scrubbedTab != nil else { return }
-            withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
-                scrubbedTab = nil
-                scroll.setScrubbing(false)
-            }
+            // Geste interrompu (appel, geste système), ou fin vue avant `onEnded` :
+            // au tour suivant, un glissé encore ouvert finit sur l'onglet survolé.
+            // Jamais avant `onEnded`, qui sinon trouvait le glissé déjà effacé et
+            // laissait l'onglet de départ.
+            guard !active else { return }
+            Task { @MainActor in finishScrub(at: nil) }
         }
         .padding(.horizontal, SQSpace.md)
         .padding(.top, SQSpace.sm)
@@ -139,6 +143,8 @@ struct SQDock: View {
     }
 
     private func select(_ tab: AppRouter.AppTab) {
+        // Un glissé en cours ou tout juste fini a déjà choisi son onglet.
+        guard scrubbedTab == nil, Date() >= tapsSuppressedUntil else { return }
         Haptics.selection()
         withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
             selection = tab
@@ -156,28 +162,38 @@ struct SQDock: View {
             .updating($isScrubGestureActive) { _, active, _ in active = true }
             .onChanged { value in
                 guard let index = Self.itemIndex(at: value.location.x, width: rowWidth, count: Self.items.count) else { return }
-                let tab = Self.items[index].tab
-                guard scrubbedTab != tab else { return }
-                if scrubbedTab != nil || tab != selection { Haptics.selection() }
+                let item = Self.items[index]
+                guard scrubbedTab != item.tab else { return }
+                if scrubbedTab != nil || item.tab != selection { Haptics.selection() }
                 if scrubbedTab == nil {
-                    withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
-                        scroll.setScrubbing(true)
+                    // La page s'efface aussitôt : jamais l'étiquette d'un onglet
+                    // posée sur la page d'un autre.
+                    withAnimation(SQMotion.resolve(.easeOut(duration: 0.12), reduceMotion)) {
+                        scroll.setScrubbing(true, icon: item.icon)
                     }
                 }
                 withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
-                    scrubbedTab = tab
+                    scrubbedTab = item.tab
+                    scroll.setScrubbing(true, icon: item.icon)
                 }
             }
-            .onEnded { _ in
-                guard let tab = scrubbedTab else { return }
-                withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
-                    scrubbedTab = nil
-                    selection = tab
-                }
-                withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
-                    scroll.setScrubbing(false)
-                }
-            }
+            .onEnded { value in finishScrub(at: value.location.x) }
+    }
+
+    /// Fin d'un glissé, une seule fois : l'onglet sous le doigt au relâché (le
+    /// dernier survolé si le geste a été interrompu) devient l'onglet actif, et
+    /// sa page apparaît en fondu sous le voile qui se retire.
+    private func finishScrub(at x: CGFloat?) {
+        guard let hovered = scrubbedTab else { return }
+        let released = x.flatMap { Self.itemIndex(at: $0, width: rowWidth, count: Self.items.count) }.map { Self.items[$0].tab }
+        tapsSuppressedUntil = Date().addingTimeInterval(0.5)
+        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
+            scrubbedTab = nil
+            selection = released ?? hovered
+        }
+        withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
+            scroll.setScrubbing(false)
+        }
     }
 
     /// Nom de l'onglet survolé, au-dessus du doigt, pendant un glissé seulement.
@@ -224,6 +240,8 @@ final class SQDockScroll: ObservableObject {
     @Published private(set) var offset: CGFloat = 0
     /// Vrai pendant un glissé sur la rangée : la page s'efface sous le dock.
     @Published private(set) var isScrubbing = false
+    /// Symbole de l'onglet survolé, montré en grand et pâle sur la page effacée.
+    @Published private(set) var scrubIcon: String?
 
     /// 0 = déployé, 1 = masqué.
     var progress: CGFloat { offset / Self.hideDistance }
@@ -242,8 +260,10 @@ final class SQDockScroll: ObservableObject {
         withAnimation(animation) { offset = target }
     }
 
-    func setScrubbing(_ scrubbing: Bool) {
+    func setScrubbing(_ scrubbing: Bool, icon: String? = nil) {
         if isScrubbing != scrubbing { isScrubbing = scrubbing }
+        // L'icône reste le temps du fondu de sortie, puis change au glissé suivant.
+        if scrubbing, let icon, scrubIcon != icon { scrubIcon = icon }
     }
 
     /// Redéploie le dock (haut du contenu, changement d'onglet, écran poussé).
@@ -254,18 +274,31 @@ final class SQDockScroll: ObservableObject {
 }
 
 /// Voile posé entre les onglets et le dock : pendant un glissé sur la rangée,
-/// la page s'efface sous le papier (seuls le dock et l'étiquette restent), puis
-/// la nouvelle page apparaît en fondu au relâché, comme dans l'app Claude.
+/// la page s'efface sous le papier, l'icône de l'onglet survolé s'y pose en
+/// grand et pâle (seuls le dock et l'étiquette restent), puis la nouvelle page
+/// apparaît en fondu au relâché, comme dans l'app Claude.
 /// N'observe que `SQDockScroll` : rien d'autre ne se recalcule.
 struct SQDockScrubVeil: View {
     @ObservedObject var scroll: SQDockScroll
 
     var body: some View {
-        SQColor.bg
-            .ignoresSafeArea()
-            .opacity(scroll.isScrubbing ? 1 : 0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        ZStack {
+            SQColor.bg
+            if let icon = scroll.scrubIcon {
+                Image(systemName: icon)
+                    .symbolVariant(.fill)
+                    .font(.system(size: 44, weight: .regular))
+                    .foregroundStyle(SQColor.label.opacity(0.14))
+                    .id(icon)
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    // Un peu au-dessus du centre, comme la page qu'elle annonce.
+                    .padding(.bottom, SQDock.clearance)
+            }
+        }
+        .ignoresSafeArea()
+        .opacity(scroll.isScrubbing ? 1 : 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

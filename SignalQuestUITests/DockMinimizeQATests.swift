@@ -65,6 +65,44 @@ final class DockMinimizeQATests: XCTestCase {
         snap(app, "dock-05-carte-verre")
     }
 
+    /// Glissé d'un onglet à son VOISIN puis relâché (vidéo d'Alexandre du 15/12) :
+    /// l'onglet sous le doigt est choisi. Le bouton du premier toucher validait
+    /// aussi son tap, ce qui ramenait l'onglet de départ.
+    func testScrubToTheNeighbourTabSelectsIt() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["--mock-auth", "--qa-legacy-dock"]
+        app.sqLaunch()
+        SignalQuestUITestSupport.completeOnboardingIfNeeded(in: app)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Refuser", "Ne pas autoriser", "Don't Allow", "Autoriser", "Allow"] {
+            let b = springboard.buttons[label]
+            if b.waitForExistence(timeout: 3) { b.tap(); break }
+        }
+        let accueil = SignalQuestUITestSupport.tab(named: "Accueil", in: app)
+        let carte = SignalQuestUITestSupport.tab(named: "Carte", in: app)
+        let tester = SignalQuestUITestSupport.tab(named: "Tester", in: app)
+        XCTAssertTrue(accueil.waitForExistence(timeout: 25), "dock absent")
+        Thread.sleep(forTimeInterval: 2)
+
+        accueil.press(forDuration: 0.15, thenDragTo: carte)
+        XCTAssertTrue(waitForSelected(carte), "Glissé Accueil → Carte : Carte doit être choisie")
+        XCTAssertFalse(accueil.isSelected)
+        snap(app, "dock-glisse-01-carte")
+
+        carte.press(forDuration: 0.15, thenDragTo: tester)
+        XCTAssertTrue(waitForSelected(tester), "Glissé Carte → Tester : Tester doit être choisi")
+        XCTAssertFalse(carte.isSelected)
+        snap(app, "dock-glisse-02-tester")
+    }
+
+    /// Attend (3 s au plus) que l'onglet soit marqué choisi, puis vérifie qu'il le reste.
+    private func waitForSelected(_ tab: XCUIElement) -> Bool {
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline, !tab.isSelected { Thread.sleep(forTimeInterval: 0.2) }
+        Thread.sleep(forTimeInterval: 1)
+        return tab.isSelected
+    }
+
     /// Attend (4 s au plus) que le haut de l'élément vérifie la condition : le
     /// calage est animé.
     private func waitForTop(of element: XCUIElement, _ condition: (CGFloat) -> Bool) -> Bool {
