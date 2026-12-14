@@ -410,7 +410,9 @@ final class E2EEV2ConversationSyncV2: @unchecked Sendable {
             let previous = accepted.last(where: { $0.epochNumber < number })?.membershipChangeNumber
             let next = accepted.first(where: { $0.epochNumber > number })?.membershipChangeNumber
                 ?? current.membershipChangeNumber
-            guard fields.count == 13, let creatorKey = devices.signingKey(userId: fields[4], deviceId: fields[5]),
+            // Créateur actif, ou révoqué après l'heure signée du manifeste (règle du 15/12).
+            guard fields.count == 13, E2EEV2Canonical.isDecimal(fields[12]), let createdAtMs = Int64(fields[12]),
+                  let creatorKey = devices.signer(userId: fields[4], deviceId: fields[5], signedAtMs: createdAtMs)?.signingKey,
                   let manifest = try? E2EEV2EpochManifest.verify(
                       served.manifest, recipients: served.recipients, creatorSigningKey: creatorKey
                   ),

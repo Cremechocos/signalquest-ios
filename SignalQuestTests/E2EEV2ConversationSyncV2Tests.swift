@@ -419,6 +419,78 @@ final class E2EEV2ConversationSyncV2Tests: XCTestCase {
                        [1, 2, 4])
     }
 
+    /// Règle du 15/12 : l'époque passée d'un créateur révoqué depuis se
+    /// confirme si son manifeste est daté avant la révocation, jamais après.
+    func testARestoredEpochOfACreatorRevokedSinceIsConfirmedOnlyIfSignedBefore() async throws {
+        let fixture = try E2EEV2AccountFixture(); defer { fixture.close() }
+        let creator = remote(alice, device: "device_alice_ios_01J7ABCD2345")
+        let devices = fixture.deviceSet(adding: [creator.device])
+        let served = try serve(fixture, creator: creator, devices: devices)
+        MockURLProtocol.requestHandler = Self.server(served)
+        let first = await sync(fixture, devices: devices)
+        XCTAssertEqual(first, .received(epochNumber: 1))
+
+        // Époque 2 sautée (pas destinataire), époque 3 reçue.
+        let keyTwo = Data(repeating: 0x22, count: 32)
+        let epochTwo = try XCTUnwrap(try JSONSerialization.jsonObject(
+            with: try epoch(2, key: keyTwo, fixture, creator: creator, devices: devices, chain: served.chain)
+        ) as? [String: Any])
+        let two = try JSONSerialization.data(withJSONObject: ["epochNumber": "2", "manifest": epochTwo["manifest"] as Any])
+        let three = try epoch(3, key: Data(repeating: 0x33, count: 32), fixture, creator: creator, devices: devices, chain: served.chain)
+        let notFound = Data(#"{"error":"Aucune enveloppe pour cet appareil.","code":"E2EE_EPOCH_ENVELOPE_NOT_FOUND"}"#.utf8)
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/epochs/2/manifest") { return E2EEV2AccountFixture.response(request, two) }
+            if path.hasSuffix("/epochs/2") { return E2EEV2AccountFixture.response(request, notFound, status: 404) }
+            if path.hasSuffix("/epochs/current") { return E2EEV2AccountFixture.response(request, three) }
+            return try Self.server(served)(request)
+        }
+        let caughtUp = await sync(fixture, devices: devices)
+        XCTAssertEqual(caughtUp, .received(epochNumber: 3))
+
+        let namespace = fixture.session.ownerNamespace
+        XCTAssertTrue(try fixture.keys.put(
+            recordInput: .init(conversationId: conversationId, epochId: "epoch_restored_00000002", epochNumber: 2,
+                               keyCommitmentB64: try E2EEV2EpochCrypto.keyCommitment(keyTwo)),
+            epochKey: keyTwo, ownerNamespace: namespace, origin: .restored
+        ))
+        // Le créateur n'est plus actif : seul le journal vérifié d'Alice le connaît, révoqué.
+        func revoked(at revokedAtMs: Int64) -> E2EEV2CertifiedDeviceSet {
+            var set = fixture.deviceSet(adding: [])
+            var account = E2EEAutoLog.AccountState(userId: alice, accountSaltB64: Data(repeating: 7, count: 16).base64EncodedString())
+            account.devices[creator.device.deviceId] = E2EEAutoLog.DeviceState(
+                deviceId: creator.device.deviceId, platform: .ios, identityKeyB64: creator.device.identityKeyB64,
+                signingKeyB64: creator.device.signingKeyB64, keyVersion: 1, status: .revoked, addedAtMs: 1_000,
+                activatedAtMs: 1_000, addEntryHash: E2EEAutoLog.digest("add-device_alice_ios_01J7ABCD2345"),
+                identityKeys: [.init(keyVersion: 1, identityKeyB64: creator.device.identityKeyB64, sinceMs: 1_000)],
+                revokeReason: .user, revokeSeq: 9, revokedAtMs: revokedAtMs
+            )
+            set.logAccounts[alice] = account
+            return set
+        }
+        let manifestTwoAtMs: Int64 = 1_790_000_002_000
+        func confirm(_ set: E2EEV2CertifiedDeviceSet) async -> Int {
+            // Un confirmateur neuf : pas d'attente entre deux essais.
+            await E2EEV2ConversationSyncV2(
+                api: fixture.api, identityStore: fixture.identity, keyStore: fixture.keys, stateStore: fixture.states,
+                expectedSession: fixture.session
+            ).confirmRestoredEpochs(
+                conversationId: conversationId, isGroup: false, devices: set, expectedOwnerScopeId: fixture.session.ownerScopeId
+            )
+        }
+        let signedAtRevocation = await confirm(revoked(at: manifestTwoAtMs))
+        XCTAssertEqual(signedAtRevocation, 0, "Manifeste daté de l'heure de la révocation")
+        XCTAssertEqual(try fixture.keys.restoredEpochNumbers(conversationId: conversationId, ownerNamespace: namespace), [2])
+        XCTAssertNil(try fixture.keys.loadEpoch(conversationId: conversationId, epochNumber: 2, ownerNamespace: namespace))
+
+        let signedBefore = await confirm(revoked(at: manifestTwoAtMs + 1))
+        XCTAssertEqual(signedBefore, 1)
+        XCTAssertEqual(try fixture.keys.loadEpoch(conversationId: conversationId, epochNumber: 2, ownerNamespace: namespace,
+                                                  includeRestored: false)?.epochKey, keyTwo, "Confirmée par son créateur révoqué depuis")
+        XCTAssertEqual(try fixture.states.acceptedEpochs(conversationId: conversationId, ownerNamespace: namespace).map(\.epochNumber),
+                       [1, 2, 3])
+    }
+
     private func sync(_ fixture: E2EEV2AccountFixture, devices: E2EEV2CertifiedDeviceSet) async -> E2EEV2ConversationSyncResult {
         await E2EEV2ConversationSyncV2(
             api: fixture.api, identityStore: fixture.identity, keyStore: fixture.keys, stateStore: fixture.states,

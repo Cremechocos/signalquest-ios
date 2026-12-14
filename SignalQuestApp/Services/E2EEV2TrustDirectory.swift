@@ -72,6 +72,25 @@ struct E2EEV2CertifiedDeviceSet: Equatable, Sendable {
         device(userId: userId, deviceId: deviceId)?.signingKey
     }
 
+    /// Signataire d'un objet daté à `signedAtMs` (message reçu : heure du
+    /// serveur ; époque passée : heure de son manifeste) : un appareil actif,
+    /// sinon un appareil révoqué depuis, lu au journal vérifié de son propre
+    /// compte, activé (jamais une attente) au plus tard à cette heure et révoqué
+    /// strictement après. Règle de la révision 18 du web
+    /// (`e2eeAutoDeviceCouldSignAt`), alignée le 15/12 sur choix d'Alexandre :
+    /// ce qu'un ancien appareil a signé avant sa révocation se relit, rien de ce
+    /// qui suit. Sans tolérance d'horloge. Limite connue, la même sur les trois
+    /// apps : un serveur hostile qui détient la clé privée d'un appareil révoqué
+    /// peut antidater un objet avant la révocation.
+    func signer(userId: String, deviceId: String, signedAtMs: Int64) -> E2EEV2CertifiedDevice? {
+        if let active = device(userId: userId, deviceId: deviceId) { return active }
+        guard let account = logAccounts[userId], account.userId == userId,
+              let revoked = account.devices[deviceId], revoked.status == .revoked,
+              let activatedAtMs = revoked.activatedAtMs, let revokedAtMs = revoked.revokedAtMs,
+              activatedAtMs <= signedAtMs, signedAtMs < revokedAtMs else { return nil }
+        return E2EEAutoDeviceDirectory.certifiedDevice(userId: userId, device: revoked)
+    }
+
     /// Membres dont le paquet est refusé, triés. Ils ne sont jamais exclus en
     /// silence d'une nouvelle époque : rotation, envoi et création attendent
     /// que l'utilisateur ait vu et accepté le changement (§2.4, v0.4.9).

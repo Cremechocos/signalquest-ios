@@ -278,6 +278,41 @@ final class E2EEV2MessageReceiverV2Tests: XCTestCase {
         guard case .received = receive(message) else { return XCTFail("Aucun refus n'entre au registre") }
     }
 
+    /// Règle du 15/12 : un appareil révoqué depuis reste l'émetteur de ce que
+    /// le serveur a reçu avant sa révocation, jamais de ce qui suit.
+    func testARevokedDeviceSendsOnlyWhatTheServerGotBeforeItsRevocation() throws {
+        let fixture = try E2EEV2AccountFixture(); defer { fixture.close() }
+        let phone = E2EEV2TestRemote(user: bruno, device: "device_bruno_android_01J7ABCD")
+        let seeded = try fixture.seedConversation(with: bruno, devices: fixture.deviceSet(adding: [phone.device]))
+        let receiver = try makeReceiver(fixture)
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+        let revokedAtMs = nowMs - 60_000
+        var devices = fixture.deviceSet(adding: [])
+        var account = E2EEAutoLog.AccountState(userId: bruno, accountSaltB64: Data(repeating: 7, count: 16).base64EncodedString())
+        account.devices[phone.device.deviceId] = E2EEAutoLog.DeviceState(
+            deviceId: phone.device.deviceId, platform: .android, identityKeyB64: phone.device.identityKeyB64,
+            signingKeyB64: phone.device.signingKeyB64, keyVersion: 1, status: .revoked,
+            addedAtMs: nowMs - 3_600_000, activatedAtMs: nowMs - 3_600_000,
+            addEntryHash: E2EEAutoLog.digest("add-device_bruno_android_01J7ABCD"),
+            identityKeys: [.init(keyVersion: 1, identityKeyB64: phone.device.identityKeyB64, sinceMs: nowMs - 3_600_000)],
+            revokeReason: .user, revokeSeq: 9, revokedAtMs: revokedAtMs
+        )
+        devices.logAccounts[bruno] = account
+        func receive(_ message: E2EEV2DeliveredMessageV2) -> E2EEV2MessageReceptionV2? {
+            receiver.receive([message], conversationId: seeded.conversationId, isGroup: false, devices: devices,
+                             expectedOwnerScopeId: fixture.session.ownerScopeId).first
+        }
+        let after = try delivered(from: phone, seeded: seeded, clientRequestId: "message_bruno_0000000002", counter: 2,
+                                  sequence: 2, serverTimeMs: revokedAtMs)
+        XCTAssertEqual(receive(after), .retryLater("e2ee-sender-not-certified"), "Reçu à l'heure de la révocation")
+        let before = try delivered(from: phone, seeded: seeded, clientRequestId: "message_bruno_0000000001", counter: 1,
+                                   text: "Avant", sequence: 1, serverTimeMs: revokedAtMs - 1)
+        let result = receive(before)
+        guard case .received(let received)? = result else { return XCTFail("Reçu avant la révocation : \(String(describing: result))") }
+        XCTAssertEqual(received.payload.body, .text("Avant"))
+        XCTAssertEqual(received.senderDeviceId, phone.device.deviceId)
+    }
+
     func testEpochWindowAndUnknownEpochs() throws {
         let fixture = try E2EEV2AccountFixture(); defer { fixture.close() }
         let phone = E2EEV2TestRemote(user: bruno, device: "device_bruno_android_01J7ABCD")

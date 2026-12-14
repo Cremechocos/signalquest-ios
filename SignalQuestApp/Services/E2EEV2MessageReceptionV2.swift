@@ -408,9 +408,11 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
         let envelope = message.signed.envelope
         let epochNumber = envelope.epochNumber
         let current = context.current
-        // 1. Appareil certifié, non révoqué, de l'utilisateur annoncé (§3.4) ;
-        //    un annuaire en retard se relit.
-        guard let senderKey = context.devices.signingKey(userId: message.senderUserId, deviceId: message.senderDeviceId) else {
+        // 1. Appareil certifié de l'utilisateur annoncé (§3.4), actif ou révoqué
+        //    après l'heure du serveur de ce message ; un annuaire en retard se relit.
+        guard let sender = context.devices.signer(
+            userId: message.senderUserId, deviceId: message.senderDeviceId, signedAtMs: message.serverTimeMs
+        ), let senderKey = sender.signingKey else {
             return .done(.retryLater("e2ee-sender-not-certified"))
         }
         // 2. Signature, avant tout accès à une clé : un message non signé
@@ -515,8 +517,7 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
         let historyImport = E2EEAutoHistoryImport.record(
             payload: payload, conversationId: context.conversationId,
             importedFromMessageId: message.importedFromMessageId, encryptedBlobIds: envelope.encryptedBlobIds,
-            importerPlatform: context.devices.devicesByUser[message.senderUserId]?
-                .first { $0.deviceId == message.senderDeviceId }?.platform
+            importerPlatform: sender.platform
         )
         return counted(.received(E2EEV2ReceivedMessageV2(
             envelopeId: message.envelopeId, sequence: message.sequence, messageRef: messageRef,
