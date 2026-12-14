@@ -242,9 +242,9 @@ final class AppRouter: ObservableObject {
     /// Masque le dock flottant (conversation ouverte : le composer prend le bas).
     /// Posé par les écrans plein-bas (ConversationDetailView) à l'apparition.
     @Published var isDockHidden = false
-    /// Dock rétracté en pastille après un scroll vers le bas ; redéployé en
-    /// remontant, en changeant d'onglet ou en tapant la pastille.
-    @Published var isDockMinimized = false
+    /// Masquage du dock SignalQuest au défilement. Porté sans `@Published` : seul
+    /// le dock l'observe, le routeur ne republie pas à chaque image (IOS-062).
+    let dockScroll = SQDockScroll()
     /// Vrai quand aucune racine d'onglet n'est à l'écran (écran poussé) : la
     /// tab bar native s'y redéploie et ne s'y rétracte pas.
     @Published private(set) var isDockMinimizeSuspended = false

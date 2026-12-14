@@ -95,6 +95,11 @@ enum SQFeatures {
     /// servies (#911, #914) ; le refermer rend la carte à la France seule.
     static let isedChangesMapEnabled = true
 
+    /// Dock SignalQuest sur toutes les versions d'iOS (piste E, choix d'Alexandre du 14/12) :
+    /// icônes seules, pastille sous l'onglet actif, glissé du doigt avec étiquette, et masquage
+    /// qui suit le défilement. Le refermer rend la barre Liquid Glass native dès iOS 26.
+    static let signalQuestDockEverywhere = true
+
     /// Secteurs en base 1 partout (contrat SECTOR-BASE-1 r3.2) : SFR et la zone blanche
     /// numérotent S1..SN comme Orange, Bouygues et Free, et tout autre opérateur aussi
     /// (« Tout en base 1 », §5 : plus de mode legacy, comme Android),

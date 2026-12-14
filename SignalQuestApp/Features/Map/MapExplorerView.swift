@@ -2594,11 +2594,11 @@ struct MapExplorerView: View {
             renderVersion: sessionFocus.map { $0.layerRevision &* 2 &+ 1 } ?? renderVersion &* 2,
             viewportRefreshID: viewportRefreshID,
             colorScheme: colorScheme,
-            // iPad : la mention légale d'Apple passe au-dessus de la rangée du bas
-            // (pastille opérateur de 44 pt), qui la masquait en partie.
-            ornamentBottomInset: horizontalSizeClass == .regular
-                ? SQDock.floatingContentInset + 44 + SQSpace.xs
-                : SQDock.clearance,
+            // La mention légale d'Apple passe au-dessus de la rangée du bas (pastille
+            // opérateur de 44 pt), qui la masquait en partie. Avec la barre native, cela
+            // vaut les 64 pt d'avant sur iPhone ; sous le dock SignalQuest, la rangée
+            // remonte de toute la hauteur du dock et la mention monte d'autant.
+            ornamentBottomInset: SQDock.floatingContentInset + 44 + SQSpace.xs,
             center: $mapCenter,
             zoom: $mapZoom,
             onMoveEnd: { viewport, region in

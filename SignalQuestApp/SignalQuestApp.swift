@@ -1055,7 +1055,7 @@ struct RootView: View {
                 if !router.hasPendingContentRoute { router.selectedTab = .home }
             }
             router.isDockHidden = false
-            router.isDockMinimized = false
+            router.dockScroll.reveal(nil)
             guestBrowsing = true
             acknowledgeGuestPresentation()
         }
@@ -1283,7 +1283,7 @@ struct MainTabView: View {
         .onChangeCompat(of: router.selectedTab) { _, tab in
             lastTab = tab.rawValue
             // Changement d'onglet (tap, deep-link, intent) : dock redéployé.
-            withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) { router.isDockMinimized = false }
+            router.dockScroll.reveal(SQMotion.resolve(SQMotion.snappy, reduceMotion))
             if user != nil {
                 Task {
                     await services.refreshInboxBadge(joiningRecent: true)
@@ -1294,7 +1294,7 @@ struct MainTabView: View {
         .onChangeCompat(of: router.isDockHidden) { _, hidden in
             // Retour de conversation : le dock réapparaît toujours déployé
             // (le reset se fait pendant qu'il est masqué, sans pop visible).
-            if hidden { router.isDockMinimized = false }
+            if hidden { router.dockScroll.reveal(nil) }
         }
         .onOpenURL { url in handleDeepLink(url) }
         // Lien universel : `onOpenURL` ne suffit pas au démarrage à froid, où
@@ -1305,29 +1305,18 @@ struct MainTabView: View {
         }
     }
 
-    /// iOS 26+ : tab bar système Liquid Glass native — vrai verre, glissement
-    /// du doigt entre les onglets (la pilule suit), rétraction au scroll
-    /// (`tabBarMinimizeBehavior`), comme les apps natives et la référence
-    /// Revolut. Sa position verticale est celle du système (non réglable).
-    /// Avant iOS 26 : dock flottant custom « Crème » (le verre système
-    /// n'existe pas), posé 8 pt au-dessus de la safe area.
+    /// Dock SignalQuest (piste E) sur toutes les versions d'iOS : icônes seules,
+    /// glissé du doigt avec étiquette, masquage qui suit le défilement
+    /// (`SQFeatures.signalQuestDockEverywhere`). Le drapeau refermé, iOS 26+ rend
+    /// la tab bar système Liquid Glass native et sa rétraction au scroll
+    /// (`tabBarMinimizeBehavior`) ; avant iOS 26, le dock reste le seul chemin.
     @ViewBuilder
     private var tabContainer: some View {
-        if #available(iOS 26.0, *), !Self.forceLegacyDock {
+        if #available(iOS 26.0, *), !SQDock.isInUse {
             glassTabView
         } else {
             dockTabView
         }
-    }
-
-    /// QA uniquement : force le dock custom sur un simulateur iOS 26+ pour
-    /// vérifier le rendu et la rétraction pré-iOS 26 (DockMinimizeQATests).
-    private static var forceLegacyDock: Bool {
-#if DEBUG
-        AppEnvironment.usesLegacyDock
-#else
-        false
-#endif
     }
 
     private var speedtestTab: some View {
@@ -1410,8 +1399,8 @@ struct MainTabView: View {
     // MARK: Dock flottant custom (avant iOS 26)
 
     /// La tab bar système est masquée sur chaque onglet et remplacée par
-    /// `SQDock`, barre Halo posée à ras de la safe area, dont les libellés se
-    /// replient au scroll (`sqDockAutoMinimize` sur les racines, iOS 18+).
+    /// `SQDock`, posé à ras de la safe area, qui suit le défilement des racines
+    /// d'onglet (`sqDockAutoMinimize`, iOS 18+).
     private var dockTabView: some View {
         TabView(selection: $router.tabBarSelection) {
             NavigationStack { SignalQuestHomeView(user: user).toolbar(.hidden, for: .tabBar) }
@@ -1452,10 +1441,7 @@ struct MainTabView: View {
                 SQDock(
                     selection: $router.tabBarSelection,
                     communityBadge: user == nil ? 0 : services.unreadConversations,
-                    minimized: router.isDockMinimized,
-                    onExpand: {
-                        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) { router.isDockMinimized = false }
-                    }
+                    scroll: router.dockScroll
                 )
                 .padding(.bottom, SQDock.bottomGap)
                 .transition(.move(edge: .bottom).combined(with: .opacity))

@@ -1,115 +1,227 @@
 import SwiftUI
 
-/// Dock de navigation Halo : barre pleine largeur sur le papier, filet en haut,
-/// libellés 12/600 gris, onglet actif à l'encre marqué d'un point carmin de
-/// 5 pt. Remplace la tab bar système avant iOS 26 (dès iOS 26, la tab bar
-/// Liquid Glass native prend le relais ; le dock reste forçable pour la QA).
-/// Le fond descend sous l'indicateur home ; les onglets restent au-dessus.
-/// `minimized` masque les libellés au scroll vers le bas (`sqDockAutoMinimize`) ;
-/// un tap sur un onglet ou une remontée les rend.
+/// Dock de navigation SignalQuest (piste E, choix du 14/12) : cinq icônes sans
+/// libellé posées sur le papier, l'onglet actif à l'encre sur une pastille grise
+/// douce — neutre comme la barre de Claude, sans carmin (choix du même jour).
+/// Glisser le doigt sur la rangée promène la pastille et montre le nom de
+/// l'onglet dans une étiquette au-dessus du doigt, avec un retour haptique à
+/// chaque onglet franchi ; l'onglet est choisi au relâché. Le dock suit le
+/// défilement : il descend de ce que le doigt fait défiler, remonte dès qu'on
+/// remonte et se cale ouvert ou masqué au relâché (`SQDockScroll`, piloté par
+/// `sqDockAutoMinimize`). Le fond est un dégradé du papier qui descend sous
+/// l'indicateur home ; les onglets restent au-dessus.
 struct SQDock: View {
     @Binding var selection: AppRouter.AppTab
     /// Conversations non lues — badge sur l'onglet Communauté.
     var communityBadge: Int = 0
-    /// Libellés masqués après un scroll vers le bas.
-    var minimized: Bool = false
-    /// Appelé quand on tape la barre rétractée pour rendre les libellés.
-    var onExpand: () -> Void = {}
+    /// Position de masquage, observée par le dock SEUL (voir `SQDockScroll`).
+    @ObservedObject var scroll: SQDockScroll
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var pillSpace
+    /// Onglet sous le doigt pendant un glissé ; nil hors glissé.
+    @State private var scrubbedTab: AppRouter.AppTab?
+    @State private var rowWidth: CGFloat = 0
 
     /// Écart entre le bas du dock et la safe area : la barre y est posée à ras.
     static let bottomGap: CGFloat = 0
 
     /// Hauteur réservée AU-DESSUS de la safe area pour que le contenu ne se
-    /// cache pas derrière la barre (~60 pt déployée). Sert au `safeAreaInset`
-    /// des contenus.
+    /// cache pas derrière la barre. Sert au `safeAreaInset` des contenus.
     static let clearance: CGFloat = 64
 
-    private let items: [(tab: AppRouter.AppTab, label: String, icon: String)] = [
-        (.home, String(localized: "Accueil"), "house"),
-        (.map, String(localized: "Carte"), "map"),
-        (.speed, String(localized: "Tester"), "speedometer"),
-        (.community, String(localized: "Communauté"), "person.2"),
-        (.profile, String(localized: "Profil"), "person.crop.circle")
-    ]
+    /// Hauteur de la rangée d'icônes.
+    static let rowHeight: CGFloat = 52
+
+    struct Item {
+        let tab: AppRouter.AppTab
+        let label: String
+        let icon: String
+    }
+
+    /// Recalculée à chaque lecture : les noms suivent la langue de l'app.
+    static var items: [Item] {
+        [
+        Item(tab: .home, label: String(localized: "Accueil"), icon: "house"),
+        Item(tab: .map, label: String(localized: "Carte"), icon: "map"),
+        Item(tab: .speed, label: String(localized: "Tester"), icon: "speedometer"),
+        Item(tab: .community, label: String(localized: "Communauté"), icon: "person.2"),
+        Item(tab: .profile, label: String(localized: "Profil"), icon: "person.crop.circle")
+        ]
+    }
+
+    /// Onglet sous l'abscisse `x` d'une rangée de `width` points partagée en
+    /// parts égales ; bornée aux deux bouts (le doigt peut déborder).
+    static func itemIndex(at x: CGFloat, width: CGFloat, count: Int) -> Int? {
+        guard width > 0, count > 0 else { return nil }
+        let index = Int((x / (width / CGFloat(count))).rounded(.down))
+        return min(count - 1, max(0, index))
+    }
+
+    /// L'onglet mis en avant : celui sous le doigt pendant un glissé, sinon l'onglet actif.
+    private var highlighted: AppRouter.AppTab { scrubbedTab ?? selection }
 
     var body: some View {
         let _ = SQRenderProbe.hit("dock")
         HStack(spacing: 0) {
-            ForEach(items, id: \.tab) { item in
+            ForEach(Self.items, id: \.tab) { item in
                 dockItem(item)
             }
         }
-        .padding(.horizontal, SQSpace.xs2)
-        .padding(.top, 7)
+        .frame(height: Self.rowHeight)
+        .background(widthReader)
+        .overlay(alignment: .topLeading) { scrubLabel }
+        .simultaneousGesture(scrubGesture)
+        .padding(.horizontal, SQSpace.md)
+        .padding(.top, SQSpace.sm)
         .padding(.bottom, SQSpace.xs)
         // Sur iPad, les onglets restent groupés au centre de la barre.
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .sqDockChrome()
+        // Sur la carte, pas de fondu : il recouvrirait la mention légale « Plans »,
+        // qu'Apple impose lisible juste au-dessus du dock.
+        .background(SQDockScrim(fades: selection != .map).padding(.top, selection == .map ? 0 : -SQDockScrim.fadeHeight))
+        .offset(y: scroll.offset)
+        .opacity(1 - scroll.progress * 0.4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Navigation principale")
         .accessibilityIdentifier("main.navigation")
     }
 
-    private func dockItem(_ item: (tab: AppRouter.AppTab, label: String, icon: String)) -> some View {
+    private func dockItem(_ item: Item) -> some View {
         let isActive = selection == item.tab
+        let isHighlighted = highlighted == item.tab
         let badge = item.tab == .community ? communityBadge : 0
         return Button {
-            Haptics.selection()
-            if minimized { onExpand() }
-            withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
-                selection = item.tab
-            }
+            select(item.tab)
         } label: {
-            VStack(spacing: 3) {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: item.icon)
-                        .font(.system(size: 19, weight: isActive ? .semibold : .medium))
-                        .frame(height: 22)
-                    if badge > 0 {
-                        SQCountBadge(count: badge)
-                            .offset(x: 14, y: -7)
-                    }
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: item.icon)
+                    .symbolVariant(isHighlighted ? .fill : .none)
+                    .font(.system(size: 21, weight: isHighlighted ? .semibold : .regular))
+                    .frame(width: 30, height: 30)
+                if badge > 0 {
+                    SQCountBadge(count: badge)
+                        .offset(x: 12, y: -5)
                 }
-                if !minimized {
-                    Text(item.label)
-                        // Libellés de la navigation PRINCIPALE : 12 pt au minimum,
-                        // à la taille de texte choisie par l'utilisateur.
-                        .font(SQType.micro)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                Circle()
-                    .fill(SQColor.brandRed)
-                    .frame(width: 5, height: 5)
-                    .opacity(isActive ? 1 : 0)
-                    .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
-            // accessibility2 avoisine 200 % : le précédent plafond AX1
-            // arrêtait la navigation principale avant le critère demandé.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            .foregroundStyle(isActive ? SQColor.label : SQColor.dockInactive)
+            .foregroundStyle(isHighlighted ? SQColor.label : SQColor.dockInactive)
+            .background {
+                if isHighlighted {
+                    Capsule()
+                        .fill(SQColor.chip)
+                        .frame(width: 60, height: 44)
+                        .matchedGeometryEffect(id: "dock.pill", in: pillSpace)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(SQDockPressStyle())
         // Large Content Viewer : appui long = HUD agrandi de l'onglet, seul moyen
-        // de lire les libellés du dock aux grandes tailles Dynamic
-        // Type pour les malvoyants non-VoiceOver (A11Y-09).
+        // de lire le nom des onglets aux grandes tailles Dynamic Type pour les
+        // malvoyants non-VoiceOver (A11Y-09) — d'autant que le dock n'a plus de libellé.
         .accessibilityShowsLargeContentViewer {
             Label(item.label, systemImage: item.icon)
         }
         .accessibilityLabel(badge > 0 ? "\(item.label), \(String(localized: "\(badge) conversation non lue"))" : item.label)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
     }
+
+    private func select(_ tab: AppRouter.AppTab) {
+        Haptics.selection()
+        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
+            selection = tab
+        }
+    }
+
+    /// Glisser sur la rangée : la pastille et l'étiquette suivent le doigt, un
+    /// retour haptique marque chaque onglet franchi, l'onglet est choisi au
+    /// relâché (changer d'écran à chaque onglet survolé chargerait la carte
+    /// pour rien). Simultané : un simple toucher reste celui du bouton.
+    private var scrubGesture: some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .local)
+            .onChanged { value in
+                guard let index = Self.itemIndex(at: value.location.x, width: rowWidth, count: Self.items.count) else { return }
+                let tab = Self.items[index].tab
+                guard scrubbedTab != tab else { return }
+                if scrubbedTab != nil || tab != selection { Haptics.selection() }
+                withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
+                    scrubbedTab = tab
+                }
+            }
+            .onEnded { _ in
+                guard let tab = scrubbedTab else { return }
+                withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
+                    scrubbedTab = nil
+                    selection = tab
+                }
+            }
+    }
+
+    /// Nom de l'onglet survolé, au-dessus du doigt, pendant un glissé seulement.
+    @ViewBuilder
+    private var scrubLabel: some View {
+        if let tab = scrubbedTab,
+           let index = Self.items.firstIndex(where: { $0.tab == tab }),
+           rowWidth > 0 {
+            let slot = rowWidth / CGFloat(Self.items.count)
+            // Centre borné : l'étiquette du premier et du dernier onglet ne sort pas de l'écran.
+            let x = min(max(slot * (CGFloat(index) + 0.5), 48), rowWidth - 48)
+            Text(Self.items[index].label)
+                .font(SQFont.body(15, .semibold))
+                .foregroundStyle(SQColor.onInk)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, SQSpace.md2)
+                .padding(.vertical, SQSpace.sm)
+                .background(Capsule().fill(SQColor.label))
+                .position(x: x, y: -24)
+                .transition(.opacity)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var widthReader: some View {
+        GeometryReader { proxy in
+            Color.clear
+                .onAppear { rowWidth = proxy.size.width }
+                .onChangeCompat(of: proxy.size.width) { _, width in rowWidth = width }
+        }
+    }
 }
 
-private extension View {
-    /// Habillage du dock : papier opaque et filet en haut ; le fond descend
-    /// jusqu'au bord de l'écran.
-    func sqDockChrome() -> some View {
-        modifier(SQDockChrome())
+/// Masquage du dock au défilement, en points (0 = déployé). Objet À PART, que
+/// seul le dock observe : le routeur le porte sans le publier. Publier cette
+/// position sur le routeur ferait recalculer toute l'interface à chaque image
+/// du défilement (IOS-062).
+@MainActor
+final class SQDockScroll: ObservableObject {
+    /// Course complète : la rangée, ses marges et l'indicateur home sortent de l'écran.
+    static let hideDistance: CGFloat = 120
+
+    @Published private(set) var offset: CGFloat = 0
+
+    /// 0 = déployé, 1 = masqué.
+    var progress: CGFloat { offset / Self.hideDistance }
+
+    /// Suit le doigt : le dock descend de ce que le contenu défile vers le bas et
+    /// remonte d'autant vers le haut, borné entre déployé et masqué.
+    func follow(_ delta: CGFloat) {
+        let next = min(max(offset + delta, 0), Self.hideDistance)
+        if next != offset { offset = next }
+    }
+
+    /// Au relâché : calé ouvert ou masqué, du côté le plus proche.
+    func settle(_ animation: Animation?) {
+        let target: CGFloat = offset > Self.hideDistance / 2 ? Self.hideDistance : 0
+        guard target != offset else { return }
+        withAnimation(animation) { offset = target }
+    }
+
+    /// Redéploie le dock (haut du contenu, changement d'onglet, écran poussé).
+    func reveal(_ animation: Animation?) {
+        guard offset != 0 else { return }
+        withAnimation(animation) { offset = 0 }
     }
 }
 
@@ -123,41 +235,38 @@ private struct SQDockPressStyle: ButtonStyle {
     }
 }
 
-/// Rétracte le dock quand on scrolle vers le bas et le redéploie quand on
-/// remonte ou revient en haut — équivalent custom de
-/// `tabBarMinimizeBehavior(.onScrollDown)`. À appliquer sur le `ScrollView`
-/// racine de chaque onglet. iOS 18+ (API scroll geometry) ; no-op avant.
-/// Le dock se redéploie dès que la racine quitte l'écran (push, onglet).
+/// Fait suivre le défilement au dock SignalQuest : il descend avec le contenu,
+/// remonte dès qu'on remonte, et se cale ouvert ou masqué quand le défilement
+/// s'arrête. À appliquer sur le `ScrollView` racine de chaque onglet. iOS 18+
+/// (API scroll geometry) ; avant, le dock reste déployé. Le dock se redéploie
+/// en haut du contenu et dès que la racine quitte l'écran (push, onglet).
 private struct SQDockAutoMinimize: ViewModifier {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Distance cumulée dans la direction courante : hystérésis pour qu'un
-    /// tremblement de 1-2 pt ne fasse pas clignoter le dock.
-    @State private var accumulated: CGFloat = 0
-    /// Vrai pendant que le doigt pilote le scroll. Les deltas ne comptent que
-    /// dans ce cas : les dérives d'animation/décélération (la ré-organisation
-    /// déclenchée par la minimisation fait reculer l'offset de ~80 pt) ne
-    /// doivent pas redéployer le dock.
-    @State private var isUserDriven = false
+    /// VoiceOver : le dock reste en place, un élément qui sort de l'écran au
+    /// défilement serait introuvable.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    /// Vrai pendant que le doigt pilote le défilement ou que son élan le
+    /// prolonge. Un défilement programmé (retour en haut animé, restauration)
+    /// ne déplace pas le dock.
+    @State private var followsFinger = false
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *), !SQDock.minimizesOnScroll {
-            // Barre native (iOS 26+) : elle se rétracte seule et ne lit pas `isDockMinimized`.
-            // Suivre le défilement pour basculer cet état republiait le routeur à chaque
-            // changement de sens, et toute l'interface qui l'observe se recalculait en plein
-            // défilement (IOS-062). Seule la sonde de présence reste : la barre native reste
-            // déployée sur un écran poussé.
+            // Barre native (iOS 26+) : elle se rétracte seule. Seule la sonde de
+            // présence reste : la barre native reste déployée sur un écran poussé.
             content.background(rootPresence)
         } else if #available(iOS 18.0, *) {
             content.onScrollPhaseChange { _, newPhase in
-                isUserDriven = newPhase == .interacting || newPhase == .tracking
-                if !isUserDriven { accumulated = 0 }
+                followsFinger = newPhase == .interacting || newPhase == .tracking || newPhase == .decelerating
+                if newPhase == .idle {
+                    router.dockScroll.settle(SQMotion.resolve(SQMotion.snappy, reduceMotion))
+                }
             }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 // Offset CLAMPÉ aux bornes du contenu : les rebonds élastiques
-                // (haut comme bas) ne produisent ainsi aucun delta — sinon le
-                // rubber-band de fin de contenu (~40 pt) redéploierait le dock.
+                // (haut comme bas) ne produisent ainsi aucun delta.
                 let raw = geometry.contentOffset.y + geometry.contentInsets.top
                 let maxOffset = max(
                     0,
@@ -170,22 +279,11 @@ private struct SQDockAutoMinimize: ViewModifier {
                 // Saut de layout (refresh, resize), pas un geste : ignorer.
                 guard abs(delta) < 300 else { return }
                 if newOffset <= 12 {
-                    accumulated = 0
-                    setMinimized(false)
+                    router.dockScroll.reveal(SQMotion.resolve(SQMotion.snappy, reduceMotion))
                     return
                 }
-                guard isUserDriven else { return }
-                if delta * accumulated < 0 { accumulated = 0 }
-                accumulated += delta
-                // Asymétrique : rétracter vite (24 pt), redéployer seulement
-                // sur une remontée délibérée (64 pt) — le micro-règlage de fin
-                // de geste peut dériver de ~30 pt vers le haut et ne doit pas
-                // faire clignoter le dock.
-                if accumulated > 24 {
-                    setMinimized(true)
-                } else if accumulated < -64 {
-                    setMinimized(false)
-                }
+                guard followsFinger, !voiceOverEnabled else { return }
+                router.dockScroll.follow(delta)
             }
             .background(rootPresence)
         } else {
@@ -193,25 +291,16 @@ private struct SQDockAutoMinimize: ViewModifier {
         }
     }
 
-    /// Écran poussé par-dessus la racine : il n'a pas de rétraction au
-    /// scroll, le dock y reste donc déployé (dock custom comme tab bar
-    /// native). Le signal : la racine quitte la fenêtre à la fin du push.
+    /// Écran poussé par-dessus la racine : il ne suit pas le défilement, le dock
+    /// y reste donc déployé. Le signal : la racine quitte la fenêtre à la fin du push.
     private var rootPresence: some View {
         SQDockRootPresence { id, visible in
             router.setDockRoot(id, visible: visible)
             guard !visible else { return }
-            accumulated = 0
-            setMinimized(false)
+            router.dockScroll.reveal(nil)
         }
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
-    }
-
-    private func setMinimized(_ value: Bool) {
-        guard router.isDockMinimized != value else { return }
-        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
-            router.isDockMinimized = value
-        }
     }
 }
 
@@ -256,18 +345,11 @@ extension SQDock {
     /// qui passe par `sqDockSafeArea()`.
     ///
     /// Avec la barre NATIVE Liquid Glass (iOS 26+), la safe area est DÉJÀ décalée
-    /// par la barre : un petit dégagement suffit. Avec le dock custom, c'est une
+    /// par la barre : un petit dégagement suffit. Le dock SignalQuest est une
     /// simple superposition qui ne décale PAS la safe area — il faut réserver
     /// toute sa hauteur, sinon le contenu passe dessous et devient illisible.
-    ///
-    /// Sans cette distinction, l'un des deux cas est forcément faux : ou bien le
-    /// contenu est caché par le dock custom, ou bien un grand vide s'ouvre sous
-    /// la barre native.
     static var floatingContentInset: CGFloat {
-        if #available(iOS 26.0, *), !usesLegacyDock {
-            return SQSpace.lg
-        }
-        return SQSpace.cardPadding + clearance
+        isInUse ? SQSpace.cardPadding + clearance : SQSpace.lg
     }
 
     /// Dégagement RESTANT à ajouter quand le contenu porte déjà une marge.
@@ -281,7 +363,7 @@ extension SQDock {
         max(0, floatingContentInset - existingPadding)
     }
 
-    /// Le QA peut forcer le dock custom sur un OS qui aurait la barre native.
+    /// Le QA peut forcer le dock SignalQuest sur un OS qui aurait la barre native.
     static var usesLegacyDock: Bool {
         #if DEBUG
         AppEnvironment.usesLegacyDock
@@ -290,12 +372,18 @@ extension SQDock {
         #endif
     }
 
-    /// Seul le dock custom suit le défilement pour se rétracter (`sqDockAutoMinimize`) :
-    /// la barre native d'iOS 26+ le fait d'elle-même (`tabBarMinimizeBehavior`).
-    static var minimizesOnScroll: Bool {
-        if #available(iOS 26.0, *), !usesLegacyDock { return false }
+    /// Vrai quand le dock SignalQuest remplace la barre système : toujours avant
+    /// iOS 26 ; dès iOS 26, selon `SQFeatures.signalQuestDockEverywhere` ou le forçage QA.
+    static var isInUse: Bool {
+        if #available(iOS 26.0, *) {
+            return usesLegacyDock || SQFeatures.signalQuestDockEverywhere
+        }
         return true
     }
+
+    /// Seul le dock SignalQuest suit le défilement (`sqDockAutoMinimize`) :
+    /// la barre native d'iOS 26+ se rétracte d'elle-même (`tabBarMinimizeBehavior`).
+    static var minimizesOnScroll: Bool { isInUse }
 }
 
 extension View {
@@ -311,24 +399,30 @@ extension View {
         }
     }
 
-    /// Rétraction du dock au scroll (voir `SQDockAutoMinimize`).
+    /// Le dock suit le défilement (voir `SQDockAutoMinimize`).
     func sqDockAutoMinimize() -> some View {
         modifier(SQDockAutoMinimize())
     }
 }
 
+/// Fond du dock : le papier plein sous les icônes, jusqu'au bord de l'écran, et
+/// un fondu au-dessus de la rangée. Le contenu s'efface avant d'atteindre les
+/// icônes au lieu d'être coupé net par un filet, et rien ne transparaît dessous.
+private struct SQDockScrim: View {
+    /// Hauteur du fondu, posé au-dessus du dock.
+    static let fadeHeight: CGFloat = 28
+    var fades = true
 
-/// Habillage du dock Halo : papier opaque (rien à atténuer sous « Réduire la
-/// transparence »), filet `--h-hair` en haut, encre en mode terrain.
-private struct SQDockChrome: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .background(SQColor.bg.ignoresSafeArea(edges: .bottom))
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(SQOledPalette.fieldStroke)
-                    .frame(height: 1)
-                    .accessibilityHidden(true)
+    var body: some View {
+        VStack(spacing: 0) {
+            if fades {
+                LinearGradient(colors: [SQColor.bg.opacity(0), SQColor.bg], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Self.fadeHeight)
             }
+            SQColor.bg
+        }
+        .ignoresSafeArea(edges: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

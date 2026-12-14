@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 @testable import SignalQuest
 
 /// Anciennes préférences basemap : aucun chemin ne doit réactiver CARTO.
@@ -153,15 +154,13 @@ final class DockFloatingInsetTests: XCTestCase {
     /// passe dessous — c'est le retour testeur qui a motivé la constante.
     func testFloatingInsetClearsTheWholeDock() {
         let inset = SQDock.floatingContentInset
-        if SQDock.usesLegacyDock {
+        if SQDock.isInUse {
             XCTAssertGreaterThanOrEqual(inset, SQDock.clearance,
-                                        "le dock custom se superpose : il faut réserver toute sa hauteur")
-        } else if #available(iOS 26.0, *) {
+                                        "le dock SignalQuest se superpose : il faut réserver toute sa hauteur")
+        } else {
             // Barre native : la safe area est déjà décalée, un simple souffle suffit.
             XCTAssertGreaterThan(inset, 0)
             XCTAssertLessThan(inset, SQDock.clearance)
-        } else {
-            XCTAssertGreaterThanOrEqual(inset, SQDock.clearance)
         }
     }
 
@@ -176,23 +175,86 @@ final class DockFloatingInsetTests: XCTestCase {
         XCTAssertEqual(SQDock.floatingContentInset(subtracting: 500), 0)
     }
 
-    /// IOS-062 : la barre native (iOS 26+) se rétracte seule. Suivre le défilement pour
-    /// basculer `isDockMinimized` republiait le routeur à chaque changement de sens et
-    /// faisait recalculer toute l'interface en plein défilement du fil.
-    func testOnlyTheCustomDockFollowsTheScroll() {
-        if SQDock.usesLegacyDock {
-            XCTAssertTrue(SQDock.minimizesOnScroll)
-        } else if #available(iOS 26.0, *) {
-            XCTAssertFalse(SQDock.minimizesOnScroll, "la barre native se rétracte d'elle-même")
-        } else {
-            XCTAssertTrue(SQDock.minimizesOnScroll)
-        }
+    /// IOS-062 : la barre native (iOS 26+) se rétracte seule ; seul le dock SignalQuest
+    /// suit le défilement, sans republier le routeur (voir `SQDockScrollTests`).
+    func testOnlyTheSignalQuestDockFollowsTheScroll() {
+        XCTAssertEqual(SQDock.minimizesOnScroll, SQDock.isInUse)
     }
 
-    /// Avec le dock custom, le dégagement combiné doit rester substantiel :
-    /// c'est lui qui empêche la légende de passer sous la capsule flottante.
-    func testLegacyDockKeepsARealClearanceAfterSubtraction() throws {
-        try XCTSkipUnless(SQDock.usesLegacyDock, "cas du dock custom uniquement")
+    /// Avec le dock SignalQuest, le dégagement combiné doit rester substantiel :
+    /// c'est lui qui empêche la légende de passer sous la rangée flottante.
+    func testSignalQuestDockKeepsARealClearanceAfterSubtraction() throws {
+        try XCTSkipUnless(SQDock.isInUse, "cas du dock SignalQuest uniquement")
         XCTAssertGreaterThanOrEqual(SQDock.floatingContentInset(subtracting: SQSpace.lg), SQDock.clearance - SQSpace.lg)
+    }
+}
+
+/// Dock SignalQuest, piste E (choix d'Alexandre du 14/12) : il suit le doigt au
+/// défilement, se cale ouvert ou masqué au relâché, et le glissé sur la rangée
+/// choisit l'onglet sous le doigt.
+@MainActor
+final class SQDockScrollTests: XCTestCase {
+
+    /// Le dock descend de ce que le contenu défile et remonte d'autant, borné
+    /// entre déployé (0) et masqué (`hideDistance`).
+    func testFollowsTheFingerWithinBounds() {
+        let scroll = SQDockScroll()
+        scroll.follow(30)
+        XCTAssertEqual(scroll.offset, 30)
+        scroll.follow(-10)
+        XCTAssertEqual(scroll.offset, 20)
+        scroll.follow(500)
+        XCTAssertEqual(scroll.offset, SQDockScroll.hideDistance)
+        XCTAssertEqual(scroll.progress, 1)
+        scroll.follow(-1_000)
+        XCTAssertEqual(scroll.offset, 0)
+    }
+
+    /// Au relâché, il se cale du côté le plus proche ; `reveal` le redéploie.
+    func testSettlesOnTheNearestSideThenReveals() {
+        let half = SQDockScroll.hideDistance / 2
+        let scroll = SQDockScroll()
+        scroll.follow(half - 1)
+        scroll.settle(nil)
+        XCTAssertEqual(scroll.offset, 0, "moins de la moitié : il revient")
+        scroll.follow(half + 1)
+        scroll.settle(nil)
+        XCTAssertEqual(scroll.offset, SQDockScroll.hideDistance, "plus de la moitié : il se masque")
+        scroll.reveal(nil)
+        XCTAssertEqual(scroll.offset, 0)
+    }
+
+    /// IOS-062 : la position du dock change à chaque image du défilement ; le
+    /// routeur, observé par toute l'interface, ne doit pas republier pour autant.
+    func testDockScrollDoesNotRepublishTheRouter() {
+        let router = AppRouter()
+        var published = 0
+        let subscription = router.objectWillChange.sink { _ in published += 1 }
+        router.dockScroll.follow(40)
+        router.dockScroll.follow(60)
+        router.dockScroll.settle(nil)
+        router.dockScroll.reveal(nil)
+        XCTAssertEqual(published, 0)
+        subscription.cancel()
+    }
+
+    /// Le glissé choisit l'onglet sous le doigt, borné aux deux bouts.
+    func testScrubPicksTheTabUnderTheFinger() {
+        XCTAssertEqual(SQDock.items.map(\.tab), [.home, .map, .speed, .community, .profile])
+        XCTAssertEqual(SQDock.itemIndex(at: 0, width: 350, count: 5), 0)
+        XCTAssertEqual(SQDock.itemIndex(at: 69.9, width: 350, count: 5), 0)
+        XCTAssertEqual(SQDock.itemIndex(at: 70, width: 350, count: 5), 1)
+        XCTAssertEqual(SQDock.itemIndex(at: 175, width: 350, count: 5), 2)
+        XCTAssertEqual(SQDock.itemIndex(at: 349, width: 350, count: 5), 4)
+        XCTAssertEqual(SQDock.itemIndex(at: -20, width: 350, count: 5), 0, "le doigt déborde à gauche")
+        XCTAssertEqual(SQDock.itemIndex(at: 420, width: 350, count: 5), 4, "le doigt déborde à droite")
+        XCTAssertNil(SQDock.itemIndex(at: 10, width: 0, count: 5), "rangée pas encore mesurée")
+    }
+
+    /// Choix du 14/12 : le dock SignalQuest remplace la barre native sur toutes les versions.
+    func testSignalQuestDockIsUsedEverywhere() {
+        XCTAssertTrue(SQFeatures.signalQuestDockEverywhere)
+        XCTAssertTrue(SQDock.isInUse)
+        XCTAssertTrue(SQDock.minimizesOnScroll)
     }
 }
