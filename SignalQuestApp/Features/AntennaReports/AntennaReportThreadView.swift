@@ -290,11 +290,11 @@ struct AntennaReportThreadView: View {
     /// Retour (ou fermeture en feuille), puis le type et le site en titre.
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            if let onClose {
-                MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "antennaReport.thread.close") { onClose() }
-            } else {
+            if onClose == nil {
                 MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "antennaReport.thread.back") { dismiss() }
             }
+            // En feuille, la croix ronde est à droite, en haut de l'en-tête.
+            HStack(alignment: .top, spacing: SQSpace.sm) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.report?.reportType.label ?? String(localized: "Discussion"))
                     .font(SQFont.display(24, .bold, relativeTo: .title))
@@ -306,6 +306,11 @@ struct AntennaReportThreadView: View {
                         .font(SQType.subhead(.regular))
                         .foregroundStyle(SQColor.labelSecondary)
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let onClose {
+                SQIconButton("xmark", label: "Fermer", identifier: "antennaReport.thread.close") { onClose() }
+            }
             }
             if let report = model.report {
                 AntennaReportHeaderCard(report: report)

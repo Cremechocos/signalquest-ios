@@ -27,18 +27,6 @@ struct SpeedtestDetailSheet: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                HStack {
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "speedtest.detail.close") {
-                        dismiss()
-                    }
-                    Spacer()
-                    MapChipIconButton(systemImage: "square.and.arrow.up", label: "Partager",
-                                      identifier: "speedtest.detail.share") {
-                        sharePreviewResult = result
-                    }
-                }
-                .padding(.horizontal, SQSpace.lg)
-                .padding(.top, SQSpace.lg)
                 // « Voir sur la carte » rejoint la carte Visibilité, à côté de
                 // « Masquer » : le contenu ne le rend donc pas une seconde fois.
                 SpeedtestDetailContent(
@@ -51,6 +39,11 @@ struct SpeedtestDetailSheet: View {
                     .padding(.bottom, SQSpace.xl)
             }
             .sqReadableWidth()
+        }
+        .sqSheetBar("Détails du test", closeIdentifier: "speedtest.detail.close") {
+            SQIconButton("square.and.arrow.up", label: "Partager", identifier: "speedtest.detail.share") {
+                sharePreviewResult = result
+            }
         }
         .signalQuestBackground()
         .presentationDetents([.large])

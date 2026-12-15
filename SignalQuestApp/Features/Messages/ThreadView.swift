@@ -35,18 +35,6 @@ struct ThreadView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: SQSpace.sm) {
-                Text("Fil de discussion")
-                    .font(SQFont.display(22, .bold, relativeTo: .title2))
-                    .foregroundStyle(SQColor.label)
-                    .accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "thread.close") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, SQSpace.lg)
-            .padding(.top, SQSpace.lg)
-            .padding(.bottom, SQSpace.sm)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: SQSpace.md) {
                     threadHeader
@@ -86,6 +74,7 @@ struct ThreadView: View {
             .scrollDismissesKeyboard(.interactively)
             composer
         }
+        .sqSheetBar("Fil de discussion", closeIdentifier: "thread.close")
         .sqSheet(background: SQColor.bg)
         .task { await load() }
         .onChangeCompat(of: refreshToken) { _, _ in

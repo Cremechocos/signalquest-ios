@@ -88,7 +88,6 @@ struct DriveShareSheet: View {
     let recap: DriveTestViewModel.SessionRecap
     let trace: DriveShareTrace?
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var options = DriveShareOptions()
     @State private var image: UIImage?
@@ -96,18 +95,6 @@ struct DriveShareSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                HStack {
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "driveShare.close") {
-                        dismiss()
-                    }
-                    Spacer()
-                }
-                Text("Partager le trajet")
-                    .font(SQFont.display(28, .bold, relativeTo: .title))
-                    .foregroundStyle(SQColor.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-
                 Group {
                     if let image {
                         Image(uiImage: image)
@@ -146,6 +133,7 @@ struct DriveShareSheet: View {
             .padding(.bottom, SQSpace.lg)
             .sqReadableWidth()
         }
+        .sqSheetBar("Partager le trajet", closeIdentifier: "driveShare.close")
         .background(SQColor.bg)
         // Barre fixe, comme la carte de partage d'un speedtest : « Partager »
         // restait sous la ligne de flottaison, derrière l'aperçu et les options.

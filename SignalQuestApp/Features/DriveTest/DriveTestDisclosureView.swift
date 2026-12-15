@@ -13,20 +13,10 @@ struct DriveTestDisclosureView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                // Fermer vaut « J'ai compris » : la feuille informe, elle ne
-                // demande rien d'autre.
-                MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "drivetest.disclosure.close") {
-                    acknowledge()
-                }
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
                     SQIconPastille(systemImage: "point.topleft.down.to.point.bottomright.curvepath", size: 48,
                                    tint: SQColor.accentInk, fill: SQColor.accentSoft,
                                    font: .system(size: 20, weight: .semibold))
-                    Text("Ce qu'un Drive Test partage")
-                        .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                        .foregroundStyle(SQColor.label)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .sqHeader()
                     Text("Le Drive Test enchaîne des tests de débit pendant ton trajet, selon la distance et le plafond de données choisis.")
                         .font(SQType.callout)
                         .foregroundStyle(SQColor.labelSecondary)
@@ -74,6 +64,10 @@ struct DriveTestDisclosureView: View {
             .padding(SQSpace.lg)
             .sqReadableWidth()
         }
+        // Fermer vaut « J'ai compris » : la feuille informe, elle ne demande
+        // rien d'autre.
+        .sqSheetBar("Ce qu'un Drive Test partage", closeIdentifier: "drivetest.disclosure.close",
+                    onClose: { acknowledge() })
         .signalQuestBackground()
         .task {
             hasLegacyCoverageDrafts = await Task.detached(priority: .utility) {

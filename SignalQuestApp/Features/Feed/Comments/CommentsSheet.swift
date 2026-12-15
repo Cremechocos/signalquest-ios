@@ -333,7 +333,6 @@ struct CommentsSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                header
                 content
                 if let error = model.errorMessage, model.hasLoaded || !model.comments.isEmpty {
                     errorBanner(error)
@@ -355,7 +354,7 @@ struct CommentsSheet: View {
             }
             .background(SQColor.surface.ignoresSafeArea())
             .navigationTitle("Commentaires")
-            .toolbar(.hidden, for: .navigationBar)
+            .sqSheetBar(headerTitle, closeIdentifier: "comments.close", background: SQColor.surface)
             .navigationDestinationItemCompat($profileAuthor) { author in
                 if let profileService {
                     UserProfileView(userId: author.id, prefill: author, service: profileService)
@@ -389,31 +388,11 @@ struct CommentsSheet: View {
         .task { if !model.hasLoaded { await model.load() } }
     }
 
-    /// Titre avec le nombre, fermeture ronde : pas de barre de navigation.
-    private var header: some View {
+    /// Titre de l'en-tête : « Commentaires » suivi du nombre, en gris.
+    private var headerTitle: Text {
         let total = max(0, (commentsCount ?? 0) + model.postedCount - model.deletedCount)
-        return HStack(spacing: SQSpace.sm) {
-            HStack(alignment: .firstTextBaseline, spacing: SQSpace.xs2) {
-                Text("Commentaires")
-                    .foregroundStyle(SQColor.label)
-                if total > 0 {
-                    Text(verbatim: "\(total)")
-                        .monospacedDigit()
-                        .foregroundStyle(SQColor.labelSecondary)
-                }
-            }
-            .font(SQFont.display(18, .heavy, relativeTo: .headline))
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("comments.title")
-            Spacer(minLength: 0)
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "comments.close") {
-                dismiss()
-            }
-        }
-        .padding(.horizontal, SQSpace.lg)
-        .padding(.top, SQSpace.lg)
-        .padding(.bottom, SQSpace.sm)
+        guard total > 0 else { return Text("Commentaires") }
+        return Text("Commentaires") + Text(verbatim: " \(total)").monospacedDigit().foregroundColor(SQColor.labelSecondary)
     }
 
     @ViewBuilder

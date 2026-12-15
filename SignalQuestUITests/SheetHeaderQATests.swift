@@ -1,9 +1,9 @@
 import XCTest
 
 /// En-tête Halo des feuilles (lot UI 1c) : plus de barre système ni de capsule de
-/// verre, le titre à gauche et une croix ronde à droite qui ferme. Témoin :
+/// verre, le titre à gauche et une croix ronde à droite qui ferme. Témoins :
 /// « Partager l’image » du Bilan mensuel, ouverte d'emblée par le banc
-/// `--qa-monthly-recap-share`, sans réseau.
+/// `--qa-monthly-recap-share`, et « Signaler », par `--qa-e2ee-report`, sans réseau.
 @MainActor
 final class SheetHeaderQATests: XCTestCase {
     func testRecapShareSheetHasTheHaloHeaderInFrench() {
@@ -12,6 +12,32 @@ final class SheetHeaderQATests: XCTestCase {
 
     func testRecapShareSheetHasTheHaloHeaderInEnglish() {
         run(locale: "en", title: "Share image", close: "Close")
+    }
+
+    /// Seconde moitié du lot : « Signaler », dont la croix était à gauche, dans le
+    /// contenu, et partait au défilement. Banc `--qa-e2ee-report`, sans réseau.
+    func testReportSheetClosesFromTheRightAndKeepsItsCloseWhenScrolled() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--qa-e2ee-report"], locale: "fr")
+        defer { app.terminate() }
+
+        let send = app.buttons["report.send"]
+        if !send.waitForExistence(timeout: 10) { app.buttons["report.qa.open"].tap() }
+        XCTAssertTrue(send.waitForExistence(timeout: 10), "La feuille « Signaler » ne s'est pas ouverte")
+        XCTAssertTrue(app.staticTexts["Signaler"].firstMatch.exists, "Le titre n'est pas dans l'en-tête")
+
+        let cancel = app.buttons["report.cancel"].firstMatch
+        XCTAssertTrue(cancel.isHittable, "La croix est hors d'atteinte")
+        XCTAssertEqual(cancel.label, "Annuler")
+        XCTAssertGreaterThan(cancel.frame.midX, app.frame.midX, "La croix n'est pas à droite")
+
+        // En-tête fixe : la croix reste là quand le contenu défile.
+        app.swipeUp()
+        XCTAssertTrue(cancel.isHittable, "La croix part avec le défilement")
+
+        cancel.tap()
+        XCTAssertTrue(send.waitForNonExistence(timeout: 5), "La croix ne ferme pas la feuille")
     }
 
     private func run(locale: String, title: String, close: String) {

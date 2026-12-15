@@ -10,7 +10,6 @@ struct ExperienceHistoryDetailSheet: View {
     @State private var errorMessage: String?
     @State private var openedTest: ExperienceTestKind?
     @State private var shareInput: ExperienceShareInput?
-    @Environment(\.dismiss) private var dismiss
 
     private static let topAnchor = "experience.history.detail.top"
 
@@ -18,24 +17,8 @@ struct ExperienceHistoryDetailSheet: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.md) {
-                    HStack {
-                        MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "experience.history.detail.close") {
-                            dismiss()
-                        }
-                        Spacer()
-                        if let detail, openedTest == nil,
-                           ExperienceTestKind.allCases.contains(where: { detail.result.tests.state(of: $0) == .measured }) {
-                            MapChipIconButton(systemImage: "square.and.arrow.up", label: "Partager",
-                                              identifier: "experience.history.detail.share") {
-                                shareInput = ExperienceShareInput(
-                                    tests: ExperienceSubmission.tests(detail.result.tests), scores: scores(detail),
-                                    measuredAt: detail.result.measuredAt, connectionType: detail.result.network.connectionType,
-                                    technology: detail.result.network.technology, operatorKey: detail.result.network.operatorKey
-                                )
-                            }
-                        }
-                    }
-                    .id(Self.topAnchor)
+                    Color.clear.frame(height: 0)
+                        .id(Self.topAnchor)
                     if let detail {
                         if let openedTest {
                             ExperienceDetailView(
@@ -60,6 +43,19 @@ struct ExperienceHistoryDetailSheet: View {
             }
             .onChangeCompat(of: openedTest) { _, _ in proxy.scrollTo(Self.topAnchor, anchor: .top) }
         }
+        .sqSheetBar("Test d’expérience", closeIdentifier: "experience.history.detail.close") {
+            if let detail, openedTest == nil,
+               ExperienceTestKind.allCases.contains(where: { detail.result.tests.state(of: $0) == .measured }) {
+                SQIconButton("square.and.arrow.up", label: "Partager",
+                             identifier: "experience.history.detail.share") {
+                    shareInput = ExperienceShareInput(
+                        tests: ExperienceSubmission.tests(detail.result.tests), scores: scores(detail),
+                        measuredAt: detail.result.measuredAt, connectionType: detail.result.network.connectionType,
+                        technology: detail.result.network.technology, operatorKey: detail.result.network.operatorKey
+                    )
+                }
+            }
+        }
         .signalQuestBackground()
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -71,10 +67,6 @@ struct ExperienceHistoryDetailSheet: View {
     private func summary(_ detail: ExperienceHistoryEntryDetail) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Test d’expérience")
-                    .font(SQType.title)
-                    .foregroundStyle(SQColor.label)
-                    .accessibilityAddTraits(.isHeader)
                 Text(verbatim: detail.result.measuredAt.sqFormatted(date: .long))
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.labelSecondary)

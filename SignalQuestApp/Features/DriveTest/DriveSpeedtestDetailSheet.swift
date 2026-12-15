@@ -9,7 +9,6 @@ struct DriveSpeedtestDetailSheet: View {
     @EnvironmentObject private var services: AppServices
     @State private var marketEntry: MarketRegistryEntry?
     @StateObject private var visibility: SpeedtestVisibilityViewModel
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -26,12 +25,6 @@ struct DriveSpeedtestDetailSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.md) {
-                HStack {
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "drivetest.detail.close") {
-                        dismiss()
-                    }
-                    Spacer()
-                }
                 header
                 speedCard
                 if let series = result.downloadSeriesMbps, series.count > 2 {
@@ -41,10 +34,12 @@ struct DriveSpeedtestDetailSheet: View {
                 SpeedtestVisibilityControls(model: visibility)
             }
             .padding(.horizontal, SQSpace.lg)
-            .padding(.top, SQSpace.lg)
+            .padding(.top, SQSpace.md)
             .padding(.bottom, SQSpace.xl)
             .sqReadableWidth()
         }
+        .sqSheetBar(Text("Test du trajet · \(result.createdAt.sqFormatted(date: .none))"),
+                    closeIdentifier: "drivetest.detail.close")
         .signalQuestBackground()
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -60,12 +55,6 @@ struct DriveSpeedtestDetailSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
-            Text("Test du trajet · \(result.createdAt.sqFormatted(date: .none))")
-                .font(SQFont.body(12, .bold, relativeTo: .caption))
-                .tracking(12 * 0.16)
-                .textCase(.uppercase)
-                .foregroundStyle(SQColor.labelSecondary)
-                .fixedSize(horizontal: false, vertical: true)
             Text(placeText ?? String(localized: "Détails du test"))
                 .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
                 .foregroundStyle(SQColor.label)

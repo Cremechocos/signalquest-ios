@@ -92,14 +92,6 @@ struct AccountSpeedtestDetailSheet: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                HStack {
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "speedtest.accountDetail.close") {
-                        dismiss()
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, SQSpace.lg)
-                .padding(.top, SQSpace.lg)
                 if let result {
                     // Bouton masqué sans position : on ne cadre pas la carte sur
                     // un lieu qu'on ignore.
@@ -119,6 +111,7 @@ struct AccountSpeedtestDetailSheet: View {
             }
             .sqReadableWidth()
         }
+        .sqSheetBar("Détails du test", closeIdentifier: "speedtest.accountDetail.close")
         .signalQuestBackground()
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

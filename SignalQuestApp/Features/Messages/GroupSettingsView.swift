@@ -106,28 +106,6 @@ struct GroupSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                HStack {
-                    // Le nom ne partait qu'avec la touche Retour : « Fermer » le
-                    // perdait sans prévenir (AF-MSG-13).
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "group.close") {
-                        Task {
-                            if hasPendingRename {
-                                await rename()
-                                // Renommage refusé : on rétablit l'ancien nom (l'erreur
-                                // reste affichée) pour que « Fermer » ne soit pas bloqué
-                                // au prochain appui.
-                                if errorMessage != nil {
-                                    title = renamedTo ?? conversation.title ?? ""
-                                    return
-                                }
-                            }
-                            dismiss()
-                        }
-                    }
-                    Spacer()
-                    if isBusy { SQSpinner() }
-                }
-
                 identityHeader
 
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
@@ -167,6 +145,25 @@ struct GroupSettingsView: View {
             .padding(SQSpace.lg)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sqSheetBar("Groupe", closeIdentifier: "group.close", onClose: {
+            // Le nom ne partait qu'avec la touche Retour : « Fermer » le
+            // perdait sans prévenir (AF-MSG-13).
+            Task {
+                if hasPendingRename {
+                    await rename()
+                    // Renommage refusé : on rétablit l'ancien nom (l'erreur
+                    // reste affichée) pour que « Fermer » ne soit pas bloqué
+                    // au prochain appui.
+                    if errorMessage != nil {
+                        title = renamedTo ?? conversation.title ?? ""
+                        return
+                    }
+                }
+                dismiss()
+            }
+        }) {
+            if isBusy { SQSpinner() }
+        }
         .sqSheet(background: SQColor.bg)
         .confirmationDialog("Quitter le groupe ?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Quitter", role: .destructive) { Task { await leave() } }

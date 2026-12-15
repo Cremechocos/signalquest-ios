@@ -949,7 +949,6 @@ struct ComposerSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                topBar
                 if selectedMode == .edit { authorRow }
                 if selectedMode == .edit {
                     VStack(alignment: .leading, spacing: SQSpace.md) {
@@ -1122,6 +1121,9 @@ struct ComposerSheet: View {
         .onChangeCompat(of: scenePhase) { _, phase in
             if phase == .background, model.voiceRecorder.isRecording { model.voiceRecorder.stop() }
         }
+        .sqSheetBar(sheetTitle, closeIdentifier: "composer.close", background: SQColor.surface) {
+            sheetActions
+        }
         .sqSheet()
     }
 
@@ -1137,48 +1139,32 @@ struct ComposerSheet: View {
         model.applyDefaultAudience(store.composerPrefill())
     }
 
-    /// Fermer à gauche ; « Aperçu » et « Publier » à droite.
-    private var topBar: some View {
-        HStack(spacing: SQSpace.sm) {
-            // Le brouillon est gardé à la fermeture : « Fermer », pas « Annuler ».
-            MapChipIconButton(systemImage: "xmark", label: "Fermer",
-                              identifier: "composer.close") {
-                dismiss()
+    /// Titre de l'en-tête : la citation, la modification ou une nouvelle publication.
+    private var sheetTitle: Text {
+        if model.isQuoting { return Text("Citer") }
+        return model.isEditing ? Text("Publication") : Text("Nouvelle publication")
+    }
+
+    /// Avant la croix : brouillon à vider, « Aperçu » et « Publier » (ou « Enregistrer »).
+    @ViewBuilder
+    private var sheetActions: some View {
+        if !model.isQuoting, !model.text.isEmpty {
+            SQIconButton("trash", label: "Supprimer le brouillon", identifier: "composer.clearDraft") {
+                confirmsClearDraft = true
             }
-            if model.isQuoting {
-                Text("Citer")
-                    .font(SQType.subhead(.bold))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                    .accessibilityIdentifier("composer.quote.title")
-            } else if !model.text.isEmpty {
-                MapChipIconButton(systemImage: "trash", label: "Supprimer le brouillon",
-                                  identifier: "composer.clearDraft") {
-                    confirmsClearDraft = true
-                }
-            }
-            Spacer(minLength: 0)
-            Button {
-                Haptics.selection()
-                isInputFocused = false
-                selectedMode = selectedMode == .edit ? .preview : .edit
-            } label: {
-                Text(selectedMode == .edit ? "Aperçu" : "Rédiger")
-                    .font(SQType.subhead(.bold))
-                    .foregroundStyle(SQColor.ink2)
-                    .padding(.horizontal, SQSpace.sm)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("composer.preview")
-            publishButton
         }
+        SQSheetActionButton(selectedMode == .edit ? "Aperçu" : "Rédiger", prominent: false,
+                            identifier: "composer.preview") {
+            isInputFocused = false
+            selectedMode = selectedMode == .edit ? .preview : .edit
+        }
+        publishButton
     }
 
     /// Encre pleine, grisé tant qu'il n'y a rien à publier.
     private var publishButton: some View {
-        Button {
+        SQSheetActionButton(model.isEditing ? "Enregistrer" : "Publier", isBusy: model.isBusy,
+                            identifier: "composer.publish") {
             isInputFocused = false
             Task {
                 // Même bouton pour les deux modes : l'action change,
@@ -1193,26 +1179,8 @@ struct ComposerSheet: View {
                     Task { await services.notificationPriming.considerPriming(after: .postPublished) }
                 }
             }
-        } label: {
-            Group {
-                if model.isBusy {
-                    SQSpinner().controlSize(.mini).tint(SQColor.onInk)
-                } else {
-                    Text(model.isEditing ? "Enregistrer" : "Publier")
-                        .font(SQType.subhead(.bold))
-                }
-            }
-            .foregroundStyle(model.canPublish ? SQColor.onInk : SQColor.labelSecondary)
-            .padding(.horizontal, SQSpace.lg)
-            .frame(minHeight: 36)
-            .background(model.canPublish ? SQColor.label : SQColor.chip, in: Capsule(style: .continuous))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .sqAnimation(SQMotion.fast, value: model.canPublish)
         }
-        .buttonStyle(SQPressButtonStyle())
         .disabled(!model.canPublish)
-        .accessibilityIdentifier("composer.publish")
     }
 
     /// Ton nom et l'audience, avant d'écrire : on sait qui lira.

@@ -2572,13 +2572,6 @@ private struct NewConversationSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MapChipIconButton(systemImage: "xmark", label: "Annuler", identifier: "newConversation.cancel") { dismiss() }
-
-                Text("Nouveau message")
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .accessibilityAddTraits(.isHeader)
-
                 // La recherche d'abord : c'est par elle qu'on commence.
                 SQSearchField(text: $query, placeholder: "Nom, nom d’utilisateur ou e-mail", onSubmit: { Task { await search() } })
                     .textInputAutocapitalization(.never)
@@ -2649,6 +2642,7 @@ private struct NewConversationSheet: View {
             .padding(SQSpace.lg)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sqSheetBar("Nouveau message", closeIdentifier: "newConversation.cancel", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
         .alert(
             "Plus de demandes pour aujourd’hui",

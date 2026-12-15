@@ -200,12 +200,9 @@ struct SignalDetailSheet: View {
 
     // MARK: Header
 
-    /// Fermer à gauche, ⋯ à droite, sans titre : l'auteur ouvre la feuille.
+    /// ⋯ puis la croix, à droite, sans titre : l'auteur ouvre la feuille.
     private var topBar: some View {
         HStack {
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "signal.detail.close") {
-                dismiss()
-            }
             Spacer(minLength: 0)
             Menu {
                 // Pas de `dismiss()` ici : le parent remplace la fiche par
@@ -217,15 +214,13 @@ struct SignalDetailSheet: View {
                     onReport: onReport, identifierPrefix: "signal.detail"
                 )
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(SQColor.label)
-                    .frame(width: 44, height: 44)
-                    .sqSurface(SQColor.chip, in: Circle())
-                    .contentShape(Circle())
+                SQIconButtonLabel(systemImage: "ellipsis")
             }
             .accessibilityLabel("Plus d’options")
             .accessibilityIdentifier("signal.detail.more")
+            SQIconButton("xmark", label: "Fermer", identifier: "signal.detail.close") {
+                dismiss()
+            }
         }
     }
 

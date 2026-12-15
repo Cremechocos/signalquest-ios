@@ -61,17 +61,9 @@ struct ReportSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MapChipIconButton(systemImage: "xmark", label: "Annuler", identifier: "report.cancel") { dismiss() }
-
-                VStack(alignment: .leading, spacing: SQSpace.xs) {
-                    Text("Signaler")
-                        .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                        .foregroundStyle(SQColor.label)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Choisis ce qui ne va pas.")
-                        .font(SQType.callout)
-                        .foregroundStyle(SQColor.labelSecondary)
-                }
+                Text("Choisis ce qui ne va pas.")
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
 
                 if let notice {
                     Label(notice, systemImage: "lock")
@@ -114,6 +106,7 @@ struct ReportSheet: View {
             .padding(SQSpace.lg)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sqSheetBar("Signaler", closeIdentifier: "report.cancel", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
     }
 
@@ -595,11 +588,6 @@ struct BugReportComposerSheet: View {
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "bugs.composer.close") { dismiss() }
-                Text("Nouveau signalement")
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
                 MapSegmented(selection: $kind, options: [(.bug, "Un bug"), (.idea, "Une idée")],
                              identifier: "bugs.composer.kind")
 
@@ -665,6 +653,7 @@ struct BugReportComposerSheet: View {
             .padding(.vertical, SQSpace.sm)
             .background(SQColor.bg)
         }
+        .sqSheetBar("Nouveau signalement", closeIdentifier: "bugs.composer.close")
     }
 
     private func fieldTitle(_ title: LocalizedStringKey, note: String? = nil) -> some View {
@@ -1181,8 +1170,10 @@ struct BugReportDetailView: View {
 
     private var topBar: some View {
         HStack {
-            MapChipIconButton(systemImage: onClose == nil ? "chevron.left" : "xmark",
-                              label: onClose == nil ? "Retour" : "Fermer", identifier: "bugs.detail.back") { close() }
+            // Page poussée : retour à gauche ; en feuille, la croix passe à droite après le menu.
+            if onClose == nil {
+                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "bugs.detail.back") { close() }
+            }
             Spacer()
             if model.report != nil {
                 Menu {
@@ -1190,16 +1181,14 @@ struct BugReportDetailView: View {
                         Label("Supprimer le signalement", systemImage: "trash")
                     }
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(SQColor.label)
-                        .frame(width: 44, height: 44)
-                        .sqSurface(SQColor.chip, in: Circle())
-                        .contentShape(Circle())
+                    SQIconButtonLabel(systemImage: "ellipsis")
                 }
                 .disabled(model.isDeleting)
                 .accessibilityLabel("Plus d'actions")
                 .accessibilityIdentifier("bugs.detail.more")
+            }
+            if onClose != nil {
+                SQIconButton("xmark", label: "Fermer", identifier: "bugs.detail.back") { close() }
             }
         }
     }
@@ -1971,10 +1960,15 @@ struct AdminBugDetailView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: SQSpace.lg) {
-                        MapChipIconButton(systemImage: onClose == nil ? "chevron.left" : "xmark",
-                                          label: onClose == nil ? "Retour" : "Fermer",
-                                          identifier: "admin.detail.back") {
-                            if let onClose { onClose() } else { dismiss() }
+                        // Page poussée : retour à gauche ; en feuille, la croix ronde est à droite.
+                        HStack {
+                            if let onClose {
+                                Spacer()
+                                SQIconButton("xmark", label: "Fermer", identifier: "admin.detail.back") { onClose() }
+                            } else {
+                                MapChipIconButton(systemImage: "chevron.left", label: "Retour",
+                                                  identifier: "admin.detail.back") { dismiss() }
+                            }
                         }
                         if let bug = model.bug {
                             header(bug)
@@ -2434,21 +2428,10 @@ private struct AdminBugResponseSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SQSpace.lg) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: SQSpace.xs) {
-                    Text("Admin").sqKicker()
-                    Text("Réponse affichée")
-                        .font(SQType.title)
-                        .foregroundStyle(SQColor.label)
-                        .sqHeader()
-                    Text("Elle apparaît en tête du signalement, dans l'app et sur le site.")
-                        .font(SQType.callout)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "admin.response.close") { dismiss() }
-            }
+            Text("Elle apparaît en tête du signalement, dans l'app et sur le site.")
+                .font(SQType.callout)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             TextEditor(text: $text)
                 .font(SQType.body)
                 .foregroundStyle(SQColor.label)
@@ -2477,6 +2460,7 @@ private struct AdminBugResponseSheet: View {
         .padding(.top, SQSpace.sm)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .sqSheetBar("Réponse affichée", closeIdentifier: "admin.response.close")
         .presentationBackgroundCompat(SQColor.bg)
         .onAppear { text = initial }
     }

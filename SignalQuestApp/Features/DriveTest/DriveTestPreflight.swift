@@ -237,27 +237,14 @@ struct DriveTestPreflightSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                HStack {
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "drivetest.preflight.close") {
-                        close()
-                    }
-                    Spacer()
-                }
-                VStack(alignment: .leading, spacing: SQSpace.xs) {
-                    Text(report.isBlocked ? "Impossible de démarrer le Drive Test" : "Avant de démarrer")
-                        .font(SQFont.display(28, .bold, relativeTo: .title))
-                        .foregroundStyle(SQColor.label)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(
-                        report.isBlocked
-                        ? "Corrige le point bloquant ci-dessous."
-                        : "Seuls les points susceptibles d'affecter cette session sont affichés."
-                    )
-                    .font(SQFont.body(15, relativeTo: .callout))
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(
+                    report.isBlocked
+                    ? "Corrige le point bloquant ci-dessous."
+                    : "Seuls les points susceptibles d'affecter cette session sont affichés."
+                )
+                .font(SQFont.body(15, relativeTo: .callout))
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
 
                 VStack(spacing: 0) {
                     ForEach(Array(report.issues.enumerated()), id: \.element.id) { index, issue in
@@ -284,6 +271,11 @@ struct DriveTestPreflightSheet: View {
                 .background(SQColor.bg)
             }
         }
+        // Titre de l'en-tête : deux littéraux, donc deux Text (sinon plus traduit).
+        .sqSheetBar(
+            report.isBlocked ? Text("Impossible de démarrer le Drive Test") : Text("Avant de démarrer"),
+            closeIdentifier: "drivetest.preflight.close", background: SQColor.bg, onClose: { close() }
+        )
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         // Opaque : le verre laissait voir, flou, le bouton du panneau derrière.
