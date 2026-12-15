@@ -134,6 +134,10 @@ struct FriendsListView: View {
 
     var body: some View {
         List {
+            SQPageTitle(title: "Amis")
+                .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: SQSpace.lg, bottom: SQSpace.sm, trailing: SQSpace.lg))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             // Chargement partiel ou action en échec : ce qui est là reste, l'erreur
             // se dit en tête de liste pour ne pas rester hors de l'écran.
             if let error = model.errorMessage, !isEverythingEmpty {
@@ -264,14 +268,8 @@ struct FriendsListView: View {
         .scrollContentBackground(.hidden)
         .signalQuestBackground()
         .navigationTitle("Amis")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showAddFriend = true } label: {
-                    Image(systemName: "person.badge.plus").foregroundStyle(SQColor.brandRed)
-                }
-                .accessibilityLabel("Ajouter un ami")
-            }
+        .sqPageBar(title: "Amis", backIdentifier: "friends.back") {
+            SQIconButton("person.badge.plus", label: "Ajouter un ami", identifier: "friends.add") { showAddFriend = true }
         }
         .sheet(isPresented: $showAddFriend) {
             AddFriendSheet(messages: services.messages, friends: services.friends) {

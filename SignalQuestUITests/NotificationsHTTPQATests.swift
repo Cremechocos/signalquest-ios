@@ -249,7 +249,7 @@ final class NotificationsHTTPQATests: XCTestCase {
         row.tap()
         let unreadAfter = try await waitForUnread(initial.unreadCount - 1, fixture: fixture)
         XCTAssertEqual(unreadAfter, initial.unreadCount - 1)
-        let back = app.navigationBars["Notifications"].buttons.firstMatch
+        let back = app.buttons["notifications.back"]
         XCTAssertTrue(back.waitForExistence(timeout: 10))
         back.tap()
         assertBellCount(unreadAfter, in: app)
@@ -335,7 +335,7 @@ final class NotificationsHTTPQATests: XCTestCase {
         let bell = app.buttons["Notifications"]
         XCTAssertTrue(bell.waitForExistence(timeout: 25))
         bell.tap()
-        XCTAssertTrue(app.navigationBars["Notifications"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["notifications.back"].waitForExistence(timeout: 20))
     }
 
     private enum ScrollDirection { case up, down }

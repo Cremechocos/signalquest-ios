@@ -53,7 +53,8 @@ final class ANFRBandsQATests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 45), "Entrée « Générations et bandes » absente en \(locale)")
         _ = SignalQuestUITestSupport.scrollToHittable(entry, in: app)
         entry.tap()
-        XCTAssertTrue(app.navigationBars[fr ? "Générations et bandes" : "Generations and bands"].waitForExistence(timeout: 15))
+        // Barre Halo (lot UI 1) : plus de barre de navigation système, son retour rond porte l'identifiant.
+        XCTAssertTrue(app.buttons["anfr.bands.back"].waitForExistence(timeout: 15))
 
         for generation in ["2g", "3g", "4g", "5g"] {
             XCTAssertTrue(app.buttons["anfr.bands.generation.\(generation)"].waitForExistence(timeout: 15),

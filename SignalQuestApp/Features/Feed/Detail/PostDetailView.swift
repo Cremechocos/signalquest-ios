@@ -101,9 +101,8 @@ struct PostDetailView: View {
         }
         .signalQuestBackground()
         .navigationTitle("Publication")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+        // Barre Halo, titre fixe : une publication n'a pas de grand titre (lot UI 1).
+        .sqPageBar(title: "Publication", inlineTitle: true, backIdentifier: "post.detail.back") {
                 Menu {
                     // Ordre commun à toutes les surfaces ; le serveur revérifie.
                     PostOptionsMenu(
@@ -122,9 +121,8 @@ struct PostDetailView: View {
                         onReport: { showReportSheet = true },
                         identifierPrefix: "post.detail"
                     )
-                } label: { Image(systemName: "ellipsis.circle").tint(SQColor.brandRed) }
+                } label: { SQIconButtonLabel(systemImage: "ellipsis") }
                 .accessibilityLabel("Plus d’options")
-            }
         }
         .sheet(isPresented: $showSignalSheet) {
             SignalDetailSheet(item: actions.item,

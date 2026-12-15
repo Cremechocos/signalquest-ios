@@ -1240,29 +1240,43 @@ struct SQTopBar<Trailing: View>: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: LocalizedStringKey?
+    /// Titre toujours affiché dans la barre, pour une page sans grand titre
+    /// (une publication, une sous-page de feuille).
+    var inlineTitle = false
     let backIdentifier: String
     @ObservedObject var state: SQPageBarState
     @ViewBuilder let trailing: Trailing
+    /// Racine d'une pile présentée en feuille : on ferme, on ne revient pas.
+    @State private var closesSheet = false
+
+    private var showsTitle: Bool { inlineTitle || state.titleIsUnderBar }
 
     /// Hauteur du fondu posé sous la barre quand le contenu passe dessous.
     static var fadeHeight: CGFloat { 16 }
 
     var body: some View {
         HStack(spacing: SQSpace.sm) {
-            SQIconButton("chevron.left", label: "Retour", identifier: backIdentifier) { dismiss() }
+            SQIconButton(closesSheet ? "xmark" : "chevron.left", label: closesSheet ? "Fermer" : "Retour",
+                         identifier: backIdentifier) { dismiss() }
             Spacer(minLength: 0)
             trailing
         }
+        .background(SQStackRootProbe { closesSheet = $0 }.frame(width: 0, height: 0).accessibilityHidden(true))
         .overlay {
-            if let title {
+            // Posé seulement quand il se voit : masqué, il restait un nœud que l'audit
+            // d'accessibilité lisait comme un texte coupé.
+            if let title, showsTitle {
                 Text(title)
                     .font(SQType.heading)
                     .foregroundStyle(SQColor.label)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .padding(.horizontal, 56)
-                    .opacity(state.titleIsUnderBar ? 1 : 0)
-                    // Le grand titre reste l'élément lu par VoiceOver.
-                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                    // Titre fixe : c'est le seul titre de la page, VoiceOver le lit.
+                    // Titre condensé : le grand titre de la page reste l'élément lu.
+                    .accessibilityHidden(!inlineTitle)
+                    .accessibilityAddTraits(.isHeader)
             }
         }
         .padding(.horizontal, SQSpace.lg)
@@ -1274,7 +1288,7 @@ struct SQTopBar<Trailing: View>: View {
             LinearGradient(colors: [SQColor.bg, SQColor.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: Self.fadeHeight)
                 .offset(y: Self.fadeHeight)
-                .opacity(state.titleIsUnderBar ? 1 : 0)
+                .opacity(showsTitle ? 1 : 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -1363,13 +1377,15 @@ extension View {
     /// Page poussée sans barre système : barre Halo opaque en haut, qui se
     /// condense quand le grand titre passe dessous, retour au balayage conservé,
     /// et sur iOS 26 plus de flou au bord du défilement.
-    func sqPageBar<Trailing: View>(title: LocalizedStringKey? = nil, backIdentifier: String,
+    /// `inlineTitle` : pas de grand titre dans la page, le titre reste dans la barre.
+    func sqPageBar<Trailing: View>(title: LocalizedStringKey? = nil, inlineTitle: Bool = false, backIdentifier: String,
                                    @ViewBuilder trailing: () -> Trailing) -> some View {
-        modifier(SQPageBarModifier(title: title, backIdentifier: backIdentifier, trailing: trailing()))
+        modifier(SQPageBarModifier(title: title, inlineTitle: inlineTitle, backIdentifier: backIdentifier,
+                                   trailing: trailing()))
     }
 
-    func sqPageBar(title: LocalizedStringKey? = nil, backIdentifier: String) -> some View {
-        sqPageBar(title: title, backIdentifier: backIdentifier) { EmptyView() }
+    func sqPageBar(title: LocalizedStringKey? = nil, inlineTitle: Bool = false, backIdentifier: String) -> some View {
+        sqPageBar(title: title, inlineTitle: inlineTitle, backIdentifier: backIdentifier) { EmptyView() }
     }
 
     /// Feuille sans barre système : en-tête Halo fixe en haut, contenu dessous.
@@ -1402,6 +1418,7 @@ private struct SQPageListMargins: ViewModifier {
 
 private struct SQPageBarModifier<Trailing: View>: ViewModifier {
     let title: LocalizedStringKey?
+    let inlineTitle: Bool
     let backIdentifier: String
     let trailing: Trailing
     @StateObject private var state = SQPageBarState()
@@ -1412,9 +1429,50 @@ private struct SQPageBarModifier<Trailing: View>: ViewModifier {
             .toolbar(.hidden, for: .navigationBar)
             .sqKeepsSwipeBack()
             .safeAreaInset(edge: .top, spacing: 0) {
-                SQTopBar(title: title, backIdentifier: backIdentifier, state: state) { trailing }
+                SQTopBar(title: title, inlineTitle: inlineTitle, backIdentifier: backIdentifier, state: state) { trailing }
             }
             .modifier(SQHidesTopScrollEdge())
+    }
+}
+
+/// Dit si la page est la racine d'une pile présentée en feuille (une publication
+/// ouverte depuis une conversation) : la barre montre alors une croix « Fermer »
+/// au lieu du retour, qui aurait fermé la feuille sous l'apparence d'un retour.
+/// Une vue sans taille ni accessibilité, qui remonte la chaîne des répondeurs :
+/// un contrôleur enfant laissait un élément plein écran sans nom.
+private struct SQStackRootProbe: UIViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeUIView(context: Context) -> Probe { Probe(onChange: onChange) }
+    func updateUIView(_ view: Probe, context: Context) { view.onChange = onChange }
+
+    final class Probe: UIView {
+        var onChange: (Bool) -> Void
+
+        init(onChange: @escaping (Bool) -> Void) {
+            self.onChange = onChange
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            isAccessibilityElement = false
+            accessibilityElementsHidden = true
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            let host = sequence(first: self as UIResponder, next: \.next).lazy
+                .compactMap { $0 as? UIViewController }.first
+            var closes = false
+            if let host, let navigation = host.navigationController, let root = navigation.viewControllers.first {
+                var ancestor: UIViewController? = host
+                while let current = ancestor, current !== root { ancestor = current.parent }
+                closes = ancestor === root && navigation.presentingViewController != nil
+            }
+            let report = onChange
+            DispatchQueue.main.async { report(closes) }
+        }
     }
 }
 

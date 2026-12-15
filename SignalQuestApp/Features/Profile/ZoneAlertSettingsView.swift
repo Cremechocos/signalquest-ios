@@ -98,6 +98,12 @@ struct ZoneAlertSettingsView: View {
 
     var body: some View {
         List {
+            Section {
+                SQPageTitle(title: "Pannes près de mes lieux")
+                    .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: SQSpace.xxs, bottom: SQSpace.sm, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             // En tête : en bas de liste, l'erreur d'un réglage restait hors écran.
             if let error = model.errorMessage {
                 Section {
@@ -121,11 +127,12 @@ struct ZoneAlertSettingsView: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .sqPageListMargins()
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Pannes près de mes lieux")
         .navigationDestination(isPresented: $showsPlaces) { PrivacySettingsView(service: services.privacy) }
-        .navigationBarTitleDisplayMode(.inline)
+        .sqPageBar(title: "Pannes près de mes lieux", backIdentifier: "zoneAlerts.back")
         .sqRefreshable { await model.load() }
         .task { if model.settings == nil { await model.load() } }
     }

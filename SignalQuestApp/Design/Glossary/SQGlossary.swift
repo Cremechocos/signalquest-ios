@@ -412,6 +412,29 @@ struct SQGlossaryView: View {
 
     var body: some View {
         List {
+            // Titre et recherche dans la page : la recherche système (.searchable)
+            // vivait dans la barre de navigation en verre (lot UI 1).
+            Section {
+                VStack(alignment: .leading, spacing: SQSpace.md) {
+                    SQPageTitle(title: "Aide et glossaire")
+                    SQSearchField(text: $query, placeholder: "Rechercher un terme")
+                        .accessibilityIdentifier("glossary.search")
+                }
+                .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: SQSpace.xxs, bottom: SQSpace.sm, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+            if groups.isEmpty {
+                Section {
+                    EmptyStateView(
+                        title: String(localized: "Aucun terme trouvé"),
+                        message: String(localized: "Essaie un autre mot, par exemple « signal » ou « débit »."),
+                        systemImage: "magnifyingglass"
+                    )
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+            }
             ForEach(groups, id: \.group) { item in
                 Section {
                     ForEach(item.terms) { term in
@@ -443,20 +466,10 @@ struct SQGlossaryView: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .sqPageListMargins()
         .signalQuestBackground()
-        .overlay {
-            if groups.isEmpty {
-                EmptyStateView(
-                    title: String(localized: "Aucun terme trouvé"),
-                    message: String(localized: "Essaie un autre mot, par exemple « signal » ou « débit »."),
-                    systemImage: "magnifyingglass"
-                )
-            }
-        }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: Text("Rechercher un terme"))
         .navigationTitle("Aide et glossaire")
-        .navigationBarTitleDisplayMode(.inline)
+        .sqPageBar(title: "Aide et glossaire", backIdentifier: "glossary.back")
         .sheet(item: $selected) { term in
             SQGlossarySheet(term: term)
         }

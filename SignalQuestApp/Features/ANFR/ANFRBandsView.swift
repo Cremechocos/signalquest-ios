@@ -215,16 +215,7 @@ struct ANFRBandsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.xl) {
-                Group {
-                    switch model.market {
-                    case .fr: Text("Supports en service relevés chaque semaine par l’ANFR : la 2G et la 3G s’éteignent, la 4G et la 5G progressent bande par bande.")
-                    case .drom: Text("Outre-mer (Guadeloupe, Martinique, Guyane, La Réunion et Mayotte) : supports en service relevés chaque semaine par l’ANFR, génération par génération et bande par bande.")
-                    case .ca: Text("Canada : sites autorisés d’après l’extrait mensuel des licences ISED, génération par génération et par famille de fréquences.")
-                    }
-                }
-                    .font(SQType.subhead)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                SQPageTitle(title: "Générations et bandes", subtitle: intro)
                 operatorChips
                 if !model.generationRows.isEmpty {
                     // Un changement d'opérateur ou de génération recharge les chiffres :
@@ -283,10 +274,19 @@ struct ANFRBandsView: View {
             .sqReadableWidth()
         }
         .navigationTitle("Générations et bandes")
-        .toolbarTitleInlineCompat()
+        .sqPageBar(title: "Générations et bandes", backIdentifier: "anfr.bands.back")
         .signalQuestBackground()
         .sqRefreshable { await model.refresh() }
         .task { await model.load() }
+    }
+
+    /// Ce que la page compte, selon le marché.
+    private var intro: Text {
+        switch model.market {
+        case .fr: Text("Supports en service relevés chaque semaine par l’ANFR : la 2G et la 3G s’éteignent, la 4G et la 5G progressent bande par bande.")
+        case .drom: Text("Outre-mer (Guadeloupe, Martinique, Guyane, La Réunion et Mayotte) : supports en service relevés chaque semaine par l’ANFR, génération par génération et bande par bande.")
+        case .ca: Text("Canada : sites autorisés d’après l’extrait mensuel des licences ISED, génération par génération et par famille de fréquences.")
+        }
     }
 
     // MARK: Opérateur

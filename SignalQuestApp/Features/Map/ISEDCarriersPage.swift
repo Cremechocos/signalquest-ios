@@ -320,8 +320,9 @@ struct ISEDCarriersPage: View {
         }
         .background(SQColor.bg.ignoresSafeArea())
         .navigationTitle(Text("Porteuses"))
-        .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("antenna.carriers.ised")
+        // Sous-page de la fiche : le titre reste dans la barre Halo (lot UI 1).
+        .sqPageBar(title: "Porteuses", inlineTitle: true, backIdentifier: "antenna.carriers.back")
     }
 
     /// Les cartes de secteur puis la source, sans le défilement (rendu testable).
