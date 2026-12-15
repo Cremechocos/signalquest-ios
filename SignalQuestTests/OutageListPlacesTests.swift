@@ -227,6 +227,39 @@ final class OutageListPlacesTests: XCTestCase {
         XCTAssertTrue(created.isEmpty)
     }
 
+    // MARK: - Geste partagé par la liste et la feuille
+
+    /// La feuille d'une panne et la liste lisent la même issue : seul un lieu CRÉÉ s'annule.
+    func testTheSharedWatchOnlyUndoesACreation() async throws {
+        let place = OutagePlaceRef(zoneId: "z9", name: "Autour de Lyon")
+        XCTAssertTrue(OutageWatchOutcome.created(place).canUndo)
+        XCTAssertNotNil(OutageWatchOutcome.created(place).title)
+        for outcome in [OutageWatchOutcome.confirmed(place), .added(place), .alreadyThere, .limitReached, .failed("x")] {
+            XCTAssertFalse(outcome.canUndo, "\(outcome)")
+            XCTAssertNil(outcome.title, "\(outcome)")
+        }
+        XCTAssertEqual(OutageWatchOutcome.confirmed(place).place, place)
+        XCTAssertNil(OutageWatchOutcome.limitReached.place)
+        XCTAssertEqual(OutageWatchOutcome.limitReached.variant, .warning)
+        XCTAssertEqual(OutageWatchOutcome.failed("x").message, "x")
+
+        let zones = ZoneRecorder(outcome: .success(created: true))
+        let created = await OutageWatchPlace.create(for: try Self.outage(), in: zones)
+        XCTAssertEqual(created?.canUndo, true)
+        let undoFailure = await OutageWatchPlace.undo(place, in: zones)
+        XCTAssertNil(undoFailure)
+        let deleted = await zones.deleted
+        XCTAssertEqual(deleted, ["z9"])
+        let confirmed = await OutageWatchPlace.create(for: try Self.outage(), in: ZoneRecorder(outcome: .success(created: false)))
+        XCTAssertEqual(confirmed?.canUndo, false)
+        let full = await OutageWatchPlace.create(for: try Self.outage(), in: ZoneRecorder(outcome: .failure("ZONE_LIMIT_REACHED")))
+        XCTAssertEqual(full, .limitReached)
+
+        guard Bundle.main.preferredLocalizations.first == "fr" else { return }
+        XCTAssertEqual(OutageWatchOutcome.created(place).title, "« Autour de Lyon » ajouté à tes lieux")
+        XCTAssertEqual(OutageWatchOutcome.alreadyThere.message, "Déjà dans tes lieux.")
+    }
+
     // MARK: - Outils
 
     private static func model(zones: ZoneRecorder) -> CommunityOutagesListViewModel {

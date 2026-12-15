@@ -90,6 +90,127 @@ enum OutageWatchOutcome: Equatable {
     case alreadyThere
     case limitReached
     case failed(String)
+
+    /// Le lieu qui couvre désormais la panne, quand il y en a un.
+    var place: OutagePlaceRef? {
+        switch self {
+        case .created(let place), .confirmed(let place), .added(let place): return place
+        case .alreadyThere, .limitReached, .failed: return nil
+        }
+    }
+
+    /// Seul un lieu que le serveur dit avoir CRÉÉ s'annule : une suggestion confirmée existait
+    /// avant, la supprimer retirerait un lieu du membre.
+    var canUndo: Bool { if case .created = self { return true } else { return false } }
+
+    var title: String? {
+        if case .created(let place) = self { return String(localized: "« \(place.name) » ajouté à tes lieux") }
+        return nil
+    }
+
+    var message: String {
+        switch self {
+        case .created: return String(localized: "On te préviendra des pannes signalées près de ce lieu.")
+        case .confirmed(let place): return String(localized: "Ton lieu suggéré « \(place.name) » est confirmé.")
+        case .added(let place): return String(localized: "« \(place.name) » ajouté à tes lieux")
+        case .alreadyThere: return String(localized: "Déjà dans tes lieux.")
+        case .limitReached:
+            return String(localized: "Tu as atteint le nombre maximum de lieux. Retires-en un dans Mes lieux pour en ajouter.")
+        case .failed(let message): return message
+        }
+    }
+
+    var variant: SQInAppNotificationVariant {
+        switch self {
+        case .created, .confirmed, .added: return .success
+        case .alreadyThere: return .info
+        case .limitReached: return .warning
+        case .failed: return .error
+        }
+    }
+}
+
+extension OutageWatchPlace {
+    /// Crée le lieu de suivi et dit ce que le serveur en a fait ; `nil` si l'appel est annulé.
+    /// Partagé par la liste et la feuille d'une panne : un seul geste, une seule lecture.
+    static func create(for outage: CommunityOutage, in zones: PrivacyServicing) async -> OutageWatchOutcome? {
+        do {
+            let result = try await zones.createZoneReportingCreation(request(for: outage))
+            let place = OutagePlaceRef(zoneId: result.zone.id, name: result.zone.name)
+            switch result.created {
+            case true?: return .created(place)
+            case false?: return .confirmed(place)
+            case nil: return .added(place)
+            }
+        } catch {
+            guard !error.isCancellation else { return nil }
+            if case .http(_, let code, _, _, _) = error as? APIError {
+                switch code?.uppercased() {
+                case "ZONE_ALREADY_EXISTS": return .alreadyThere
+                case "ZONE_LIMIT_REACHED": return .limitReached
+                default: break
+                }
+            }
+            return .failed(error.userFacingMessage)
+        }
+    }
+
+    /// « Annuler » : retire le lieu tout juste créé. Rend la phrase d'un échec, sinon `nil`.
+    static func undo(_ place: OutagePlaceRef, in zones: PrivacyServicing) async -> String? {
+        do {
+            try await zones.deleteZone(id: place.zoneId)
+            return nil
+        } catch {
+            return error.isCancellation ? nil : error.userFacingMessage
+        }
+    }
+}
+
+/// « Dans ton lieu « Travail » » quand un lieu couvre déjà la panne, sinon « Surveiller cette
+/// zone » : jamais les deux, pour ne pas créer un doublon. La même ligne dans la liste et dans la
+/// feuille d'une panne.
+struct OutageWatchLine: View {
+    let place: OutagePlaceRef?
+    let canWatch: Bool
+    let isWatching: Bool
+    var isDisabled = false
+    let action: () -> Void
+
+    var body: some View {
+        if let place {
+            Label {
+                Text("Dans ton lieu « \(place.name) »")
+            } icon: {
+                Image(systemName: "mappin.circle.fill")
+            }
+            .font(SQType.caption)
+            .foregroundStyle(SQColor.labelSecondary)
+            .accessibilityIdentifier("outages.inPlace")
+        } else if canWatch {
+            Button {
+                Haptics.selection()
+                action()
+            } label: {
+                HStack(spacing: SQSpace.xs2) {
+                    if isWatching {
+                        SQSpinner()
+                    } else {
+                        Image(systemName: "bell.badge")
+                            .accessibilityHidden(true)
+                    }
+                    Text("Surveiller cette zone")
+                }
+                .font(SQType.caption.weight(.semibold))
+                .foregroundStyle(SQColor.accentInk)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isWatching || isDisabled)
+            .accessibilityHint(Text("Ajoute ce lieu à tes lieux : on te préviendra des pannes signalées autour."))
+            .accessibilityIdentifier("outages.watch")
+        }
+    }
 }
 
 @MainActor
@@ -339,45 +460,25 @@ final class CommunityOutagesListViewModel: ObservableObject {
         let requestedContext = context
         watchingOutageId = outage.id
         defer { if watchingOutageId == outage.id { watchingOutageId = nil } }
-        do {
-            let result = try await zones.createZoneReportingCreation(OutageWatchPlace.request(for: outage))
-            guard requestedContext == context, !Task.isCancelled else { return nil }
-            let place = OutagePlaceRef(zoneId: result.zone.id, name: result.zone.name)
+        let outcome = await OutageWatchPlace.create(for: outage, in: zones)
+        guard requestedContext == context, !Task.isCancelled, let outcome else { return nil }
+        if let place = outcome.place {
             createdPlaces[outage.id] = place
             // Le lieu peut désormais servir de filtre : relu au prochain chargement.
             alertPlacesLoaded = false
-            switch result.created {
-            case true?: return .created(place)
-            case false?: return .confirmed(place)
-            case nil: return .added(place)
-            }
-        } catch {
-            guard requestedContext == context, !Task.isCancelled, !error.isCancellation else { return nil }
-            if case .http(_, let code, _, _, _) = error as? APIError {
-                switch code?.uppercased() {
-                case "ZONE_ALREADY_EXISTS": return .alreadyThere
-                case "ZONE_LIMIT_REACHED": return .limitReached
-                default: break
-                }
-            }
-            return .failed(error.userFacingMessage)
         }
+        return outcome
     }
 
     /// « Annuler » : retire le lieu qu'on vient de créer. Rend la phrase d'un échec, sinon `nil`.
     func undoWatch(outageId: String, place: OutagePlaceRef) async -> String? {
         guard let zones else { return nil }
-        do {
-            try await zones.deleteZone(id: place.zoneId)
-            if createdPlaces[outageId] == place { createdPlaces[outageId] = nil }
-            alertPlacesLoaded = false
-            alertPlaces.removeAll { $0.zoneId == place.zoneId }
-            if placeFilter == .place(place) { placeFilter = .everywhere }
-            return nil
-        } catch {
-            guard !error.isCancellation else { return nil }
-            return error.userFacingMessage
-        }
+        if let failure = await OutageWatchPlace.undo(place, in: zones) { return failure }
+        if createdPlaces[outageId] == place { createdPlaces[outageId] = nil }
+        alertPlacesLoaded = false
+        alertPlaces.removeAll { $0.zoneId == place.zoneId }
+        if placeFilter == .place(place) { placeFilter = .everywhere }
+        return nil
     }
 
     private func fetch(offset: Int, replacing: Bool, context requestedContext: Context, request: UUID) async {
@@ -784,42 +885,14 @@ struct CommunityOutagesListView: View {
         .contentShape(Rectangle())
     }
 
-    /// « Dans ton lieu « Travail » » quand un lieu couvre déjà la panne, sinon « Surveiller cette
-    /// zone » : jamais les deux, pour ne pas créer un doublon.
-    @ViewBuilder
     private func watchLine(_ outage: CommunityOutage) -> some View {
-        if let place = model.placeRef(for: outage) {
-            Label {
-                Text("Dans ton lieu « \(place.name) »")
-            } icon: {
-                Image(systemName: "mappin.circle.fill")
-            }
-            .font(SQType.caption)
-            .foregroundStyle(SQColor.labelSecondary)
-            .accessibilityIdentifier("outages.inPlace")
-        } else if model.canWatch {
-            Button {
-                Haptics.selection()
-                Task { await watch(outage) }
-            } label: {
-                HStack(spacing: SQSpace.xs2) {
-                    if model.watchingOutageId == outage.id {
-                        SQSpinner()
-                    } else {
-                        Image(systemName: "bell.badge")
-                            .accessibilityHidden(true)
-                    }
-                    Text("Surveiller cette zone")
-                }
-                .font(SQType.caption.weight(.semibold))
-                .foregroundStyle(SQColor.accentInk)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(model.watchingOutageId != nil)
-            .accessibilityHint(Text("Ajoute ce lieu à tes lieux : on te préviendra des pannes signalées autour."))
-            .accessibilityIdentifier("outages.watch")
+        OutageWatchLine(
+            place: model.placeRef(for: outage),
+            canWatch: model.canWatch,
+            isWatching: model.watchingOutageId == outage.id,
+            isDisabled: model.watchingOutageId != nil
+        ) {
+            Task { await watch(outage) }
         }
     }
 
@@ -827,42 +900,29 @@ struct CommunityOutagesListView: View {
     /// pour un lieu que le serveur dit avoir CRÉÉ.
     private func watch(_ outage: CommunityOutage) async {
         guard let outcome = await model.watch(outage) else { return }
-        switch outcome {
-        case .created(let place):
+        guard outcome.canUndo, let place = outcome.place else {
             inAppNotifications.show(SQInAppNotificationItem(
-                title: String(localized: "« \(place.name) » ajouté à tes lieux"),
-                body: String(localized: "On te préviendra des pannes signalées près de ce lieu."),
-                variant: .success,
-                duration: .seconds(6),
-                actionLabel: String(localized: "Annuler"),
-                action: { [model, inAppNotifications] in
-                    Task {
-                        if let failure = await model.undoWatch(outageId: outage.id, place: place) {
-                            inAppNotifications.showError(failure)
-                        }
-                    }
-                },
-                priority: .high,
-                canBePreempted: false
+                body: outcome.message, variant: outcome.variant,
+                duration: outcome.variant == .info ? .seconds(3) : .seconds(5)
             ))
-        case .confirmed(let place):
-            inAppNotifications.show(SQInAppNotificationItem(
-                body: String(localized: "Ton lieu suggéré « \(place.name) » est confirmé."), variant: .success
-            ))
-        case .added(let place):
-            inAppNotifications.show(SQInAppNotificationItem(
-                body: String(localized: "« \(place.name) » ajouté à tes lieux"), variant: .success
-            ))
-        case .alreadyThere:
-            inAppNotifications.show(SQInAppNotificationItem(body: String(localized: "Déjà dans tes lieux.")))
-        case .limitReached:
-            inAppNotifications.show(SQInAppNotificationItem(
-                body: String(localized: "Tu as atteint le nombre maximum de lieux. Retires-en un dans Mes lieux pour en ajouter."),
-                variant: .warning, duration: .seconds(5)
-            ))
-        case .failed(let message):
-            inAppNotifications.showError(message)
+            return
         }
+        inAppNotifications.show(SQInAppNotificationItem(
+            title: outcome.title,
+            body: outcome.message,
+            variant: outcome.variant,
+            duration: .seconds(6),
+            actionLabel: String(localized: "Annuler"),
+            action: { [model, inAppNotifications] in
+                Task {
+                    if let failure = await model.undoWatch(outageId: outage.id, place: place) {
+                        inAppNotifications.showError(failure)
+                    }
+                }
+            },
+            priority: .high,
+            canBePreempted: false
+        ))
     }
 
     /// « La panne est terminée » — le composant partagé, pour que le geste soit rigoureusement le

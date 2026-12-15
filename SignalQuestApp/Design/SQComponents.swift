@@ -909,6 +909,26 @@ struct SQCountBadge: View {
 
 enum SQInAppNotificationVariant {
     case info, success, warning, error
+
+    /// Pictogramme et teinte de la variante : ceux du bandeau, repris tels quels par une phrase
+    /// affichée dans une feuille, où le bandeau ne se voit pas.
+    var systemImage: String {
+        switch self {
+        case .info: return "info.circle.fill"
+        case .success: return "checkmark.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .error: return "xmark.octagon.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .info: return SQColor.ink2
+        case .success: return SQColor.success
+        case .warning: return SQColor.warning
+        case .error: return SQColor.dangerInk
+        }
+    }
 }
 
 enum SQInAppNotificationPriority: Int {
@@ -1131,21 +1151,7 @@ struct SQInAppNotificationHost: View {
         .animation(reduceMotion ? nil : SQMotion.snappy, value: center.current?.id)
     }
 
-    private func icon(for variant: SQInAppNotificationVariant) -> String {
-        switch variant {
-        case .info: return "info.circle.fill"
-        case .success: return "checkmark.circle.fill"
-        case .warning: return "exclamationmark.triangle.fill"
-        case .error: return "xmark.octagon.fill"
-        }
-    }
+    private func icon(for variant: SQInAppNotificationVariant) -> String { variant.systemImage }
 
-    private func tint(for variant: SQInAppNotificationVariant) -> Color {
-        switch variant {
-        case .info: return SQColor.ink2
-        case .success: return SQColor.success
-        case .warning: return SQColor.warning
-        case .error: return SQColor.dangerInk
-        }
-    }
+    private func tint(for variant: SQInAppNotificationVariant) -> Color { variant.tint }
 }

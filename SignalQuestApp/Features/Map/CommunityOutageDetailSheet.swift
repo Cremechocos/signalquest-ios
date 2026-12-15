@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// La feuille d'une panne SIGNALÉE PAR LA COMMUNAUTÉ, ouverte depuis son marqueur de carte ou
 /// depuis une ligne de « Pannes signalées ».
@@ -41,6 +42,12 @@ struct CommunityOutageDetailSheet: View {
     /// Chronologie dépliée. Une panne très confirmée aligne une voix par personne : la feuille
     /// s'ouvre sur les derniers événements, qui sont ceux qu'on vient chercher.
     @State private var timelineExpanded = false
+    /// L33 : le lieu créé depuis cette feuille, et la phrase qui suit « Surveiller cette zone ».
+    /// Dite DANS la feuille : le bandeau de l'app s'affiche sous elle et ne se verrait pas.
+    @State private var placeFromHere: OutagePlaceRef?
+    @State private var watching = false
+    @State private var watchNotice: OutageWatchOutcome?
+    @State private var watchNoticeTask: Task<Void, Never>?
 
     /// Au-delà, la chronologie se replie. Cinq lignes couvrent la vie d'une panne ordinaire —
     /// signalement, deux ou trois voix, confirmation.
@@ -90,6 +97,21 @@ struct CommunityOutageDetailSheet: View {
                         .foregroundStyle(SQColor.dangerInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                // La même ligne que dans « Pannes signalées » : surveiller la zone, ou dire quel
+                // lieu la couvre déjà.
+                if outage.state.isVisible {
+                    OutageWatchLine(
+                        place: outage.inMyPlaces ?? placeFromHere,
+                        canWatch: canWatch,
+                        isWatching: watching,
+                        isDisabled: voting
+                    ) {
+                        Task { await watch() }
+                    }
+                }
+                if let watchNotice {
+                    watchNoticeView(watchNotice)
+                }
                 // Les MÊMES actions que sur la page « Pannes signalées » : deux chemins vers la
                 // même panne doivent offrir les mêmes gestes. L'auteur pouvait refermer la sienne
                 // depuis la liste mais pas depuis la feuille ouverte par le marqueur ou par une
@@ -110,6 +132,7 @@ struct CommunityOutageDetailSheet: View {
             // deux des trois moments où le mouvement dit quelque chose. Rien ne bouge en régime
             // permanent.
             .sqAnimation(SQMotion.standard, value: outage.state)
+            .sqAnimation(SQMotion.standard, value: watchNotice)
         }
         .presentationDetents([.height(440), .medium, .large])
         .presentationDragIndicator(.visible)
@@ -135,6 +158,74 @@ struct CommunityOutageDetailSheet: View {
     private var closeButton: some View {
         OutageCloseButton(closing: closing) { confirmingClose = true }
             .disabled(voting)
+    }
+
+    // MARK: - Surveiller cette zone (L33)
+
+    /// Un lieu appartient à un compte : en invité, le bouton n'existe pas.
+    private var canWatch: Bool {
+        AppEnvironment.usesDemoData || LocalAccountScope.sessionSnapshot() != nil
+    }
+
+    private func watch() async {
+        guard !watching, placeFromHere == nil, outage.inMyPlaces == nil else { return }
+        watching = true
+        defer { watching = false }
+        guard let outcome = await OutageWatchPlace.create(for: outage, in: services.privacy) else { return }
+        if let place = outcome.place { placeFromHere = place }
+        showWatchNotice(outcome)
+    }
+
+    /// Six secondes, comme le bandeau : le temps de lire et de revenir sur un appui de trop.
+    private func showWatchNotice(_ outcome: OutageWatchOutcome) {
+        watchNoticeTask?.cancel()
+        watchNotice = outcome
+        let announcement = [outcome.title, outcome.message].compactMap { $0 }.joined(separator: ". ")
+        UIAccessibility.post(notification: .announcement, argument: announcement)
+        watchNoticeTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            watchNotice = nil
+        }
+    }
+
+    private func undoWatch(_ place: OutagePlaceRef) async {
+        watchNoticeTask?.cancel()
+        if let failure = await OutageWatchPlace.undo(place, in: services.privacy) {
+            showWatchNotice(.failed(failure))
+            return
+        }
+        placeFromHere = nil
+        watchNotice = nil
+    }
+
+    private func watchNoticeView(_ notice: OutageWatchOutcome) -> some View {
+        HStack(alignment: .center, spacing: SQSpace.sm) {
+            Image(systemName: notice.variant.systemImage)
+                .foregroundStyle(notice.variant.tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                if let title = notice.title {
+                    Text(title).font(SQType.caption.weight(.bold))
+                }
+                Text(notice.message).font(SQType.caption)
+            }
+            .foregroundStyle(SQColor.label)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if notice.canUndo, let place = notice.place {
+                Button(String(localized: "Annuler")) { Task { await undoWatch(place) } }
+                    .font(SQType.caption.weight(.bold))
+                    .tint(notice.variant.tint)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("outage.watchUndo")
+            }
+        }
+        .padding(SQSpace.md)
+        .sqCardBackground()
+        .transition(.opacity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("outage.watchNotice")
     }
 
     // MARK: - Sections
