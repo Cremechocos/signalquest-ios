@@ -125281,6 +125281,138 @@
           }
         }
       }
+    },
+    "Il apparaît dans Mes lieux." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It now appears in My places."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il apparaît dans Mes lieux."
+          }
+        }
+      }
+    },
+    "Tes alertes de pannes sont coupées. Ce lieu apparaît dans Mes lieux, mais rien ne te préviendra." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your outage alerts are off. This place appears in My places, but nothing will alert you."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tes alertes de pannes sont coupées. Ce lieu apparaît dans Mes lieux, mais rien ne te préviendra."
+          }
+        }
+      }
+    },
+    "SQFormal|Tes alertes de pannes sont coupées. Ce lieu apparaît dans Mes lieux, mais rien ne te préviendra." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos alertes de pannes sont coupées. Ce lieu apparaît dans Mes lieux, mais rien ne vous préviendra."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Activer les alertes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on alerts"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activer les alertes"
+          }
+        }
+      }
+    },
+    "Les notifications de pannes sont coupées dans les réglages de ton compte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outage notifications are off in your account settings."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les notifications de pannes sont coupées dans les réglages de ton compte."
+          }
+        }
+      }
+    },
+    "SQFormal|Les notifications de pannes sont coupées dans les réglages de ton compte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les notifications de pannes sont coupées dans les réglages de votre compte."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Réglages des notifications" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notification settings"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglages des notifications"
+          }
+        }
+      }
+    },
+    "Alertes de pannes activées pour tous tes lieux" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outage alerts turned on for all your places"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alertes de pannes activées pour tous tes lieux"
+          }
+        }
+      }
+    },
+    "SQFormal|Alertes de pannes activées pour tous tes lieux" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alertes de pannes activées pour tous vos lieux"
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

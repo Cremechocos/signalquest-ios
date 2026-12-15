@@ -260,6 +260,83 @@ final class OutageListPlacesTests: XCTestCase {
         XCTAssertEqual(OutageWatchOutcome.alreadyThere.message, "Déjà dans tes lieux.")
     }
 
+    // MARK: - Règle des alertes (15/12, « Proposer de les allumer »)
+
+    /// On ne promet l'alerte que si la lecture a répondu ET que tout est allumé.
+    func testAlertsArePromisedOnlyWhenEverythingIsOn() async {
+        func check(_ down: Bool, _ degraded: Bool, push: Bool?, fails: Bool = false) -> OutageAlertCheck {
+            OutageAlertCheck(
+                switches: { if fails { throw URLError(.notConnectedToInternet) }; return (down, degraded) },
+                accountPush: { push },
+                turnOn: {}
+            )
+        }
+        let on = await check(true, true, push: true).readiness()
+        XCTAssertEqual(on, .on)
+        let unknownPush = await check(true, true, push: nil).readiness()
+        XCTAssertEqual(unknownPush, .on)
+        let degradedOff = await check(true, false, push: true).readiness()
+        XCTAssertEqual(degradedOff, .zoneAlertsOff)
+        let downOff = await check(false, true, push: true).readiness()
+        XCTAssertEqual(downOff, .zoneAlertsOff)
+        // Le compte coupe tout : allumer les alertes des lieux n'y changerait rien.
+        let pushOff = await check(false, false, push: false).readiness()
+        XCTAssertEqual(pushOff, .accountNotificationsOff)
+        let failed = await check(true, true, push: true, fails: true).readiness()
+        XCTAssertEqual(failed, .unknown)
+        XCTAssertFalse(OutageAlertReadiness.unknown.isWarning)
+
+        let place = OutagePlaceRef(zoneId: "z9", name: "Autour de Lyon")
+        XCTAssertNotEqual(OutageWatchOutcome.created(place).sentence(alerts: .on), OutageWatchOutcome.created(place).sentence(alerts: .zoneAlertsOff))
+        XCTAssertEqual(OutageWatchOutcome.created(place).sentence(alerts: .unknown), OutageWatchOutcome.created(place).message)
+        guard Bundle.main.preferredLocalizations.first == "fr" else { return }
+        XCTAssertEqual(OutageWatchOutcome.created(place).sentence(alerts: .on), "On te préviendra des pannes signalées près de ce lieu.")
+        XCTAssertEqual(OutageWatchOutcome.created(place).sentence(alerts: .zoneAlertsOff), "Il apparaît dans Mes lieux.")
+    }
+
+    /// « Activer les alertes » n'écrit QUE les deux interrupteurs de pannes.
+    func testTurningTheAlertsOnWritesOnlyTheOutageSwitches() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let body = String(data: try encoder.encode(OutageAlertsOnRequest()), encoding: .utf8)
+        XCTAssertEqual(body, #"{"notifyAntennaDown":true,"notifyDegraded":true}"#)
+    }
+
+    func testAWatchOffersToTurnTheAlertsOnUntilTheServerAccepts() async throws {
+        let calls = AlertCalls()
+        let alerts = OutageAlertCheck(
+            switches: { (true, false) },
+            accountPush: { true },
+            turnOn: { try await calls.turnOn() }
+        )
+        let model = CommunityOutagesListViewModel(
+            service: RecordingOutageFeed(), markets: EmptyMarkets(), zones: ZoneRecorder(outcome: .success(created: true)),
+            alerts: alerts, marketCode: "FR", hasAccount: { true }
+        )
+        let outage = try Self.outage()
+        guard case .created(let place)? = await model.watch(outage) else { return XCTFail("attendu : créé") }
+        XCTAssertEqual(model.lastWatchAlerts, .zoneAlertsOff)
+        XCTAssertEqual(model.alertWarning, .zoneAlertsOff)
+
+        await calls.failNext()
+        let failure = await model.enableAlerts()
+        XCTAssertNotNil(failure)
+        XCTAssertEqual(model.alertWarning, .zoneAlertsOff, "l'avertissement reste après un refus")
+
+        let success = await model.enableAlerts()
+        XCTAssertNil(success)
+        XCTAssertNil(model.alertWarning)
+        XCTAssertEqual(model.lastWatchAlerts, .on)
+        let count = await calls.count
+        XCTAssertEqual(count, 2)
+
+        // Annuler le lieu ne recoupe pas les alertes : aucun nouvel appel.
+        _ = await model.undoWatch(outageId: outage.id, place: place)
+        XCTAssertNil(model.alertWarning)
+        let countAfterUndo = await calls.count
+        XCTAssertEqual(countAfterUndo, 2)
+    }
+
     // MARK: - Outils
 
     private static func model(zones: ZoneRecorder) -> CommunityOutagesListViewModel {
@@ -282,6 +359,19 @@ final class OutageListPlacesTests: XCTestCase {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         XCTFail("condition jamais atteinte")
+    }
+}
+
+private actor AlertCalls {
+    private(set) var count = 0
+    private var failing = false
+    func failNext() { failing = true }
+    func turnOn() throws {
+        count += 1
+        if failing {
+            failing = false
+            throw APIError.http(status: 500, code: "INTERNAL_ERROR", message: "refus", requestId: nil, retryAfter: nil)
+        }
     }
 }
 

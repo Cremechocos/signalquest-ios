@@ -145,7 +145,7 @@ struct SignalQuestHomeView: View {
         }
         .navigationDestination(isPresented: $showOutages) {
             CommunityOutagesListView(service: services.communityOutages, markets: services.markets,
-                                     zones: services.privacy, locate: { [location = services.location] in await location.currentLocation(maxAge: 600) })
+                                     zones: services.privacy, alerts: .live(api: services.api, users: services.users), locate: { [location = services.location] in await location.currentLocation(maxAge: 600) })
         }
         .navigationDestination(isPresented: $showLeaderboards) {
             if let user {

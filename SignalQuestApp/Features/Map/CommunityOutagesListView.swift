@@ -110,7 +110,7 @@ enum OutageWatchOutcome: Equatable {
 
     var message: String {
         switch self {
-        case .created: return String(localized: "On te préviendra des pannes signalées près de ce lieu.")
+        case .created: return String(localized: "Il apparaît dans Mes lieux.")
         case .confirmed(let place): return String(localized: "Ton lieu suggéré « \(place.name) » est confirmé.")
         case .added(let place): return String(localized: "« \(place.name) » ajouté à tes lieux")
         case .alreadyThere: return String(localized: "Déjà dans tes lieux.")
@@ -118,6 +118,15 @@ enum OutageWatchOutcome: Equatable {
             return String(localized: "Tu as atteint le nombre maximum de lieux. Retires-en un dans Mes lieux pour en ajouter.")
         case .failed(let message): return message
         }
+    }
+
+    /// La phrase d'un lieu créé ne promet l'alerte que si la lecture a répondu ET que tout est
+    /// allumé (règle commune du 15/12) : sinon le lieu existe, mais rien ne préviendra.
+    func sentence(alerts: OutageAlertReadiness) -> String {
+        if case .created = self, alerts == .on {
+            return String(localized: "On te préviendra des pannes signalées près de ce lieu.")
+        }
+        return message
     }
 
     var variant: SQInAppNotificationVariant {
@@ -163,6 +172,121 @@ extension OutageWatchPlace {
         } catch {
             return error.isCancellation ? nil : error.userFacingMessage
         }
+    }
+}
+
+/// Après « Surveiller » : ce lieu préviendra-t-il vraiment ? Règle commune du 15/12 (décision
+/// d'Alexandre, « Proposer de les allumer ») : un lieu ne prévient de rien tant que les alertes de
+/// pannes sont coupées, et elles le sont par défaut.
+enum OutageAlertReadiness: Equatable {
+    case on
+    /// Les alertes de pannes près des lieux sont coupées : on propose de les allumer.
+    case zoneAlertsOff
+    /// Ce sont les notifications de pannes du COMPTE qui sont coupées : allumer les alertes des
+    /// lieux n'y changerait rien, on mène à ses réglages.
+    case accountNotificationsOff
+    /// Lecture ratée : rien n'est promis, et aucun avertissement n'est inventé.
+    case unknown
+
+    var isWarning: Bool { self == .zoneAlertsOff || self == .accountNotificationsOff }
+}
+
+/// Les lectures et l'écriture de la règle, injectables en test.
+struct OutageAlertCheck: Sendable {
+    var switches: @Sendable () async throws -> (antennaDown: Bool, degraded: Bool)
+    var accountPush: @Sendable () async throws -> Bool?
+    var turnOn: @Sendable () async throws -> Void
+
+    static func live(api: APIClient, users: UserServicing) -> OutageAlertCheck {
+        let zoneAlerts = ZoneAlertService(api: api)
+        return OutageAlertCheck(
+            switches: { try await zoneAlerts.outageSwitches() },
+            accountPush: {
+                if AppEnvironment.usesDemoData { return true }
+                return try await users.notificationPreferences().notifyCommunityOutagesPush
+            },
+            turnOn: { try await zoneAlerts.turnOnOutageAlerts() }
+        )
+    }
+
+    func readiness() async -> OutageAlertReadiness {
+        do {
+            async let readSwitches = switches()
+            async let readPush = accountPush()
+            let (current, push) = try await (readSwitches, readPush)
+            if push == false { return .accountNotificationsOff }
+            return current.antennaDown && current.degraded ? .on : .zoneAlertsOff
+        } catch {
+            return .unknown
+        }
+    }
+
+    /// « Activer les alertes ». Rend la phrase d'un échec, sinon `nil`.
+    func enable() async -> String? {
+        do {
+            try await turnOn()
+            return nil
+        } catch {
+            return error.isCancellation ? nil : error.userFacingMessage
+        }
+    }
+}
+
+/// L'avertissement qui suit un lieu qui ne préviendra pas, avec le geste qui y remédie. Le même
+/// dans la liste et dans la feuille d'une panne.
+struct OutageAlertWarning: View {
+    let readiness: OutageAlertReadiness
+    var enabling = false
+    let onEnable: () -> Void
+    let onOpenSettings: () -> Void
+
+    var body: some View {
+        switch readiness {
+        case .zoneAlertsOff:
+            content(
+                Text("Tes alertes de pannes sont coupées. Ce lieu apparaît dans Mes lieux, mais rien ne te préviendra."),
+                button: Text("Activer les alertes"), busy: enabling, action: onEnable
+            )
+        case .accountNotificationsOff:
+            content(
+                Text("Les notifications de pannes sont coupées dans les réglages de ton compte."),
+                button: Text("Réglages des notifications"), busy: false, action: onOpenSettings
+            )
+        case .on, .unknown:
+            EmptyView()
+        }
+    }
+
+    private func content(_ sentence: Text, button: Text, busy: Bool, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            Label {
+                sentence
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "bell.slash.fill")
+                    .foregroundStyle(SQColor.warning)
+            }
+            .font(SQType.caption)
+            .foregroundStyle(SQColor.label)
+            Button(action: action) {
+                HStack(spacing: SQSpace.xs2) {
+                    if busy { SQSpinner() }
+                    button
+                }
+                .font(SQType.caption.weight(.bold))
+                .foregroundStyle(SQColor.accentInk)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(busy)
+            .accessibilityIdentifier("outages.alertWarning.action")
+        }
+        .padding(SQSpace.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(SQColor.warningSoft, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("outages.alertWarning")
     }
 }
 
@@ -235,6 +359,11 @@ final class CommunityOutagesListViewModel: ObservableObject {
     /// rendrait une liste vide sans dire pourquoi (contrat outages/places-v1).
     @Published private(set) var alertPlaces: [OutagePlaceRef] = []
     private var alertPlacesLoaded = false
+    /// Ce qu'a dit la dernière lecture des alertes après « Surveiller ».
+    @Published private(set) var lastWatchAlerts: OutageAlertReadiness = .unknown
+    /// L'avertissement à montrer sous les réglages, tant qu'un lieu créé ici ne préviendra pas.
+    @Published private(set) var alertWarning: OutageAlertReadiness?
+    @Published private(set) var enablingAlerts = false
     @Published private(set) var outages: [CommunityOutage] = []
     @Published private(set) var isLoading = false
     @Published private(set) var isLoadingMore = false
@@ -251,6 +380,7 @@ final class CommunityOutagesListViewModel: ObservableObject {
     private let service: CommunityOutageServicing
     private let markets: MarketRegistryServicing
     private let zones: PrivacyServicing?
+    private let alerts: OutageAlertCheck?
     private let locate: @MainActor () async -> CLLocation?
     private let hasAccount: @MainActor () -> Bool
     /// Le marché de la carte : c'est lui qui donne la liste des opérateurs.
@@ -306,12 +436,14 @@ final class CommunityOutagesListViewModel: ObservableObject {
     }
 
     init(service: CommunityOutageServicing, markets: MarketRegistryServicing, zones: PrivacyServicing? = nil,
+         alerts: OutageAlertCheck? = nil,
          marketCode: String = MapMarketStore.initialMarketCode(),
          locate: @escaping @MainActor () async -> CLLocation? = { nil },
          hasAccount: @escaping @MainActor () -> Bool = { AppEnvironment.usesDemoData || LocalAccountScope.sessionSnapshot() != nil }) {
         self.service = service
         self.markets = markets
         self.zones = zones
+        self.alerts = alerts
         self.marketCode = marketCode
         self.locate = locate
         self.hasAccount = hasAccount
@@ -466,8 +598,25 @@ final class CommunityOutagesListViewModel: ObservableObject {
             createdPlaces[outage.id] = place
             // Le lieu peut désormais servir de filtre : relu au prochain chargement.
             alertPlacesLoaded = false
+            // La phrase ne promet l'alerte que si la lecture le permet : lue AVANT de la dire.
+            let readiness = await alerts?.readiness() ?? .unknown
+            guard requestedContext == context, !Task.isCancelled else { return nil }
+            lastWatchAlerts = readiness
+            alertWarning = readiness.isWarning ? readiness : nil
         }
         return outcome
+    }
+
+    /// « Activer les alertes ». Rend la phrase d'un échec, sinon `nil` ; l'avertissement reste
+    /// tant que le serveur n'a pas accepté.
+    func enableAlerts() async -> String? {
+        guard let alerts, !enablingAlerts else { return nil }
+        enablingAlerts = true
+        defer { enablingAlerts = false }
+        if let failure = await alerts.enable() { return failure }
+        alertWarning = nil
+        lastWatchAlerts = .on
+        return nil
     }
 
     /// « Annuler » : retire le lieu qu'on vient de créer. Rend la phrase d'un échec, sinon `nil`.
@@ -475,6 +624,8 @@ final class CommunityOutagesListViewModel: ObservableObject {
         guard let zones else { return nil }
         if let failure = await OutageWatchPlace.undo(place, in: zones) { return failure }
         if createdPlaces[outageId] == place { createdPlaces[outageId] = nil }
+        // Le lieu n'existe plus : l'avertissement qui parlait de lui non plus.
+        alertWarning = nil
         alertPlacesLoaded = false
         alertPlaces.removeAll { $0.zoneId == place.zoneId }
         if placeFilter == .place(place) { placeFilter = .everywhere }
@@ -527,11 +678,13 @@ struct CommunityOutagesListView: View {
     /// Panne dont la fermeture attend confirmation. Le geste est irréversible et collectif : il
     /// ne part jamais du premier appui.
     @State private var pendingClose: CommunityOutage?
+    @State private var showNotificationSettings = false
 
     init(service: CommunityOutageServicing, markets: MarketRegistryServicing, zones: PrivacyServicing? = nil,
+         alerts: OutageAlertCheck? = nil,
          locate: @escaping @MainActor () async -> CLLocation? = { nil }) {
         _model = StateObject(wrappedValue: CommunityOutagesListViewModel(
-            service: service, markets: markets, zones: zones, locate: locate
+            service: service, markets: markets, zones: zones, alerts: alerts, locate: locate
         ))
     }
 
@@ -553,6 +706,17 @@ struct CommunityOutagesListView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: SQSpace.lg, bottom: SQSpace.sm, trailing: SQSpace.lg))
+                if let warning = model.alertWarning {
+                    OutageAlertWarning(
+                        readiness: warning,
+                        enabling: model.enablingAlerts,
+                        onEnable: { Task { await enableAlerts() } },
+                        onOpenSettings: { showNotificationSettings = true }
+                    )
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 0, leading: SQSpace.lg, bottom: SQSpace.sm, trailing: SQSpace.lg))
+                }
             }
 
             if let error = model.errorMessage, model.outages.isEmpty {
@@ -636,6 +800,16 @@ struct CommunityOutagesListView: View {
         // `confirmationDialog` dépend du contexte — en popover, la documentation d'Apple ne
         // garantit pas que le titre soit rendu (`titleVisibility` est une préférence). Une
         // `alert` porte toujours son titre, son message et ses deux boutons.
+        .sheet(isPresented: $showNotificationSettings) {
+            NavigationStack {
+                NotificationSettingsView(userService: services.users)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("OK") { showNotificationSettings = false }
+                        }
+                    }
+            }
+        }
         .alert(
             "Refermer cette panne ?",
             isPresented: Binding(get: { pendingClose != nil }, set: { if !$0 { pendingClose = nil } }),
@@ -902,14 +1076,14 @@ struct CommunityOutagesListView: View {
         guard let outcome = await model.watch(outage) else { return }
         guard outcome.canUndo, let place = outcome.place else {
             inAppNotifications.show(SQInAppNotificationItem(
-                body: outcome.message, variant: outcome.variant,
+                body: outcome.sentence(alerts: model.lastWatchAlerts), variant: outcome.variant,
                 duration: outcome.variant == .info ? .seconds(3) : .seconds(5)
             ))
             return
         }
         inAppNotifications.show(SQInAppNotificationItem(
             title: outcome.title,
-            body: outcome.message,
+            body: outcome.sentence(alerts: model.lastWatchAlerts),
             variant: outcome.variant,
             duration: .seconds(6),
             actionLabel: String(localized: "Annuler"),
@@ -923,6 +1097,16 @@ struct CommunityOutagesListView: View {
             priority: .high,
             canBePreempted: false
         ))
+    }
+
+    private func enableAlerts() async {
+        if let failure = await model.enableAlerts() {
+            inAppNotifications.showError(failure)
+        } else {
+            inAppNotifications.show(SQInAppNotificationItem(
+                body: String(localized: "Alertes de pannes activées pour tous tes lieux"), variant: .success
+            ))
+        }
     }
 
     /// « La panne est terminée » — le composant partagé, pour que le geste soit rigoureusement le

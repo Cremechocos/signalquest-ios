@@ -48,6 +48,12 @@ struct CommunityOutageDetailSheet: View {
     @State private var watching = false
     @State private var watchNotice: OutageWatchOutcome?
     @State private var watchNoticeTask: Task<Void, Never>?
+    /// Ce lieu préviendra-t-il ? Lu après « Surveiller » (règle commune du 15/12).
+    @State private var alertReadiness: OutageAlertReadiness = .unknown
+    @State private var enablingAlerts = false
+    /// La phrase qui suit « Activer les alertes » : réussite, ou échec (l'avertissement reste).
+    @State private var alertsResult: (text: String, failed: Bool)?
+    @State private var showNotificationSettings = false
 
     /// Au-delà, la chronologie se replie. Cinq lignes couvrent la vie d'une panne ordinaire —
     /// signalement, deux ou trois voix, confirmation.
@@ -112,6 +118,20 @@ struct CommunityOutageDetailSheet: View {
                 if let watchNotice {
                     watchNoticeView(watchNotice)
                 }
+                if placeFromHere != nil, alertReadiness.isWarning {
+                    OutageAlertWarning(
+                        readiness: alertReadiness,
+                        enabling: enablingAlerts,
+                        onEnable: { Task { await enableAlerts() } },
+                        onOpenSettings: { showNotificationSettings = true }
+                    )
+                }
+                if let alertsResult {
+                    Text(alertsResult.text)
+                        .font(SQType.caption)
+                        .foregroundStyle(alertsResult.failed ? SQColor.dangerInk : SQColor.labelSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 // Les MÊMES actions que sur la page « Pannes signalées » : deux chemins vers la
                 // même panne doivent offrir les mêmes gestes. L'auteur pouvait refermer la sienne
                 // depuis la liste mais pas depuis la feuille ouverte par le marqueur ou par une
@@ -138,6 +158,16 @@ struct CommunityOutageDetailSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackgroundCompat(SQColor.bg)
         .task { await loadTimeline() }
+        .sheet(isPresented: $showNotificationSettings) {
+            NavigationStack {
+                NotificationSettingsView(userService: services.users)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("OK") { showNotificationSettings = false }
+                        }
+                    }
+            }
+        }
         // `alert` et non `confirmationDialog`, pour la même raison que la page « Pannes
         // signalées » : les deux issues doivent être NOMMÉES et la phrase de portée rester
         // lisible, ce qu'un dialogue en popover ne garantit pas.
@@ -172,15 +202,34 @@ struct CommunityOutageDetailSheet: View {
         watching = true
         defer { watching = false }
         guard let outcome = await OutageWatchPlace.create(for: outage, in: services.privacy) else { return }
-        if let place = outcome.place { placeFromHere = place }
+        if let place = outcome.place {
+            placeFromHere = place
+            // La phrase ne promet l'alerte que si la lecture le permet : lue AVANT de la dire.
+            alertReadiness = await alertCheck.readiness()
+            alertsResult = nil
+        }
         showWatchNotice(outcome)
+    }
+
+    private var alertCheck: OutageAlertCheck { .live(api: services.api, users: services.users) }
+
+    private func enableAlerts() async {
+        guard !enablingAlerts else { return }
+        enablingAlerts = true
+        defer { enablingAlerts = false }
+        if let failure = await alertCheck.enable() {
+            alertsResult = (failure, true)
+            return
+        }
+        alertReadiness = .on
+        alertsResult = (String(localized: "Alertes de pannes activées pour tous tes lieux"), false)
     }
 
     /// Six secondes, comme le bandeau : le temps de lire et de revenir sur un appui de trop.
     private func showWatchNotice(_ outcome: OutageWatchOutcome) {
         watchNoticeTask?.cancel()
         watchNotice = outcome
-        let announcement = [outcome.title, outcome.message].compactMap { $0 }.joined(separator: ". ")
+        let announcement = [outcome.title, outcome.sentence(alerts: alertReadiness)].compactMap { $0 }.joined(separator: ". ")
         UIAccessibility.post(notification: .announcement, argument: announcement)
         watchNoticeTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(6))
@@ -197,6 +246,8 @@ struct CommunityOutageDetailSheet: View {
         }
         placeFromHere = nil
         watchNotice = nil
+        alertReadiness = .unknown
+        alertsResult = nil
     }
 
     private func watchNoticeView(_ notice: OutageWatchOutcome) -> some View {
@@ -208,7 +259,7 @@ struct CommunityOutageDetailSheet: View {
                 if let title = notice.title {
                     Text(title).font(SQType.caption.weight(.bold))
                 }
-                Text(notice.message).font(SQType.caption)
+                Text(notice.sentence(alerts: alertReadiness)).font(SQType.caption)
             }
             .foregroundStyle(SQColor.label)
             .fixedSize(horizontal: false, vertical: true)

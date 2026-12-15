@@ -986,7 +986,7 @@ struct ProfileView: View {
         case .pendingPhotos: PhotosView(service: services.photos, initialFilter: .pending)
         case .antennaReports: AntennaReportsListView(service: services.antennaReports)
         case .outages: CommunityOutagesListView(service: services.communityOutages, markets: services.markets,
-                                     zones: services.privacy, locate: { [location = services.location] in await location.currentLocation(maxAge: 600) })
+                                     zones: services.privacy, alerts: .live(api: services.api, users: services.users), locate: { [location = services.location] in await location.currentLocation(maxAge: 600) })
         case .territories: TerritoriesView(service: services.gamification, markets: services.markets)
         case .sessions: SessionsListView(service: services.sessions)
         case .radioLogs:

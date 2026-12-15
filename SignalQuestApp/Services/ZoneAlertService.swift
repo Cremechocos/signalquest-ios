@@ -108,4 +108,33 @@ struct ZoneAlertService: Sendable {
         }
         return try await api.requestJSON("/api/user/zones/preferences", method: .put, body: change)
     }
+
+    /// Les deux interrupteurs de pannes, lus SANS écriture : `GET /api/user/zones` rend
+    /// `preferences` ou les valeurs par défaut, alors que `GET …/zones/preferences` crée la ligne
+    /// quand elle manque.
+    func outageSwitches() async throws -> (antennaDown: Bool, degraded: Bool) {
+        if AppEnvironment.usesDemoData { return (true, true) }
+        let response = try await api.request(APIEndpoint(path: "/api/user/zones"), as: OutageSwitchesEnvelope.self)
+        return (response.preferences.notifyAntennaDown, response.preferences.notifyDegraded)
+    }
+
+    func turnOnOutageAlerts() async throws {
+        if AppEnvironment.usesDemoData { return }
+        let _: ZoneAlertSettings = try await api.requestJSON("/api/user/zones/preferences", method: .put, body: OutageAlertsOnRequest())
+    }
+}
+
+/// L33 « Activer les alertes » : les deux interrupteurs de pannes, et RIEN d'autre. Le PUT est un
+/// upsert partiel côté serveur : les autres réglages restent tels quels.
+struct OutageAlertsOnRequest: Encodable, Equatable {
+    let notifyAntennaDown = true
+    let notifyDegraded = true
+}
+
+private struct OutageSwitchesEnvelope: Decodable {
+    struct Switches: Decodable {
+        let notifyAntennaDown: Bool
+        let notifyDegraded: Bool
+    }
+    let preferences: Switches
 }
