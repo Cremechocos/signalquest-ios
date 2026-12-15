@@ -35,19 +35,15 @@ struct SentinelleAlertSettingsSheet: View {
                 }
             }
             .navigationTitle("Alertes")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+            // En-tête Halo : plus de capsules de verre dans la barre (lot UI 1).
+            .sqSheetBar("Alertes", closeIdentifier: "sentinelle.alerts.close") {
                 #if DEBUG && targetEnvironment(simulator)
                 if AppEnvironment.showsSentinelleAlertSettingsQA {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        Button("Actualiser QA") { Task { await load() } }
-                            .accessibilityIdentifier("sentinelle.qa.refresh")
+                    SQIconButton("arrow.clockwise", label: "Actualiser QA", identifier: "sentinelle.qa.refresh") {
+                        Task { await load() }
                     }
                 }
                 #endif
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Terminé") { dismiss() }.tint(SQColor.brandRed)
-                }
             }
         }
         .task { await load() }

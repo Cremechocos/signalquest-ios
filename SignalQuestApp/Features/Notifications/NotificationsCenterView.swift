@@ -380,19 +380,16 @@ struct NotificationsCenterView: View {
         .scrollContentBackground(.hidden)
         .sqReadableWidth()
         .background(SQColor.bg.ignoresSafeArea())
-        // Le titre vit en tête de liste ; la barre garde le retour et le menu.
+        // Le titre vit en tête de liste ; la barre Halo garde le retour et le menu
+        // (plus de boutons de verre ni de titre qui passe dessous, lot UI 1).
         .navigationTitle("Notifications")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Tout marquer comme lu") { Task { await model.markAll() } }
-                    Button("Tout supprimer", role: .destructive) { confirmDeleteAll = true }
-                } label: { Image(systemName: "ellipsis").foregroundStyle(SQColor.label) }
-                .accessibilityLabel("Options")
-                .disabled(model.isMutating || !model.pendingReadIDs.isEmpty)
-            }
+        .sqPageBar(title: "Notifications", backIdentifier: "notifications.back") {
+            Menu {
+                Button("Tout marquer comme lu") { Task { await model.markAll() } }
+                Button("Tout supprimer", role: .destructive) { confirmDeleteAll = true }
+            } label: { SQIconButtonLabel(systemImage: "ellipsis") }
+            .accessibilityLabel("Options")
+            .disabled(model.isMutating || !model.pendingReadIDs.isEmpty)
         }
         .confirmationDialog("Supprimer toutes les notifications ?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
             Button("Tout supprimer", role: .destructive) { Task { await model.deleteAll() } }
@@ -405,22 +402,13 @@ struct NotificationsCenterView: View {
 
     /// Grand titre et nombre de non-lues, comme les autres écrans Halo.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Notifications")
-                .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                .foregroundStyle(SQColor.label)
-                .sqHeader()
-            if model.unreadCount > 0 {
-                Text("\(model.unreadCount) non lues")
-                    .font(SQType.callout)
-                    .foregroundStyle(SQColor.labelSecondary)
-            } else if !model.items.isEmpty {
-                Text("Tout est lu")
-                    .font(SQType.callout)
-                    .foregroundStyle(SQColor.labelSecondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        SQPageTitle(title: "Notifications", subtitle: headerSubtitle)
+    }
+
+    private var headerSubtitle: Text? {
+        if model.unreadCount > 0 { return Text("\(model.unreadCount) non lues") }
+        if !model.items.isEmpty { return Text("Tout est lu") }
+        return nil
     }
 
     @ViewBuilder

@@ -579,7 +579,10 @@ final class SignalQuestUITests: XCTestCase {
         XCTAssertTrue(verdict.waitForExistence(timeout: 5))
         XCTAssertTrue(verdict.label.contains("HTTP 400"))
 
-        app.buttons["Terminé"].tap()
+        // Croix ronde de l'en-tête Halo (lot UI 1) : plus de bouton « Terminé » dans une capsule de verre.
+        let close = app.buttons["sentinelle.alerts.close"]
+        XCTAssertTrue(close.isHittable)
+        close.tap()
         app.buttons["sentinelle.qa.open"].tap()
         XCTAssertEqual(app.textFields["sentinelle.webhook.input"].value as? String, "https://example.invalid/new-hook")
     }
@@ -603,7 +606,10 @@ final class SignalQuestUITests: XCTestCase {
         XCTAssertEqual(up.value as? String, "1")
         app.buttons["sentinelle.save.retry"].tap()
         XCTAssertTrue(app.buttons["sentinelle.save.retry"].waitForNonExistence(timeout: 8))
-        app.buttons["Terminé"].tap()
+        // Croix ronde de l'en-tête Halo (lot UI 1) : plus de bouton « Terminé » dans une capsule de verre.
+        let close = app.buttons["sentinelle.alerts.close"]
+        XCTAssertTrue(close.isHittable)
+        close.tap()
         app.buttons["sentinelle.qa.open"].tap()
         XCTAssertEqual(app.switches["sentinelle.notifyDown"].value as? String, "0")
         XCTAssertEqual(app.switches["sentinelle.notifyUp"].value as? String, "1")
@@ -627,7 +633,10 @@ final class SignalQuestUITests: XCTestCase {
         XCTAssertEqual(error.label, "Could not confirm the save. Check the values and try again.")
         app.buttons["sentinelle.save.retry"].tap()
         XCTAssertTrue(app.buttons["sentinelle.webhook.test"].waitForExistence(timeout: 8))
-        app.buttons["Done"].tap()
+        // Croix ronde de l'en-tête Halo (lot UI 1), la même en anglais.
+        let close = app.buttons["sentinelle.alerts.close"]
+        XCTAssertTrue(close.isHittable)
+        close.tap()
         app.buttons["sentinelle.qa.open"].tap()
         XCTAssertEqual(app.textFields["sentinelle.webhook.input"].value as? String, "https://example.invalid/new-hook")
     }

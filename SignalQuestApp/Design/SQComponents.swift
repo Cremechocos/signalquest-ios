@@ -1155,3 +1155,277 @@ struct SQInAppNotificationHost: View {
 
     private func tint(for variant: SQInAppNotificationVariant) -> Color { variant.tint }
 }
+
+// MARK: - En-têtes communs (lot UI 1)
+//
+// Depuis iOS 26, la barre de navigation et la barre d'outils du système dessinent
+// leurs boutons dans des capsules de verre, et floutent le contenu qui défile
+// dessous. Les pages et les feuilles Halo les remplacent par ces composants :
+// un seul bouton rond, une barre du haut opaque, une seule place pour fermer.
+
+/// Dessin du bouton rond Halo : pastille 44 pt, symbole SF. Sert de `label` à
+/// un `Menu` ou un `ShareLink`, qui fournissent leur propre action.
+struct SQIconButtonLabel: View {
+    let systemImage: String
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(SQColor.label)
+            .frame(width: 44, height: 44)
+            .sqSurface(SQColor.chip, in: Circle())
+            .contentShape(Circle())
+    }
+}
+
+/// Bouton rond Halo, le même dans les pages, les feuilles et la carte.
+struct SQIconButton: View {
+    let systemImage: String
+    let label: LocalizedStringKey
+    let identifier: String
+    let action: () -> Void
+
+    init(_ systemImage: String, label: LocalizedStringKey, identifier: String, action: @escaping () -> Void) {
+        self.systemImage = systemImage
+        self.label = label
+        self.identifier = identifier
+        self.action = action
+    }
+
+    var body: some View {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
+            SQIconButtonLabel(systemImage: systemImage)
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// État partagé entre la barre du haut et le grand titre de la page : quand le
+/// titre passe sous la barre, la barre affiche le petit titre et son fondu.
+@MainActor
+final class SQPageBarState: ObservableObject {
+    @Published private(set) var titleIsUnderBar = false
+    private var barBottom: CGFloat = 0
+
+    func update(barBottom: CGFloat) { self.barBottom = barBottom }
+
+    /// Publié seulement au changement : le défilement envoie une valeur par image.
+    func update(titleBottom: CGFloat) {
+        let under = barBottom > 0 && titleBottom < barBottom
+        if under != titleIsUnderBar { titleIsUnderBar = under }
+    }
+}
+
+private struct SQPageBarStateKey: EnvironmentKey {
+    static let defaultValue: SQPageBarState? = nil
+}
+
+extension EnvironmentValues {
+    var sqPageBarState: SQPageBarState? {
+        get { self[SQPageBarStateKey.self] }
+        set { self[SQPageBarStateKey.self] = newValue }
+    }
+}
+
+/// Barre du haut d'une page poussée : retour rond à gauche, actions rondes à
+/// droite, sur le papier opaque. Le grand titre reste dans le contenu
+/// (`SQPageTitle`) ; quand il passe dessous, la barre se condense : petit titre
+/// au centre, fondu papier au lieu d'une coupure nette, comme au-dessus du dock.
+struct SQTopBar<Trailing: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let title: LocalizedStringKey?
+    let backIdentifier: String
+    @ObservedObject var state: SQPageBarState
+    @ViewBuilder let trailing: Trailing
+
+    /// Hauteur du fondu posé sous la barre quand le contenu passe dessous.
+    static var fadeHeight: CGFloat { 16 }
+
+    var body: some View {
+        HStack(spacing: SQSpace.sm) {
+            SQIconButton("chevron.left", label: "Retour", identifier: backIdentifier) { dismiss() }
+            Spacer(minLength: 0)
+            trailing
+        }
+        .overlay {
+            if let title {
+                Text(title)
+                    .font(SQType.heading)
+                    .foregroundStyle(SQColor.label)
+                    .lineLimit(1)
+                    .padding(.horizontal, 56)
+                    .opacity(state.titleIsUnderBar ? 1 : 0)
+                    // Le grand titre reste l'élément lu par VoiceOver.
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, SQSpace.lg)
+        .padding(.top, SQSpace.xs)
+        .padding(.bottom, SQSpace.sm)
+        .frame(maxWidth: .infinity)
+        .background(SQColor.bg.ignoresSafeArea(edges: .top))
+        .overlay(alignment: .bottom) {
+            LinearGradient(colors: [SQColor.bg, SQColor.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.fadeHeight)
+                .offset(y: Self.fadeHeight)
+                .opacity(state.titleIsUnderBar ? 1 : 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { state.update(barBottom: geo.frame(in: .global).maxY) }
+                .onChangeCompat(of: geo.frame(in: .global).maxY) { _, bottom in state.update(barBottom: bottom) }
+        })
+        .animation(reduceMotion ? nil : SQMotion.snappy, value: state.titleIsUnderBar)
+    }
+}
+
+/// Grand titre d'une page, en tête du contenu, avec une phrase facultative.
+struct SQPageTitle: View {
+    @Environment(\.sqPageBarState) private var barState
+    let title: LocalizedStringKey
+    var subtitle: Text?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            Text(title)
+                .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
+                .foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .sqHeader()
+            if let subtitle {
+                subtitle
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Dit à la barre du haut quand le titre passe dessous.
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { barState?.update(titleBottom: geo.frame(in: .global).maxY) }
+                .onChangeCompat(of: geo.frame(in: .global).maxY) { _, bottom in barState?.update(titleBottom: bottom) }
+        })
+    }
+}
+
+/// En-tête d'une feuille : titre à gauche, croix ronde à droite, et au besoin
+/// des actions rondes juste avant la croix. Une seule place pour fermer.
+struct SQSheetHeader<Actions: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: LocalizedStringKey
+    let closeIdentifier: String
+    /// Le fond de la feuille, pour que le contenu passe dessous sans se voir.
+    let background: Color
+    @ViewBuilder let actions: Actions
+
+    init(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
+         @ViewBuilder actions: () -> Actions) {
+        self.title = title
+        self.closeIdentifier = closeIdentifier
+        self.background = background
+        self.actions = actions()
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: SQSpace.sm) {
+            Text(title)
+                .font(SQType.title)
+                .foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .sqHeader()
+            actions
+            SQIconButton("xmark", label: "Fermer", identifier: closeIdentifier) { dismiss() }
+        }
+        .padding(.horizontal, SQSpace.lg)
+        .padding(.top, SQSpace.lg)
+        .padding(.bottom, SQSpace.sm)
+        .background(background)
+    }
+}
+
+extension SQSheetHeader where Actions == EmptyView {
+    init(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg) {
+        self.init(title, closeIdentifier: closeIdentifier, background: background) { EmptyView() }
+    }
+}
+
+extension View {
+    /// Page poussée sans barre système : barre Halo opaque en haut, qui se
+    /// condense quand le grand titre passe dessous, retour au balayage conservé,
+    /// et sur iOS 26 plus de flou au bord du défilement.
+    func sqPageBar<Trailing: View>(title: LocalizedStringKey? = nil, backIdentifier: String,
+                                   @ViewBuilder trailing: () -> Trailing) -> some View {
+        modifier(SQPageBarModifier(title: title, backIdentifier: backIdentifier, trailing: trailing()))
+    }
+
+    func sqPageBar(title: LocalizedStringKey? = nil, backIdentifier: String) -> some View {
+        sqPageBar(title: title, backIdentifier: backIdentifier) { EmptyView() }
+    }
+
+    /// Feuille sans barre système : en-tête Halo fixe en haut, contenu dessous.
+    func sqSheetBar<Actions: View>(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
+                                   @ViewBuilder actions: () -> Actions) -> some View {
+        let header = SQSheetHeader(title, closeIdentifier: closeIdentifier, background: background, actions: actions)
+        return toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .modifier(SQHidesTopScrollEdge())
+    }
+}
+
+extension View {
+    /// Liste d'une page Halo : le grand titre suit la barre du haut d'aussi près
+    /// que dans les pages sans liste (iOS 17+ ; avant, marges du système).
+    func sqPageListMargins() -> some View { modifier(SQPageListMargins()) }
+}
+
+private struct SQPageListMargins: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content
+                .contentMargins(.top, SQSpace.xs, for: .scrollContent)
+                .listSectionSpacing(SQSpace.lg)
+        } else {
+            content
+        }
+    }
+}
+
+private struct SQPageBarModifier<Trailing: View>: ViewModifier {
+    let title: LocalizedStringKey?
+    let backIdentifier: String
+    let trailing: Trailing
+    @StateObject private var state = SQPageBarState()
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.sqPageBarState, state)
+            .toolbar(.hidden, for: .navigationBar)
+            .sqKeepsSwipeBack()
+            .safeAreaInset(edge: .top, spacing: 0) {
+                SQTopBar(title: title, backIdentifier: backIdentifier, state: state) { trailing }
+            }
+            .modifier(SQHidesTopScrollEdge())
+    }
+}
+
+/// iOS 26 floute le contenu au bord haut d'une vue qui défile, même sans barre
+/// visible. Sous une barre Halo opaque, ce flou n'a plus rien à séparer.
+private struct SQHidesTopScrollEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
+        }
+    }
+}

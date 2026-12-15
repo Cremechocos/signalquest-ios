@@ -213,10 +213,11 @@ struct ActiveSessionsView: View {
     var body: some View {
         List {
             Section {
-                Text("Les appareils connectés à ton compte. Déconnecte ceux que tu ne reconnais pas.")
-                    .font(SQType.callout)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                SQPageTitle(title: "Sessions actives",
+                            subtitle: Text("Les appareils connectés à ton compte. Déconnecte ceux que tu ne reconnais pas."))
+                    // 2 pt à gauche : une ligne de liste rogne le débord des glyphes (« ceux »).
+                    .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: SQSpace.xxs, bottom: SQSpace.sm, trailing: 0))
+                    .listRowSeparator(.hidden)
             }
             .listRowBackground(Color.clear)
 
@@ -271,10 +272,12 @@ struct ActiveSessionsView: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .sqPageListMargins()
         .background(SQColor.bg.ignoresSafeArea())
         .tint(SQColor.brandRed)
         .navigationTitle("Sessions actives")
-        .navigationBarTitleDisplayMode(.inline)
+        // Barre Halo opaque à la place de la barre système en verre (lot UI 1).
+        .sqPageBar(title: "Sessions actives", backIdentifier: "sessions.back")
         .sqRefreshable { await model.load() }
         .task { await model.load() }
         // Alertes et non `confirmationDialog` (IOS-107) : posé sur la liste, ce dernier s'ouvrait en
