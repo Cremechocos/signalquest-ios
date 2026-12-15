@@ -31,12 +31,16 @@ enum SQTerm: String, CaseIterable, Identifiable {
     case plmn
     case band
     case fiveGModes
+    case channelNumber
+    case carrierAggregation
+    case timingAdvance
     // Mesures
     case download
     case upload
     case latency
     case jitter
     case packetLoss
+    case loadedLatency
     case testServer
     case ipOperator
     // Antennes et carte
@@ -66,8 +70,9 @@ enum SQTerm: String, CaseIterable, Identifiable {
 
     var group: SQGlossaryGroup {
         switch self {
-        case .rsrp, .rsrq, .snr, .cellIdentifiers, .plmn, .band, .fiveGModes: return .network
-        case .download, .upload, .latency, .jitter, .packetLoss, .testServer, .ipOperator: return .measurement
+        case .rsrp, .rsrq, .snr, .cellIdentifiers, .plmn, .band, .fiveGModes, .channelNumber, .carrierAggregation,
+             .timingAdvance: return .network
+        case .download, .upload, .latency, .jitter, .packetLoss, .loadedLatency, .testServer, .ipOperator: return .measurement
         case .sector, .azimuth, .tilt, .siteSharing, .anfr, .whiteZone: return .antennas
         case .driveTest, .coverageSession, .identification, .validation, .points, .quests, .territories, .networkPulse: return .contributions
         case .endToEndEncryption, .encryptionKey, .twoFactor, .sentinelle, .webhook: return .security
@@ -82,13 +87,17 @@ enum SQTerm: String, CaseIterable, Identifiable {
         case .snr: return [.rsrp, .rsrq]
         case .cellIdentifiers: return [.identification, .sector]
         case .plmn: return [.ipOperator]
-        case .band: return [.fiveGModes, .rsrp]
+        case .band: return [.channelNumber, .carrierAggregation, .fiveGModes]
         case .fiveGModes: return [.band]
+        case .channelNumber: return [.band, .carrierAggregation]
+        case .carrierAggregation: return [.band, .channelNumber]
+        case .timingAdvance: return [.sector, .cellIdentifiers]
         case .download: return [.upload, .latency, .testServer]
         case .upload: return [.download, .latency]
-        case .latency: return [.jitter, .packetLoss]
+        case .latency: return [.jitter, .loadedLatency, .packetLoss]
         case .jitter: return [.latency, .packetLoss]
         case .packetLoss: return [.latency, .jitter]
+        case .loadedLatency: return [.latency, .jitter]
         case .testServer: return [.download, .latency]
         case .ipOperator: return [.plmn]
         case .sector: return [.azimuth, .tilt]
@@ -134,22 +143,27 @@ enum SQTerm: String, CaseIterable, Identifiable {
                 title: String(localized: "Qualité du signal (RSRQ)"),
                 definition: String(localized: "La propreté du signal reçu, en dB : elle baisse quand la cellule est chargée ou brouillée par ses voisines. Proche de zéro, c’est bon."),
                 example: String(localized: "Un signal fort mais un RSRQ bas, c’est souvent une antenne saturée à l’heure de pointe."),
+                // Seuils du contrat commun quality-scale-v3, ceux des couleurs de la carte (choix du 15/12).
                 scale: [
-                    (String(localized: "−10 dB et plus"), String(localized: "bonne qualité")),
-                    (String(localized: "−10 à −15 dB"), String(localized: "moyenne")),
-                    (String(localized: "sous −15 dB"), String(localized: "dégradée")),
+                    (String(localized: "−9 dB et plus"), String(localized: "excellent")),
+                    (String(localized: "−9 à −12 dB"), String(localized: "bon")),
+                    (String(localized: "−12 à −15 dB"), String(localized: "moyen")),
+                    (String(localized: "−15 à −19 dB"), String(localized: "faible, la cellule est chargée")),
+                    (String(localized: "sous −19 dB"), String(localized: "critique, saturée ou brouillée")),
                 ],
                 related: related
             )
         case .snr:
             return SQGlossaryEntry(
-                title: String(localized: "Rapport signal sur bruit (SNR)"),
-                definition: String(localized: "L’écart entre le signal utile et le bruit ambiant, en dB. Plus il est élevé, plus le téléphone peut monter en débit."),
+                title: String(localized: "Signal sur bruit (SINR)"),
+                definition: String(localized: "L’écart entre le signal utile et le bruit plus les interférences des cellules voisines, en dB. Plus il est élevé, plus le téléphone peut monter en débit."),
+                // Seuils du contrat commun quality-scale-v3, ceux des couleurs de la carte (choix du 15/12).
                 scale: [
                     (String(localized: "20 dB et plus"), String(localized: "excellent")),
                     (String(localized: "13 à 20 dB"), String(localized: "bon")),
-                    (String(localized: "0 à 13 dB"), String(localized: "moyen")),
-                    (String(localized: "sous 0 dB"), String(localized: "le bruit domine")),
+                    (String(localized: "5 à 13 dB"), String(localized: "moyen")),
+                    (String(localized: "0 à 5 dB"), String(localized: "faible")),
+                    (String(localized: "sous 0 dB"), String(localized: "critique, le bruit domine")),
                 ],
                 related: related
             )
@@ -179,6 +193,27 @@ enum SQTerm: String, CaseIterable, Identifiable {
                 title: String(localized: "5G NSA et 5G SA"),
                 definition: String(localized: "En 5G NSA, la 5G s’appuie sur une connexion 4G qui reste active : le téléphone affiche 5G, mais l’ancre est en 4G. En 5G SA (autonome), tout passe par la 5G."),
                 example: String(localized: "Une mesure 5G NSA contient souvent deux cellules : l’ancre 4G et la cellule 5G."),
+                related: related
+            )
+        case .channelNumber:
+            return SQGlossaryEntry(
+                title: String(localized: "Numéro de canal (EARFCN, NR-ARFCN)"),
+                definition: String(localized: "Le numéro qui désigne la fréquence exacte d’une cellule : l’EARFCN en 4G, le NR-ARFCN en 5G. On en déduit sa bande."),
+                example: String(localized: "EARFCN 6300 : bande B20, 800 MHz."),
+                related: related
+            )
+        case .carrierAggregation:
+            return SQGlossaryEntry(
+                title: String(localized: "Agrégation de porteuses"),
+                definition: String(localized: "Le téléphone utilise plusieurs fréquences d’une même antenne à la fois pour additionner leurs débits. La porteuse principale (PCell) tient la connexion, les secondaires (SCell) ajoutent du débit."),
+                example: String(localized: "En 4G+, B3, B7 et B20 peuvent être agrégées."),
+                related: related
+            )
+        case .timingAdvance:
+            return SQGlossaryEntry(
+                title: String(localized: "Timing Advance (TA)"),
+                definition: String(localized: "Le décalage que l’antenne impose au téléphone pour compenser le temps de trajet du signal. Il donne la distance à l’antenne, environ 78 m par pas en 4G."),
+                example: String(localized: "TA 5 : environ 390 m de l’antenne. iOS ne le lit pas : il vient des mesures Android."),
                 related: related
             )
         case .download:
@@ -236,6 +271,13 @@ enum SQTerm: String, CaseIterable, Identifiable {
                 ],
                 related: related
             )
+        case .loadedLatency:
+            return SQGlossaryEntry(
+                title: String(localized: "Latence sous charge (bufferbloat)"),
+                definition: String(localized: "La latence mesurée pendant qu’un téléchargement ou un envoi sature la connexion. Si elle grimpe bien au-dessus de la latence au repos, les files d’attente du réseau gonflent : c’est le bufferbloat."),
+                example: String(localized: "20 ms au repos, 250 ms pendant un téléchargement : la visio hachera dès qu’un fichier arrive."),
+                related: related
+            )
         case .testServer:
             return SQGlossaryEntry(
                 title: String(localized: "Serveur de mesure"),
@@ -275,8 +317,9 @@ enum SQTerm: String, CaseIterable, Identifiable {
             )
         case .anfr:
             return SQGlossaryEntry(
-                title: String(localized: "ANFR"),
-                definition: String(localized: "L’Agence nationale des fréquences publie la liste officielle des antennes autorisées en France, avec leurs technologies et leurs dates de mise en service."),
+                title: String(localized: "Registre officiel des antennes (ANFR)"),
+                definition: String(localized: "Chaque pays publie le registre de ses antennes autorisées : l’ANFR en France, ISED au Canada, l’OFCOM en Suisse… SignalQuest y lit leurs technologies et leurs dates de mise en service."),
+                example: String(localized: "Sans registre public, comme au Luxembourg, la carte montre les sites ajoutés par la communauté."),
                 related: related
             )
         case .whiteZone:

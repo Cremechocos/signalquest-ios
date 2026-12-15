@@ -42593,22 +42593,6 @@
         }
       }
     },
-    "0 à 13 dB" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "0 to 13 dB"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "0 à 13 dB"
-          }
-        }
-      }
-    },
     "0 – 3°" : {
       "localizations" : {
         "en" : {
@@ -43382,22 +43366,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "< 300 m"
-          }
-        }
-      }
-    },
-    "> 10°" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "> 10°"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "> 10°"
           }
         }
       }
@@ -64520,44 +64488,6 @@
         }
       }
     },
-    "L'inclinaison d'une antenne vers le bas. Les opérateurs l'utilisent pour concentrer l'énergie sur la zone à couvrir plutôt que de l'envoyer à l'horizon, où elle brouillerait les cellules voisines. Le chiffre donné ici est purement géométrique : c'est l'angle qui pointerait exactement vers le point de départ." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An antenna's downward tilt. Operators use it to focus energy on the coverage area instead of sending it toward the horizon, where it could interfere with neighboring cells. This value is purely geometric: the angle that would point exactly toward the starting point."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L'inclinaison d'une antenne vers le bas. Les opérateurs l'utilisent pour concentrer l'énergie sur la zone à couvrir plutôt que de l'envoyer à l'horizon, où elle brouillerait les cellules voisines. Le chiffre donné ici est purement géométrique : c'est l'angle qui pointerait exactement vers le point de départ."
-          }
-        }
-      }
-    },
-    "SQEnGB|L'inclinaison d'une antenne vers le bas. Les opérateurs l'utilisent pour concentrer l'énergie sur la zone à couvrir plutôt que de l'envoyer à l'horizon, où elle brouillerait les cellules voisines. Le chiffre donné ici est purement géométrique : c'est l'angle qui pointerait exactement vers le point de départ." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An antenna's downward tilt. Operators use it to focus energy on the coverage area instead of sending it toward the horizon, where it could interfere with neighbouring cells. This value is purely geometric: the angle that would point exactly toward the starting point."
-          }
-        }
-      }
-    },
-    "SQEnCA|L'inclinaison d'une antenne vers le bas. Les opérateurs l'utilisent pour concentrer l'énergie sur la zone à couvrir plutôt que de l'envoyer à l'horizon, où elle brouillerait les cellules voisines. Le chiffre donné ici est purement géométrique : c'est l'angle qui pointerait exactement vers le point de départ." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An antenna's downward tilt. Operators use it to focus energy on the coverage area instead of sending it toward the horizon, where it could interfere with neighbouring cells. This value is purely geometric: the angle that would point exactly toward the starting point."
-          }
-        }
-      }
-    },
     "L'opérateur liste l'incident dans son fichier." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -68946,33 +68876,6 @@
         }
       }
     },
-    "L’Agence nationale des fréquences publie la liste officielle des antennes autorisées en France, avec leurs technologies et leurs dates de mise en service." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The French national frequency agency publishes the official list of authorized antennas in France, with their technologies and switch-on dates."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’Agence nationale des fréquences publie la liste officielle des antennes autorisées en France, avec leurs technologies et leurs dates de mise en service."
-          }
-        }
-      }
-    },
-    "SQEnGB|L’Agence nationale des fréquences publie la liste officielle des antennes autorisées en France, avec leurs technologies et leurs dates de mise en service." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The French national frequency agency publishes the official list of authorised antennas in France, with their technologies and switch-on dates."
-          }
-        }
-      }
-    },
     "L’activation n’a pas pu être confirmée. Réessaie avec un nouveau code." : {
       "localizations" : {
         "en" : {
@@ -69226,22 +69129,6 @@
         }
       },
       "shouldTranslate" : false
-    },
-    "L’écart entre le signal utile et le bruit ambiant, en dB. Plus il est élevé, plus le téléphone peut monter en débit." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The gap between the useful signal and background noise, in dB. The higher it is, the faster the phone can go."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’écart entre le signal utile et le bruit ambiant, en dB. Plus il est élevé, plus le téléphone peut monter en débit."
-          }
-        }
-      }
     },
     "Marquer comme lu" : {
       "localizations" : {
@@ -79285,22 +79172,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rappels"
-          }
-        }
-      }
-    },
-    "Rapport signal sur bruit (SNR)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Signal-to-noise ratio (SNR)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rapport signal sur bruit (SNR)"
           }
         }
       }
@@ -92397,12 +92268,11 @@
       }
     },
     "Zone blanche" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "White zone"
+            "value" : "Dead zone"
           }
         },
         "fr" : {
@@ -93021,22 +92891,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "aucune mesure perdue"
-          }
-        }
-      }
-    },
-    "bonne qualité" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "good quality"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "bonne qualité"
           }
         }
       }
@@ -94318,22 +94172,6 @@
         }
       }
     },
-    "le bruit domine" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "noise dominates"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "le bruit domine"
-          }
-        }
-      }
-    },
     "le débit médian" : {
       "localizations" : {
         "en" : {
@@ -95510,22 +95348,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "sous −110 dBm"
-          }
-        }
-      }
-    },
-    "sous −15 dB" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "below −15 dB"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sous −15 dB"
           }
         }
       }
@@ -96894,38 +96716,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "−%lld en 7 j"
-          }
-        }
-      }
-    },
-    "−10 dB et plus" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "−10 dB and above"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "−10 dB et plus"
-          }
-        }
-      }
-    },
-    "−10 à −15 dB" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "−10 to −15 dB"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "−10 à −15 dB"
           }
         }
       }
@@ -125398,6 +125188,508 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dernier salon ouvert"
+          }
+        }
+      }
+    },
+    "−9 dB et plus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "−9 dB and above"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "−9 dB et plus"
+          }
+        }
+      }
+    },
+    "−9 à −12 dB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "−9 to −12 dB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "−9 à −12 dB"
+          }
+        }
+      }
+    },
+    "−12 à −15 dB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "−12 to −15 dB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "−12 à −15 dB"
+          }
+        }
+      }
+    },
+    "−15 à −19 dB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "−15 to −19 dB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "−15 à −19 dB"
+          }
+        }
+      }
+    },
+    "faible, la cellule est chargée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "poor, the cell is busy"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "faible, la cellule est chargée"
+          }
+        }
+      }
+    },
+    "sous −19 dB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "below −19 dB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sous −19 dB"
+          }
+        }
+      }
+    },
+    "critique, saturée ou brouillée" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "critical, congested or drowned in interference"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "critique, saturée ou brouillée"
+          }
+        }
+      }
+    },
+    "Signal sur bruit (SINR)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signal to noise (SINR)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signal sur bruit (SINR)"
+          }
+        }
+      }
+    },
+    "L’écart entre le signal utile et le bruit plus les interférences des cellules voisines, en dB. Plus il est élevé, plus le téléphone peut monter en débit." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The gap between the useful signal and the noise plus interference from neighboring cells, in dB. The higher it is, the faster the phone can go."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’écart entre le signal utile et le bruit plus les interférences des cellules voisines, en dB. Plus il est élevé, plus le téléphone peut monter en débit."
+          }
+        }
+      }
+    },
+    "5 à 13 dB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5 to 13 dB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5 à 13 dB"
+          }
+        }
+      }
+    },
+    "0 à 5 dB" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0 to 5 dB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0 à 5 dB"
+          }
+        }
+      }
+    },
+    "faible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "poor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "faible"
+          }
+        }
+      }
+    },
+    "critique, le bruit domine" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "critical, noise dominates"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "critique, le bruit domine"
+          }
+        }
+      }
+    },
+    "Numéro de canal (EARFCN, NR-ARFCN)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Channel number (EARFCN, NR-ARFCN)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numéro de canal (EARFCN, NR-ARFCN)"
+          }
+        }
+      }
+    },
+    "Le numéro qui désigne la fréquence exacte d’une cellule : l’EARFCN en 4G, le NR-ARFCN en 5G. On en déduit sa bande." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The number that identifies a cell’s exact frequency: EARFCN on 4G, NR-ARFCN on 5G. Its band follows from it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le numéro qui désigne la fréquence exacte d’une cellule : l’EARFCN en 4G, le NR-ARFCN en 5G. On en déduit sa bande."
+          }
+        }
+      }
+    },
+    "EARFCN 6300 : bande B20, 800 MHz." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EARFCN 6300: band B20, 800 MHz."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "EARFCN 6300 : bande B20, 800 MHz."
+          }
+        }
+      }
+    },
+    "Agrégation de porteuses" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carrier aggregation"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agrégation de porteuses"
+          }
+        }
+      }
+    },
+    "Le téléphone utilise plusieurs fréquences d’une même antenne à la fois pour additionner leurs débits. La porteuse principale (PCell) tient la connexion, les secondaires (SCell) ajoutent du débit." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The phone uses several frequencies from the same antenna at once to add up their speeds. The primary carrier (PCell) holds the connection, the secondary ones (SCell) add speed."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le téléphone utilise plusieurs fréquences d’une même antenne à la fois pour additionner leurs débits. La porteuse principale (PCell) tient la connexion, les secondaires (SCell) ajoutent du débit."
+          }
+        }
+      }
+    },
+    "En 4G+, B3, B7 et B20 peuvent être agrégées." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On 4G+, B3, B7 and B20 can be aggregated."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En 4G+, B3, B7 et B20 peuvent être agrégées."
+          }
+        }
+      }
+    },
+    "Timing Advance (TA)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timing Advance (TA)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timing Advance (TA)"
+          }
+        }
+      }
+    },
+    "Le décalage que l’antenne impose au téléphone pour compenser le temps de trajet du signal. Il donne la distance à l’antenne, environ 78 m par pas en 4G." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The offset the antenna asks the phone to apply to make up for the signal’s travel time. It gives the distance to the antenna, about 78 m per step on 4G."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le décalage que l’antenne impose au téléphone pour compenser le temps de trajet du signal. Il donne la distance à l’antenne, environ 78 m par pas en 4G."
+          }
+        }
+      }
+    },
+    "TA 5 : environ 390 m de l’antenne. iOS ne le lit pas : il vient des mesures Android." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TA 5: about 390 m from the antenna. iOS can’t read it: it comes from Android measurements."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TA 5 : environ 390 m de l’antenne. iOS ne le lit pas : il vient des mesures Android."
+          }
+        }
+      }
+    },
+    "Latence sous charge (bufferbloat)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latency under load (bufferbloat)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latence sous charge (bufferbloat)"
+          }
+        }
+      }
+    },
+    "La latence mesurée pendant qu’un téléchargement ou un envoi sature la connexion. Si elle grimpe bien au-dessus de la latence au repos, les files d’attente du réseau gonflent : c’est le bufferbloat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The latency measured while a download or upload saturates the connection. If it climbs well above idle latency, the network’s queues are swelling: that’s bufferbloat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La latence mesurée pendant qu’un téléchargement ou un envoi sature la connexion. Si elle grimpe bien au-dessus de la latence au repos, les files d’attente du réseau gonflent : c’est le bufferbloat."
+          }
+        }
+      }
+    },
+    "20 ms au repos, 250 ms pendant un téléchargement : la visio hachera dès qu’un fichier arrive." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "20 ms idle, 250 ms during a download: video calls will stutter as soon as a file comes in."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "20 ms au repos, 250 ms pendant un téléchargement : la visio hachera dès qu’un fichier arrive."
+          }
+        }
+      }
+    },
+    "Registre officiel des antennes (ANFR)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Official antenna registry (ANFR)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registre officiel des antennes (ANFR)"
+          }
+        }
+      }
+    },
+    "Chaque pays publie le registre de ses antennes autorisées : l’ANFR en France, ISED au Canada, l’OFCOM en Suisse… SignalQuest y lit leurs technologies et leurs dates de mise en service." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each country publishes a registry of its licensed antennas: ANFR in France, ISED in Canada, OFCOM in Switzerland… SignalQuest reads their technologies and in-service dates there."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque pays publie le registre de ses antennes autorisées : l’ANFR en France, ISED au Canada, l’OFCOM en Suisse… SignalQuest y lit leurs technologies et leurs dates de mise en service."
+          }
+        }
+      }
+    },
+    "Sans registre public, comme au Luxembourg, la carte montre les sites ajoutés par la communauté." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Without a public registry, as in Luxembourg, the map shows sites added by the community."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sans registre public, comme au Luxembourg, la carte montre les sites ajoutés par la communauté."
+          }
+        }
+      }
+    },
+    "Le chiffre donné ici est purement géométrique : c’est l’angle qui pointerait exactement vers le point de départ." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The figure shown here is purely geometric: it’s the angle that would point exactly at the starting point."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiffre donné ici est purement géométrique : c’est l’angle qui pointerait exactement vers le point de départ."
+          }
+        }
+      }
+    },
+    "8° et plus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "8° and above"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "8° et plus"
+          }
+        }
+      }
+    },
+    "SQEnGB|L’écart entre le signal utile et le bruit plus les interférences des cellules voisines, en dB. Plus il est élevé, plus le téléphone peut monter en débit." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The gap between the useful signal and the noise plus interference from neighbouring cells, in dB. The higher it is, the faster the phone can go."
+          }
+        }
+      }
+    },
+    "SQEnCA|L’écart entre le signal utile et le bruit plus les interférences des cellules voisines, en dB. Plus il est élevé, plus le téléphone peut monter en débit." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The gap between the useful signal and the noise plus interference from neighbouring cells, in dB. The higher it is, the faster the phone can go."
           }
         }
       }

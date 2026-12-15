@@ -90,7 +90,8 @@ enum AntennaGlossary {
     static func downtilt(_ degrees: Double?) -> AntennaGlossaryEntry {
         AntennaGlossaryEntry(
             title: String(localized: "Tilt"),
-            definition: String(localized: "L'inclinaison d'une antenne vers le bas. Les opérateurs l'utilisent pour concentrer l'énergie sur la zone à couvrir plutôt que de l'envoyer à l'horizon, où elle brouillerait les cellules voisines. Le chiffre donné ici est purement géométrique : c'est l'angle qui pointerait exactement vers le point de départ."),
+            // Même définition que le glossaire (SQTerm.tilt), suivie de ce que mesure ce chiffre-ci.
+            definition: SQTerm.tilt.entry.definition + " " + String(localized: "Le chiffre donné ici est purement géométrique : c’est l’angle qui pointerait exactement vers le point de départ."),
             reading: degrees.map { value in
                 let rounded = abs(value).formatted(.number.precision(.fractionLength(1)))
                 return value >= 0
@@ -100,7 +101,7 @@ enum AntennaGlossary {
             scale: [
                 (String(localized: "0 – 3°"), String(localized: "couverture lointaine, typique d'un site rural")),
                 (String(localized: "3 – 8°"), String(localized: "couverture urbaine classique")),
-                (String(localized: "> 10°"), String(localized: "tu es très près du pied du support")),
+                (String(localized: "8° et plus"), String(localized: "tu es très près du pied du support")),
             ],
             illustration: degrees.map { .downtilt(degrees: $0) }
         )

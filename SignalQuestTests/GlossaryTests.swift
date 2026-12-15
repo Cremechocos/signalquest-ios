@@ -41,4 +41,23 @@ final class GlossaryTests: XCTestCase {
         XCTAssertEqual(Set(SQTerm.allCases.map(\.entry.title)).count, SQTerm.allCases.count,
             "Deux termes portent le même titre")
     }
+
+    /// Choix du 15/12 : le glossaire suit le contrat commun quality-scale-v3, celui des couleurs
+    /// de la carte (RSRQ −9/−12/−15/−19 dB, SINR 20/13/5/0 dB, cinq niveaux), et dit « SINR ».
+    func testSignalQualityScalesFollowTheMapContract() {
+        func bounds(_ term: SQTerm) -> String { term.entry.scale.map(\.0).joined(separator: " | ") }
+        let rsrq = SQQualityScale.Signal.Metric.rsrq.thresholds
+        XCTAssertEqual(SQTerm.rsrq.entry.scale.count, rsrq.count + 1)
+        for value in rsrq {
+            XCTAssertTrue(bounds(.rsrq).contains("\u{2212}\(abs(value)) dB"), "RSRQ : \(value) absent de « \(bounds(.rsrq)) »")
+        }
+        let sinr = SQQualityScale.Signal.Metric.sinr.thresholds
+        XCTAssertEqual(SQTerm.snr.entry.scale.count, sinr.count + 1)
+        for value in sinr {
+            XCTAssertTrue(bounds(.snr).contains("\(value)"), "SINR : \(value) absent de « \(bounds(.snr)) »")
+        }
+        XCTAssertTrue(SQTerm.snr.entry.title.contains("SINR"))
+        // Le tilt : une seule définition, celle du glossaire, reprise par la fiche d'antenne.
+        XCTAssertTrue(AntennaGlossary.downtilt(4).definition.hasPrefix(SQTerm.tilt.entry.definition))
+    }
 }
