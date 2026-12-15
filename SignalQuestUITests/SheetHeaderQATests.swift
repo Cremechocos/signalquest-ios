@@ -42,6 +42,7 @@ final class SheetHeaderQATests: XCTestCase {
 
     /// Lot 1d : une page de réglages garde son retour dans la barre Halo fixe ; avec
     /// l'ancien en-tête maison, le retour défilait avec le contenu et disparaissait.
+    /// Puis la barre posée sur une `List` laissait les rangées passer sous le retour.
     func testSettingsBackStaysReachableWhenScrolled() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -63,13 +64,16 @@ final class SheetHeaderQATests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)))
         }
-        // Le retour reste à sa place et répond au doigt. `isHittable` n'est pas utilisable ici :
-        // les rangées de la liste passées sous la barre gardent leur cadre d'accessibilité
-        // par-dessus le bouton (constat du lot 1d, à corriger dans la barre).
+        // Le retour reste à sa place, et aucune rangée de la liste passée sous la barre ne le
+        // recouvre pour l'accessibilité : XCTest le dit atteignable, VoiceOver le trouve.
         XCTAssertTrue(back.exists, "Le retour part avec le défilement")
         XCTAssertEqual(back.frame.minY, 66, accuracy: 30, "Le retour a bougé avec le contenu")
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: back.frame.midX, dy: back.frame.midY)).tap()
+        // La liste commence sous la barre : un toucher sur le retour ne peut plus atteindre une
+        // rangée (le cadre d'une cellule à cheval dépasse, mais la liste ne s'étend plus dessous).
+        let list = app.collectionViews.firstMatch
+        XCTAssertGreaterThanOrEqual(list.frame.minY, back.frame.maxY, "La liste passe sous la barre")
+        XCTAssertTrue(back.isHittable, "Le retour est recouvert par le contenu")
+        back.tap()
         XCTAssertTrue(back.waitForNonExistence(timeout: 5), "Le retour ne quitte pas la page Réglages")
     }
 

@@ -1470,9 +1470,8 @@ extension View {
         let header = SQSheetHeader(title, closeIdentifier: closeIdentifier, background: background,
                                    onClose: onClose, closeDisabled: closeDisabled, closeLabel: closeLabel,
                                    actions: actions)
-        return toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .top, spacing: 0) { header }
-            .modifier(SQHidesTopScrollEdge())
+        return SQStackedTopBar(bar: header, content: self)
+            .toolbar(.hidden, for: .navigationBar)
     }
 
     func sqSheetBar(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
@@ -1496,11 +1495,11 @@ extension View {
     /// le fond de la feuille : il ne part pas au défilement.
     func sqSheetSubpageBar(_ title: LocalizedStringKey, subtitle: Text? = nil, backIdentifier: String,
                            background: Color = SQColor.surface, onBack: @escaping () -> Void) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) {
-            SQSheetSubpageHeader(title: title, subtitle: subtitle, backIdentifier: backIdentifier, onBack: onBack)
-                .background(background)
-        }
-        .modifier(SQHidesTopScrollEdge())
+        SQStackedTopBar(
+            bar: SQSheetSubpageHeader(title: title, subtitle: subtitle, backIdentifier: backIdentifier, onBack: onBack)
+                .background(background),
+            content: self
+        )
     }
 }
 
@@ -1556,14 +1555,32 @@ private struct SQPageBarModifier<Trailing: View>: ViewModifier {
     @StateObject private var state = SQPageBarState()
 
     func body(content: Content) -> some View {
-        content
-            .environment(\.sqPageBarState, state)
-            .toolbar(.hidden, for: .navigationBar)
-            .sqKeepsSwipeBack()
-            .safeAreaInset(edge: .top, spacing: 0) {
-                SQTopBar(title: title, inlineTitle: inlineTitle, backIdentifier: backIdentifier, state: state) { trailing }
-            }
-            .modifier(SQHidesTopScrollEdge())
+        SQStackedTopBar(
+            bar: SQTopBar(title: title, inlineTitle: inlineTitle, backIdentifier: backIdentifier, state: state) { trailing },
+            content: content.environment(\.sqPageBarState, state)
+        )
+        .toolbar(.hidden, for: .navigationBar)
+        .sqKeepsSwipeBack()
+    }
+}
+
+/// Barre fixe empilée au-dessus du contenu, et non posée dessus. Avec `safeAreaInset`,
+/// le contenu passait sous la barre : les rangées d'une `List` qui défilaient dessous
+/// gardaient leur cadre d'accessibilité par-dessus le retour ou la croix (VoiceOver
+/// lisait la rangée cachée, XCTest disait le bouton hors d'atteinte). Le contenu garde
+/// la place restante et son placement (centré s'il est court, comme avant), et le
+/// fondu sous la barre reste dessiné par-dessus lui.
+private struct SQStackedTopBar<Bar: View, Content: View>: View {
+    let bar: Bar
+    let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            bar.zIndex(1)
+            content
+                .modifier(SQHidesTopScrollEdge())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 
