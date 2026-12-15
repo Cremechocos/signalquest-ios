@@ -79,7 +79,7 @@ final class E2EEAutoHistoryRequestCoordinator: ObservableObject {
                         return .failed
                     }
                     guard let chosen = candidates.first(where: { $0.2.credentialId == output.credentialId })?.2 else { return .failed }
-                    switch await passkey.recover(chosen, prfOutput: output.prfOutput) {
+                    switch await passkey.recover(chosen, prfOutput: output.prfOutput, legacyPrfOutput: output.legacyPrfOutput) {
                     case .present(let hkPubB64):
                         // §5.5 : passkey d'un autre appareil (QR) : la passkey locale est à créer aussitôt.
                         if output.crossPlatform { E2EEAutoPasskeyMarks.setLocalPasskeyWanted(true, namespace) }

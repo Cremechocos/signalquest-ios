@@ -170,6 +170,21 @@ actor E2EEAutoPasskeyBackup {
         return kept == account.historyKeyPubB64 ? .present(hkPubB64: kept) : .older(hkPubB64: kept)
     }
 
+    /// Ouverture avec le repli du 16/12 (décision d'Alexandre, « Corriger iOS avec repli ») : iOS
+    /// scellait avec la sortie du sel BRUT, que le web ne sait pas reproduire. D'abord la sortie
+    /// préfixée ; à défaut, celle du sel brut, et l'enveloppe de la dernière HK est aussitôt
+    /// réécrite avec la sortie préfixée du même geste, pour le même `prfSaltB64` : le web la lira.
+    /// Une enveloppe d'une HK précédente n'est pas réécrite : « Mettre à jour ma passkey » la remplace.
+    func recover(_ listed: E2EEAutoPasskeyContract.Listed, prfOutput: Data, legacyPrfOutput: Data?) async -> RecoverOutcome {
+        let outcome = await recover(listed, prfOutput: prfOutput)
+        guard outcome == .failed("e2ee-auto-passkey-open"), let legacyPrfOutput else { return outcome }
+        let legacy = await recover(listed, prfOutput: legacyPrfOutput)
+        if case .present = legacy, let salt = Data(base64Encoded: listed.wrap.prfSaltB64) {
+            _ = await protect(credentialId: listed.credentialId, prfSalt: salt, prfOutput: prfOutput)
+        }
+        return legacy
+    }
+
     /// Un refus d'horodatage donne l'heure du serveur : une seule nouvelle signature (révision 8).
     private func put(_ path: String, _ body: Data) async -> E2EEV2TransportResult<Data> {
         let first = await dependencies.put(path, body, clockOffsetMs)

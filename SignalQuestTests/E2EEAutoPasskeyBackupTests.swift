@@ -254,4 +254,71 @@ final class E2EEAutoPasskeyBackupTests: XCTestCase {
         XCTAssertEqual(unknown, .failed("e2ee-auto-passkey-unknown-key"))
         XCTAssertEqual(fake.kept.count, 2, "rien de gardé")
     }
+
+    private func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
+
+    /// Contrat r24 (PR #2010, 72be2e0b7, `contracts/e2ee-auto/passkey-asym-v1.json`, rubrique `prfSalt`) :
+    /// l'entrée hmac-secret qu'une API native passe elle-même, ce que le navigateur calcule seul.
+    func testNativeHmacSecretInputFollowsTheContractVectors() {
+        let salt1 = Data(SHA256.hash(data: Data("SignalQuest e2ee-auto passkey-asym-v1".utf8)))
+        XCTAssertEqual(hex(salt1), "b8b97606a52d75f5093aa76515f2fd8d874c4afbbafd77258b25d620f70a1eca")
+        XCTAssertEqual(hex(E2EEAutoPasskeyAuthenticator.nativeHmacSecretInput(salt: salt1)),
+                       "5c60cbf8e4ebf04181b5019c6a97b47abeafc2545626d7174394daae8326a073")
+        XCTAssertEqual(hex(E2EEAutoPasskeyAuthenticator.nativeHmacSecretInput(salt: Data(0..<32))),
+                       "dc1f4f3b3d759586245d5de7e2e115d2a056a2df27109db7cef9b4b3a89bb106")
+    }
+
+    /// Repli du 16/12 (« Corriger iOS avec repli ») : une enveloppe scellée par iOS avec la sortie du
+    /// sel brut s'ouvre encore, puis elle est réécrite avec la sortie préfixée, pour le même sel.
+    func testRecoverFallsBackToTheRawSaltAndRewritesTheWrap() async throws {
+        let prefixedOutput = Data(repeating: 5, count: 32)
+        let fake = Fake(own: .verified(account()))
+        fake.held = [pub(latest): latest]
+        fake.putResponse = echo()
+        fake.listed = [try listedObject(latest, credentialId: credentialId, current: true)]
+        let backup = E2EEAutoPasskeyBackup(fake.dependencies(device: device))
+        let listed = await backup.recoverable()
+
+        let outcome = await backup.recover(listed[0], prfOutput: prefixedOutput, legacyPrfOutput: prfOutput)
+        XCTAssertEqual(outcome, .present(hkPubB64: pub(latest)))
+        XCTAssertEqual(fake.puts.count, 1, "réécrite aussitôt")
+        XCTAssertEqual(fake.puts.first?.path, E2EEAutoPasskeyContract.path(credentialId: credentialId))
+        var object = try XCTUnwrap(fake.puts.first?.body)
+        XCTAssertEqual(object["prfSaltB64"] as? String, prfSalt.base64EncodedString(), "même sel : le web évalue le même eval.first")
+        XCTAssertNotEqual(object["nonceB64"] as? String, listed[0].wrap.nonceB64, "nonce AEAD neuf, jamais celui de l'ancienne enveloppe")
+        object["credentialId"] = credentialId
+        object["current"] = true
+        object["updatedAtMs"] = "1793000000000"
+        let rewritten = try XCTUnwrap(E2EEAutoPasskeyContract.parseList(
+            JSONSerialization.data(withJSONObject: ["wraps": [object]])
+        )?.first)
+        XCTAssertEqual(try E2EEAutoHistory.openPasskey(
+            rewritten.wrap, prfOutput: prefixedOutput, userId: Self.userId, credentialId: credentialId
+        ), latest, "la sortie préfixée, celle du web, l'ouvre")
+        XCTAssertThrowsError(try E2EEAutoHistory.openPasskey(
+            rewritten.wrap, prfOutput: prfOutput, userId: Self.userId, credentialId: credentialId
+        ), "la sortie du sel brut ne l'ouvre plus")
+    }
+
+    /// Une enveloppe déjà au bon sel n'est pas réécrite ; aucune des deux sorties : échec, rien écrit ;
+    /// une enveloppe d'une HK précédente ouverte par le repli n'est pas réécrite (la mise à jour s'en charge).
+    func testRecoverRewritesOnlyWhatTheRawSaltOpened() async throws {
+        let fake = Fake(own: .verified(account()))
+        fake.held = [pub(latest): latest, pub(older): older]
+        fake.putResponse = echo()
+        fake.listed = [
+            try listedObject(latest, credentialId: credentialId, current: true),
+            try listedObject(older, credentialId: "CQoLDA", current: false),
+        ]
+        let backup = E2EEAutoPasskeyBackup(fake.dependencies(device: device))
+        let listed = await backup.recoverable()
+
+        let current = await backup.recover(listed[0], prfOutput: prfOutput, legacyPrfOutput: Data(repeating: 6, count: 32))
+        XCTAssertEqual(current, .present(hkPubB64: pub(latest)))
+        let neither = await backup.recover(listed[0], prfOutput: Data(repeating: 6, count: 32), legacyPrfOutput: Data(repeating: 8, count: 32))
+        XCTAssertEqual(neither, .failed("e2ee-auto-passkey-open"))
+        let olderByRaw = await backup.recover(listed[1], prfOutput: Data(repeating: 6, count: 32), legacyPrfOutput: prfOutput)
+        XCTAssertEqual(olderByRaw, .older(hkPubB64: pub(older)))
+        XCTAssertTrue(fake.puts.isEmpty, "rien n'est réécrit")
+    }
 }
