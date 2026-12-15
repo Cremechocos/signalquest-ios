@@ -220,7 +220,7 @@ final class SignalQuestUITests: XCTestCase {
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"])
         SignalQuestUITestSupport.tab(named: "Communauté", in: app).tap()
         XCTAssertTrue(app.descendants(matching: .any)["feed.header"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Speedtest iOS partagé depuis Paris. Radio détaillée indisponible sur iOS, mais débit et latence contribuent à la carte."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["412 Mb/s en 5G à Lyon ce midi, pas mal du tout."].waitForExistence(timeout: 5))
     }
 
     func testCommunityPostCardAndDetailRemainReadable() {
@@ -233,7 +233,7 @@ final class SignalQuestUITests: XCTestCase {
         XCTAssertEqual(header.label, "Communauté")
 
         let postText = app.staticTexts[
-            "Speedtest iOS partagé depuis Paris. Radio détaillée indisponible sur iOS, mais débit et latence contribuent à la carte."
+            "412 Mb/s en 5G à Lyon ce midi, pas mal du tout."
         ]
         XCTAssertTrue(postText.waitForExistence(timeout: 8))
 

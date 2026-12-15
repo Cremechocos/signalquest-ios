@@ -3019,18 +3019,23 @@ struct PostShareSheet: View {
 
 extension SocialFeedPage {
     static var demo: SocialFeedPage {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let now = Date()
+        let camilleAt = formatter.string(from: now.addingTimeInterval(-2 * 3_600))
+        let noraAt = formatter.string(from: now.addingTimeInterval(-3 * 3_600))
         let json = """
         {
           "items": [
             {
               "id": "demo-post-1",
               "kind": "speedtest",
-              "createdAt": "2026-05-11T10:20:00.000Z",
+              "createdAt": "\(camilleAt)",
               "author": {"id": "u1", "name": "Camille", "handle": "camille", "avatarUrl": null},
-              "text": "Speedtest iOS partagé depuis Paris. Radio détaillée indisponible sur iOS, mais débit et latence contribuent à la carte.",
-              "placeLabel": "Paris",
+              "text": "412 Mb/s en 5G à Lyon ce midi, pas mal du tout.",
+              "placeLabel": "Lyon",
               "attachments": [],
-              "hashtags": ["ios", "5g", "paris"],
+              "hashtags": ["5g", "lyon"],
               "reactions": [{"emoji": "❤️", "count": 14, "reactedByMe": false}],
               "commentsCount": 3,
               "repostsCount": 2,
@@ -3044,8 +3049,8 @@ extension SocialFeedPage {
                 "downloadMbps": 412,
                 "uploadMbps": 64,
                 "pingMs": 18,
-                "operator": "SignalQuest",
-                "city": "Paris",
+                "operator": "Orange",
+                "city": "Lyon",
                 "detectedTechs": ["5G"],
                 "deviceModel": "iPhone"
               }
@@ -3053,7 +3058,7 @@ extension SocialFeedPage {
             {
               "id": "demo-post-2",
               "kind": "photo",
-              "createdAt": "2026-05-11T09:40:00.000Z",
+              "createdAt": "\(noraAt)",
               "author": {"id": "u2", "name": "Nora", "handle": "nora", "avatarUrl": null},
               "text": "Photo de site ajoutée et validée par la communauté.",
               "placeLabel": "Lyon",

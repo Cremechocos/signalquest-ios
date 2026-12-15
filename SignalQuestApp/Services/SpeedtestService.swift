@@ -2833,6 +2833,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
     }
 
     func details(id: String) async throws -> SpeedtestDetail {
+        // Démo : le détail des tests de démo, sans réseau.
+        if AppEnvironment.usesDemoData, let demo = SpeedtestDemoHistory.detail(id: id) { return demo }
         let owner = LocalAccountScope.currentOwnerScopeId
         let session = LocalAccountScope.sessionSnapshot()
         let token = owner == "guest" ? "" : api.credentials.accessToken()
@@ -6666,4 +6668,50 @@ private final class SpeedtestVisibilityMutationRegistry: @unchecked Sendable {
     func begin(_ id: UUID, key: String) { lock.withLock { active[id] = key } }
     func end(_ id: UUID) { lock.withLock { _ = active.removeValue(forKey: id) } }
     func isActive(key: String) -> Bool { lock.withLock { active.values.contains(key) } }
+}
+
+/// Démo (`--demo-data`) : les trois tests « Sur ton compte » et leur détail, à Lyon, ville neutre
+/// de la démo. Les dates suivent l'heure du lancement.
+enum SpeedtestDemoHistory {
+    private struct Entry {
+        let id: String
+        let download: Double
+        let upload: Double
+        let ping: Double
+        let networkType: String
+        let daysAgo: Double
+    }
+
+    private static let entries = [
+        Entry(id: "demo-a", download: 412.6, upload: 61.3, ping: 19, networkType: "NR", daysAgo: 2),
+        Entry(id: "demo-b", download: 58.4, upload: 12.1, ping: 34, networkType: "LTE", daysAgo: 6),
+        Entry(id: "demo-c", download: 7.9, upload: 1.8, ping: 72, networkType: "LTE", daysAgo: 11),
+    ]
+
+    static func tests(now: Date = Date()) -> [SocialShareableSpeedtest] {
+        entries.map {
+            SocialShareableSpeedtest(id: $0.id, downloadSpeed: $0.download, uploadSpeed: $0.upload, ping: $0.ping,
+                                     networkType: $0.networkType, mobileOperator: "Orange",
+                                     timestamp: now.addingTimeInterval(-86_400 * $0.daysAgo))
+        }
+    }
+
+    static func detail(id: String, now: Date = Date()) -> SpeedtestDetail? {
+        guard let entry = entries.first(where: { $0.id == id }) else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = formatter.string(from: now.addingTimeInterval(-86_400 * entry.daysAgo))
+        let json = """
+        {"id": "\(entry.id)", "timestamp": "\(date)", "measuredAt": "\(date)", "createdAt": "\(date)",
+         "downloadSpeed": \(entry.download), "averageSpeed": \(entry.download), "downloadAvg": \(entry.download),
+         "downloadMax": \(entry.download * 1.12), "uploadSpeed": \(entry.upload), "uploadAvg": \(entry.upload),
+         "uploadMax": \(entry.upload * 1.1), "ping": \(entry.ping), "pingAvg": \(entry.ping),
+         "pingMin": \(entry.ping - 3), "pingMax": \(entry.ping + 9), "jitter": 2.4, "testDuration": 15,
+         "connectionType": "cellular", "networkType": "\(entry.networkType)", "mobileOperator": "Orange",
+         "connectionKind": "\(entry.networkType == "NR" ? "CELLULAR_5G_NSA" : "CELLULAR_4G")",
+         "mcc": 208, "mnc": 1, "marketCode": "FR", "latitude": 45.764, "longitude": 4.8357, "city": "Lyon",
+         "deviceType": "ios", "deviceModel": "iPhone", "isPublic": true, "isOwner": true}
+        """
+        return try? JSONDecoder.signalQuest.decode(SpeedtestDetail.self, from: Data(json.utf8))
+    }
 }

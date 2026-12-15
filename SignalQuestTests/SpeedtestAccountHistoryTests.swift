@@ -118,6 +118,45 @@ final class SpeedtestAccountHistoryTests: XCTestCase {
         XCTAssertNil(SpeedtestAccountHistory.knownOperatorName("Cloudflare, Inc."))
         XCTAssertEqual(SpeedtestAccountHistory.knownOperatorName(" Rogers "), "Rogers")
     }
+
+    /// Démo (`--demo-data`) : chaque test « Sur ton compte » ouvre un vrai détail, aux mêmes valeurs
+    /// que la ligne, daté comme elle ; un id inconnu n'en a pas (le serveur reste interrogé).
+    func testDemoAccountTestsOpenADetailWithTheValuesOfTheirRow() throws {
+        let tests = SpeedtestDemoHistory.tests(now: t0)
+        XCTAssertEqual(tests.map(\.id), ["demo-a", "demo-b", "demo-c"])
+        for test in tests {
+            let detail = try XCTUnwrap(SpeedtestDemoHistory.detail(id: test.id, now: t0), test.id)
+            let result = SpeedtestAccountHistory.runResult(from: detail)
+            XCTAssertEqual(result.downloadMbps, test.downloadSpeed ?? 0, accuracy: 0.01, test.id)
+            XCTAssertEqual(result.uploadMbps ?? 0, test.uploadSpeed ?? 0, accuracy: 0.01, test.id)
+            XCTAssertEqual(result.pingMs ?? 0, test.ping ?? 0, accuracy: 0.01, test.id)
+            XCTAssertEqual(result.connectionType, .cellular, test.id)
+            XCTAssertEqual(result.cellularTechnology, test.networkType == "NR" ? .fiveGNSA : .fourG, test.id)
+            XCTAssertEqual(result.networkOperatorName, "Orange", test.id)
+            XCTAssertEqual(result.city, "Lyon", test.id)
+            XCTAssertEqual(detail.timestamp.map { Int($0.timeIntervalSince1970) }, test.timestamp.map { Int($0.timeIntervalSince1970) }, test.id)
+        }
+        XCTAssertNil(SpeedtestDemoHistory.detail(id: "cmabc123"))
+    }
+
+    /// Démo : un iPhone en 5G chez Orange plutôt que l'Ethernet du Mac.
+    func testTheDemoNetworkIsAFiveGPhoneOnOrange() {
+        let demo = NetworkPathStatus.demoCellular
+        XCTAssertEqual(demo.connection, .cellular)
+        XCTAssertEqual(demo.cellularTechnology, .fiveGNSA)
+        XCTAssertEqual(demo.operatorName, "Orange")
+        XCTAssertFalse(AppEnvironment.usesDemoData, "les tests unitaires ne tournent pas en démo")
+    }
+
+    /// Démo : le fil part de l'heure du lancement (« il y a 2 h », plus « il y a 7 mois »).
+    func testTheDemoFeedIsRecent() throws {
+        let page = SocialFeedPage.demo
+        let first = try XCTUnwrap(page.items.first)
+        XCTAssertEqual(first.text, "412 Mb/s en 5G à Lyon ce midi, pas mal du tout.")
+        let age = Date().timeIntervalSince(try XCTUnwrap(first.createdAt))
+        XCTAssertGreaterThan(age, 3_000)
+        XCTAssertLessThan(age, 3 * 3_600)
+    }
 }
 
 /// Ticket du 26/10 : un test fait ailleurs s'ouvre avec la même fiche qu'un

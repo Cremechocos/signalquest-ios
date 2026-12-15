@@ -121,6 +121,19 @@ struct NetworkPathStatus: Equatable, Sendable {
         self.isConstrained = isConstrained
     }
 
+    /// Démo (`--demo-data`, tours de captures et vidéo) : un iPhone en 5G chez Orange, plutôt que
+    /// l'Ethernet du Mac qui fait tourner le simulateur. Jamais hors démo.
+    static let demoCellular = NetworkPathStatus(
+        connection: .cellular,
+        cellularTechnology: .fiveGNSA,
+        operatorName: "Orange",
+        operatorMcc: 208,
+        operatorMnc: 1,
+        simPlmn: "208-01",
+        isExpensive: true,
+        isConstrained: false
+    )
+
     static let unknown = NetworkPathStatus(
         connection: .other,
         cellularTechnology: nil,
@@ -343,7 +356,7 @@ final class NetworkPathMonitor: NSObject, ObservableObject, CTTelephonyNetworkIn
         let plmn: (mcc: Int?, mnc: Int?, plmn: String?) = latestPathSnapshot.usesCellular
             ? currentCellularPLMN()
             : (mcc: nil, mnc: nil, plmn: nil)
-        let next = NetworkPathStatus.map(
+        let measured = NetworkPathStatus.map(
             latestPathSnapshot,
             cellularTechnology: cellularTechnology,
             operatorName: operatorName,
@@ -351,6 +364,8 @@ final class NetworkPathMonitor: NSObject, ObservableObject, CTTelephonyNetworkIn
             operatorMnc: plmn.mnc,
             simPlmn: plmn.plmn
         )
+        // Démo : le réseau simulé, sauf hors connexion, qui reste dit tel quel.
+        let next = AppEnvironment.usesDemoData && isOnline ? NetworkPathStatus.demoCellular : measured
         // `refreshStatus()` est appelé à chaque notification radio
         // (`CTServiceRadioAccessTechnologyDidChange`), très fréquente en
         // mobilité — c'est-à-dire précisément pendant un drive test. Sans cette

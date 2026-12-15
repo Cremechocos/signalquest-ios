@@ -1305,15 +1305,7 @@ struct SpeedtestView: View {
 
     /// Démo (`--demo-data`, tours de captures) : trois tests d'un autre appareil.
     private static var demoAccountHistory: [SocialShareableSpeedtest] {
-        let now = Date()
-        return [
-            SocialShareableSpeedtest(id: "demo-a", downloadSpeed: 412.6, uploadSpeed: 61.3, ping: 19,
-                                     networkType: "NR", mobileOperator: "Orange", timestamp: now.addingTimeInterval(-86_400 * 2)),
-            SocialShareableSpeedtest(id: "demo-b", downloadSpeed: 58.4, uploadSpeed: 12.1, ping: 34,
-                                     networkType: "LTE", mobileOperator: "Orange", timestamp: now.addingTimeInterval(-86_400 * 6)),
-            SocialShareableSpeedtest(id: "demo-c", downloadSpeed: 7.9, uploadSpeed: 1.8, ping: 72,
-                                     networkType: "LTE", mobileOperator: "Orange", timestamp: now.addingTimeInterval(-86_400 * 11)),
-        ]
+        SpeedtestDemoHistory.tests()
     }
 
     private var mapPublicationNotice: some View {
