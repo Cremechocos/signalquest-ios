@@ -125221,6 +125221,66 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "Tous mes lieux" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All my places"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous mes lieux"
+          }
+        }
+      }
+    },
+    "dans tes lieux" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in your places"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dans tes lieux"
+          }
+        }
+      }
+    },
+    "SQFormal|dans tes lieux" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dans vos lieux"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "autour de « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "around “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autour de « %@ »"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

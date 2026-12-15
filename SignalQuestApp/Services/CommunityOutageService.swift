@@ -10,12 +10,22 @@ struct OutageFeedFilter: Equatable, Sendable {
     /// opérateur part donc TOUJOURS avec son marché.
     var marketCode: String?
     var operatorKey: String?
+    /// `places=mine` : les pannes dans au moins un de mes lieux qui préviennent.
+    var allMyPlaces = false
+    /// `place=<id>` : un seul de mes lieux. Le serveur le lit lui-même : ni son cadre ni sa
+    /// position ne passent dans l'URL (contrat outages/places-v1).
+    var placeId: String?
 
     static let none = OutageFeedFilter()
 
     var queryItems: [URLQueryItem] {
         var items: [URLQueryItem] = []
-        if let bounds, bounds.isFinite {
+        // Un lieu exclut le cadre et l'autre forme : le serveur refuse les mélanges en 400.
+        if let placeId, !placeId.isEmpty {
+            items.append(URLQueryItem(name: "place", value: placeId))
+        } else if allMyPlaces {
+            items.append(URLQueryItem(name: "places", value: "mine"))
+        } else if let bounds, bounds.isFinite {
             // Deux décimales : les bornes sont déjà arrondies à 0,01°, et un `Double` imprimé tel
             // quel écrirait « 45.660000000000004 », une URL différente pour le même cadre.
             items += [

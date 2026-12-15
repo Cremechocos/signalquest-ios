@@ -422,7 +422,7 @@ struct CommunityOutage: Decodable, Identifiable, Equatable {
 }
 
 /// Le lieu du membre qui couvre une panne (`inMyPlaces`, L33).
-struct OutagePlaceRef: Decodable, Equatable, Sendable {
+struct OutagePlaceRef: Decodable, Hashable, Sendable {
     let zoneId: String
     let name: String
 

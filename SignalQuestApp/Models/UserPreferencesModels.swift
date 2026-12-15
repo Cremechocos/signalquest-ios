@@ -84,10 +84,14 @@ struct PrivacyZone: Codable, Identifiable, Equatable, Sendable {
     var hideSpeedtestsOnMap: Bool
     var visitCount: Int?
     var isAutoDetected: Bool
+    /// Le serveur dit si ce lieu prévient des pannes (règle L33 : lieu confirmé, assez sûr).
+    /// `nil` sur un serveur antérieur au champ : on ne le propose alors pas comme filtre.
+    var servesAlerts: Bool?
 
     init(id: String, name: String, type: String? = "custom", latitude: Double? = nil,
          longitude: Double? = nil, radius: Double? = nil, isActive: Bool = true,
-         hideSpeedtestsOnMap: Bool = true, visitCount: Int? = nil, isAutoDetected: Bool = false) {
+         hideSpeedtestsOnMap: Bool = true, visitCount: Int? = nil, isAutoDetected: Bool = false,
+         servesAlerts: Bool? = nil) {
         self.id = id
         self.name = name
         self.type = type
@@ -98,11 +102,12 @@ struct PrivacyZone: Codable, Identifiable, Equatable, Sendable {
         self.hideSpeedtestsOnMap = hideSpeedtestsOnMap
         self.visitCount = visitCount
         self.isAutoDetected = isAutoDetected
+        self.servesAlerts = servesAlerts
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, type, latitude, longitude, radius, isActive
-        case hideSpeedtestsOnMap, visitCount, isAutoDetected
+        case hideSpeedtestsOnMap, visitCount, isAutoDetected, servesAlerts
     }
 
     init(from decoder: Decoder) throws {
@@ -120,6 +125,7 @@ struct PrivacyZone: Codable, Identifiable, Equatable, Sendable {
         hideSpeedtestsOnMap = try c.decode(Bool.self, forKey: .hideSpeedtestsOnMap)
         visitCount = try? c.decodeIfPresent(Int.self, forKey: .visitCount)
         isAutoDetected = (try? c.decodeIfPresent(Bool.self, forKey: .isAutoDetected)) ?? false
+        servesAlerts = (try? c.decodeIfPresent(Bool.self, forKey: .servesAlerts)) ?? nil
     }
 
     /// `Domicile · 121 m · 344 visites` — la ligne de résumé.

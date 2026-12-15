@@ -77,6 +77,49 @@ final class OutageListPlacesTests: XCTestCase {
         XCTAssertNil(last?.bounds)
     }
 
+    // MARK: - Mes lieux (places-v1, servi le 15/12)
+
+    /// Un lieu part par son identifiant seul : ni cadre ni position dans l'URL, et jamais les
+    /// deux formes ensemble (le serveur les refuse en 400).
+    func testAPlaceFilterSendsOnlyItsIdentifier() throws {
+        let frame = try XCTUnwrap(OutageNearMeArea.bounds(latitude: 45.764, longitude: 4.836))
+        XCTAssertEqual(OutageFeedFilter(bounds: frame, placeId: "z1").queryItems, [URLQueryItem(name: "place", value: "z1")])
+        XCTAssertEqual(OutageFeedFilter(bounds: frame, allMyPlaces: true).queryItems, [URLQueryItem(name: "places", value: "mine")])
+        XCTAssertEqual(OutageFeedFilter(marketCode: "FR", operatorKey: "SFR", allMyPlaces: true, placeId: "z1").queryItems, [
+            URLQueryItem(name: "place", value: "z1"),
+            URLQueryItem(name: "marketCode", value: "FR"), URLQueryItem(name: "operatorKey", value: "SFR"),
+        ])
+    }
+
+    /// Seuls les lieux qui préviennent sont proposés : un autre rendrait une liste vide.
+    func testOnlyPlacesThatAlertAreOfferedAndAskedByIdentifier() async throws {
+        let feed = RecordingOutageFeed()
+        let zones = ZoneRecorder(outcome: .success(created: true), stored: [
+            PrivacyZone(id: "z1", name: "Travail", servesAlerts: true),
+            PrivacyZone(id: "z2", name: "Suggestion", servesAlerts: false),
+            PrivacyZone(id: "z3", name: "Serveur ancien"),
+            PrivacyZone(id: "z4", name: "Inactif", isActive: false, servesAlerts: true),
+        ])
+        let model = CommunityOutagesListViewModel(
+            service: feed, markets: EmptyMarkets(), zones: zones, marketCode: "FR", hasAccount: { true }
+        )
+        await model.reload()
+        XCTAssertEqual(model.alertPlaces, [OutagePlaceRef(zoneId: "z1", name: "Travail")])
+
+        model.placeFilter = .place(OutagePlaceRef(zoneId: "z1", name: "Travail"))
+        try await waitUntil { await feed.filters.last?.placeId == "z1" }
+        let placeBounds = await feed.filters.last?.bounds
+        XCTAssertNil(placeBounds)
+        model.placeFilter = .allMyPlaces
+        try await waitUntil { await feed.filters.last?.allMyPlaces == true }
+
+        let guest = CommunityOutagesListViewModel(
+            service: RecordingOutageFeed(), markets: EmptyMarkets(), zones: zones, marketCode: "FR", hasAccount: { false }
+        )
+        await guest.reload()
+        XCTAssertTrue(guest.alertPlaces.isEmpty)
+    }
+
     // MARK: - Nom du lieu surveillé
 
     func testCityIsReadAfterTheFrenchPostalCode() {
@@ -243,16 +286,20 @@ private actor ZoneRecorder: PrivacyServicing {
         case failure(String)
     }
     let outcome: Outcome
+    let stored: [PrivacyZone]
     private(set) var created: [CreatePrivacyZoneRequest] = []
     private(set) var deleted: [String] = []
-    init(outcome: Outcome) { self.outcome = outcome }
+    init(outcome: Outcome, stored: [PrivacyZone] = []) {
+        self.outcome = outcome
+        self.stored = stored
+    }
 
     nonisolated func scoped(to session: LocalAccountSession) -> any PrivacyServicing { self }
     func get() async throws -> SocialPrivacy { throw URLError(.badURL) }
     func update(_ patch: UpdatePrivacyRequest) async throws -> SocialPrivacy { throw URLError(.badURL) }
     func preferences() async throws -> UserPreferences { throw URLError(.badURL) }
     func updatePreferences(_ patch: UserPreferencesPatch) async throws -> UserPreferences { throw URLError(.badURL) }
-    func zones() async throws -> [PrivacyZone] { [] }
+    func zones() async throws -> [PrivacyZone] { stored }
     func createZone(_ request: CreatePrivacyZoneRequest) async throws -> PrivacyZone {
         try await createZoneReportingCreation(request).zone
     }

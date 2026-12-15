@@ -14,17 +14,33 @@ enum OutageFeedScope: String, CaseIterable, Identifiable {
     }
 }
 
-/// L33 : où chercher, en plus de « Toutes / Les miennes ». « Autour d'un lieu » et « Tous mes
-/// lieux » viendront quand le serveur servira `place=<id>` et `places=mine`.
-enum OutagePlaceFilter: String, CaseIterable, Identifiable {
+/// L33 : où chercher, en plus de « Toutes / Les miennes ».
+enum OutagePlaceFilter: Hashable {
     case everywhere
     case nearMe
+    /// `places=mine` : mes lieux qui préviennent, tous ensemble.
+    case allMyPlaces
+    /// `place=<id>` : un seul de ces lieux.
+    case place(OutagePlaceRef)
 
-    var id: String { rawValue }
+    /// Le libellé court de la pastille : le nom du lieu seul (« Travail »), comme sur le web.
     var label: String {
-        self == .everywhere ? String(localized: "Partout") : String(localized: "Près de moi")
+        switch self {
+        case .everywhere: return String(localized: "Partout")
+        case .nearMe: return String(localized: "Près de moi")
+        case .allMyPlaces: return String(localized: "Tous mes lieux")
+        case .place(let place): return place.name
+        }
     }
-    var systemImage: String { self == .everywhere ? "globe" : "location" }
+
+    var systemImage: String {
+        switch self {
+        case .everywhere: return "globe"
+        case .nearMe: return "location"
+        case .allMyPlaces: return "mappin.and.ellipse"
+        case .place: return "mappin"
+        }
+    }
 }
 
 /// « Surveiller cette zone » (L33) : un lieu de 500 m au point de la panne, nommé d'après sa
@@ -94,6 +110,10 @@ final class CommunityOutagesListViewModel: ObservableObject {
     @Published private(set) var watchingOutageId: String?
     /// Lieux créés depuis cette page : la ligne dit « Dans ton lieu » sans attendre le serveur.
     @Published private(set) var createdPlaces: [String: OutagePlaceRef] = [:]
+    /// Mes lieux qui préviennent (`servesAlerts`), seuls proposés dans « Où » : un autre lieu
+    /// rendrait une liste vide sans dire pourquoi (contrat outages/places-v1).
+    @Published private(set) var alertPlaces: [OutagePlaceRef] = []
+    private var alertPlacesLoaded = false
     @Published private(set) var outages: [CommunityOutage] = []
     @Published private(set) var isLoading = false
     @Published private(set) var isLoadingMore = false
@@ -222,6 +242,16 @@ final class CommunityOutagesListViewModel: ObservableObject {
             guard context == requestedContext, loadRevision == request, !Task.isCancelled else { return }
             registry = loaded
         }
+        if !alertPlacesLoaded, canWatch, let zones {
+            // Un échec ne bloque pas la liste : le menu garde simplement « Partout » et
+            // « Près de moi ».
+            if let loaded = try? await zones.zones() {
+                guard context == requestedContext, loadRevision == request, !Task.isCancelled else { return }
+                alertPlaces = loaded.filter { $0.servesAlerts == true && $0.isActive }
+                    .map { OutagePlaceRef(zoneId: $0.id, name: $0.name) }
+                alertPlacesLoaded = true
+            }
+        }
         if requestedContext.place == .nearMe {
             let location = await locate()
             guard context == requestedContext, loadRevision == request, !Task.isCancelled else { return }
@@ -314,6 +344,8 @@ final class CommunityOutagesListViewModel: ObservableObject {
             guard requestedContext == context, !Task.isCancelled else { return nil }
             let place = OutagePlaceRef(zoneId: result.zone.id, name: result.zone.name)
             createdPlaces[outage.id] = place
+            // Le lieu peut désormais servir de filtre : relu au prochain chargement.
+            alertPlacesLoaded = false
             switch result.created {
             case true?: return .created(place)
             case false?: return .confirmed(place)
@@ -338,6 +370,9 @@ final class CommunityOutagesListViewModel: ObservableObject {
         do {
             try await zones.deleteZone(id: place.zoneId)
             if createdPlaces[outageId] == place { createdPlaces[outageId] = nil }
+            alertPlacesLoaded = false
+            alertPlaces.removeAll { $0.zoneId == place.zoneId }
+            if placeFilter == .place(place) { placeFilter = .everywhere }
             return nil
         } catch {
             guard !error.isCancellation else { return nil }
@@ -348,11 +383,16 @@ final class CommunityOutagesListViewModel: ObservableObject {
     private func fetch(offset: Int, replacing: Bool, context requestedContext: Context, request: UUID) async {
         guard context == requestedContext, loadRevision == request, !Task.isCancelled else { return }
         do {
-            let filter = OutageFeedFilter(
+            var filter = OutageFeedFilter(
                 bounds: requestedContext.place == .nearMe ? nearMeBounds : nil,
                 marketCode: requestedContext.operatorKey == nil ? nil : marketCode,
                 operatorKey: requestedContext.operatorKey
             )
+            switch requestedContext.place {
+            case .allMyPlaces: filter.allMyPlaces = true
+            case .place(let place): filter.placeId = place.zoneId
+            case .everywhere, .nearMe: break
+            }
             // « Près de moi » sans cadre chercherait partout en le disant proche.
             guard requestedContext.place != .nearMe || filter.bounds != nil else { return }
             let page = try await service.feed(scope: requestedContext.scope, filter: filter, offset: offset, limit: pageSize)
@@ -519,11 +559,25 @@ struct CommunityOutagesListView: View {
             HStack(spacing: SQSpace.sm) {
                 Menu {
                     Picker(selection: $model.placeFilter) {
-                        ForEach(OutagePlaceFilter.allCases) { place in
+                        ForEach([OutagePlaceFilter.everywhere, .nearMe], id: \.self) { place in
                             Label(place.label, systemImage: place.systemImage).tag(place)
                         }
                     } label: { EmptyView() }
                     .pickerStyle(.inline)
+                    if !model.alertPlaces.isEmpty {
+                        Section {
+                            Picker(selection: $model.placeFilter) {
+                                Label(OutagePlaceFilter.allMyPlaces.label, systemImage: OutagePlaceFilter.allMyPlaces.systemImage)
+                                    .tag(OutagePlaceFilter.allMyPlaces)
+                                ForEach(model.alertPlaces, id: \.self) { place in
+                                    Label(place.name, systemImage: "mappin").tag(OutagePlaceFilter.place(place))
+                                }
+                            } label: { EmptyView() }
+                            .pickerStyle(.inline)
+                        } header: {
+                            Text("Autour de mes lieux")
+                        }
+                    }
                 } label: {
                     filterMenuLabel(model.placeFilter.label, systemImage: model.placeFilter.systemImage,
                                     isActive: model.placeFilter != .everywhere)
@@ -622,10 +676,17 @@ struct CommunityOutagesListView: View {
         let open = model.outages.filter { $0.state.isVisible }.count
         if open > 0, open < count { parts.append(String(localized: "\(open) en cours")) }
         // Ce qui est affiché, dit en clair : sans ces mots, une liste filtrée se lit comme le tout.
-        if model.placeFilter == .nearMe {
+        switch model.placeFilter {
+        case .nearMe:
             // L'unité de la région : un anglophone américain lit des miles.
             let distance = SQUnits.distanceCompact(meters: OutageNearMeArea.radiusMeters)
             parts.append(String(localized: "à environ \(distance) de toi"))
+        case .allMyPlaces:
+            parts.append(String(localized: "dans tes lieux"))
+        case .place(let place):
+            parts.append(String(localized: "autour de « \(place.name) »"))
+        case .everywhere:
+            break
         }
         if let key = model.operatorFilter { parts.append(model.operatorFilterLabel(key)) }
         return parts.joined(separator: " · ")
