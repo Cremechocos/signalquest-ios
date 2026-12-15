@@ -1307,94 +1307,7 @@ struct ExploreView: View {
 
 // MARK: - Salons (ROOM-1)
 
-/// Ce que l'appareil sait de l'utilisateur pour retrouver « Ton salon » : son opérateur et son
-/// département. Tout se lit localement : la position ne part vers aucun serveur de SignalQuest
-/// (seul le géocodage inverse d'Apple, déjà utilisé ailleurs dans l'app, la reçoit), et le département
-/// trouvé ne quitte pas cet objet.
-@MainActor
-final class RoomsLocalContext {
-    struct Snapshot: Equatable {
-        var operatorKey: String?
-        var department: String?
-        var resolvedAt: Date
-    }
-
-    static let shared = RoomsLocalContext()
-    private static let operatorDefaultsKey = "rooms.operator.v1"
-    private static let lifetime: TimeInterval = 600
-
-    private var cache: Snapshot?
-
-    func resolve(_ services: AppServices) async -> Snapshot {
-        if AppEnvironment.usesDemoData {
-            return Snapshot(operatorKey: "SFR", department: "038", resolvedAt: Date())
-        }
-        if let cache, Date().timeIntervalSince(cache.resolvedAt) < Self.lifetime { return cache }
-        async let operatorKey = resolveOperator(services)
-        async let department = resolveDepartment(services)
-        let snapshot = Snapshot(operatorKey: await operatorKey, department: await department, resolvedAt: Date())
-        cache = snapshot
-        return snapshot
-    }
-
-    /// Opérateur : IP/ASN en cellulaire hors VPN, puis PLMN de la SIM, puis nom d'opérateur, puis le
-    /// dernier opérateur trouvé de cette façon (en Wi-Fi, rien ne l'indique).
-    private func resolveOperator(_ services: AppServices) async -> String? {
-        services.networkPath.refreshNow()
-        let status = services.networkPath.status
-        if status.connection == .cellular, !VPNDetector.isActive(),
-           let detected = await services.networkOperator.resolve(viaVpn: false),
-           detected.viaVpn != true,
-           let key = RoomsLogic.operatorKey(from: detected.operatorKey) {
-            return remember(key)
-        }
-        if let plmn = services.networkPath.simPLMN().plmn {
-            for code in ["FR", "DROM"] {
-                if let entry = await services.markets.market(forCode: code),
-                   let registryKey = entry.radioOperatorKey(observedPlmn: plmn),
-                   let key = RoomsLogic.operatorKey(from: registryKey) {
-                    return remember(key)
-                }
-            }
-        }
-        if let key = RoomsLogic.operatorKey(from: status.operatorName) { return remember(key) }
-        return RoomsLogic.operatorKey(from: UserDefaults.standard.string(forKey: Self.operatorDefaultsKey))
-    }
-
-    private func remember(_ key: String) -> String {
-        UserDefaults.standard.set(key, forKey: Self.operatorDefaultsKey)
-        return key
-    }
-
-    /// Département : seulement si la position est DÉJÀ autorisée (aucune demande de permission ici).
-    /// Outre-mer par emprise, métropole par code postal du géocodage inverse.
-    private func resolveDepartment(_ services: AppServices) async -> String? {
-        let location = services.location
-        guard LocationFixPolicy.isAuthorized(location.authorizationStatus),
-              let fix = await location.currentLocation(timeoutSeconds: 4, maxAge: 3_600) else { return nil }
-        if let territory = DromRegion.from(fix.coordinate) { return territory.department }
-        return await Self.postalDepartment(of: fix)
-    }
-
-    nonisolated private static func postalDepartment(of fix: CLLocation) async -> String? {
-        await withTaskGroup(of: String?.self) { group in
-            group.addTask {
-                guard let placemark = try? await CLGeocoder().reverseGeocodeLocation(fix).first,
-                      placemark.isoCountryCode == "FR" else { return nil }
-                return RoomsLogic.departmentCode(postalCode: placemark.postalCode)
-            }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                return nil
-            }
-            let department = await group.next() ?? nil
-            group.cancelAll()
-            return department
-        }
-    }
-}
-
-/// Les salons d'un marché et « Ton salon », pour l'entrée de l'Explorer et pour la liste.
+/// Les salons d'un marché et le dernier salon ouvert, pour l'entrée de l'Explorer et pour la liste.
 @MainActor
 final class RoomsHomeModel: ObservableObject {
     enum Phase: Equatable { case loading, loaded, failed(String) }
@@ -1402,21 +1315,25 @@ final class RoomsHomeModel: ObservableObject {
     @Published private(set) var rooms: [RoomSummary] = []
     @Published private(set) var market = "FR"
     @Published private(set) var phase: Phase = .loading
-    private(set) var context: RoomsLocalContext.Snapshot?
+    /// Le dernier salon ouvert sur cet appareil, comme le site et Android : aucune position.
+    @Published private(set) var lastOpenedId: String?
 
-    /// « Ton salon » dans la liste affichée ; nil si on ne peut pas le déterminer.
-    var yourRoom: RoomSummary? {
-        guard let context else { return nil }
-        return RoomsLogic.yourRoom(in: rooms, operatorKey: context.operatorKey, department: context.department)
+    /// Le dernier salon ouvert, s'il est dans ce qui s'affiche (marché et filtre d'opérateur).
+    func lastOpenedRoom(operatorFilter: String? = nil) -> RoomSummary? {
+        RoomsLogic.lastOpened(in: rooms, id: lastOpenedId, operatorFilter: operatorFilter)
     }
 
-    /// `market` nil : celui de l'utilisateur (outre-mer s'il y est, sinon la France métropolitaine).
+    /// Relu au retour d'un salon : celui qu'on vient d'ouvrir passe en tête.
+    func refreshLastOpened() {
+        lastOpenedId = RoomLastOpenedStore.read()?.id
+    }
+
+    /// `market` nil : celui du dernier salon ouvert, sinon la France métropolitaine.
     func load(_ services: AppServices, market requested: String? = nil) async {
         if rooms.isEmpty { phase = .loading }
-        let snapshot = await RoomsLocalContext.shared.resolve(services)
-        context = snapshot
-        let target = requested
-            ?? (DromRegion.fromDepartment(snapshot.department) != nil ? "DROM" : "FR")
+        let last = RoomLastOpenedStore.read()
+        lastOpenedId = last?.id
+        let target = requested ?? last?.market ?? "FR"
         do {
             rooms = try await services.rooms.rooms(market: target)
             market = target
@@ -1433,7 +1350,7 @@ final class RoomsHomeModel: ObservableObject {
     }
 }
 
-/// La section « Salons » en tête de l'Explorer : « Ton salon » et l'accès à tous les salons.
+/// La section « Salons » en tête de l'Explorer : le dernier salon ouvert et l'accès à tous les salons.
 struct ExploreRoomsSection: View {
     let onOpenAll: () -> Void
     let onOpen: (RoomSummary) -> Void
@@ -1463,9 +1380,9 @@ struct ExploreRoomsSection: View {
             }
             .padding(.leading, SQSpace.xs)
 
-            if let room = model.yourRoom {
+            if let room = model.lastOpenedRoom() {
                 VStack(alignment: .leading, spacing: SQSpace.xs) {
-                    Text("Ton salon")
+                    Text("Dernier salon ouvert")
                         .font(SQType.caption(.semibold))
                         .foregroundStyle(SQColor.labelSecondary)
                         .padding(.leading, SQSpace.xs)
@@ -1516,6 +1433,7 @@ struct ExploreRoomsSection: View {
             }
         }
         .task { await model.load(services) }
+        .onAppear { model.refreshLastOpened() }
     }
 }
 
@@ -1593,7 +1511,7 @@ enum RoomsRoute: Hashable {
     case room(RoomSummary)
 }
 
-/// Tous les salons : France ou outre-mer, « Ton salon » en tête, filtre par opérateur.
+/// Tous les salons : France ou outre-mer, filtre par opérateur, le dernier salon ouvert en tête.
 struct RoomsListView: View {
     @EnvironmentObject private var services: AppServices
     @StateObject private var model = RoomsHomeModel()
@@ -1624,7 +1542,10 @@ struct RoomsListView: View {
         // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
         // réponse reçue était jetée sans bruit (IOS-090, comme le fil).
         .refreshable { await Task { await model.load(services, market: model.market) }.value }
-        .onAppear { seenTick += 1 }
+        .onAppear {
+            seenTick += 1
+            model.refreshLastOpened()
+        }
         .navigationDestinationItemCompat($openedRoom) { room in
             RoomThreadView(room: room, service: services.rooms)
         }
@@ -1662,14 +1583,16 @@ struct RoomsListView: View {
     @ViewBuilder
     private var loadedContent: some View {
         let _ = seenTick
-        if let room = model.yourRoom {
+        operatorChips
+        // Comme le site : en tête seulement s'il est dans ce qui s'affiche, et pas répété plus bas.
+        let last = model.lastOpenedRoom(operatorFilter: operatorFilter)
+        if let last {
             VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Ton salon").sqKicker().accessibilityAddTraits(.isHeader).padding(.leading, SQSpace.xs)
-                rowsCard([room], identifierPrefix: "rooms.yours.")
+                Text("Dernier salon ouvert").sqKicker().accessibilityAddTraits(.isHeader).padding(.leading, SQSpace.xs)
+                rowsCard([last], identifierPrefix: "rooms.yours.")
             }
         }
-        operatorChips
-        let groups = Self.groups(of: model.rooms, operatorFilter: operatorFilter)
+        let groups = Self.groups(of: model.rooms, operatorFilter: operatorFilter, excluding: last?.id)
         if groups.isEmpty {
             EmptyStateView(title: "Aucun salon", message: "Aucun salon ne correspond à ce filtre.",
                            systemImage: "bubble.left.and.bubble.right")
@@ -1745,8 +1668,9 @@ struct RoomsListView: View {
     }
 
     /// Les salons nationaux d'abord, puis une carte par région ou territoire, dans l'ordre alphabétique.
-    static func groups(of rooms: [RoomSummary], operatorFilter: String?) -> [RoomGroup] {
+    static func groups(of rooms: [RoomSummary], operatorFilter: String?, excluding lastOpenedId: String? = nil) -> [RoomGroup] {
         let kept = rooms.filter { room in
+            guard room.id != lastOpenedId else { return false }
             guard let operatorFilter else { return true }
             return room.operatorKey == operatorFilter
         }
@@ -1986,6 +1910,7 @@ struct RoomThreadView: View {
             RoomSeenStore.markSeen(room.id)
         }
         .task(id: room.id) {
+            RoomLastOpenedStore.save(room)
             await model.load()
             RoomSeenStore.markSeen(room.id)
             if isSignedIn { await model.refreshLive() }

@@ -48,7 +48,7 @@ final class ExploreGlobalSearchQATests: XCTestCase {
     }
 }
 
-/// Salons publics (ROOM-1) : « Ton salon » dans l'Explorer, la liste, un salon et l'envoi d'un
+/// Salons publics (ROOM-1) : le dernier salon ouvert (salon de démo) dans l'Explorer, la liste, un salon et l'envoi d'un
 /// message. La démo place l'utilisateur chez SFR, en Isère. L'apparence sombre se règle sur le
 /// simulateur (`xcrun simctl ui <id> appearance dark`) : aucun argument de lancement ne la force.
 @MainActor
@@ -83,7 +83,7 @@ final class RoomsQATests: XCTestCase {
         explore.tap()
 
         let yours = app.buttons["explore.rooms.yours"]
-        XCTAssertTrue(yours.waitForExistence(timeout: 15), "« Ton salon » absent de l'Explorer")
+        XCTAssertTrue(yours.waitForExistence(timeout: 15), "« Dernier salon ouvert » absent de l'Explorer (salon de démo)")
         XCTAssertTrue(yours.label.contains("Auvergne-Rhône-Alpes"))
         snap(app, "rooms-1-explore-\(label)")
 

@@ -498,7 +498,7 @@ struct RoomRegion: Decodable, Equatable, Hashable, Sendable {
 ///
 /// `scope` vaut `region` (une région ou un territoire × un opérateur) ou `national` (un opérateur,
 /// ou « 5G SA · France »). `departments` porte les codes ANFR sur 3 caractères (« 038 », « 02A »,
-/// « 971 ») : c'est ce qui permet de retrouver « Ton salon » sans envoyer de position.
+/// « 971 »), décrits par le serveur ; l'app ne les rapproche d'aucune position.
 struct RoomSummary: Decodable, Identifiable, Equatable, Hashable, Sendable {
     let id: String
     let market: String
@@ -775,11 +775,6 @@ enum RoomsLogic {
     /// Les quatre opérateurs métropolitains des salons de région et des salons nationaux.
     static let metroOperators = ["ORANGE", "SFR", "BOUYGUES", "FREE"]
 
-    /// Clés du registre radio des territoires d'outre-mer.
-    private static let dromOperators: Set<String> = [
-        "FREE_CARAIBES", "DIGICEL", "OUTREMER_TELECOM", "SRR", "TELCO_OI", "ZEOP", "MAORE_MOBILE",
-    ]
-
     /// Le nom d'un opérateur dans un salon : un nom propre, identique dans toutes les langues.
     static func operatorLabel(_ key: String) -> String {
         switch key {
@@ -798,60 +793,11 @@ enum RoomsLogic {
         }
     }
 
-    /// La clé d'opérateur d'un salon à partir d'une clé du registre (« ORANGE », « Free »,
-    /// « OUTREMER_TELECOM ») ou d'un nom d'opérateur (« Orange F », « F SFR »). nil si l'opérateur
-    /// n'a aucun salon : mieux vaut ne rien proposer que le mauvais.
-    static func operatorKey(from raw: String?) -> String? {
-        guard let raw else { return nil }
-        let folded = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
-            .uppercased()
-        guard !folded.isEmpty else { return nil }
-        let key = folded.replacingOccurrences(of: "[ -]", with: "_", options: .regularExpression)
-        if metroOperators.contains(key) || dromOperators.contains(key) { return key }
-        // Un nom d'opérateur ultramarin n'est jamais ramené à son homonyme métropolitain.
-        let overseas = ["CARAIB", "REUNION", "MAYOTTE", "GUADELOUPE", "MARTINIQUE", "GUYANE", "DIGICEL", "ZEOP", "OUTREMER"]
-        guard !overseas.contains(where: folded.contains) else { return nil }
-        if folded.contains("ORANGE") { return "ORANGE" }
-        if folded.contains("BOUYGUES") || folded.contains("BYTEL") { return "BOUYGUES" }
-        if folded.contains("SFR") || folded.contains("ALTICE") { return "SFR" }
-        if folded.split(whereSeparator: { !$0.isLetter }).contains("FREE") { return "FREE" }
-        return nil
-    }
-
-    /// Le code ANFR sur 3 caractères d'un code postal métropolitain ou ultramarin : « 38000 » →
-    /// « 038 », « 20090 » → « 02A », « 97100 » → « 971 ». nil pour Monaco, un code incomplet ou
-    /// un territoire sans salon.
-    static func departmentCode(postalCode: String?) -> String? {
-        guard let digits = postalCode?.trimmingCharacters(in: .whitespacesAndNewlines),
-              digits.count == 5, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
-        let prefix = String(digits.prefix(2))
-        switch prefix {
-        case "00", "96", "98", "99":
-            return nil
-        case "20":
-            // 200xx et 201xx : Corse-du-Sud ; à partir de 202xx : Haute-Corse.
-            return (Int(digits.prefix(3)) ?? 0) <= 201 ? "02A" : "02B"
-        case "97":
-            let code = String(digits.prefix(3))
-            return DromRegion(rawValue: code) != nil ? code : nil
-        default:
-            return "0" + prefix
-        }
-    }
-
-    /// « Ton salon » : le salon de la région de l'utilisateur chez son opérateur, sinon le salon
-    /// national de cet opérateur. Sans opérateur connu, rien. Un département d'outre-mer sans salon
-    /// pour cet opérateur ne retombe pas sur un salon métropolitain.
-    static func yourRoom(in rooms: [RoomSummary], operatorKey: String?, department: String?) -> RoomSummary? {
-        guard let operatorKey = self.operatorKey(from: operatorKey) else { return nil }
-        if let department {
-            if let regional = rooms.first(where: {
-                !$0.isNational && $0.operatorKey == operatorKey && ($0.departments ?? []).contains(department)
-            }) { return regional }
-            if DromRegion.fromDepartment(department) != nil { return nil }
-        }
-        return rooms.first { $0.isNational && $0.operatorKey == operatorKey && $0.technology == nil }
+    /// « Dernier salon ouvert » : le salon ouvert en dernier sur cet appareil, s'il est dans ce qui
+    /// s'affiche (même marché, même filtre d'opérateur), comme le site et Android. Aucune position.
+    static func lastOpened(in rooms: [RoomSummary], id: String?, operatorFilter: String? = nil) -> RoomSummary? {
+        guard let id else { return nil }
+        return rooms.first { $0.id == id && (operatorFilter == nil || $0.operatorKey == operatorFilter) }
     }
 
     /// Relecture de la première page : les messages reçus passent devant, ceux déjà descendus
@@ -881,6 +827,34 @@ enum RoomsLogic {
     }
 }
 
+/// Le dernier salon ouvert sur cet appareil, comme le site et Android : un id public et son marché,
+/// aucune position. Il ne part jamais au serveur.
+enum RoomLastOpenedStore {
+    static let key = "rooms.lastOpened.v1"
+    /// Démo (`--demo-data`, tours de captures) : un salon déjà « ouvert », pour que la rubrique se voie.
+    static let demoRoomId = "fr-auvergne-rhone-alpes-sfr"
+    private static let markets: Set<String> = ["FR", "DROM"]
+
+    static func read(defaults: UserDefaults = .standard) -> (id: String, market: String)? {
+        if let stored = defaults.dictionary(forKey: key) as? [String: String],
+           let id = stored["id"], isValid(id),
+           let market = stored["market"], markets.contains(market) {
+            return (id, market)
+        }
+        return AppEnvironment.usesDemoData ? (demoRoomId, "FR") : nil
+    }
+
+    static func save(_ room: RoomSummary, defaults: UserDefaults = .standard) {
+        guard isValid(room.id), markets.contains(room.market) else { return }
+        defaults.set(["id": room.id, "market": room.market], forKey: key)
+    }
+
+    /// La forme d'un id de salon, comme le site : rien d'autre n'est gardé.
+    static func isValid(_ id: String) -> Bool {
+        id.range(of: "^[a-z0-9-]{1,64}$", options: .regularExpression) != nil
+    }
+}
+
 /// Le dernier passage de l'utilisateur dans chaque salon, gardé sur l'appareil : il sert au badge
 /// « nouveaux messages » de la liste et ne part jamais au serveur.
 enum RoomSeenStore {
@@ -906,7 +880,7 @@ enum RoomSeenStore {
     }
 }
 
-/// Salons de démonstration (`--demo-data`) : « Ton salon » en tête, des messages avec et sans
+/// Salons de démonstration (`--demo-data`) : le dernier salon ouvert en tête, des messages avec et sans
 /// radio, un message à soi.
 enum RoomsDemo {
     private static func author(_ id: String, _ name: String) -> SocialFeedAuthor {

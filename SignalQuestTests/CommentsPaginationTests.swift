@@ -327,7 +327,7 @@ private actor CommentPages: CommentsServicing {
 
 // MARK: - Salons (ROOM-1)
 
-/// Les règles locales des salons : « Ton salon », départements, opérateurs, fusion des pages.
+/// Les règles locales des salons : dernier salon ouvert, groupes, fusion des pages.
 final class RoomsLogicTests: XCTestCase {
     private let ara = RoomRegion(slug: "auvergne-rhone-alpes", name: "Auvergne-Rhône-Alpes")
     private let corse = RoomRegion(slug: "corse", name: "Corse")
@@ -356,70 +356,39 @@ final class RoomsLogicTests: XCTestCase {
         ]
     }
 
-    func testYourRoomIsTheRegionRoomOfTheDepartmentAndOperator() {
-        XCTAssertEqual(RoomsLogic.yourRoom(in: metroRooms, operatorKey: "SFR", department: "038")?.id, "fr-ara-sfr")
-        XCTAssertEqual(RoomsLogic.yourRoom(in: metroRooms, operatorKey: "Orange F", department: "069")?.id, "fr-ara-orange")
+    /// Comme le site et Android : le dernier salon ouvert, s'il est dans ce qui s'affiche. Aucune position.
+    func testTheLastOpenedRoomLeadsOnlyWhenItIsShown() {
+        XCTAssertEqual(RoomsLogic.lastOpened(in: metroRooms, id: "fr-ara-sfr")?.id, "fr-ara-sfr")
+        XCTAssertEqual(RoomsLogic.lastOpened(in: metroRooms, id: "fr-ara-sfr", operatorFilter: "SFR")?.id, "fr-ara-sfr")
+        XCTAssertNil(RoomsLogic.lastOpened(in: metroRooms, id: "fr-ara-sfr", operatorFilter: "ORANGE"), "hors du filtre")
+        XCTAssertNil(RoomsLogic.lastOpened(in: metroRooms, id: "drom-guadeloupe-orange"), "autre marché")
+        XCTAssertNil(RoomsLogic.lastOpened(in: metroRooms, id: nil))
     }
 
-    func testCorsicanDepartmentsReachTheCorsicaRooms() {
-        XCTAssertEqual(RoomsLogic.yourRoom(in: metroRooms, operatorKey: "FREE", department: "02A")?.id, "fr-corse-free")
-        XCTAssertEqual(RoomsLogic.yourRoom(in: metroRooms, operatorKey: "FREE", department: "02B")?.id, "fr-corse-free")
+    func testTheLastOpenedRoomIsNotRepeatedBelow() {
+        let groups = RoomsListView.groups(of: metroRooms, operatorFilter: nil, excluding: "fr-ara-sfr")
+        XCTAssertFalse(groups.flatMap(\.rooms).contains { $0.id == "fr-ara-sfr" })
+        XCTAssertEqual(groups.flatMap(\.rooms).count, metroRooms.count - 1)
+        XCTAssertEqual(RoomsListView.groups(of: metroRooms, operatorFilter: nil).flatMap(\.rooms).count, metroRooms.count)
     }
 
-    func testWithoutADepartmentOrWithOneThatHasNoRoomItIsTheOperatorsNationalRoom() {
-        XCTAssertEqual(RoomsLogic.yourRoom(in: metroRooms, operatorKey: "SFR", department: nil)?.id, "fr-national-sfr")
-        XCTAssertEqual(RoomsLogic.yourRoom(in: metroRooms, operatorKey: "BOUYGUES", department: "075")?.id, "fr-national-bouygues")
-    }
+    func testTheLastOpenedRoomIsKeptOnTheDeviceAsAnIdAndAMarket() throws {
+        let suite = "rooms.lastOpened.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertNil(RoomLastOpenedStore.read(defaults: defaults))
 
-    func testAnUnknownOperatorHasNoRoomOfItsOwn() {
-        XCTAssertNil(RoomsLogic.yourRoom(in: metroRooms, operatorKey: nil, department: "038"))
-        XCTAssertNil(RoomsLogic.yourRoom(in: metroRooms, operatorKey: "Lycamobile", department: "038"))
-    }
+        RoomLastOpenedStore.save(dromRooms[0], defaults: defaults)
+        let read = RoomLastOpenedStore.read(defaults: defaults)
+        XCTAssertEqual(read?.id, "drom-guadeloupe-orange")
+        XCTAssertEqual(read?.market, "DROM")
+        XCTAssertEqual(Set((defaults.dictionary(forKey: RoomLastOpenedStore.key) ?? [:]).keys), ["id", "market"], "rien d'autre, aucune position")
 
-    func testOverseasDepartmentsUseTheirTerritoryRoomsAndNeverFallBackToMetropolitanOnes() {
-        XCTAssertEqual(RoomsLogic.yourRoom(in: dromRooms, operatorKey: "ORANGE", department: "971")?.id, "drom-guadeloupe-orange")
-        XCTAssertEqual(RoomsLogic.yourRoom(in: dromRooms, operatorKey: "DIGICEL", department: "971")?.id, "drom-guadeloupe-digicel")
-        XCTAssertNil(RoomsLogic.yourRoom(in: dromRooms, operatorKey: "SFR", department: "971"))
-        XCTAssertNil(RoomsLogic.yourRoom(in: metroRooms + dromRooms, operatorKey: "SFR", department: "971"))
-    }
-
-    func testPostalCodesBecomeThreeCharacterDepartmentCodes() {
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "38000"), "038")
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "75008"), "075")
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "01000"), "001")
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "95000"), "095")
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "20000"), "02A")
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "20167"), "02A")
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "20199"), "02A")
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "20200"), "02B")
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "20600"), "02B")
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "97100"), "971")
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "97400"), "974")
-        XCTAssertEqual(RoomsLogic.departmentCode(postalCode: "97600"), "976")
-    }
-
-    func testPostalCodesWithoutARoomOrIncompleteGiveNoDepartment() {
-        XCTAssertNil(RoomsLogic.departmentCode(postalCode: "98000"), "Monaco")
-        XCTAssertNil(RoomsLogic.departmentCode(postalCode: "97500"), "Saint-Pierre-et-Miquelon n'a pas de salon")
-        XCTAssertNil(RoomsLogic.departmentCode(postalCode: "3800"))
-        XCTAssertNil(RoomsLogic.departmentCode(postalCode: "38 00"))
-        XCTAssertNil(RoomsLogic.departmentCode(postalCode: "ABCDE"))
-        XCTAssertNil(RoomsLogic.departmentCode(postalCode: nil))
-    }
-
-    func testOperatorNamesMapToTheRoomOperators() {
-        XCTAssertEqual(RoomsLogic.operatorKey(from: "ORANGE"), "ORANGE")
-        XCTAssertEqual(RoomsLogic.operatorKey(from: "Orange F"), "ORANGE")
-        XCTAssertEqual(RoomsLogic.operatorKey(from: "F SFR"), "SFR")
-        XCTAssertEqual(RoomsLogic.operatorKey(from: "Bouygues Telecom"), "BOUYGUES")
-        XCTAssertEqual(RoomsLogic.operatorKey(from: "Free"), "FREE")
-        XCTAssertEqual(RoomsLogic.operatorKey(from: "Free Mobile"), "FREE")
-        XCTAssertEqual(RoomsLogic.operatorKey(from: "OUTREMER_TELECOM"), "OUTREMER_TELECOM")
-        XCTAssertNil(RoomsLogic.operatorKey(from: "SFR Réunion"), "Un nom ultramarin n'est pas ramené à son homonyme métropolitain")
-        XCTAssertNil(RoomsLogic.operatorKey(from: "Freebox"))
-        XCTAssertNil(RoomsLogic.operatorKey(from: "Lycamobile"))
-        XCTAssertNil(RoomsLogic.operatorKey(from: "  "))
-        XCTAssertNil(RoomsLogic.operatorKey(from: nil))
+        // Une valeur qui n'a pas la forme d'un id de salon n'est ni gardée ni relue.
+        RoomLastOpenedStore.save(RoomSummary(id: "Salon ../x", name: "x"), defaults: defaults)
+        XCTAssertEqual(RoomLastOpenedStore.read(defaults: defaults)?.id, "drom-guadeloupe-orange")
+        defaults.set(["id": "fr-ara-sfr", "market": "XX"], forKey: RoomLastOpenedStore.key)
+        XCTAssertNil(RoomLastOpenedStore.read(defaults: defaults))
     }
 
     // MARK: Fusion des pages

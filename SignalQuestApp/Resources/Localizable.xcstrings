@@ -33422,34 +33422,6 @@
       },
       "shouldTranslate" : false
     },
-    "Ton salon" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your room"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ton salon"
-          }
-        }
-      }
-    },
-    "SQFormal|Ton salon" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre salon"
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "Ton signalement part à l’équipe de modération, qui pourra te répondre." : {
       "localizations" : {
         "en" : {
@@ -125413,6 +125385,22 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "Dernier salon ouvert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last room opened"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dernier salon ouvert"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
