@@ -676,14 +676,7 @@ private struct ModerationAppealSheet: View {
             }
             .sqReadableWidth()
             .signalQuestBackground()
-            .navigationTitle("Contester la décision")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") { dismiss() }
-                        .disabled(isSending)
-                }
-            }
+            .sqSheetBar("Contester la décision", closeIdentifier: "moderation.appeal.close", closeDisabled: isSending)
             .onAppear { focused = true }
         }
         .interactiveDismissDisabled(isSending)

@@ -763,7 +763,6 @@ private struct StoryViewersSheet: View {
     let isLoading: Bool
     var errorMessage: String?
     var retry: () -> Void = {}
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -798,14 +797,9 @@ private struct StoryViewersSheet: View {
             }
             .signalQuestBackground()
             // « Vu par 0 » serait faux pendant le chargement ou après un échec.
-            .navigationTitle(isLoading || (errorMessage != nil && viewers.isEmpty)
-                ? Text("Vu par…") : Text("Vu par \(viewers.count)"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Fermer") { dismiss() }.tint(SQColor.brandRed)
-                }
-            }
+            .sqSheetBar(isLoading || (errorMessage != nil && viewers.isEmpty)
+                ? Text("Vu par…") : Text("Vu par \(viewers.count)"),
+                closeIdentifier: "story.viewers.close")
         }
         .presentationDetents([.medium, .large])
     }

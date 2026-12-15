@@ -678,7 +678,6 @@ struct RadioLogCandidateRow: View {
 /// Aperçu cartographique d'un site du journal — le bouton « Carte » de la carte.
 struct RadioLogSiteMapSheet: View {
     let site: RadioLogSite
-    @Environment(\.dismiss) private var dismiss
     @State private var region: MKCoordinateRegion
 
     init(site: RadioLogSite) {
@@ -711,13 +710,7 @@ struct RadioLogSiteMapSheet: View {
                     .padding(SQSpace.lg)
             }
             .background(SQColor.bg.ignoresSafeArea())
-            .navigationTitle(site.nodeLabel)
-            .toolbarTitleInlineCompat()
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Fermer") { dismiss() }
-                }
-            }
+            .sqSheetBar(Text(site.nodeLabel), closeIdentifier: "radioLogs.siteMap.close")
         }
     }
 

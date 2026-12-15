@@ -1342,22 +1342,27 @@ struct SQSheetHeader<Actions: View>: View {
     /// Fermeture propre à la feuille (confirmer l'abandon, couper une requête) ; sinon `dismiss`.
     var onClose: (() -> Void)?
     var closeDisabled = false
+    /// Ce que VoiceOver lit sur la croix, quand « Fermer » ne dit pas tout (« Fermer sans choisir »).
+    var closeLabel: LocalizedStringKey = "Fermer"
     @ViewBuilder let actions: Actions
 
     init(_ title: Text, closeIdentifier: String, background: Color = SQColor.bg,
-         onClose: (() -> Void)? = nil, closeDisabled: Bool = false, @ViewBuilder actions: () -> Actions) {
+         onClose: (() -> Void)? = nil, closeDisabled: Bool = false, closeLabel: LocalizedStringKey = "Fermer",
+         @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.closeIdentifier = closeIdentifier
         self.background = background
         self.onClose = onClose
         self.closeDisabled = closeDisabled
+        self.closeLabel = closeLabel
         self.actions = actions()
     }
 
     init(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
-         onClose: (() -> Void)? = nil, closeDisabled: Bool = false, @ViewBuilder actions: () -> Actions) {
+         onClose: (() -> Void)? = nil, closeDisabled: Bool = false, closeLabel: LocalizedStringKey = "Fermer",
+         @ViewBuilder actions: () -> Actions) {
         self.init(Text(title), closeIdentifier: closeIdentifier, background: background,
-                  onClose: onClose, closeDisabled: closeDisabled, actions: actions)
+                  onClose: onClose, closeDisabled: closeDisabled, closeLabel: closeLabel, actions: actions)
     }
 
     var body: some View {
@@ -1369,7 +1374,7 @@ struct SQSheetHeader<Actions: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .sqHeader()
             actions
-            SQIconButton("xmark", label: "Fermer", identifier: closeIdentifier) {
+            SQIconButton("xmark", label: closeLabel, identifier: closeIdentifier) {
                 if let onClose { onClose() } else { dismiss() }
             }
             .disabled(closeDisabled)
@@ -1451,25 +1456,36 @@ extension View {
     /// Feuille sans barre système : en-tête Halo fixe en haut, contenu dessous.
     func sqSheetBar<Actions: View>(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
                                    onClose: (() -> Void)? = nil, closeDisabled: Bool = false,
+                                   closeLabel: LocalizedStringKey = "Fermer",
                                    @ViewBuilder actions: () -> Actions) -> some View {
         sqSheetBar(Text(title), closeIdentifier: closeIdentifier, background: background,
-                   onClose: onClose, closeDisabled: closeDisabled, actions: actions)
+                   onClose: onClose, closeDisabled: closeDisabled, closeLabel: closeLabel, actions: actions)
     }
 
     /// Titre déjà composé (variable selon l'état, ou chaîne déjà traduite).
     func sqSheetBar<Actions: View>(_ title: Text, closeIdentifier: String, background: Color = SQColor.bg,
                                    onClose: (() -> Void)? = nil, closeDisabled: Bool = false,
+                                   closeLabel: LocalizedStringKey = "Fermer",
                                    @ViewBuilder actions: () -> Actions) -> some View {
         let header = SQSheetHeader(title, closeIdentifier: closeIdentifier, background: background,
-                                   onClose: onClose, closeDisabled: closeDisabled, actions: actions)
+                                   onClose: onClose, closeDisabled: closeDisabled, closeLabel: closeLabel,
+                                   actions: actions)
         return toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) { header }
             .modifier(SQHidesTopScrollEdge())
     }
 
     func sqSheetBar(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
-                    onClose: (() -> Void)? = nil) -> some View {
-        sqSheetBar(title, closeIdentifier: closeIdentifier, background: background, onClose: onClose) { EmptyView() }
+                    onClose: (() -> Void)? = nil, closeDisabled: Bool = false) -> some View {
+        sqSheetBar(title, closeIdentifier: closeIdentifier, background: background, onClose: onClose,
+                   closeDisabled: closeDisabled) { EmptyView() }
+    }
+
+    func sqSheetBar(_ title: Text, closeIdentifier: String, background: Color = SQColor.bg,
+                    onClose: (() -> Void)? = nil, closeDisabled: Bool = false,
+                    closeLabel: LocalizedStringKey = "Fermer") -> some View {
+        sqSheetBar(title, closeIdentifier: closeIdentifier, background: background, onClose: onClose,
+                   closeDisabled: closeDisabled, closeLabel: closeLabel) { EmptyView() }
     }
 }
 

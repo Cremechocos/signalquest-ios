@@ -650,7 +650,6 @@ private struct MonthlyRecapRowView: View {
 struct MonthlyRecapShareSheet: View {
     let month: String
     @ObservedObject var model: MonthlyRecapViewModel
-    @Environment(\.dismiss) private var dismiss
     @State private var showsIdentity = true
     @State private var images: [Bool: Data] = [:]
     @State private var failed = false
@@ -696,13 +695,7 @@ struct MonthlyRecapShareSheet: View {
                 .sqReadableWidth(560)
             }
             .signalQuestBackground()
-            .navigationTitle("Partager l’image")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Fermer") { dismiss() }
-                }
-            }
+            .sqSheetBar("Partager l’image", closeIdentifier: "recap.share.close")
         }
         .presentationDetents([.large])
         .task {

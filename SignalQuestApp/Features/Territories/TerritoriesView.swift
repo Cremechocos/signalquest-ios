@@ -804,7 +804,6 @@ struct TerritoryCellListSheet: View {
     let selectedKey: String?
     let onSelect: (String) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var onlyMine = false
 
     /// Mes zones d'abord, puis du plus avancé au moins avancé, puis du plus proche du centre.
@@ -873,13 +872,10 @@ struct TerritoryCellListSheet: View {
                     }
                 }
             }
-            .navigationTitle("Carrés de la zone")
-            .toolbarTitleInlineCompat()
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Fermer") { dismiss() }
-                }
-            }
+            // Fond papier sous la liste, comme l'en-tête : sinon le gris des listes système.
+            .scrollContentBackground(.hidden)
+            .signalQuestBackground()
+            .sqSheetBar("Carrés de la zone", closeIdentifier: "territories.cellList.close")
         }
         .presentationDetents([.medium, .large])
         .accessibilityIdentifier("territories.cellList.sheet")

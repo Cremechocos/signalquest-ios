@@ -1097,13 +1097,8 @@ struct FriendMultiSelectSheet: View {
                 }
             }
             .signalQuestBackground()
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("OK") { onDone(); dismiss() }.tint(SQColor.brandRed)
-                }
-            }
+            // Chaque touche s'applique tout de suite : la croix referme, comme le faisait « OK ».
+            .sqSheetBar(title, closeIdentifier: "story.friendPicker.close", onClose: { onDone(); dismiss() })
         }
         .presentationDetents([.medium, .large])
     }

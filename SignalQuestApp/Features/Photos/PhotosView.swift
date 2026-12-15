@@ -1645,13 +1645,7 @@ struct PhotoShareSheet: View {
             .listRowSeparatorTint(SQColor.separator)
             .scrollContentBackground(.hidden)
             .signalQuestBackground()
-            .navigationTitle("Partager")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Fermer") { dismiss() }.tint(SQColor.brandRed)
-                }
-            }
+            .sqSheetBar("Partager", closeIdentifier: "photos.share.close")
             .task { await load() }
         }
         .presentationDetents([.medium, .large])
@@ -1689,7 +1683,6 @@ struct AntennaSitePickerSheet: View {
     /// Site choisi et marché dans lequel il a été chargé.
     let onSelect: (AntennaSite, String?) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @StateObject private var locationService = LocationService()
     @State private var region = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 48.8566, longitude: 2.3522),
@@ -1773,28 +1766,19 @@ struct AntennaSitePickerSheet: View {
                 }
                 .padding(.top, SQSpace.md)
             }
-            .navigationTitle("Choisir un site")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Annuler") { dismiss() }.tint(SQColor.brandRed)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        if let location = locationService.cachedLocation() {
-                            let target = MKCoordinateRegion(
-                                center: location.coordinate,
-                                span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
-                            )
-                            region = target
-                            scheduleSitesLoad(for: target)
-                        } else {
-                            locationService.requestOneShotLocation()
-                        }
-                    } label: {
-                        Image(systemName: "location.fill").foregroundStyle(SQColor.brandRed)
+            .sqSheetBar("Choisir un site", closeIdentifier: "photos.sitePicker.close") {
+                SQIconButton("location.fill", label: "Recentrer sur ma position",
+                             identifier: "photos.sitePicker.locate") {
+                    if let location = locationService.cachedLocation() {
+                        let target = MKCoordinateRegion(
+                            center: location.coordinate,
+                            span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
+                        )
+                        region = target
+                        scheduleSitesLoad(for: target)
+                    } else {
+                        locationService.requestOneShotLocation()
                     }
-                    .accessibilityLabel("Recentrer sur ma position")
                 }
             }
             // Ne PAS déclencher le prompt système à l'apparition (hors contexte) :

@@ -54,18 +54,10 @@ struct DefaultPostVisibilitySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.lg) {
-                    VStack(alignment: .leading, spacing: SQSpace.sm) {
-                        // Deux `Text` : un ternaire de littéraux donnerait une `String`, jamais traduite.
-                        (isFirstChoice ? Text("Qui voit tes prochaines publications ?") : Text("Audience par défaut"))
-                            .font(isFirstChoice ? SQType.display : SQType.title)
-                            .foregroundStyle(SQColor.label)
-                            .accessibilityAddTraits(.isHeader)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("Ce choix s’applique à tes nouvelles publications : celles que tu écris et celles que SignalQuest crée pour toi, comme tes speedtests ou tes badges.")
-                            .font(SQType.body)
-                            .foregroundStyle(SQColor.labelSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    Text("Ce choix s’applique à tes nouvelles publications : celles que tu écris et celles que SignalQuest crée pour toi, comme tes speedtests ou tes badges.")
+                        .font(SQType.body)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     VStack(spacing: SQSpace.sm) {
                         ForEach(DefaultPostVisibility.allCases) { value in
@@ -129,18 +121,11 @@ struct DefaultPostVisibilitySheet: View {
                 .background(SQColor.bg.ignoresSafeArea(edges: .bottom))
             }
             .background(SQColor.bg.ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { close() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .disabled(isSaving)
-                    .accessibilityLabel(isFirstChoice ? Text("Fermer sans choisir") : Text("Fermer"))
-                    .accessibilityIdentifier("dpv.close")
-                }
-            }
+            // Le titre rejoint la croix dans l'en-tête Halo, comme dans les autres feuilles.
+            // Deux `Text` : un ternaire de littéraux donnerait une `String`, jamais traduite.
+            .sqSheetBar(isFirstChoice ? Text("Qui voit tes prochaines publications ?") : Text("Audience par défaut"),
+                        closeIdentifier: "dpv.close", onClose: { close() }, closeDisabled: isSaving,
+                        closeLabel: isFirstChoice ? "Fermer sans choisir" : "Fermer")
         }
         .interactiveDismissDisabled(isFirstChoice || isSaving)
     }

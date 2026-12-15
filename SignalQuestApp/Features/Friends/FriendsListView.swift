@@ -633,13 +633,7 @@ private struct AddFriendSheet: View {
             }
             .scrollContentBackground(.hidden)
             .signalQuestBackground()
-            .navigationTitle("Ajouter un ami")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Fermer") { dismiss() }.tint(SQColor.brandRed)
-                }
-            }
+            .sqSheetBar("Ajouter un ami", closeIdentifier: "friends.addSheet.close")
             .onChangeCompat(of: query) { _, _ in
                 // Debounce annulable : annule la requête précédente avant d'en relancer
                 // une et abandonne si annulée pendant l'attente — évite les rafales
