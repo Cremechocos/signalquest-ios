@@ -125693,6 +125693,1078 @@
           }
         }
       }
+    },
+    "Lien copié." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link copied."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lien copié."
+          }
+        }
+      }
+    },
+    "Tes liens publics n’ont pas pu être lus." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your public links couldn’t be loaded."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tes liens publics n’ont pas pu être lus."
+          }
+        }
+      }
+    },
+    "SQFormal|Tes liens publics n’ont pas pu être lus." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos liens publics n’ont pas pu être lus."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Lien coupé. La session reste ouverte à tous tant qu’elle est sur la carte publique." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link cut. The session stays open to everyone while it’s on the public map."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lien coupé. La session reste ouverte à tous tant qu’elle est sur la carte publique."
+          }
+        }
+      }
+    },
+    "Lien coupé : il ne s’ouvre plus." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link cut: it no longer opens."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lien coupé : il ne s’ouvre plus."
+          }
+        }
+      }
+    },
+    "Lien coupé et session retirée de la carte publique." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link cut and session removed from the public map."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lien coupé et session retirée de la carte publique."
+          }
+        }
+      }
+    },
+    "Lien expiré supprimé." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expired link deleted."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lien expiré supprimé."
+          }
+        }
+      }
+    },
+    "Session retirée de la carte publique." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session removed from the public map."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session retirée de la carte publique."
+          }
+        }
+      }
+    },
+    "Le lien n’a pas pu être coupé. Réessaie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The link couldn’t be cut. Try again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lien n’a pas pu être coupé. Réessaie."
+          }
+        }
+      }
+    },
+    "SQFormal|Le lien n’a pas pu être coupé. Réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lien n’a pas pu être coupé. Réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Le lien n’a pas pu être supprimé. Réessaie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The link couldn’t be deleted. Try again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lien n’a pas pu être supprimé. Réessaie."
+          }
+        }
+      }
+    },
+    "SQFormal|Le lien n’a pas pu être supprimé. Réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lien n’a pas pu être supprimé. Réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "La session n’a pas pu être retirée de la carte. Réessaie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The session couldn’t be removed from the map. Try again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La session n’a pas pu être retirée de la carte. Réessaie."
+          }
+        }
+      }
+    },
+    "SQFormal|La session n’a pas pu être retirée de la carte. Réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La session n’a pas pu être retirée de la carte. Réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Box « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Box “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Box « %@ »"
+          }
+        }
+      }
+    },
+    "Box Sentinelle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sentinelle box"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Box Sentinelle"
+          }
+        }
+      }
+    },
+    "Session du %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session of %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Session du %@"
+          }
+        }
+      }
+    },
+    "Ouverte à qui a le lien" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open to anyone with the link"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouverte à qui a le lien"
+          }
+        }
+      }
+    },
+    "aussi sur la carte publique" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "also on the public map"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aussi sur la carte publique"
+          }
+        }
+      }
+    },
+    "Expiré le %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expired %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expiré le %@"
+          }
+        }
+      }
+    },
+    "Expiré" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expired"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expiré"
+          }
+        }
+      }
+    },
+    "Créé le %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Created %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créé le %@"
+          }
+        }
+      }
+    },
+    "expire le %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "expires %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "expire le %@"
+          }
+        }
+      }
+    },
+    "sans date de fin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no end date"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sans date de fin"
+          }
+        }
+      }
+    },
+    "Mesure du %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Measured %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesure du %@"
+          }
+        }
+      }
+    },
+    "Publique jusqu’au %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Public until %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publique jusqu’au %@"
+          }
+        }
+      }
+    },
+    "Publique, sans date de fin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Public, no end date"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Publique, sans date de fin"
+          }
+        }
+      }
+    },
+    "jamais ouvert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "never opened"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "jamais ouvert"
+          }
+        }
+      }
+    },
+    "ouvert %lld fois, toi compris" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "opened once, including you"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "opened %lld times, including you"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "ouvert une fois, toi compris"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "ouvert %lld fois, toi compris"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "SQFormal|ouvert %lld fois, toi compris" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "ouvert une fois, vous compris"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "ouvert %lld fois, vous compris"
+                }
+              }
+            }
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Aucun lien actif" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No active links"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun lien actif"
+          }
+        }
+      }
+    },
+    "%lld liens actifs" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld active link"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld active links"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lien actif"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld liens actifs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "« %@ » est aussi sur la carte publique : sa page reste ouverte à tous, avec ou sans lien. Couper le lien ne la rend pas privée : pour cela, retire-la aussi de la carte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is also on the public map: its page stays open to everyone, with or without the link. Cutting the link doesn’t make it private: to do that, also remove it from the map."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est aussi sur la carte publique : sa page reste ouverte à tous, avec ou sans lien. Couper le lien ne la rend pas privée : pour cela, retire-la aussi de la carte."
+          }
+        }
+      }
+    },
+    "SQFormal|« %@ » est aussi sur la carte publique : sa page reste ouverte à tous, avec ou sans lien. Couper le lien ne la rend pas privée : pour cela, retire-la aussi de la carte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est aussi sur la carte publique : sa page reste ouverte à tous, avec ou sans lien. Couper le lien ne la rend pas privée : pour cela, retirez-la aussi de la carte."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Les personnes qui ont l’adresse de « %@ » ne pourront plus l’ouvrir. Tu pourras la repartager depuis la page de la session, sur le site." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People who have the address of “%@” will no longer be able to open it. You can share it again from the session’s page on the website."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les personnes qui ont l’adresse de « %@ » ne pourront plus l’ouvrir. Tu pourras la repartager depuis la page de la session, sur le site."
+          }
+        }
+      }
+    },
+    "SQFormal|Les personnes qui ont l’adresse de « %@ » ne pourront plus l’ouvrir. Tu pourras la repartager depuis la page de la session, sur le site." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les personnes qui ont l’adresse de « %@ » ne pourront plus l’ouvrir. Vous pourrez la repartager depuis la page de la session, sur le site."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Les personnes qui ont le lien de « %@ » ne pourront plus l’ouvrir. Ses abonnés restent abonnés : tu les gères depuis la box. La repartager créera une nouvelle adresse." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People who have the link to “%@” will no longer be able to open it. Its followers stay subscribed: you manage them from the box. Sharing it again will create a new address."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les personnes qui ont le lien de « %@ » ne pourront plus l’ouvrir. Ses abonnés restent abonnés : tu les gères depuis la box. La repartager créera une nouvelle adresse."
+          }
+        }
+      }
+    },
+    "SQFormal|Les personnes qui ont le lien de « %@ » ne pourront plus l’ouvrir. Ses abonnés restent abonnés : tu les gères depuis la box. La repartager créera une nouvelle adresse." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les personnes qui ont le lien de « %@ » ne pourront plus l’ouvrir. Ses abonnés restent abonnés : vous les gérez depuis la box. La repartager créera une nouvelle adresse."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Les personnes qui ont le lien de « %@ » ne pourront plus l’ouvrir. Si tu le partages à nouveau, il aura une nouvelle adresse." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People who have the link to “%@” will no longer be able to open it. If you share it again, it will get a new address."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les personnes qui ont le lien de « %@ » ne pourront plus l’ouvrir. Si tu le partages à nouveau, il aura une nouvelle adresse."
+          }
+        }
+      }
+    },
+    "SQFormal|Les personnes qui ont le lien de « %@ » ne pourront plus l’ouvrir. Si tu le partages à nouveau, il aura une nouvelle adresse." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les personnes qui ont le lien de « %@ » ne pourront plus l’ouvrir. Si vous le partagez à nouveau, il aura une nouvelle adresse."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "« %@ » ne sera plus visible sur la carte publique. Son lien reste ouvert à qui l’a, tant que tu ne le coupes pas." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” will no longer be visible on the public map. Its link stays open to anyone who has it until you cut it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » ne sera plus visible sur la carte publique. Son lien reste ouvert à qui l’a, tant que tu ne le coupes pas."
+          }
+        }
+      }
+    },
+    "SQFormal|« %@ » ne sera plus visible sur la carte publique. Son lien reste ouvert à qui l’a, tant que tu ne le coupes pas." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » ne sera plus visible sur la carte publique. Son lien reste ouvert à qui l’a, tant que vous ne le coupez pas."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Liens publics" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Public links"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liens publics"
+          }
+        }
+      }
+    },
+    "Les liens que tu as créés : tout le monde peut les ouvrir, même sans compte. Coupe un lien, et il ne s’ouvre plus." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Links you created: anyone can open them, even without an account. Cut a link and it no longer opens."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les liens que tu as créés : tout le monde peut les ouvrir, même sans compte. Coupe un lien, et il ne s’ouvre plus."
+          }
+        }
+      }
+    },
+    "SQFormal|Les liens que tu as créés : tout le monde peut les ouvrir, même sans compte. Coupe un lien, et il ne s’ouvre plus." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les liens que vous avez créés : tout le monde peut les ouvrir, même sans compte. Coupez un lien, et il ne s’ouvre plus."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Couper ce lien ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cut this link?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couper ce lien ?"
+          }
+        }
+      }
+    },
+    "Couper et retirer de la carte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cut and remove from the map"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couper et retirer de la carte"
+          }
+        }
+      }
+    },
+    "Couper le lien seulement" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cut the link only"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couper le lien seulement"
+          }
+        }
+      }
+    },
+    "Couper le lien" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cut the link"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couper le lien"
+          }
+        }
+      }
+    },
+    "Retirer de la carte publique ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from the public map?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer de la carte publique ?"
+          }
+        }
+      }
+    },
+    "Retirer de la carte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from the map"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer de la carte"
+          }
+        }
+      }
+    },
+    "Chargement de tes liens…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading your links…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement de tes liens…"
+          }
+        }
+      }
+    },
+    "SQFormal|Chargement de tes liens…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement de vos liens…"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Quand tu partages une session, un speedtest du navigateur ou ta box Sentinelle, le lien apparaît ici." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you share a session, a browser speedtest or your Sentinelle box, the link appears here."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand tu partages une session, un speedtest du navigateur ou ta box Sentinelle, le lien apparaît ici."
+          }
+        }
+      }
+    },
+    "SQFormal|Quand tu partages une session, un speedtest du navigateur ou ta box Sentinelle, le lien apparaît ici." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand vous partagez une session, un speedtest du navigateur ou votre box Sentinelle, le lien apparaît ici."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Le partage de position dans une conversation et les notes partagées à des membres n’y figurent pas : ils ne s’ouvrent pas sans compte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Location sharing in a conversation and notes shared with members aren’t listed here: they don’t open without an account."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le partage de position dans une conversation et les notes partagées à des membres n’y figurent pas : ils ne s’ouvrent pas sans compte."
+          }
+        }
+      }
+    },
+    "Aucun lien public" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No public links"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun lien public"
+          }
+        }
+      }
+    },
+    "Voir les %lld autres" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Show the other link"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Show the %lld others"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Voir l’autre lien"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Voir les %lld autres"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Seuls les 300 liens les plus récents sont affichés." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the 300 most recent links are shown."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seuls les 300 liens les plus récents sont affichés."
+          }
+        }
+      }
+    },
+    "Retirer de la carte publique" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from the public map"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer de la carte publique"
+          }
+        }
+      }
+    },
+    "Supprimer « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer « %@ »"
+          }
+        }
+      }
+    },
+    "Copier le lien de « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy the link to “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier le lien de « %@ »"
+          }
+        }
+      }
+    },
+    "Couper le lien de « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cut the link to “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couper le lien de « %@ »"
+          }
+        }
+      }
+    },
+    "Ce que tout le monde peut ouvrir sans compte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What anyone can open without an account"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que tout le monde peut ouvrir sans compte"
+          }
+        }
+      }
+    },
+    "Gérer mes liens publics" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage my public links"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gérer mes liens publics"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

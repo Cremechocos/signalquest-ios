@@ -14,6 +14,8 @@ struct PrivacySettingsView: View {
     /// « Activer le partage » touché : la fermeture de la feuille n'annule pas.
     @State private var liveShareConsented = false
     @State private var zoneEditor: PrivacyZoneEditorRoute?
+    /// L32 : « Liens publics », poussée depuis sa ligne ; la liste n'est lue qu'à l'ouverture.
+    @State private var showsPublicLinks = false
     @EnvironmentObject private var unitsStore: SQUnitsStore
     /// Propre à l'appareil, sans compte : jamais grisé avec les réglages du serveur.
     @ObservedObject private var crashConsent = CrashReportingConsentStore.shared
@@ -242,6 +244,21 @@ struct PrivacySettingsView: View {
             }
             .listRowBackground(SQColor.surface)
 
+            // L32 : les liens que tout le monde peut ouvrir sans compte (sessions, speedtests du
+            // navigateur, box Sentinelle), à copier ou couper.
+            Section {
+                Button { showsPublicLinks = true } label: {
+                    SQSettingsRowLabel("Liens publics", systemImage: "link",
+                                       subtitle: String(localized: "Ce que tout le monde peut ouvrir sans compte"),
+                                       showsChevron: true)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("privacy.publicLinks")
+                .disabled(!model.isSessionCurrent)
+            }
+            .listRowBackground(SQColor.surface)
+
             if crashConsent.isAvailable {
                 Section {
                     Toggle(isOn: Binding(
@@ -283,7 +300,7 @@ struct PrivacySettingsView: View {
         .sqRefreshable { await model.load() }
         .onChangeCompat(of: session.state) { _, _ in
             model.sessionDidChange()
-            if !model.isSessionCurrent { zoneEditor = nil; showLiveShareDisclosure = false }
+            if !model.isSessionCurrent { zoneEditor = nil; showLiveShareDisclosure = false; showsPublicLinks = false }
         }
         .onChangeCompat(of: model.liveShareMode) { _, newMode in
             guard model.isSessionCurrent else { return }
@@ -306,6 +323,9 @@ struct PrivacySettingsView: View {
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+        .navigationDestination(isPresented: $showsPublicLinks) {
+            PublicLinksView(service: PublicLinksService(api: services.api))
         }
         .sheet(item: $zoneEditor) { route in
             PrivacyZoneEditorView(model: model, zone: route.zone, location: services.location)

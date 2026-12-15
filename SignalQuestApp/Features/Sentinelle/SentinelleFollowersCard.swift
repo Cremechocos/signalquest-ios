@@ -24,6 +24,9 @@ struct SentinelleFollowersCard: View {
     @State private var actionFailure: String?
     /// Abonné dont le retrait attend une confirmation.
     @State private var followerToRevoke: SentinelleFollower?
+    /// L32 : « Gérer mes liens publics », poussée depuis la carte.
+    @State private var showsPublicLinks = false
+    @EnvironmentObject private var services: AppServices
 
     var body: some View {
         // Tant que la liste n'est pas arrivée, on n'affiche RIEN plutôt qu'une
@@ -226,6 +229,18 @@ struct SentinelleFollowersCard: View {
                 .pickerStyle(.segmented)
                 .disabled(sharing)
             }
+
+            // L32 : tous les liens ouverts sans compte, cette box comprise, au même endroit.
+            Button("Gérer mes liens publics") { showsPublicLinks = true }
+                .font(SQFont.body(14, .semibold))
+                .foregroundStyle(SQColor.accentInk)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("sentinelle.manageLinks")
+        }
+        .navigationDestination(isPresented: $showsPublicLinks) {
+            PublicLinksView(service: PublicLinksService(api: services.api))
+                // Un lien coupé là-bas : la carte relit l'état du partage au retour.
+                .onDisappear { Task { await reloadSharing() } }
         }
     }
 
@@ -234,6 +249,15 @@ struct SentinelleFollowersCard: View {
     private var shareURL: URL? {
         guard let value = slug ?? target.publicSlug else { return nil }
         return AppConfig.current.appBaseURL.appendingPathComponent("sentinelle/p/\(value)")
+    }
+
+    /// Relit le partage de la box, sans rien écrire.
+    private func reloadSharing() async {
+        guard let updated = try? await service.detail(targetId: target.id).target else { return }
+        shared = updated.isPublic
+        expiresAt = updated.publicExpiresAt
+        slug = updated.publicSlug
+        copied = false
     }
 
     private func setSharing(_ changes: SentinelleSharingPatch) async {
