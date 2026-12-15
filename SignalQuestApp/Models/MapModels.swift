@@ -800,19 +800,72 @@ struct AndroidAntennaTileResponse: Decodable, Equatable, Sendable {
     let market: String?
     let clusters: [AndroidMapCluster]
     let markers: [AndroidAntennaMarker]
+    /// COMMUNITY-TILES r2 : présent seulement quand la tuile compte les sites ajoutés par les
+    /// membres (`community=1`). Un serveur d'avant ne le renvoie pas.
+    var community: AndroidAntennaTileCommunity? = nil
+    /// Les sites ajoutés qui ressortent seuls de cette tuile (`recordType: "custom_site"`) ;
+    /// ceux d'une grappe sont déjà comptés dans `clusters`.
+    var customSites: [AndroidCustomSiteMarker] = []
+
+    /// La tuile compte déjà les sites ajoutés : le calque à part n'a plus rien à y montrer.
+    var includesCommunitySites: Bool { community?.included == true }
+}
+
+/// Le bilan communautaire d'une tuile d'antennes (COMMUNITY-TILES r2, § 1).
+struct AndroidAntennaTileCommunity: Decodable, Equatable, Sendable {
+    let included: Bool
+    let count: Int
+    let validatedCount: Int
+
+    enum CodingKeys: String, CodingKey { case included, count, validatedCount }
+
+    init(included: Bool, count: Int = 0, validatedCount: Int = 0) {
+        self.included = included
+        self.count = count
+        self.validatedCount = validatedCount
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        included = (try? c.decodeIfPresent(Bool.self, forKey: .included)) ?? false
+        count = (try? c.decodeIfPresent(Int.self, forKey: .count)) ?? 0
+        validatedCount = (try? c.decodeIfPresent(Int.self, forKey: .validatedCount)) ?? 0
+    }
 }
 
 // Décodeur en extension : l'initialiseur memberwise utilisé par les tests reste disponible.
 extension AndroidAntennaTileResponse {
-    enum CodingKeys: String, CodingKey { case tile, market, clusters, markers }
+    enum CodingKeys: String, CodingKey { case tile, market, clusters, markers, community }
+
+    /// Un point de la tuile selon son `recordType` : un support (absent, ou proposition
+    /// canadienne, lue ainsi depuis toujours), un site ajouté, ou un type inconnu, ignoré.
+    private enum Point: Decodable {
+        case antenna(AndroidAntennaMarker)
+        case customSite(AndroidCustomSiteMarker)
+        case unknown
+
+        private enum Keys: String, CodingKey { case recordType }
+
+        init(from decoder: Decoder) throws {
+            let kind = try decoder.container(keyedBy: Keys.self).decodeFlexibleString(forKey: .recordType)
+            switch kind {
+            case nil, "canada_site_proposal": self = .antenna(try AndroidAntennaMarker(from: decoder))
+            case "custom_site": self = .customSite(try AndroidCustomSiteMarker(from: decoder))
+            default: self = .unknown
+            }
+        }
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let tile = try c.decode(AndroidMapTile.self, forKey: .tile)
+        let points = try c.decode([Point].self, forKey: .markers)
         self.init(tile: tile,
                   market: try c.decodeIfPresent(String.self, forKey: .market),
                   clusters: try c.decode([AndroidMapCluster].self, forKey: .clusters).map { $0.scoped(to: tile) },
-                  markers: try c.decode([AndroidAntennaMarker].self, forKey: .markers))
+                  markers: points.compactMap { if case .antenna(let marker) = $0 { return marker } else { return nil } },
+                  community: (try? c.decodeIfPresent(AndroidAntennaTileCommunity.self, forKey: .community)) ?? nil,
+                  customSites: points.compactMap { if case .customSite(let site) = $0 { return site } else { return nil } })
     }
 }
 
@@ -1453,12 +1506,16 @@ struct AndroidCustomSiteMarker: Decodable, Identifiable, Equatable, Sendable {
     /// l'émet. Plus fiable que `radio.operator`, qui peut être un nom libre.
     let operatorKey: String?
     let radio: AndroidCustomSiteRadio?
+    /// Générations connues du site (« 4G », « 5G »), radios par opérateur comprises
+    /// (COMMUNITY-TILES r2, § 3 et § 7). Vide : inconnues, ou serveur d'avant.
+    var technologies: [String] = []
 
     enum CodingKeys: String, CodingKey {
         case id, lat, lng, name, type, description, createdByUserId
         case createdByDisplayName, createdAt, photoCount, primaryPhotoUrl
         case validationStatus, radio
         case operatorKey, infraOwnerOperator
+        case technologies
     }
 
     init(from decoder: Decoder) throws {
@@ -1478,6 +1535,7 @@ struct AndroidCustomSiteMarker: Decodable, Identifiable, Equatable, Sendable {
         operatorKey = c.decodeFlexibleString(forKey: .operatorKey)
             ?? c.decodeFlexibleString(forKey: .infraOwnerOperator)
         radio = (try? c.decodeIfPresent(AndroidCustomSiteRadio.self, forKey: .radio)) ?? nil
+        technologies = c.decodeLossyArray([String].self, forKey: .technologies)
     }
 
     var isValidated: Bool {

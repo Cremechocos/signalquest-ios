@@ -85,6 +85,10 @@ final class MapExplorerViewModel: ObservableObject {
     private var friendsFromStream = false
     @Published var antennas: [AntennaSite] = []
     @Published var antennaClusters: [AndroidMapCluster] = []
+    /// COMMUNITY-TILES r2 : les sites ajoutés par les membres servis seuls DANS les tuiles
+    /// d'antennes, et les tuiles qui les comptent déjà, où le calque à part n'a plus rien à montrer.
+    @Published private(set) var mergedCustomSites: [AndroidCustomSiteMarker] = []
+    private(set) var communityTileKeys: Set<String> = []
     private var retainedAntennaTiles: [AndroidAntennaTileResponse] = []
     /// Photos et identifiants ne sont servis qu'à partir des tuiles de zoom 13 : en dessous (ou
     /// pour la liste filtrée côté serveur), leurs filtres sont suspendus, comme sur Android.
@@ -341,6 +345,8 @@ final class MapExplorerViewModel: ObservableObject {
             antennas = []
             antennaClusters = []
             retainedAntennaTiles = []
+            mergedCustomSites = []
+            communityTileKeys = []
         }
         if !sameCommunity || !sameLayer(.communitySite) || !sameLayer(.antenna)
             || previous?.includeObserved != next.includeObserved {
@@ -980,6 +986,10 @@ final class MapExplorerViewModel: ObservableObject {
         // pourquoi « Antennes » les entraîne sur ces marchés : y demander des
         // antennes sans les obtenir n'aurait aucun sens.
         let wantsCustomSites = filters.contains(.customSite) || (communityOnly && filters.contains(.antenna))
+        // COMMUNITY-TILES r2 : avec « Antennes » ET « Sites ajoutés », les sites ajoutés comptent dans
+        // les grappes d'antennes au lieu de former les leurs. Les marchés sans tuiles d'antennes
+        // gardent leur calque (phase 1, comme Android).
+        let communityInAntennaTiles: AntennaTileCommunity = wantsAntenna && filters.contains(.customSite) ? .included : .off
         let wantsSpeedtest = filters.contains(.speedtest)
         // Pannes signalées : chargées AUSSI quand le filtre « Pannes » est éteint,
         // parce qu'elles deviennent alors le badge du point d'antenne. Ne les charger
@@ -1079,7 +1089,8 @@ final class MapExplorerViewModel: ObservableObject {
                     guard wantsAntenna else { return (nil, [], nil) }
                     if !usesAdvancedAntennaFilters {
                         let result = await MapTileLayerResult.load {
-                            try await svc.antennaTiles(bounds: bounds, zoom: zoom, market: market, operatorName: op, withAzimuth: true, bands: bands)
+                            try await svc.antennaTiles(bounds: bounds, zoom: zoom, market: market, operatorName: op, withAzimuth: true,
+                                                       bands: bands, community: communityInAntennaTiles)
                         }
                         if result.tiles != nil { return (result, nil, result.errorMessage) }
                         guard result.errorMessage != nil else { return (nil, nil, nil) }
@@ -1230,10 +1241,14 @@ final class MapExplorerViewModel: ObservableObject {
                             retainedAntennaTiles = tiles
                             antennaClusters = tiles.flatMap(\.clusters)
                             antennas = Self.antennas(from: tiles).filter(\.hasValidCoordinate)
+                            mergedCustomSites = tiles.flatMap(\.customSites)
+                            communityTileKeys = Set(tiles.filter(\.includesCommunitySites).map { Self.tileKey($0.tile) })
                             didPublish = true
                         } else if let list = result.list {
                             retainedAntennaTiles = []
                             antennaClusters = []
+                            mergedCustomSites = []
+                            communityTileKeys = []
                             antennas = list.filter(\.hasValidCoordinate)
                             didPublish = true
                         }
@@ -1689,6 +1704,41 @@ final class MapExplorerViewModel: ObservableObject {
     /// Adapte un site relevé à la main en `AntennaSite`, la forme qu'attend la
     /// fiche terrain. On ne remplit que ce que la tuile sait : le reste arrive
     /// avec la réponse de `/map/antenna/{id}`, qui sert les deux types de sites.
+    static func tileKey(_ tile: AndroidMapTile) -> String { "\(tile.z)/\(tile.x)/\(tile.y)" }
+
+    /// Les sites ajoutés à montrer : ceux que les tuiles d'antennes servent seuls, plus ceux du
+    /// calque à part pour les tuiles qui ne les comptent pas (serveur d'avant, réponse en cache).
+    /// Jamais les deux pour une même tuile : la bascule se décide tuile par tuile (§ 1).
+    static func visibleCustomSites(merged: [AndroidCustomSiteMarker], mergedTiles: Set<String>,
+                                   separate: [AndroidCustomSiteTileResponse]) -> [AndroidCustomSiteMarker] {
+        let rest = separate.filter { !mergedTiles.contains(tileKey($0.tile)) }.flatMap(\.markers)
+        var seen = Set<String>()
+        return (merged + rest).filter { seen.insert($0.id).inserted }
+    }
+
+    /// Hors tuiles (filtres avancés), le calque à part suit la règle du contrat (§ 3, § 7) : une
+    /// bande ou un partage n'y garde aucun site ajouté, faute de savoir s'il y répond ; une
+    /// technologie garde ceux qui la portent.
+    static func customSites(_ sites: [AndroidCustomSiteMarker], matchingTechnologies technologies: Set<String>,
+                            bands: Set<Int>, sharing: Set<String>) -> [AndroidCustomSiteMarker] {
+        guard bands.isEmpty, sharing.isEmpty else { return [] }
+        guard !technologies.isEmpty else { return sites }
+        let wanted = Set(technologies.map { $0.uppercased() })
+        return sites.filter { !wanted.isDisjoint(with: $0.technologies.map { $0.uppercased() }) }
+    }
+
+    /// Un site ajouté par son id, d'où qu'il vienne.
+    func customSite(id: String) -> AndroidCustomSiteMarker? {
+        mergedCustomSites.first { $0.id == id } ?? customSiteTiles.lazy.flatMap(\.markers).first { $0.id == id }
+    }
+
+    var visibleCustomSites: [AndroidCustomSiteMarker] {
+        Self.customSites(
+            Self.visibleCustomSites(merged: mergedCustomSites, mergedTiles: communityTileKeys, separate: customSiteTiles),
+            matchingTechnologies: techFilters, bands: bandFilters, sharing: sharingFilters
+        )
+    }
+
     static func antennaSite(from marker: AndroidCustomSiteMarker) -> AntennaSite {
         let radio = marker.radio
         return AntennaSite(
@@ -5008,7 +5058,7 @@ struct MapExplorerView: View {
         let outageMarks: [String: CommunityOutageMark] =
             filters.contains(.outage) ? [:] : communityOutageMarksBySite
         var seen = Set<String>()
-        let payloads: [MapAnnotationPayload] = model.customSiteTiles.flatMap(\.markers).compactMap { marker in
+        let payloads: [MapAnnotationPayload] = model.visibleCustomSites.compactMap { marker in
             guard seen.insert(marker.id).inserted else { return nil }
             guard marker.lat != 0 || marker.lng != 0 else { return nil }
             let radio = marker.radio
@@ -5847,7 +5897,7 @@ struct MapExplorerView: View {
         }
         // Site ajouté à la main : même fiche terrain que les antennes officielles.
         if annotation.kind == .customSite, let siteId = annotation.backendId,
-           let site = model.customSiteTiles.flatMap(\.markers).first(where: { $0.id == siteId }) {
+           let site = model.customSite(id: siteId) {
             selectedCustomSite = site
             return
         }
@@ -5994,7 +6044,7 @@ struct MapExplorerView: View {
     private func openLinkedSite(_ check: CustomSiteRadioCheck) {
         guard let siteId = check.linkedSiteId else { return }
         if check.currentKind == .custom {
-            guard let site = model.customSiteTiles.flatMap(\.markers).first(where: { $0.id == siteId }) else {
+            guard let site = model.customSite(id: siteId) else {
                 model.showMarketNotice(String(localized: "Site introuvable"))
                 return
             }

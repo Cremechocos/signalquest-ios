@@ -578,6 +578,9 @@ struct AntennaCoreDetails: Decodable, Equatable {
     let displayName: String?
     /// Commentaire libre du contributeur.
     let description: String?
+    /// Pseudonyme public de l'auteur d'un site ajouté (COMMUNITY-TILES r2, § 5) : absent quand
+    /// le site tombe dans une zone privée de son auteur, ou que son compte est supprimé.
+    let createdByDisplayName: String?
     /// FREQ-BLOCKS r0 : bornes de fréquences par opérateur. `nil` sans source pour le pays, sur un
     /// site sans bande relevée ou sur un serveur antérieur.
     let frequencyBlocks: FrequencyBlocks?
@@ -731,7 +734,7 @@ struct AntennaCoreDetails: Decodable, Equatable {
         case id, supId, siteKey, anfrCode, market, rawLicenseeName, lat, lng, address, commune, postalCode, operators, operatorScope, operatorFacets, sharingKind, crozonLeader, zbLeader, isZTD, mutualiseOperators, technologies, azimuts, technical, frequencyBands, radioCarriers, cellIdentifiers, siteInfo
         case status, technologiesInProject, sectorSystems, azimutsFh, fhLinks, isDistributedSystem
         case datasetPublishedAt, operatorBrand, licences, municipality, provinceCode
-        case isCustomSite, validationStatus, source, displayName, description
+        case isCustomSite, validationStatus, source, displayName, description, createdByDisplayName
         case frequencyBlocks, operatorSiteId, operatorSiteIds
         case department
         case corrections
@@ -816,6 +819,8 @@ struct AntennaCoreDetails: Decodable, Equatable {
         source = c.decodeFlexibleString(forKey: .source)
         displayName = c.decodeFlexibleString(forKey: .displayName)
         description = c.decodeFlexibleString(forKey: .description)
+        createdByDisplayName = c.decodeFlexibleString(forKey: .createdByDisplayName)
+            .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         frequencyBlocks = (try? c.decodeIfPresent(FrequencyBlocks.self, forKey: .frequencyBlocks))
             .flatMap { $0 }.flatMap { $0.isEmpty ? nil : $0 }
         operatorSiteId = c.decodeFlexibleString(forKey: .operatorSiteId)

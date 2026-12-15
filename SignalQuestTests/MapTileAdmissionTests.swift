@@ -72,3 +72,141 @@ final class MapTileAdmissionTests: XCTestCase {
         XCTAssertEqual(response.markers[0].downloadMbps, 123.4)
     }
 }
+
+/// COMMUNITY-TILES r2 : les sites ajoutés par les membres comptent dans les tuiles d'antennes,
+/// et le calque à part ne s'éteint que tuile par tuile, quand le serveur le dit.
+@MainActor
+final class CommunityInAntennaTilesTests: XCTestCase {
+    private static func tileJSON(z: Int, x: Int, y: Int, community: Bool) -> String {
+        let root = community ? #","community":{"included":true,"count":2,"validatedCount":1}"# : ""
+        let custom = community ? #",{"recordType":"custom_site","id":"cs-1","supId":"cs-1","lat":45.76,"lng":4.83,"name":"Pylône du parc","type":"PYLONE","description":"Près du stade","operatorKey":"ORANGE","operators":["ORANGE"],"technologies":["4G","5G"],"validationStatus":"validated","photoCount":1,"radio":{"enb":"900001","operator":"ORANGE","technology":"LTE"}},{"recordType":"future_kind","id":"x-1","lat":45.7,"lng":4.8}"# : ""
+        return #"{"tile":{"z":\#(z),"x":\#(x),"y":\#(y)},"market":"FR","clusters":[{"id":"c1","lat":45.75,"lng":4.84,"count":12,"communityCount":2,"communityValidatedCount":1}],"markers":[{"id":"900002","supId":"900002","lat":45.761,"lng":4.831,"operators":["SFR"],"technologies":["4G"]},{"recordType":"canada_site_proposal","id":"p-1","supId":"p-1","lat":45.762,"lng":4.832}"#
+            + custom + "]" + root + "}"
+    }
+
+    func testAMergedTileSplitsAntennasFromAddedSitesAndIgnoresUnknownKinds() throws {
+        let merged = try JSONDecoder.signalQuest.decode(AndroidAntennaTileResponse.self,
+            from: Data(Self.tileJSON(z: 14, x: 8299, y: 5636, community: true).utf8))
+        XCTAssertTrue(merged.includesCommunitySites)
+        XCTAssertEqual(merged.community?.count, 2)
+        XCTAssertEqual(merged.markers.map(\.id), ["900002", "p-1"], "un support, et la proposition canadienne comme avant")
+        XCTAssertEqual(merged.customSites.map(\.id), ["cs-1"], "le type inconnu est ignoré")
+        XCTAssertEqual(merged.customSites.first?.technologies, ["4G", "5G"])
+        XCTAssertEqual(merged.customSites.first?.isValidated, true)
+        XCTAssertNil(merged.customSites.first?.createdByDisplayName, "une tuile publique n'expose pas l'auteur")
+
+        // Un serveur d'avant : ni `community`, ni `recordType`. Le calque à part reste.
+        let old = try JSONDecoder.signalQuest.decode(AndroidAntennaTileResponse.self,
+            from: Data(Self.tileJSON(z: 14, x: 8299, y: 5636, community: false).utf8))
+        XCTAssertFalse(old.includesCommunitySites)
+        XCTAssertNil(old.community)
+        XCTAssertTrue(old.customSites.isEmpty)
+    }
+
+    func testTheSeparateLayerStepsAsideOnlyWhereATileCountsTheAddedSites() throws {
+        func site(_ id: String) throws -> AndroidCustomSiteMarker {
+            try JSONDecoder.signalQuest.decode(AndroidCustomSiteMarker.self, from: Data(#"{"id":"\#(id)","lat":45.7,"lng":4.8}"#.utf8))
+        }
+        let covered = try AndroidCustomSiteTileResponse.decoded(z: 14, x: 1, y: 1, ids: ["a", "b"])
+        let other = try AndroidCustomSiteTileResponse.decoded(z: 14, x: 2, y: 1, ids: ["c"])
+        let visible = MapExplorerViewModel.visibleCustomSites(
+            merged: [try site("a")], mergedTiles: ["14/1/1"], separate: [covered, other])
+        // « b » est dans une tuile qui compte déjà les sites ajoutés (dans une grappe) : pas en double.
+        XCTAssertEqual(visible.map(\.id), ["a", "c"])
+        XCTAssertEqual(MapExplorerViewModel.visibleCustomSites(merged: [], mergedTiles: [], separate: [covered, other]).map(\.id),
+                       ["a", "b", "c"], "sans tuile fusionnée, le calque d'avant")
+    }
+
+    func testOutsideTheTilesTheAdvancedFiltersFollowTheContract() throws {
+        let fourG = try JSONDecoder.signalQuest.decode(AndroidCustomSiteMarker.self,
+            from: Data(#"{"id":"4","lat":45.7,"lng":4.8,"technologies":["4G"]}"#.utf8))
+        let both = try JSONDecoder.signalQuest.decode(AndroidCustomSiteMarker.self,
+            from: Data(#"{"id":"45","lat":45.7,"lng":4.8,"technologies":["4G","5G"]}"#.utf8))
+        let unknown = try JSONDecoder.signalQuest.decode(AndroidCustomSiteMarker.self,
+            from: Data(#"{"id":"0","lat":45.7,"lng":4.8}"#.utf8))
+        let all = [fourG, both, unknown]
+        XCTAssertEqual(MapExplorerViewModel.customSites(all, matchingTechnologies: [], bands: [], sharing: []).count, 3)
+        XCTAssertEqual(MapExplorerViewModel.customSites(all, matchingTechnologies: ["5G"], bands: [], sharing: []).map(\.id), ["45"])
+        XCTAssertTrue(MapExplorerViewModel.customSites(all, matchingTechnologies: [], bands: [20], sharing: []).isEmpty)
+        XCTAssertTrue(MapExplorerViewModel.customSites(all, matchingTechnologies: [], bands: [], sharing: ["shared"]).isEmpty)
+    }
+
+    /// #2023 : une fois la fiche chargée, elle décide de l'auteur, absence comprise.
+    func testTheSheetDecidesTheAuthorOnceLoaded() throws {
+        let marker = try JSONDecoder.signalQuest.decode(AndroidCustomSiteMarker.self,
+            from: Data(#"{"id":"cs-1","lat":45.7,"lng":4.8,"createdByDisplayName":"Ancien nom"}"#.utf8))
+        func core(_ json: String) throws -> AntennaCoreDetails {
+            try JSONDecoder.signalQuest.decode(AntennaCoreDetails.self, from: Data(json.utf8))
+        }
+        XCTAssertEqual(AntennaDetailSheet.contributionAuthor(core: nil, marker: marker), "Ancien nom", "en attendant la fiche")
+        XCTAssertEqual(AntennaDetailSheet.contributionAuthor(
+            core: try core(#"{"id":"cs-1","isCustomSite":true,"createdByDisplayName":"camille"}"#), marker: marker), "camille")
+        XCTAssertNil(AntennaDetailSheet.contributionAuthor(
+            core: try core(#"{"id":"cs-1","isCustomSite":true}"#), marker: marker), "zone privée : la fiche n'en donne pas, le cache non plus")
+        XCTAssertNil(AntennaDetailSheet.contributionAuthor(
+            core: try core(#"{"id":"cs-1","isCustomSite":true,"createdByDisplayName":"  "}"#), marker: nil))
+    }
+
+    func testTheRequestAsksForAddedSitesOnlyWhenTold() async throws {
+        CommunityTileURLProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CommunityTileURLProtocol.self]
+        let origin = try XCTUnwrap(URL(string: "https://api.example.invalid"))
+        let api = APIClient(config: AppConfig(appBaseURL: origin, apiBaseURL: origin, debugLogsEnabled: false),
+                            credentials: CredentialStore(tokenStore: InMemoryTokenStore()), session: URLSession(configuration: config))
+        let folder = "CommunityTiles-\(UUID())"
+        let disk = DiskCache(folderName: folder)
+        defer {
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            try? FileManager.default.removeItem(at: caches.appendingPathComponent(folder))
+        }
+        let service = MapSnapshotService(api: api, cache: disk, tileCache: TileCache(disk: disk, memoryTTL: 0, diskTTL: 0))
+        let bounds = MapBounds(north: 45.765, south: 45.755, east: 4.84, west: 4.83)
+
+        let merged = try await service.antennaTiles(bounds: bounds, zoom: 14, market: "FR", operatorName: "ALL",
+                                                    withAzimuth: true, bands: [], community: .included)
+        XCTAssertFalse(merged.isEmpty)
+        XCTAssertTrue(merged.allSatisfy(\.includesCommunitySites))
+        XCTAssertTrue(CommunityTileURLProtocol.queries.allSatisfy { $0.contains("community=1") }, "\(CommunityTileURLProtocol.queries)")
+
+        CommunityTileURLProtocol.reset()
+        let plain = try await service.antennaTiles(bounds: bounds, zoom: 14, market: "FR", operatorName: "ALL",
+                                                   withAzimuth: true, bands: [])
+        XCTAssertFalse(plain.isEmpty)
+        XCTAssertFalse(CommunityTileURLProtocol.queries.contains { $0.contains("community") }, "la requête d'avant, sans paramètre")
+    }
+}
+
+private extension AndroidCustomSiteTileResponse {
+    static func decoded(z: Int, x: Int, y: Int, ids: [String]) throws -> AndroidCustomSiteTileResponse {
+        let markers = ids.map { #"{"id":"\#($0)","lat":45.7,"lng":4.8}"# }.joined(separator: ",")
+        return try JSONDecoder.signalQuest.decode(AndroidCustomSiteTileResponse.self,
+            from: Data(#"{"tile":{"z":\#(z),"x":\#(x),"y":\#(y)},"markers":[\#(markers)]}"#.utf8))
+    }
+}
+
+private final class CommunityTileURLProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var queries: [String] = []
+    static func reset() { queries = [] }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        Self.queries.append(url.query ?? "")
+        // Renvoie la tuile demandée, fusionnée seulement si le client l'a demandé.
+        let parts = url.path.split(separator: "/").suffix(3).compactMap { Int($0) }
+        let community = (url.query ?? "").contains("community=1")
+        var json = #"{"tile":{"z":\#(parts[0]),"x":\#(parts[1]),"y":\#(parts[2])},"market":"FR","clusters":[],"markers":[]"#
+        if community { json += #","community":{"included":true,"count":0,"validatedCount":0}"# }
+        json += "}"
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(json.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}

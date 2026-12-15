@@ -22,6 +22,8 @@ protocol MapSnapshotServicing: Sendable {
     func coveragePoints(bounds: MapBounds, market: String, operatorName: String, technology: String?, bands: Set<Int>) async throws -> [CoverageHeatPoint]
     func publicPhotos(bounds: MapBounds, zoom: Double, market: String, operatorName: String, friendsOnly: Bool) async throws -> [MapPublicPhoto]
     func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>) async throws -> [AndroidAntennaTileResponse]
+    /// COMMUNITY-TILES : les mêmes tuiles, sites ajoutés par les membres compris sur demande.
+    func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>, community: AntennaTileCommunity) async throws -> [AndroidAntennaTileResponse]
     func speedtestTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, days: Int, bands: Set<Int>, maxAge: TimeInterval?) async throws -> [AndroidSpeedtestTileResponse]
     func coverageTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, days: Int, bands: Set<Int>, maxAge: TimeInterval?) async throws -> [AndroidCoverageTileResponse]
     func coverageTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, days: Int, bands: Set<Int>, maxAge: TimeInterval?, focus: AntennaCoverageFocus?) async throws -> [AndroidCoverageTileResponse]
@@ -31,7 +33,21 @@ protocol MapSnapshotServicing: Sendable {
     func customSiteTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String) async throws -> [AndroidCustomSiteTileResponse]
 }
 
+/// COMMUNITY-TILES r2 : ce que la tuile d'antennes compte en plus des supports officiels.
+enum AntennaTileCommunity: String, Sendable {
+    /// Supports officiels seuls, la tuile d'avant octet pour octet (paramètre absent).
+    case off
+    /// Supports officiels et sites ajoutés par les membres (`community=1`).
+    case included = "1"
+}
+
 extension MapSnapshotServicing {
+    /// Doublures de test et serveur d'avant : la tuile d'antennes seule. Le client garde alors
+    /// son calque de sites ajoutés, faute de `community.included`.
+    func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>, community: AntennaTileCommunity) async throws -> [AndroidAntennaTileResponse] {
+        try await antennaTiles(bounds: bounds, zoom: zoom, market: market, operatorName: operatorName, withAzimuth: withAzimuth, bands: bands)
+    }
+
     /// Sans suivi des tuiles (doublures de test) : le lot arrive d'un bloc.
     func coverageTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, days: Int, bands: Set<Int>, maxAge: TimeInterval?, focus: AntennaCoverageFocus?, onProgress: @escaping @Sendable (MapTileProgress<AndroidCoverageTileResponse>) -> Void) async throws -> [AndroidCoverageTileResponse] {
         try await coverageTiles(bounds: bounds, zoom: zoom, market: market, operatorName: operatorName, days: days, bands: bands, maxAge: maxAge, focus: focus)
@@ -377,6 +393,11 @@ final class MapSnapshotService: MapSnapshotServicing {
     }
 
     func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool = true, bands: Set<Int> = []) async throws -> [AndroidAntennaTileResponse] {
+        try await antennaTiles(bounds: bounds, zoom: zoom, market: market, operatorName: operatorName,
+                               withAzimuth: withAzimuth, bands: bands, community: .off)
+    }
+
+    func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>, community: AntennaTileCommunity) async throws -> [AndroidAntennaTileResponse] {
         let bandKey = Self.bandCacheKey(bands)
         return try await fetchTiles(
             bounds: bounds,
@@ -385,7 +406,9 @@ final class MapSnapshotService: MapSnapshotServicing {
                 // `antennas-v2` : la tuile porte désormais hasEnb/hasGnb et les
                 // composants d'adresse. Cette version de clé distingue les
                 // anciens contrats ; la purge actuelle vide aussi le disque.
-                "antennas-v2:\(market):\(operatorName):\(tile.z)/\(tile.x)/\(tile.y):az=\(withAzimuth):bands=\(bandKey)"
+                // Sans `community`, la clé d'avant : la tuile servie n'a pas changé.
+                let key = "antennas-v2:\(market):\(operatorName):\(tile.z)/\(tile.x)/\(tile.y):az=\(withAzimuth):bands=\(bandKey)"
+                return community == .off ? key : key + ":community=\(community.rawValue)"
             },
             endpoint: { tile in
                 var query = [
@@ -394,6 +417,7 @@ final class MapSnapshotService: MapSnapshotServicing {
                     URLQueryItem(name: "withAzimuth", value: withAzimuth ? "true" : "false")
                 ]
                 query.append(contentsOf: Self.bandQueryItems(bands))
+                if community != .off { query.append(URLQueryItem(name: "community", value: community.rawValue)) }
                 return APIEndpoint(
                     path: "/api/android/map/tiles/antennas/\(tile.z)/\(tile.x)/\(tile.y)",
                     query: query

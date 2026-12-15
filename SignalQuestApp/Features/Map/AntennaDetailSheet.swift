@@ -1673,9 +1673,18 @@ struct AntennaDetailSheet: View {
         }
     }
 
+    /// L'auteur d'un site ajouté. Une fois la fiche chargée, c'est elle qui décide, absence
+    /// comprise (#2023 : zone privée de l'auteur, compte supprimé) : un marqueur gardé en cache
+    /// d'avant cette règle ne doit pas la contredire. Le marqueur ne sert qu'en attendant, et celui
+    /// d'une tuile d'antennes (COMMUNITY-TILES r2) ne porte jamais l'auteur.
+    static func contributionAuthor(core: AntennaCoreDetails?, marker: AndroidCustomSiteMarker?) -> String? {
+        if let core, core.isCustomSite { return core.createdByDisplayName }
+        return marker?.createdByDisplayName
+    }
+
     /// « Ajouté par X le 22 juillet 2026 » — l'un ou l'autre suffit.
     private var contributionCredit: String? {
-        let author = customSite?.createdByDisplayName
+        let author = Self.contributionAuthor(core: model.details?.core, marker: customSite)
         let date = customSite?.createdAt.map { SignalFormatters.date($0) }
         switch (author, date) {
         case let (author?, date?): return String(localized: "Ajouté par \(author) le \(date)")
