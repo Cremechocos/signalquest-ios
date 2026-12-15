@@ -282,23 +282,30 @@ struct SQDockScrubVeil: View {
     @ObservedObject var scroll: SQDockScroll
 
     var body: some View {
-        ZStack {
-            SQColor.bg
-            if let icon = scroll.scrubIcon {
-                Image(systemName: icon)
-                    .symbolVariant(.fill)
-                    .font(.system(size: 44, weight: .regular))
-                    .foregroundStyle(SQColor.label.opacity(0.14))
-                    .id(icon)
-                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                    // Un peu au-dessus du centre, comme la page qu'elle annonce.
-                    .padding(.bottom, SQDock.clearance)
+        // Présent pendant le glissé seulement. Posé en permanence avec une opacité nulle, ce
+        // calque plein écran restait dans la hiérarchie : malgré allowsHitTesting(false) et
+        // accessibilityHidden, les tests d'interface ne pouvaient plus toucher les éléments des
+        // pages (isHittable faux) et l'audit d'accessibilité y voyait un nœud sans description.
+        // Les fondus d'entrée et de sortie viennent des withAnimation du geste.
+        if scroll.isScrubbing {
+            ZStack {
+                SQColor.bg
+                if let icon = scroll.scrubIcon {
+                    Image(systemName: icon)
+                        .symbolVariant(.fill)
+                        .font(.system(size: 44, weight: .regular))
+                        .foregroundStyle(SQColor.label.opacity(0.14))
+                        .id(icon)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                        // Un peu au-dessus du centre, comme la page qu'elle annonce.
+                        .padding(.bottom, SQDock.clearance)
+                }
             }
+            .ignoresSafeArea()
+            .transition(.opacity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
-        .ignoresSafeArea()
-        .opacity(scroll.isScrubbing ? 1 : 0)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
