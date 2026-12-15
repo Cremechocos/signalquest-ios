@@ -252,7 +252,6 @@ struct ReputationSummaryRow: View {
 /// Feuille du palier, ouverte depuis la carte du niveau.
 struct ReputationSheet: View {
     let reputation: MyReputation
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -263,12 +262,8 @@ struct ReputationSheet: View {
             }
             .background(SQColor.bg.ignoresSafeArea())
             .navigationTitle("Palier de confiance")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Fermer") { dismiss() }
-                }
-            }
+            // En-tête Halo : plus de capsule de verre dans la barre (lot UI 1).
+            .sqSheetBar("Palier de confiance", closeIdentifier: "reputation.close")
         }
     }
 }

@@ -151,22 +151,13 @@ struct PhotoEditorView: View {
             }
             .background(SQColor.bg.ignoresSafeArea())
             .navigationTitle("Modifier")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Annuler") {
-                        if hasChanges { confirmDiscard = true } else { dismiss() }
-                    }
-                    .accessibilityIdentifier("photoEditor.cancel")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        onDone(PhotoEditRenderer.render(image, edits: edits), edits)
-                        dismiss()
-                    } label: {
-                        Text(edits.hasBlur ? (blurConfirmTitle ?? confirmTitle) : confirmTitle).bold()
-                    }
-                    .accessibilityIdentifier("photoEditor.done")
+            // En-tête Halo : la croix demande avant d'abandonner, la validation en capsule encre (lot UI 1).
+            .sqSheetBar("Modifier", closeIdentifier: "photoEditor.cancel",
+                        onClose: { if hasChanges { confirmDiscard = true } else { dismiss() } }) {
+                SQSheetActionButton(edits.hasBlur ? (blurConfirmTitle ?? confirmTitle) : confirmTitle,
+                                    identifier: "photoEditor.done") {
+                    onDone(PhotoEditRenderer.render(image, edits: edits), edits)
+                    dismiss()
                 }
             }
             // Alerte plutôt que feuille d'actions : les iOS récents y masquent le bouton

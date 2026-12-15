@@ -64,6 +64,11 @@ struct RadioLogIdentifyChainView: View {
         return sites[index]
     }
 
+    /// Déjà traduit : le site courant sur le nombre de sites, ou la fin de la chaîne.
+    private var chainTitle: String {
+        current == nil ? String(localized: "Terminé") : String(localized: "Site \(index + 1) sur \(sites.count)")
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -74,18 +79,14 @@ struct RadioLogIdentifyChainView: View {
                 }
             }
             .background(SQColor.bg.ignoresSafeArea())
-            .navigationTitle(current == nil ? String(localized: "Terminé") : String(localized: "Site \(index + 1) sur \(sites.count)"))
-            .toolbarTitleInlineCompat()
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Fermer") { dismiss() }
-                }
+            .navigationTitle(chainTitle)
+            // En-tête Halo : croix ronde, « Passer » en pastille grise (lot UI 1).
+            .sqSheetBar(Text(chainTitle), closeIdentifier: "radioLogs.chain.close") {
                 if current != nil {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button("Passer") { advance(skipped: true) }
-                            .disabled(picker.isSubmitting)
-                            .accessibilityIdentifier("radioLogs.chain.skip")
+                    SQSheetActionButton("Passer", prominent: false, identifier: "radioLogs.chain.skip") {
+                        advance(skipped: true)
                     }
+                    .disabled(picker.isSubmitting)
                 }
             }
         }

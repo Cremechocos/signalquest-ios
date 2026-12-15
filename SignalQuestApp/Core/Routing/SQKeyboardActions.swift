@@ -91,7 +91,6 @@ enum SQKeyboardAction: String, CaseIterable, Identifiable {
 /// Palette ⌘K : on tape quelques lettres, Entrée lance la première action.
 struct SQCommandPalette: View {
     let onChoose: (SQKeyboardAction) -> Void
-    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @FocusState private var fieldFocused: Bool
 
@@ -151,13 +150,8 @@ struct SQCommandPalette: View {
                 .background(SQColor.bg)
             }
             .navigationTitle("Actions")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Fermer") { dismiss() }
-                        .keyboardShortcut(.cancelAction)
-                }
-            }
+            // En-tête Halo ; la croix garde Échap (lot UI 1).
+            .sqSheetBar("Actions", closeIdentifier: "palette.close")
         }
         .onAppear { fieldFocused = true }
     }

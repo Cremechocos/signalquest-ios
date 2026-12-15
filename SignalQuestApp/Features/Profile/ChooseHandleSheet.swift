@@ -85,12 +85,8 @@ struct ChooseHandleSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .signalQuestBackground()
             .navigationTitle("Nom d’utilisateur")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Annuler") { dismiss() }.tint(SQColor.labelSecondary)
-                }
-            }
+            // En-tête Halo : plus de capsule de verre dans la barre (lot UI 1).
+            .sqSheetBar("Nom d’utilisateur", closeIdentifier: "profile.handle.close")
         }
         .interactiveDismissDisabled(isBusy)
         .onAppear {

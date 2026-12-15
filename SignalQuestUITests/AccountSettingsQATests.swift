@@ -221,7 +221,8 @@ final class AccountSettingsQATests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [canCreate], timeout: 8), .completed)
         create.tap()
 
-        XCTAssertTrue(app.navigationBars[locale == "fr" ? "Nouvelle zone privée" : "New private zone"]
+        // En-tête Halo (lot UI 1) : le titre de la feuille est un texte, plus une barre système.
+        XCTAssertTrue(app.staticTexts[locale == "fr" ? "Nouvelle zone privée" : "New private zone"].firstMatch
             .waitForExistence(timeout: 10))
         let name = "Zone QA R120 \(UUID().uuidString.prefix(6))"
         let latitude = "\(Int.random(in: 10...59)).\(Int.random(in: 10_000...99_999))"
@@ -251,7 +252,7 @@ final class AccountSettingsQATests: XCTestCase {
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(row, in: app))
         row.tap()
         let editTitle = locale == "fr" ? "Modifier la zone" : "Edit zone"
-        XCTAssertTrue(app.navigationBars[editTitle].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[editTitle].firstMatch.waitForExistence(timeout: 10))
         let active = app.switches["privacy-zone.active"]
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(active, in: app))
         active.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)).tap()
@@ -261,7 +262,7 @@ final class AccountSettingsQATests: XCTestCase {
         let updateEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: save)
         let updateResult = XCTWaiter.wait(for: [updateEnabled], timeout: 6)
         if updateResult != .completed {
-            print("Zone pause UI: switch=\(active.value ?? "nil") saveEnabled=\(save.isEnabled) editor=\(app.navigationBars[editTitle].exists)")
+            print("Zone pause UI: switch=\(active.value ?? "nil") saveEnabled=\(save.isEnabled) editor=\(app.staticTexts[editTitle].firstMatch.exists)")
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "privacy-zone-pause-save-disabled"
             shot.lifetime = .keepAlways
@@ -271,7 +272,7 @@ final class AccountSettingsQATests: XCTestCase {
         save.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         row.tap()
-        XCTAssertTrue(app.navigationBars[editTitle].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[editTitle].firstMatch.waitForExistence(timeout: 10))
         let paused = app.switches["privacy-zone.active"]
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(paused, in: app))
         XCTAssertEqual(paused.value as? String, "0")

@@ -149,23 +149,19 @@ struct PrivacyZoneEditorView: View {
             .scrollDismissesKeyboard(.interactively)
             .signalQuestBackground()
             .navigationTitle(original == nil ? Text("Nouvelle zone privée") : Text("Modifier la zone"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { closeRequests(); dismiss() }.disabled(isBusy) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        guard !isBusy, model.isSessionCurrent, canSave else { return }
-                        mutationRequest.start(
-                            operation: { await model.saveZone(draft, original: original) },
-                            isSessionCurrent: { model.isSessionCurrent },
-                            apply: { saved in if saved { closeRequests(); dismiss() } }
-                        )
-                    } label: {
-                        if isBusy { SQSpinner() } else { Text("Enregistrer") }
-                    }
-                    .accessibilityIdentifier("privacy-zone.save")
-                    .disabled(!canSave)
+            // En-tête Halo : la croix annule, « Enregistrer » en capsule encre (lot UI 1).
+            .sqSheetBar(original == nil ? Text("Nouvelle zone privée") : Text("Modifier la zone"),
+                        closeIdentifier: "privacy-zone.close",
+                        onClose: { closeRequests(); dismiss() }, closeDisabled: isBusy) {
+                SQSheetActionButton("Enregistrer", isBusy: isBusy, identifier: "privacy-zone.save") {
+                    guard !isBusy, model.isSessionCurrent, canSave else { return }
+                    mutationRequest.start(
+                        operation: { await model.saveZone(draft, original: original) },
+                        isSessionCurrent: { model.isSessionCurrent },
+                        apply: { saved in if saved { closeRequests(); dismiss() } }
+                    )
                 }
+                .disabled(!canSave)
             }
             .interactiveDismissDisabled(isBusy)
             .confirmationDialog("Supprimer cette zone privée ?", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {

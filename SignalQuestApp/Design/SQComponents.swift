@@ -1335,30 +1335,46 @@ struct SQPageTitle: View {
 /// des actions rondes juste avant la croix. Une seule place pour fermer.
 struct SQSheetHeader<Actions: View>: View {
     @Environment(\.dismiss) private var dismiss
-    let title: LocalizedStringKey
+    let title: Text
     let closeIdentifier: String
     /// Le fond de la feuille, pour que le contenu passe dessous sans se voir.
     let background: Color
+    /// Fermeture propre à la feuille (confirmer l'abandon, couper une requête) ; sinon `dismiss`.
+    var onClose: (() -> Void)?
+    var closeDisabled = false
     @ViewBuilder let actions: Actions
 
-    init(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
-         @ViewBuilder actions: () -> Actions) {
+    init(_ title: Text, closeIdentifier: String, background: Color = SQColor.bg,
+         onClose: (() -> Void)? = nil, closeDisabled: Bool = false, @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.closeIdentifier = closeIdentifier
         self.background = background
+        self.onClose = onClose
+        self.closeDisabled = closeDisabled
         self.actions = actions()
+    }
+
+    init(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
+         onClose: (() -> Void)? = nil, closeDisabled: Bool = false, @ViewBuilder actions: () -> Actions) {
+        self.init(Text(title), closeIdentifier: closeIdentifier, background: background,
+                  onClose: onClose, closeDisabled: closeDisabled, actions: actions)
     }
 
     var body: some View {
         HStack(alignment: .center, spacing: SQSpace.sm) {
-            Text(title)
+            title
                 .font(SQType.title)
                 .foregroundStyle(SQColor.label)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .sqHeader()
             actions
-            SQIconButton("xmark", label: "Fermer", identifier: closeIdentifier) { dismiss() }
+            SQIconButton("xmark", label: "Fermer", identifier: closeIdentifier) {
+                if let onClose { onClose() } else { dismiss() }
+            }
+            .disabled(closeDisabled)
+            // Échap ferme, comme le faisait le bouton « Annuler » ou « Fermer » de la barre système.
+            .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.lg)
@@ -1368,8 +1384,52 @@ struct SQSheetHeader<Actions: View>: View {
 }
 
 extension SQSheetHeader where Actions == EmptyView {
-    init(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg) {
-        self.init(title, closeIdentifier: closeIdentifier, background: background) { EmptyView() }
+    init(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
+         onClose: (() -> Void)? = nil) {
+        self.init(title, closeIdentifier: closeIdentifier, background: background, onClose: onClose) { EmptyView() }
+    }
+}
+
+/// Action d'un en-tête de feuille (« Enregistrer », « Terminé », « Passer ») : capsule encre,
+/// comme « Publier » du compositeur, ou pastille grise pour une action secondaire.
+struct SQSheetActionButton: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let title: LocalizedStringKey
+    var prominent = true
+    var isBusy = false
+    let identifier: String
+    let action: () -> Void
+
+    init(_ title: LocalizedStringKey, prominent: Bool = true, isBusy: Bool = false, identifier: String,
+         action: @escaping () -> Void) {
+        self.title = title
+        self.prominent = prominent
+        self.isBusy = isBusy
+        self.identifier = identifier
+        self.action = action
+    }
+
+    private var isInk: Bool { prominent && isEnabled }
+
+    var body: some View {
+        Button { Haptics.light(); action() } label: {
+            Group {
+                if isBusy {
+                    SQSpinner().controlSize(.mini).tint(isInk ? SQColor.onInk : SQColor.label)
+                } else {
+                    Text(title).font(SQType.subhead(.bold)).lineLimit(1)
+                }
+            }
+            .foregroundStyle(isInk ? SQColor.onInk : (isEnabled ? SQColor.label : SQColor.labelSecondary))
+            .padding(.horizontal, SQSpace.lg)
+            .frame(minHeight: 36)
+            .background(isInk ? SQColor.label : SQColor.chip, in: Capsule(style: .continuous))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityLabel(Text(title))
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -1390,11 +1450,26 @@ extension View {
 
     /// Feuille sans barre système : en-tête Halo fixe en haut, contenu dessous.
     func sqSheetBar<Actions: View>(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
+                                   onClose: (() -> Void)? = nil, closeDisabled: Bool = false,
                                    @ViewBuilder actions: () -> Actions) -> some View {
-        let header = SQSheetHeader(title, closeIdentifier: closeIdentifier, background: background, actions: actions)
+        sqSheetBar(Text(title), closeIdentifier: closeIdentifier, background: background,
+                   onClose: onClose, closeDisabled: closeDisabled, actions: actions)
+    }
+
+    /// Titre déjà composé (variable selon l'état, ou chaîne déjà traduite).
+    func sqSheetBar<Actions: View>(_ title: Text, closeIdentifier: String, background: Color = SQColor.bg,
+                                   onClose: (() -> Void)? = nil, closeDisabled: Bool = false,
+                                   @ViewBuilder actions: () -> Actions) -> some View {
+        let header = SQSheetHeader(title, closeIdentifier: closeIdentifier, background: background,
+                                   onClose: onClose, closeDisabled: closeDisabled, actions: actions)
         return toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) { header }
             .modifier(SQHidesTopScrollEdge())
+    }
+
+    func sqSheetBar(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
+                    onClose: (() -> Void)? = nil) -> some View {
+        sqSheetBar(title, closeIdentifier: closeIdentifier, background: background, onClose: onClose) { EmptyView() }
     }
 }
 
