@@ -291,7 +291,7 @@ struct AntennaReportThreadView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             if onClose == nil {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "antennaReport.thread.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "antennaReport.thread.back") { dismiss() }
             }
             // En feuille, la croix ronde est à droite, en haut de l'en-tête.
             HStack(alignment: .top, spacing: SQSpace.sm) {

@@ -566,7 +566,7 @@ struct MyIdentificationsView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "identifications.back") { dismiss() }
+            SQIconButton("chevron.left", label: "Retour", identifier: "identifications.back") { dismiss() }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 Text("Mes identifications")
                     .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
@@ -943,7 +943,6 @@ private struct IdentificationDetailSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MapSheetHeader(title: "Identification", closeIdentifier: "identification.close") { dismiss() }
                 header
                 if item.conflict {
                     conflictSection
@@ -961,6 +960,8 @@ private struct IdentificationDetailSheet: View {
             .padding(SQSpace.lg)
         }
         .background(SQColor.bg.ignoresSafeArea())
+        // En-tête fixe : titre compact à gauche, croix à droite.
+        .sqSheetBar(Text(verbatim: "Identification"), closeIdentifier: "identification.close")
         .sheet(isPresented: $showRemap) {
             SiteRemapSheet(
                 item: item,

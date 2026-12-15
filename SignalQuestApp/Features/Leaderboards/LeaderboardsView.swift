@@ -364,7 +364,7 @@ struct LeaderboardsView: View {
     /// Retour, titre, puis le bouton des filtres rares avec le nombre de filtres actifs.
     private var header: some View {
         HStack(spacing: SQSpace.sm) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "leaderboards.back") { dismiss() }
+            SQIconButton("chevron.left", label: "Retour", identifier: "leaderboards.back") { dismiss() }
             Text("Classement")
                 .font(SQFont.display(26, .bold, relativeTo: .largeTitle))
                 .foregroundStyle(SQColor.label)
@@ -372,7 +372,7 @@ struct LeaderboardsView: View {
                 .minimumScaleFactor(0.6)
                 .sqHeader()
             Spacer(minLength: 0)
-            MapChipIconButton(systemImage: "line.3.horizontal.decrease", label: "Filtres", identifier: "leaderboards.filters") {
+            SQIconButton("line.3.horizontal.decrease", label: "Filtres", identifier: "leaderboards.filters") {
                 showsFilters = true
             }
             .overlay(alignment: .topTrailing) {
@@ -1125,7 +1125,6 @@ private struct LeaderboardFiltersSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.xl) {
-                MapSheetHeader(title: String(localized: "Affiner"), closeIdentifier: "leaderboards.filters.close") { dismiss() }
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
                     Text("Qui").sqKicker().accessibilityAddTraits(.isHeader)
                     MapSegmented(
@@ -1184,6 +1183,9 @@ private struct LeaderboardFiltersSheet: View {
             .padding(.bottom, SQSpace.xl)
         }
         .background(SQColor.surface.ignoresSafeArea())
+        // En-tête fixe : titre compact à gauche, croix à droite.
+        .sqSheetBar(Text(verbatim: String(localized: "Affiner")), closeIdentifier: "leaderboards.filters.close",
+                    background: SQColor.surface)
         // Grande hauteur seulement : en hauteur moyenne, iOS 26 réduit la feuille
         // à 96 %, et les segments de 44 pt n'en mesuraient plus que 42 à l'écran.
         .presentationDetents([.large])

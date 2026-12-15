@@ -188,7 +188,7 @@ struct IdentificationStatsView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             HStack {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "identification.stats.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "identification.stats.back") { dismiss() }
                 Spacer(minLength: SQSpace.md)
             }
             VStack(alignment: .leading, spacing: SQSpace.xs) {

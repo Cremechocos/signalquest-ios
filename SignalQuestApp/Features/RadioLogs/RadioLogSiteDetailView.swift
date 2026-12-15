@@ -77,7 +77,6 @@ struct RadioLogSiteDetailView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.lg) {
-                    MapSheetHeader(title: String(localized: "Fiche du site"), closeIdentifier: "radioLogs.detail.close") { dismiss() }
                     header
                     if site.hasCoordinate { mapCard }
                     statsGrid
@@ -91,7 +90,8 @@ struct RadioLogSiteDetailView: View {
                 .sqReadableWidth()
             }
             .background(SQColor.bg.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
+            // En-tête fixe : titre compact à gauche, croix à droite.
+            .sqSheetBar(Text(verbatim: String(localized: "Fiche du site")), closeIdentifier: "radioLogs.detail.close")
         }
         .task { await load() }
         .sheet(item: $openedCell) { cell in
@@ -670,13 +670,11 @@ struct RadioLogCellReadingSheet: View {
     let site: RadioLogSite
     let service: RadioLogsServicing
 
-    @Environment(\.dismiss) private var dismiss
     @State private var entries: [RadioLogEntry]?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.md) {
-                MapSheetHeader(title: title, closeIdentifier: "radioLogs.cell.close") { dismiss() }
                 if let entries {
                     if let latest = entries.first {
                         if entries.count > 1 {
@@ -707,6 +705,10 @@ struct RadioLogCellReadingSheet: View {
             .sqReadableWidth()
         }
         .background(SQColor.bg.ignoresSafeArea())
+        // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant de la croix.
+        .accessibilityIdentifier("radioLogs.cell")
+        // En-tête fixe : titre compact à gauche, croix à droite.
+        .sqSheetBar(Text(verbatim: title), closeIdentifier: "radioLogs.cell.close")
         .presentationDetents([.medium, .large])
         .task {
             let cell = cell, service = service
@@ -714,7 +716,6 @@ struct RadioLogCellReadingSheet: View {
                 RadioLogSiteBuilder.entries(of: cell, from: service.cachedSnapshot().entries)
             }.value
         }
-        .accessibilityIdentifier("radioLogs.cell")
     }
 
     private var title: String {

@@ -88,17 +88,10 @@ struct CallHistoryView: View {
 
     var body: some View {
         List {
-            SQSettingsHeader(title: "Appels", backIdentifier: "calls.back")
-                .overlay(alignment: .topTrailing) {
-                    if !model.calls.isEmpty {
-                        MapChipIconButton(systemImage: "trash", label: "Effacer l'historique", identifier: "calls.clear") {
-                            confirmingClear = true
-                        }
-                    }
-                }
+            SQPageTitle(title: "Appels")
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: SQSpace.lg, bottom: SQSpace.sm, trailing: SQSpace.lg))
+                .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: SQSpace.lg, bottom: SQSpace.sm, trailing: SQSpace.lg))
 
             Group {
                 if model.isLoading && model.calls.isEmpty {
@@ -182,13 +175,19 @@ struct CallHistoryView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .sqPageListMargins()
         .sqReadableWidth()
         .signalQuestBackground()
         // Échec d'une suppression ou de « Tout effacer » : la rangée revient, on dit pourquoi.
         .actionErrorBar(model.calls.isEmpty ? nil : model.errorMessage)
         .navigationTitle("Appels")
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Appels", backIdentifier: "calls.back") {
+            if !model.calls.isEmpty {
+                SQIconButton("trash", label: "Effacer l'historique", identifier: "calls.clear") {
+                    confirmingClear = true
+                }
+            }
+        }
         .task { await model.load() }
         .sqRefreshable { await model.load() }
         .confirmationDialog("Effacer tout l'historique d'appels ?", isPresented: $confirmingClear, titleVisibility: .visible) {

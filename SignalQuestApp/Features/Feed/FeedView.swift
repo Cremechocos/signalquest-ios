@@ -2856,7 +2856,7 @@ struct PostShareSheet: View {
                         .foregroundStyle(SQColor.label)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "post.share.close") { dismiss() }
+                    SQIconButton("xmark", label: "Fermer", identifier: "post.share.close") { dismiss() }
                 }
 
                 if !post.displayText.isEmpty {

@@ -6357,7 +6357,7 @@ struct MapItemSheet: View {
     }
 
     private var closeButton: some View {
-        MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "map.item.close") { dismiss() }
+        SQIconButton("xmark", label: "Fermer", identifier: "map.item.close") { dismiss() }
     }
 
     /// Petites capitales qui disent quoi, quel opérateur, quelle technologie ;

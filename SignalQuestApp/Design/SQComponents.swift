@@ -1491,6 +1491,46 @@ extension View {
 }
 
 extension View {
+    /// Sous-page poussée dans une feuille (bandes, légende…) : retour rond à gauche,
+    /// titre centré et, au besoin, une ligne de contexte dessous. En-tête fixe sur
+    /// le fond de la feuille : il ne part pas au défilement.
+    func sqSheetSubpageBar(_ title: LocalizedStringKey, subtitle: Text? = nil, backIdentifier: String,
+                           background: Color = SQColor.surface, onBack: @escaping () -> Void) -> some View {
+        safeAreaInset(edge: .top, spacing: 0) {
+            SQSheetSubpageHeader(title: title, subtitle: subtitle, backIdentifier: backIdentifier, onBack: onBack)
+                .background(background)
+        }
+        .modifier(SQHidesTopScrollEdge())
+    }
+}
+
+private struct SQSheetSubpageHeader: View {
+    let title: LocalizedStringKey
+    let subtitle: Text?
+    let backIdentifier: String
+    let onBack: () -> Void
+
+    var body: some View {
+        HStack(spacing: SQSpace.sm) {
+            SQIconButton("chevron.left", label: "Retour", identifier: backIdentifier, action: onBack)
+            VStack(spacing: 1) {
+                Text(title).font(SQType.heading).foregroundStyle(SQColor.label).sqHeader()
+                if let subtitle {
+                    subtitle.font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            // Contrepoids du retour : le titre reste au centre de la feuille.
+            Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+        }
+        .padding(.horizontal, SQSpace.lg)
+        .padding(.top, SQSpace.lg)
+        .padding(.bottom, SQSpace.sm)
+    }
+}
+
+extension View {
     /// Liste d'une page Halo : le grand titre suit la barre du haut d'aussi près
     /// que dans les pages sans liste (iOS 17+ ; avant, marges du système).
     func sqPageListMargins() -> some View { modifier(SQPageListMargins()) }

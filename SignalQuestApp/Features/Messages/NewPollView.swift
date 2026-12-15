@@ -50,7 +50,11 @@ struct NewPollView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(title: "Nouveau sondage", subtitle: subtitle, closeIdentifier: "poll.cancel") { dismiss() }
+                if let subtitle {
+                    Text(verbatim: subtitle)
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                }
 
                 TextField("Pose ta question", text: $question, axis: .vertical)
                     .lineLimit(1...3)
@@ -81,6 +85,7 @@ struct NewPollView: View {
             .padding(SQSpace.lg)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sqSheetBar("Nouveau sondage", closeIdentifier: "poll.cancel", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
     }
 

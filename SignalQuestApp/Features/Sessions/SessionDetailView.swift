@@ -491,7 +491,7 @@ struct SessionDetailView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "sessionDetail.back") { dismiss() }
+            SQIconButton("chevron.left", label: "Retour", identifier: "sessionDetail.back") { dismiss() }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 Text(verbatim: title)
                     .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
@@ -1530,7 +1530,7 @@ private struct SessionSignalFullScreen: View {
     }
 
     private var closeButton: some View {
-        MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "sessionDetail.signal.fullscreen.close") { onClose() }
+        SQIconButton("xmark", label: "Fermer", identifier: "sessionDetail.signal.fullscreen.close") { onClose() }
     }
 
     private var titleStack: some View {
@@ -2485,7 +2485,7 @@ struct SharedSessionDetailView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "sessionDetail.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "sessionDetail.back") { dismiss() }
                 if let failure {
                     ErrorStateView(
                         title: String(localized: "Session indisponible"),

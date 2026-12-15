@@ -1846,7 +1846,7 @@ struct DriveTestView: View {
     }
 
     private func shareTripButton(_ recap: DriveTestViewModel.SessionRecap) -> some View {
-        MapChipIconButton(systemImage: "square.and.arrow.up", label: "Partager le trajet",
+        SQIconButton("square.and.arrow.up", label: "Partager le trajet",
                           identifier: "drivetest.lastTrip.share") {
             showDriveShare = true
         }

@@ -321,7 +321,7 @@ struct AntennaSightCard: View {
 
     private var screenHeader: some View {
         HStack(spacing: SQSpace.sm) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "antenna.sight.back") {
+            SQIconButton("chevron.left", label: "Retour", identifier: "antenna.sight.back") {
                 dismiss()
             }
             VStack(spacing: 1) {

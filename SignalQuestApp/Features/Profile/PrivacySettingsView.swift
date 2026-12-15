@@ -27,11 +27,10 @@ struct PrivacySettingsView: View {
     var body: some View {
         Form {
             Section {
-                SQSettingsHeader(title: "Confidentialité",
-                                 subtitle: "Ce que tes amis et la communauté voient de toi.",
-                                 backIdentifier: "privacy.back")
+                SQPageTitle(title: "Confidentialité",
+                            subtitle: Text("Ce que tes amis et la communauté voient de toi."))
             }
-            .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: SQSpace.md, trailing: 0))
+            .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: 0, bottom: SQSpace.md, trailing: 0))
             .listRowBackground(Color.clear)
 
             if model.isLoadingPrivacy && !model.loaded {
@@ -284,14 +283,12 @@ struct PrivacySettingsView: View {
                     .listRowBackground(SQColor.dangerSoft)
             }
         }
-        .modifier(CompactListMargins())
+        .sqPageListMargins()
         .scrollContentBackground(.hidden)
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Confidentialité")
-        .toolbar(.hidden, for: .navigationBar)
-        // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Confidentialité", backIdentifier: "privacy.back")
         .task {
             // Le modèle propage l'unité au reste de l'app via ce miroir.
             model.unitsStore = unitsStore

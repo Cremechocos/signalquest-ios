@@ -174,7 +174,7 @@ struct GamificationView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "rewards.back") { dismiss() }
+            SQIconButton("chevron.left", label: "Retour", identifier: "rewards.back") { dismiss() }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 Text("Récompenses")
                     .font(SQFont.display(28, .bold, relativeTo: .largeTitle))

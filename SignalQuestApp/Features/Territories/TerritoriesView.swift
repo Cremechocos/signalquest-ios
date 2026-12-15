@@ -875,10 +875,11 @@ struct TerritoryCellListSheet: View {
             // Fond papier sous la liste, comme l'en-tête : sinon le gris des listes système.
             .scrollContentBackground(.hidden)
             .signalQuestBackground()
+            // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant de la croix.
+            .accessibilityIdentifier("territories.cellList.sheet")
             .sqSheetBar("Carrés de la zone", closeIdentifier: "territories.cellList.close")
         }
         .presentationDetents([.medium, .large])
-        .accessibilityIdentifier("territories.cellList.sheet")
     }
 
     private func row(_ cell: TerritoryCell) -> some View {

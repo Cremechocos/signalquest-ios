@@ -451,7 +451,7 @@ struct PaywallView: View {
             // Poussée depuis le Profil, la page se quitte par un retour ; ouverte
             // en feuille depuis une fonction Premium, elle se ferme.
             if entryPoint == .profile {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "paywall.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "paywall.back") { dismiss() }
             }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 // En feuille, le titre est dans l'en-tête fixe.

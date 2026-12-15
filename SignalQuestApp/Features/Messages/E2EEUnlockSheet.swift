@@ -30,7 +30,7 @@ struct E2EEUnlockSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MapChipIconButton(systemImage: "xmark", label: "Annuler", identifier: "e2ee.key.cancel") { dismiss() }
+                SQIconButton("xmark", label: "Annuler", identifier: "e2ee.key.cancel") { dismiss() }
 
                 VStack(spacing: SQSpace.sm) {
                     badge

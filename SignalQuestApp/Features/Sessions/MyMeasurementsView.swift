@@ -242,7 +242,7 @@ struct MyMeasurementsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.xl) {
                 VStack(alignment: .leading, spacing: SQSpace.md) {
-                    MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "measurements.back") { dismiss() }
+                    SQIconButton("chevron.left", label: "Retour", identifier: "measurements.back") { dismiss() }
                     VStack(alignment: .leading, spacing: SQSpace.xs) {
                         Text(mapTitle)
                             .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
@@ -328,12 +328,10 @@ private struct MeasurementsDisplaySheet: View {
     @Binding var coloring: SessionPointColoring
     let summary: SessionMapPointSummary?
     let shown: Int
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.xl) {
-                MapSheetHeader(title: String(localized: "Afficher"), closeIdentifier: "measurements.display.close") { dismiss() }
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
                     Text("Couleur des points").sqKicker().accessibilityAddTraits(.isHeader)
                     MapSegmented(
@@ -382,6 +380,9 @@ private struct MeasurementsDisplaySheet: View {
             .padding(.bottom, SQSpace.xl)
         }
         .background(SQColor.surface.ignoresSafeArea())
+        // En-tête fixe : titre compact à gauche, croix à droite.
+        .sqSheetBar(Text(verbatim: String(localized: "Afficher")), closeIdentifier: "measurements.display.close",
+                    background: SQColor.surface)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }

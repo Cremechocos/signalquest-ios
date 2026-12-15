@@ -34,7 +34,7 @@ struct ConversationMediaView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                SQSettingsHeader(title: "Médias et fichiers", subtitle: subtitle.map { LocalizedStringKey($0) }, backIdentifier: "conversationMedia.back")
+                SQPageTitle(title: "Médias et fichiers", subtitle: subtitle.map { Text(LocalizedStringKey($0)) })
                 if isLoading && messages.isEmpty {
                     SQSpinner()
                         .frame(maxWidth: .infinity, minHeight: 200)
@@ -101,8 +101,7 @@ struct ConversationMediaView: View {
         }
         .background(SQColor.bg)
         .navigationTitle("Médias et fichiers")
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Médias et fichiers", backIdentifier: "conversationMedia.back")
         .task { await load() }
         .sqRefreshable { await load() }
         .fullScreenCover(item: $imageViewerTarget) { target in

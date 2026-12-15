@@ -705,11 +705,12 @@ private struct ZoneOperatorDetailSheet: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
+        // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant de la croix.
+        .accessibilityIdentifier("home.compare.detail")
         // En-tête fixe : l'opérateur en titre ; sa pastille de couleur et le contexte restent en tête du contenu.
         .sqSheetBar(Text(verbatim: item.label), closeIdentifier: "home.compare.detail.close", background: SQColor.surface)
         .presentationDetents([.medium, .large])
         .sqSheet()
-        .accessibilityIdentifier("home.compare.detail")
     }
 
     private var kickerRow: some View {

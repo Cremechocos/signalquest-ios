@@ -25,7 +25,7 @@ struct ForgotPasswordView: View {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 HStack {
                     Spacer(minLength: 0)
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "auth.recovery.close") { dismiss() }
+                    SQIconButton("xmark", label: "Fermer", identifier: "auth.recovery.close") { dismiss() }
                 }
                 if emailRequested {
                     SQIconPastille(systemImage: "envelope", size: 52, tint: SQColor.success, fill: SQColor.successSoft,

@@ -289,11 +289,10 @@ struct SectorEditSheet: View {
     var body: some View {
         ScrollView {
             VStack(spacing: SQSpace.lg) {
-                MapSheetHeader(
-                    title: String(localized: "Corriger le secteur"),
-                    subtitle: String(localized: "Touche le secteur qui dessert vraiment \(model.row.label)."),
-                    closeIdentifier: "sector.cancel"
-                ) { dismiss() }
+                Text(String(localized: "Touche le secteur qui dessert vraiment \(model.row.label)."))
+                    .font(SQType.subhead).foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 if !model.rows.isEmpty {
                     rowPicker
@@ -372,6 +371,8 @@ struct SectorEditSheet: View {
                 .background(SQColor.bg.ignoresSafeArea(edges: .bottom))
         }
         .background(SQColor.bg.ignoresSafeArea())
+        // En-tête fixe : titre compact à gauche, croix à droite.
+        .sqSheetBar(Text(verbatim: String(localized: "Corriger le secteur")), closeIdentifier: "sector.cancel")
         .task { await model.load() }
         .onChangeCompat(of: model.done) { _, done in
             if done { onDone(); dismiss() }

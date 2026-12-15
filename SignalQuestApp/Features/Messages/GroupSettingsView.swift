@@ -625,17 +625,14 @@ struct SuccessorPickerSheet: View {
     let candidates: [ConversationParticipant]
     let onConfirm: (String) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var selection: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(
-                    title: "Nomme un admin avant de partir",
-                    subtitle: String(localized: "Tu es le seul admin de ce groupe chiffré. Le membre choisi pourra ajouter, retirer et nommer d’autres admins."),
-                    closeIdentifier: "group.successor.cancel"
-                ) { dismiss() }
+                Text(verbatim: String(localized: "Tu es le seul admin de ce groupe chiffré. Le membre choisi pourra ajouter, retirer et nommer d’autres admins."))
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
                 if candidates.isEmpty {
                     Text("Aucun autre membre n’est disponible. Ferme cet écran et réessaie.")
                         .font(SQType.body)
@@ -660,6 +657,7 @@ struct SuccessorPickerSheet: View {
             .padding(SQSpace.lg)
             .accessibilityIdentifier("group.successor.confirm")
         }
+        .sqSheetBar("Nomme un admin avant de partir", closeIdentifier: "group.successor.cancel", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
         .onAppear { if selection == nil { selection = candidates.first?.userId } }
     }
@@ -701,7 +699,6 @@ struct ProtectedConversationSheet: View {
     /// Réglage enregistré, et vrai quand l'appareil vient d'authentifier le propriétaire.
     let onChange: (ConversationSecretPolicy, Bool) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var policy: ConversationSecretPolicy
     @State private var isBusy = false
     @State private var errorMessage: String?
@@ -740,11 +737,11 @@ struct ProtectedConversationSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(
-                    title: "Conversation protégée",
-                    subtitle: subtitle,
-                    closeIdentifier: "protection.close"
-                ) { dismiss() }
+                if let subtitle {
+                    Text(verbatim: subtitle)
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                }
 
                 VStack(spacing: 0) {
                     Toggle(isOn: Binding(
@@ -798,6 +795,7 @@ struct ProtectedConversationSheet: View {
             }
             .padding(SQSpace.lg)
         }
+        .sqSheetBar("Conversation protégée", closeIdentifier: "protection.close", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
     }
 

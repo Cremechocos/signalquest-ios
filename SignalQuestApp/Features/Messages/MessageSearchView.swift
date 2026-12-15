@@ -33,7 +33,7 @@ struct MessageSearchView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                SQSettingsHeader(title: "Rechercher", subtitle: subtitle.map { LocalizedStringKey($0) }, backIdentifier: "messageSearch.back")
+                SQPageTitle(title: "Rechercher", subtitle: subtitle.map { Text(LocalizedStringKey($0)) })
                 SQSearchField(text: $query, placeholder: "Rechercher dans la conversation") {
                     runSearch()
                 }
@@ -53,8 +53,7 @@ struct MessageSearchView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Rechercher")
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Rechercher", backIdentifier: "messageSearch.back")
         .signalQuestBackground()
         .onChangeCompat(of: query) { _, _ in scheduleSearch() }
     }

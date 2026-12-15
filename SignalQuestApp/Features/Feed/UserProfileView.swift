@@ -801,7 +801,7 @@ struct UserProfileView: View {
     /// Retour rond à gauche, « ⋯ » (Bloquer, Retirer des amis, Signaler) à droite.
     private var topBar: some View {
         HStack {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "profile.member.back") {
+            SQIconButton("chevron.left", label: "Retour", identifier: "profile.member.back") {
                 dismiss()
             }
             Spacer()
@@ -1811,7 +1811,7 @@ struct MemberFollowListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 HStack {
-                    MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "followlist.back") {
+                    SQIconButton("chevron.left", label: "Retour", identifier: "followlist.back") {
                         dismiss()
                     }
                     Spacer()

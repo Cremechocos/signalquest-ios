@@ -23,7 +23,6 @@ private struct ExperienceShareOptions: Equatable, Hashable {
 struct ExperienceSharePreviewSheet: View {
     let input: ExperienceShareInput
 
-    @Environment(\.dismiss) private var dismiss
     @State private var options = ExperienceShareOptions()
     @State private var rendered: (options: ExperienceShareOptions, image: UIImage)?
     @State private var isPreparingShare = false
@@ -40,12 +39,9 @@ struct ExperienceSharePreviewSheet: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.lg) {
-                    MessageSheetHeader(
-                        title: "Vérifier le partage",
-                        subtitle: String(localized: "Les notes et les résultats restent visibles. Désactive les détails que tu ne souhaites pas publier."),
-                        closeIdentifier: "experience.share.close",
-                        onClose: { dismiss() }
-                    )
+                    Text(verbatim: String(localized: "Les notes et les résultats restent visibles. Désactive les détails que tu ne souhaites pas publier."))
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
                     preview
 
                     Text("Détails inclus")
@@ -84,6 +80,7 @@ struct ExperienceSharePreviewSheet: View {
             Divider()
             actionBar
         }
+        .sqSheetBar("Vérifier le partage", closeIdentifier: "experience.share.close", closeLabel: "Annuler")
         .background(SQColor.bg.ignoresSafeArea())
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

@@ -506,9 +506,9 @@ struct PhotosView: View {
     private var galleryHeader: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             HStack {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "photos.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "photos.back") { dismiss() }
                 Spacer()
-                MapChipIconButton(systemImage: "plus", label: "Ajouter une photo", identifier: "photos.add") { showingUpload = true }
+                SQIconButton("plus", label: "Ajouter une photo", identifier: "photos.add") { showingUpload = true }
             }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 Text("Photos")
@@ -933,7 +933,7 @@ struct PhotoDetailView: View {
     /// Fermer et options, en boutons ronds posés sur la photo.
     private var floatingBar: some View {
         HStack {
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "photo.close") { dismiss() }
+            SQIconButton("xmark", label: "Fermer", identifier: "photo.close") { dismiss() }
             Spacer()
             Menu {
                 Button { showShareSheet = true } label: {

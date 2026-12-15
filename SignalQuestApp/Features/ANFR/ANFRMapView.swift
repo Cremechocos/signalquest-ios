@@ -1177,7 +1177,7 @@ private struct ANFRMapContent: View {
     }
 
     private var backButton: some View {
-        MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "anfr.map.back") { dismiss() }
+        SQIconButton("chevron.left", label: "Retour", identifier: "anfr.map.back") { dismiss() }
             .sqShadowCard()
     }
 
@@ -1200,12 +1200,12 @@ private struct ANFRMapContent: View {
         HStack(spacing: SQSpace.sm) {
             // Sur iPhone, les réglages sont dans le panneau du bas ; sur iPad, on masque la colonne.
             if isRegularWidth {
-                MapChipIconButton(systemImage: "sidebar.right",
+                SQIconButton("sidebar.right",
                                   label: showsSidePanel ? "Masquer le panneau" : "Afficher le panneau",
                                   identifier: "anfr.map.list") { showsSidePanel.toggle() }
                     .sqShadowCard()
             }
-            MapChipIconButton(systemImage: "chart.bar.xaxis", label: "Statistiques des antennes",
+            SQIconButton("chart.bar.xaxis", label: "Statistiques des antennes",
                               identifier: "anfr.map.stats") {
                 if cameFromStats { dismiss() } else { showsStats = true }
             }
@@ -1849,29 +1849,6 @@ struct ANFRClusterSelection: Identifiable {
     let sites: [ANFRMapSite]
 }
 
-// MARK: - Sheet header
-
-/// Titre d'une feuille de la carte et sa sortie : sans bouton, seule la poignée
-/// (invisible pour VoiceOver et Contrôle de sélection) fermait la feuille.
-private struct ANFRSheetHeader: View {
-    let title: LocalizedStringKey
-    let onClose: () -> Void
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: SQSpace.md) {
-            Text(title)
-                .font(SQType.title)
-                .foregroundStyle(SQColor.label)
-                .sqHeader()
-            Spacer(minLength: SQSpace.md)
-            Button("Terminé", action: onClose)
-                .font(SQType.button)
-                .foregroundStyle(SQColor.accentInk)
-                .frame(minWidth: 44, minHeight: 44)
-        }
-    }
-}
-
 // MARK: - Liste des supports
 
 /// Les supports modifiés d'un amas en liste, ordonnés par type.
@@ -1887,20 +1864,26 @@ struct ANFRSiteListView: View {
     @State private var rows: [ANFRSiteRow] = []
 
     var body: some View {
+        // Avec `onClose` (feuille) : en-tête fixe et croix ; sinon (poussée) le titre reste dans le contenu.
+        if let onClose {
+            content
+                .sqSheetBar(Text(title), closeIdentifier: "anfr.siteList.close", onClose: onClose, closeLabel: "Terminé")
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            Group {
-                if let onClose {
-                    ANFRSheetHeader(title: title, onClose: onClose)
-                } else {
-                    Text(title)
-                        .font(SQType.title)
-                        .foregroundStyle(SQColor.label)
-                        .sqHeader()
-                        .padding(.vertical, SQSpace.sm)
-                }
+            if onClose == nil {
+                Text(title)
+                    .font(SQType.title)
+                    .foregroundStyle(SQColor.label)
+                    .sqHeader()
+                    .padding(.vertical, SQSpace.sm)
+                    .padding(.horizontal, SQSpace.lg)
+                    .padding(.top, SQSpace.sm)
             }
-            .padding(.horizontal, SQSpace.lg)
-            .padding(.top, onClose == nil ? SQSpace.sm : SQSpace.md)
 
             Group {
                 if sites.first?.market == .ca {
@@ -1995,13 +1978,10 @@ private extension View {
 /// d'un repère, avec les nombres du relevé affiché.
 struct ANFRMapLegendSheet: View {
     @ObservedObject var model: ANFRMapViewModel
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.xl) {
-                ANFRSheetHeader(title: "Légende") { dismiss() }
-
                 section(title: "Le symbole : ce qui a changé") {
                     ForEach(model.market.modTypes) { type in
                         row(glyph: type.glyph(in: model.market), color: type.color,
@@ -2059,6 +2039,8 @@ struct ANFRMapLegendSheet: View {
             .padding(SQSpace.lg)
         }
         .signalQuestBackground()
+        // En-tête fixe : titre compact à gauche, croix à droite.
+        .sqSheetBar("Légende", closeIdentifier: "anfr.legend.close", closeLabel: "Terminé")
     }
 
     /// Anneau d'exemple : les opérateurs du relevé à parts égales, comme sur la carte.
@@ -2138,14 +2120,11 @@ struct ANFRMapLegendSheet: View {
 
 struct ANFRMapFilterSheet: View {
     @ObservedObject var model: ANFRMapViewModel
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.xl) {
-                ANFRSheetHeader(title: "Filtres") { dismiss() }
-
                 section(title: "Opérateurs") {
                     FlexibleChips(model.mapOperators) { op in
                         operatorChip(op)
@@ -2224,6 +2203,8 @@ struct ANFRMapFilterSheet: View {
             .padding(.bottom, SQSpace.huge)
         }
         .signalQuestBackground()
+        // En-tête fixe : titre compact à gauche, croix à droite.
+        .sqSheetBar("Filtres", closeIdentifier: "anfr.filters.close", closeLabel: "Terminé")
     }
 
     private func section<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -2284,7 +2265,6 @@ struct ANFRDatePickerSheet: View {
                 // Paresseux : plusieurs dizaines de relevés hebdomadaires, chacun
                 // avec ombre, n'ont pas à être tous construits à l'ouverture.
                 LazyVStack(alignment: .leading, spacing: SQSpace.md) {
-                    ANFRSheetHeader(title: "Choisir une date") { dismiss() }
                     (model.market == .ca ? Text("Relevé ISED") : Text("Relevé ANFR"))
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
@@ -2341,6 +2321,8 @@ struct ANFRDatePickerSheet: View {
                 .padding(.bottom, SQSpace.huge)
             }
             .signalQuestBackground()
+            // En-tête fixe : titre compact à gauche, croix à droite.
+            .sqSheetBar("Choisir une date", closeIdentifier: "anfr.datePicker.close", closeLabel: "Terminé")
             // La date en cours se retrouve au milieu de la liste, pas en bas d'un défilement.
             .onAppear {
                 if let selected = model.selectedDate { proxy.scrollTo(selected, anchor: .center) }

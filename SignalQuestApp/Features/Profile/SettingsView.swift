@@ -265,11 +265,11 @@ struct SettingsView: View {
         let _ = SQRenderProbe.hit("settings")
         Form {
             Section {
-                SQSettingsHeader(title: "Réglages", backIdentifier: "settings.back")
+                SQPageTitle(title: "Réglages")
             }
             // Marge basse : la cellule, même transparente, garde ses coins
             // arrondis, qui rogneraient le bas du texte.
-            .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: SQSpace.md, trailing: 0))
+            .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: 0, bottom: SQSpace.md, trailing: 0))
             .listRowBackground(Color.clear)
 
             Section {
@@ -515,7 +515,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("settings.deleteAccount")
             } footer: {
-                Text(verbatim: SQSettingsHeader.versionLine)
+                Text(verbatim: SQAppVersion.line)
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.labelSecondary)
                     .frame(maxWidth: .infinity)
@@ -523,17 +523,15 @@ struct SettingsView: View {
             }
             .listRowBackground(SQColor.surface)
         }
-        .modifier(CompactListMargins())
+        .sqPageListMargins()
         .scrollContentBackground(.hidden)
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Réglages")
+        .sqPageBar(title: "Réglages", backIdentifier: "settings.back")
         // Push par état, comme le Profil : sous iOS 16.7, les NavigationLink du
         // Profil gelaient l'app (voir ProfileView).
         .navigationDestinationItemCompat($pushed) { destination(for: $0) }
-        .toolbar(.hidden, for: .navigationBar)
-        // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
-        .sqKeepsSwipeBack()
         // L'échec d'une action (export, double authentification) s'affichait
         // tout en bas du formulaire, hors de vue (AF-PROF-06).
         .alert(
@@ -897,36 +895,10 @@ struct ApplePasswordLink: View {
     }
 }
 
-/// En-tête Halo des pages de réglages : retour rond, grand titre, une phrase.
-/// La barre de navigation est masquée par la page, qui garde le balayage retour.
-struct SQSettingsHeader: View {
-    @Environment(\.dismiss) private var dismiss
-    let title: LocalizedStringKey
-    var subtitle: LocalizedStringKey?
-    let backIdentifier: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: backIdentifier) { dismiss() }
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text(title)
-                    .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .sqHeader()
-                if let subtitle {
-                    Text(subtitle)
-                        .font(SQType.callout)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
+/// Ligne de version, en pied des Réglages.
+enum SQAppVersion {
     /// « SignalQuest 1.0 (169) », comme dans les réglages d'iOS.
-    static var versionLine: String {
+    static var line: String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "—"
         let build = info?["CFBundleVersion"] as? String ?? "—"
@@ -1276,9 +1248,8 @@ struct ChangePasswordView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                SQSettingsHeader(title: "Mot de passe",
-                                 subtitle: "Choisis un nouveau mot de passe d’au moins 8 caractères.",
-                                 backIdentifier: "settings.password.back")
+                SQPageTitle(title: "Mot de passe",
+                            subtitle: Text("Choisis un nouveau mot de passe d’au moins 8 caractères."))
                 if appleLinked {
                     SQNotice(message: "Compte créé avec Apple ? Il n’a pas de mot de passe que tu connais. Pour en choisir un, déconnecte-toi puis touche « Mot de passe oublié ? » sur l’écran de connexion.",
                              systemImage: "applelogo", tone: .neutral)
@@ -1334,8 +1305,7 @@ struct ChangePasswordView: View {
         .scrollDismissesKeyboard(.interactively)
         .signalQuestBackground()
         .navigationTitle("Mot de passe")
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Mot de passe", backIdentifier: "settings.password.back")
     }
 
     private var canSubmit: Bool {

@@ -133,11 +133,10 @@ struct NotificationSettingsView: View {
     var body: some View {
         Form {
             Section {
-                SQSettingsHeader(title: "Notifications",
-                                 subtitle: "Chaque réglage s’enregistre dès que tu le changes.",
-                                 backIdentifier: "notifications.back")
+                SQPageTitle(title: "Notifications",
+                            subtitle: Text("Chaque réglage s’enregistre dès que tu le changes."))
             }
-            .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: SQSpace.md, trailing: 0))
+            .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: 0, bottom: SQSpace.md, trailing: 0))
             .listRowBackground(Color.clear)
 
             // En tête : en bas de liste, l'erreur d'un interrupteur restait hors écran.
@@ -262,11 +261,12 @@ struct NotificationSettingsView: View {
                 .opacity(isDenied ? 0.45 : 1)
             }
         }
-        .modifier(CompactListMargins())
+        .sqPageListMargins()
         .scrollContentBackground(.hidden)
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Notifications")
+        .sqPageBar(title: "Notifications", backIdentifier: "notifications.back")
         // Push par état, comme toute la pile du Profil : un lien par valeur ne
         // pousse plus rien sous un écran lui-même poussé par état.
         .navigationDestinationItemCompat($pushed) { destination in
@@ -275,9 +275,6 @@ struct NotificationSettingsView: View {
             case .favoriteAntennas: FavoriteAntennasView(favorites: services.favoriteAntennas)
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
-        // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
-        .sqKeepsSwipeBack()
         .sqRefreshable { await model.load() }
         .task(id: PushOwnerScope.current) {
             await model.load()

@@ -118,7 +118,7 @@ struct AntennaReportsListView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "antennaReports.back") { dismiss() }
+            SQIconButton("chevron.left", label: "Retour", identifier: "antennaReports.back") { dismiss() }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 Text("Signalements d'antenne")
                     .font(SQFont.display(28, .bold, relativeTo: .largeTitle))

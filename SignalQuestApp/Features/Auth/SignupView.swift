@@ -33,7 +33,7 @@ struct SignupView: View {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 HStack {
                     Spacer(minLength: 0)
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "auth.signup.close") { dismiss() }
+                    SQIconButton("xmark", label: "Fermer", identifier: "auth.signup.close") { dismiss() }
                 }
                 AuthHeader(title: String(localized: "Créer un compte"),
                            message: String(localized: "Gratuit. Tes mesures et tes points te suivent, sur iPhone comme sur Android."),

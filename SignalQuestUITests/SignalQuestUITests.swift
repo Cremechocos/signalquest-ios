@@ -314,7 +314,9 @@ final class SignalQuestUITests: XCTestCase {
         XCTAssertTrue(app.buttons["speedtest.start"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Mes tests partagés"].exists)
         app.buttons["Mes tests partagés"].tap()
-        XCTAssertTrue(app.navigationBars["Tests partagés"].waitForExistence(timeout: 10))
+        // En-tête Halo de la feuille (lot UI 1d) : le titre n'est plus dans une barre système.
+        XCTAssertTrue(app.staticTexts["Tests partagés"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["guestReceipts.close"].exists)
         XCTAssertTrue(
             app.staticTexts.containing(
                 NSPredicate(format: "label CONTAINS %@", "le droit de supprimer ces tests")

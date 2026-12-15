@@ -25,7 +25,7 @@ struct RemindersView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                SQSettingsHeader(title: "Rappels", subtitle: subtitle.map { LocalizedStringKey($0) }, backIdentifier: "reminders.back")
+                SQPageTitle(title: "Rappels", subtitle: subtitle.map { Text(LocalizedStringKey($0)) })
                 if isLoading && items.isEmpty {
                     SQSpinner().frame(maxWidth: .infinity, minHeight: 200)
                 } else if let errorMessage, items.isEmpty {
@@ -57,8 +57,7 @@ struct RemindersView: View {
         // Échec d'une suppression sur une liste remplie : dit près de la liste.
         .actionErrorBar(items.isEmpty ? nil : errorMessage)
         .navigationTitle("Rappels")
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Rappels", backIdentifier: "reminders.back")
         .signalQuestBackground()
         .confirmationDialog(
             "Supprimer ce rappel ?",

@@ -349,7 +349,6 @@ struct ANFRStatsShareSheet: View {
     let market: ANFRStatsMarket
     let initialBandKey: String
 
-    @Environment(\.dismiss) private var dismiss
     @State private var square = false
     @State private var band: ANFRShareBand = ANFRShareBand.all[1]
     @State private var rendered: (key: String, image: UIImage)?
@@ -363,7 +362,6 @@ struct ANFRStatsShareSheet: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.lg) {
-                    MessageSheetHeader(title: "Partager l’image", closeIdentifier: "anfr.share.close") { dismiss() }
                     preview
                     VStack(alignment: .leading, spacing: SQSpace.sm) {
                         Text("Format")
@@ -417,6 +415,7 @@ struct ANFRStatsShareSheet: View {
             .padding(.vertical, SQSpace.md)
             .sqReadableWidth()
         }
+        .sqSheetBar("Partager l’image", closeIdentifier: "anfr.share.close", closeLabel: "Annuler")
         .background(SQColor.bg.ignoresSafeArea())
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

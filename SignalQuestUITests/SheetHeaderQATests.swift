@@ -40,6 +40,39 @@ final class SheetHeaderQATests: XCTestCase {
         XCTAssertTrue(send.waitForNonExistence(timeout: 5), "La croix ne ferme pas la feuille")
     }
 
+    /// Lot 1d : une page de réglages garde son retour dans la barre Halo fixe ; avec
+    /// l'ancien en-tête maison, le retour défilait avec le contenu et disparaissait.
+    func testSettingsBackStaysReachableWhenScrolled() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: "fr")
+        defer { app.terminate() }
+
+        let profile = SignalQuestUITestSupport.tab(named: "Profil", in: app)
+        XCTAssertTrue(profile.waitForExistence(timeout: 20))
+        profile.tap()
+        let settings = app.staticTexts["Réglages"].firstMatch
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app), "Entrée « Réglages » introuvable")
+        settings.tap()
+
+        let back = app.buttons["settings.back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "Page Réglages absente")
+        XCTAssertTrue(back.isHittable)
+        // Glissé au milieu de l'écran : un `swipeUp()` de l'app peut partir du dock, qui suit le doigt.
+        for _ in 0..<2 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)))
+        }
+        // Le retour reste à sa place et répond au doigt. `isHittable` n'est pas utilisable ici :
+        // les rangées de la liste passées sous la barre gardent leur cadre d'accessibilité
+        // par-dessus le bouton (constat du lot 1d, à corriger dans la barre).
+        XCTAssertTrue(back.exists, "Le retour part avec le défilement")
+        XCTAssertEqual(back.frame.minY, 66, accuracy: 30, "Le retour a bougé avec le contenu")
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: back.frame.midX, dy: back.frame.midY)).tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5), "Le retour ne quitte pas la page Réglages")
+    }
+
     private func run(locale: String, title: String, close: String) {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -804,7 +804,7 @@ struct AntennaDetailSheet: View {
                         .accessibilityLabel("Partager ce site")
                         .accessibilityIdentifier("antenna.detail.share")
                     }
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "antenna.detail.close") {
+                    SQIconButton("xmark", label: "Fermer", identifier: "antenna.detail.close") {
                         close()
                     }
                 }

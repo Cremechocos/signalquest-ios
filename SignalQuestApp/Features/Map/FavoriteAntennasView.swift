@@ -106,7 +106,7 @@ struct FavoriteAntennasView: View {
     /// c'est une demande d'alerte.
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "favorites.back") { dismiss() }
+            SQIconButton("chevron.left", label: "Retour", identifier: "favorites.back") { dismiss() }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 Text("Antennes suivies")
                     .font(SQFont.display(28, .bold, relativeTo: .largeTitle))

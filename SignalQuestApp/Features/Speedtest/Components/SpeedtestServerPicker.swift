@@ -494,7 +494,7 @@ struct SpeedtestServerPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.md) {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "speedtest.server.back") {
+                SQIconButton("chevron.left", label: "Retour", identifier: "speedtest.server.back") {
                     dismiss()
                 }
                 VStack(alignment: .leading, spacing: SQSpace.xs) {

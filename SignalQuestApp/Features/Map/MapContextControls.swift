@@ -240,8 +240,8 @@ struct MapLayersSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.lg) {
-                    MapSheetHeader(title: String(localized: "Carte"), subtitle: subtitle,
-                                   closeIdentifier: "map.layers.close") { dismiss() }
+                    Text(subtitle).font(SQType.subhead).foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let sessionSection { sessionSection }
                     operatorSection
                     layerSection
@@ -256,8 +256,11 @@ struct MapLayersSheet: View {
                 .padding(.bottom, SQSpace.xl)
             }
             .background(SQColor.surface)
-            .toolbar(.hidden, for: .navigationBar)
+            // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant de la croix.
             .accessibilityIdentifier("map.layers.content")
+            // En-tête fixe : titre compact à gauche, croix à droite.
+            .sqSheetBar(Text(verbatim: String(localized: "Carte")), closeIdentifier: "map.layers.close",
+                        background: SQColor.surface)
         }
     }
 
@@ -832,7 +835,6 @@ struct MapLegendPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.xl) {
-                MapSheetPageHeader(title: String(localized: "Légende"), backIdentifier: "map.legend.back") { dismiss() }
                 coverageSection
                 if let speedtestMetric {
                     VStack(alignment: .leading, spacing: SQSpace.md) {
@@ -875,10 +877,12 @@ struct MapLegendPage: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
+        // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant du retour.
+        .accessibilityIdentifier("map.legend.content")
+        .sqSheetSubpageBar("Légende", backIdentifier: "map.legend.back") { dismiss() }
         .background(SQColor.surface)
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
-        .accessibilityIdentifier("map.legend.content")
     }
 
     private var coverageSection: some View {
@@ -1081,13 +1085,10 @@ private struct MapDisplayLimitControl: View {
 
 private struct MapDisplayLimitDetails: View {
     let messages: [String]
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MapSheetHeader(title: String(localized: "Vue partielle"),
-                               closeIdentifier: "map.status.limit.close") { dismiss() }
                 Text(messages.joined(separator: "\n\n"))
                     .font(SQType.body)
                     .foregroundStyle(SQColor.label)
@@ -1100,6 +1101,8 @@ private struct MapDisplayLimitDetails: View {
             .padding(.bottom, SQSpace.xl)
         }
         .background(SQColor.surface)
+        .sqSheetBar(Text(verbatim: String(localized: "Vue partielle")), closeIdentifier: "map.status.limit.close",
+                    background: SQColor.surface)
     }
 }
 
@@ -1206,8 +1209,6 @@ struct MapOperatorsPage: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.xl) {
-                    MapSheetPageHeader(title: String(localized: "Plusieurs réseaux"),
-                                       backIdentifier: "map.operators.back") { dismiss() }
                     VStack(alignment: .leading, spacing: SQSpace.sm) {
                         MapRowsTile {
                             ForEach(Array(options.enumerated()), id: \.element) { index, key in
@@ -1233,6 +1234,7 @@ struct MapOperatorsPage: View {
                 .padding(.top, SQSpace.lg)
                 .padding(.bottom, SQSpace.xl)
             }
+            .sqSheetSubpageBar("Plusieurs réseaux", backIdentifier: "map.operators.back") { dismiss() }
             MapSubpageFooter(clearDisabled: selected.isEmpty, confirmTitle: String(localized: "Appliquer"),
                              identifier: "map.operators", onClear: { selected = [] }) {
                 onConfirm(selected)

@@ -85,7 +85,8 @@ struct MapAdvancedFilterSheet: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: SQSpace.xl) {
-                        MapSheetHeader(title: title, subtitle: subtitle, closeIdentifier: "map.filters.cancel") { dismiss() }
+                        Text(subtitle).font(SQType.subhead).foregroundStyle(SQColor.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         if !showsRadio {
                             SQNotice(message: "Les couches affichées n’ont pas de filtre. Choisis-les avec le bouton Carte.")
                         }
@@ -105,7 +106,8 @@ struct MapAdvancedFilterSheet: View {
                 footer
             }
             .background(SQColor.surface)
-            .toolbar(.hidden, for: .navigationBar)
+            // En-tête fixe : titre compact à gauche, croix à droite.
+            .sqSheetBar(Text(verbatim: title), closeIdentifier: "map.filters.cancel", background: SQColor.surface)
         }
     }
 
@@ -468,8 +470,6 @@ struct MapBandsPage: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.xl) {
-                    MapSheetPageHeader(title: String(localized: "Bandes"), subtitle: subtitle,
-                                       backIdentifier: "map.filters.bands.back") { dismiss() }
                     VStack(alignment: .leading, spacing: SQSpace.sm) {
                         Text(marketName).sqKicker().accessibilityAddTraits(.isHeader)
                         MapRowsTile {
@@ -507,6 +507,7 @@ struct MapBandsPage: View {
                 .padding(.top, SQSpace.lg)
                 .padding(.bottom, SQSpace.xl)
             }
+            .sqSheetSubpageBar("Bandes", subtitle: Text(subtitle), backIdentifier: "map.filters.bands.back") { dismiss() }
             MapSubpageFooter(clearDisabled: draft.bands.isEmpty, confirmTitle: String(localized: "Valider les bandes"),
                              identifier: "map.filters.bands") {
                 draft.bands.removeAll()
@@ -528,9 +529,6 @@ struct MapSharingPage: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.xl) {
-                    MapSheetPageHeader(title: String(localized: "Partage"),
-                                       subtitle: draft.sharing.isEmpty ? String(localized: "Tous les sites") : nil,
-                                       backIdentifier: "map.filters.sharing.back") { dismiss() }
                     MapRowsTile {
                         ForEach(Array(options.enumerated()), id: \.element.value) { index, option in
                             MapCheckRow(isOn: draft.sharing.contains(option.value),
@@ -553,6 +551,7 @@ struct MapSharingPage: View {
                 .padding(.top, SQSpace.lg)
                 .padding(.bottom, SQSpace.xl)
             }
+            .sqSheetSubpageBar("Partage", subtitle: draft.sharing.isEmpty ? Text("Tous les sites") : nil, backIdentifier: "map.filters.sharing.back") { dismiss() }
             MapSubpageFooter(clearDisabled: draft.sharing.isEmpty, confirmTitle: String(localized: "Valider"),
                              identifier: "map.filters.sharing") {
                 draft.sharing.removeAll()
@@ -565,53 +564,6 @@ struct MapSharingPage: View {
 }
 
 // MARK: - Pièces Halo des feuilles de la carte
-
-/// En-tête de feuille Halo : titre 18, sous-titre gris, bouton fermer en puce.
-struct MapSheetHeader: View {
-    let title: String
-    var subtitle: String? = nil
-    let closeIdentifier: String
-    let onClose: () -> Void
-
-    var body: some View {
-        HStack(alignment: .top, spacing: SQSpace.sm2) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(SQType.title).foregroundStyle(SQColor.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .sqHeader()
-                if let subtitle {
-                    Text(subtitle).font(SQType.subhead).foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: closeIdentifier, action: onClose)
-        }
-    }
-}
-
-/// En-tête de page poussée : retour en puce, titre centré.
-struct MapSheetPageHeader: View {
-    let title: String
-    var subtitle: String? = nil
-    let backIdentifier: String
-    let onBack: () -> Void
-
-    var body: some View {
-        HStack(spacing: SQSpace.sm) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: backIdentifier, action: onBack)
-            VStack(spacing: 1) {
-                Text(title).font(SQType.heading).foregroundStyle(SQColor.label).sqHeader()
-                if let subtitle {
-                    Text(subtitle).font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
-                }
-            }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
-        }
-    }
-}
 
 /// Bouton rond de 44 pt posé sur une carte : fond de surface et ombre, comme
 /// les boutons de l'onglet Carte. Le point signale un réglage modifié.
@@ -667,31 +619,6 @@ struct MapFloatingTitle: View {
             .sqShadowCard()
             .sqHeader()
             .accessibilityIdentifier(identifier)
-    }
-}
-
-/// Bouton rond de 44 pt sur le fond des puces.
-struct MapChipIconButton: View {
-    let systemImage: String
-    let label: LocalizedStringKey
-    let identifier: String
-    let action: () -> Void
-
-    var body: some View {
-        Button {
-            Haptics.light()
-            action()
-        } label: {
-            Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(SQColor.label)
-                .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(identifier)
     }
 }
 

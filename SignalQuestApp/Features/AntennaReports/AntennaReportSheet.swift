@@ -71,11 +71,9 @@ struct AntennaReportSheet: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.lg) {
-                    MapSheetHeader(
-                        title: String(localized: "Signaler un problème"),
-                        subtitle: String(localized: "Site \(siteLabel)"),
-                        closeIdentifier: "antennaReport.form.close"
-                    ) { dismiss() }
+                    Text(String(localized: "Site \(siteLabel)"))
+                        .font(SQType.subhead).foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     formSection("Problème", footer: "Ton signalement part à l’équipe de modération, qui pourra te répondre.") {
                         pickerRow("Type", value: reportType.label, identifier: "antennaReport.form.type") {
@@ -201,6 +199,9 @@ struct AntennaReportSheet: View {
             .background(SQColor.surface.ignoresSafeArea(edges: .bottom))
         }
         .background(SQColor.surface.ignoresSafeArea())
+        // En-tête fixe : titre compact à gauche, croix à droite.
+        .sqSheetBar(Text(verbatim: String(localized: "Signaler un problème")), closeIdentifier: "antennaReport.form.close",
+                    background: SQColor.surface)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }

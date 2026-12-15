@@ -260,10 +260,10 @@ struct RadioLogsView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             HStack(spacing: SQSpace.sm) {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "radioLogs.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "radioLogs.back") { dismiss() }
                 Spacer(minLength: 0)
-                MapChipIconButton(
-                    systemImage: showsSearch ? "xmark" : "magnifyingglass",
+                SQIconButton(
+                    showsSearch ? "xmark" : "magnifyingglass",
                     label: showsSearch ? "Fermer la recherche" : "Rechercher un site",
                     identifier: "radioLogs.search"
                 ) {

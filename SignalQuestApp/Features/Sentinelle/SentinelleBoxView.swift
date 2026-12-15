@@ -116,7 +116,7 @@ struct SentinelleBoxView: View {
     private func header(_ target: SentinelleTarget) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             HStack(spacing: SQSpace.sm) {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "sentinelle.box.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "sentinelle.box.back") { dismiss() }
                 Spacer(minLength: 0)
                 if let rootActions { rootActions }
             }

@@ -325,7 +325,7 @@ struct SiteRemapSheet: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    MapChipIconButton(systemImage: "xmark", label: "Désélectionner", identifier: "remap.deselect") {
+                    SQIconButton("xmark", label: "Désélectionner", identifier: "remap.deselect") {
                         model.selected = nil
                     }
                 }

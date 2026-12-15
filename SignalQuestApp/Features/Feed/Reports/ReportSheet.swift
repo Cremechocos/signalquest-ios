@@ -281,9 +281,8 @@ struct BugReportsListView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                SQSettingsHeader(title: "Bugs et idées",
-                                 subtitle: "Tes signalements et les réponses de l'équipe, sur l'app comme sur le site.",
-                                 backIdentifier: "bugs.back")
+                SQPageTitle(title: "Bugs et idées",
+                            subtitle: Text("Tes signalements et les réponses de l'équipe, sur l'app comme sur le site."))
                 if isSignedOut {
                     guestCard
                 } else {
@@ -299,8 +298,7 @@ struct BugReportsListView: View {
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Bugs et idées")
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Bugs et idées", backIdentifier: "bugs.back")
         .task { if !isSignedOut { await load() } }
         // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
         // réponse reçue était jetée sans bruit (IOS-090, comme le fil).
@@ -1172,7 +1170,7 @@ struct BugReportDetailView: View {
         HStack {
             // Page poussée : retour à gauche ; en feuille, la croix passe à droite après le menu.
             if onClose == nil {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "bugs.detail.back") { close() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "bugs.detail.back") { close() }
             }
             Spacer()
             if model.report != nil {
@@ -1567,7 +1565,7 @@ struct AdminBugsView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             HStack {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "admin.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "admin.back") { dismiss() }
                 Spacer()
                 filterMenu
             }
@@ -1966,7 +1964,7 @@ struct AdminBugDetailView: View {
                                 Spacer()
                                 SQIconButton("xmark", label: "Fermer", identifier: "admin.detail.back") { onClose() }
                             } else {
-                                MapChipIconButton(systemImage: "chevron.left", label: "Retour",
+                                SQIconButton("chevron.left", label: "Retour",
                                                   identifier: "admin.detail.back") { dismiss() }
                             }
                         }

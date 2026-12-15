@@ -1351,7 +1351,7 @@ struct MessagesView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             HStack(spacing: SQSpace.sm) {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "messages.back") {
+                SQIconButton("chevron.left", label: "Retour", identifier: "messages.back") {
                     if showingShelved { showingShelved = false } else if showingRequests { showingRequests = false } else { dismiss() }
                 }
                 Spacer(minLength: SQSpace.sm)
@@ -2237,11 +2237,9 @@ private struct ConversationFoldersSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(
-                    title: "Dossiers",
-                    subtitle: String(localized: "Range tes conversations et retrouve-les d’une puce."),
-                    closeIdentifier: "folders.close"
-                ) { dismiss() }
+                Text(verbatim: String(localized: "Range tes conversations et retrouve-les d’une puce."))
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
 
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
                     Text("Nouveau dossier")
@@ -2285,6 +2283,7 @@ private struct ConversationFoldersSheet: View {
             .padding(SQSpace.lg)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sqSheetBar("Dossiers", closeIdentifier: "folders.close", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
         .onChangeCompat(of: newName) { _, value in
             if value.count > ConversationFolder.maxNameLength { newName = String(value.prefix(ConversationFolder.maxNameLength)) }
@@ -2425,11 +2424,9 @@ private struct FocusSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(
-                    title: "Mode focus",
-                    subtitle: String(localized: "Garde en avant les conversations qui comptent."),
-                    closeIdentifier: "focus.close"
-                ) { dismiss() }
+                Text(verbatim: String(localized: "Garde en avant les conversations qui comptent."))
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
 
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
                     Text("Conversations")
@@ -2472,6 +2469,7 @@ private struct FocusSheet: View {
             }
             .padding(SQSpace.lg)
         }
+        .sqSheetBar("Mode focus", closeIdentifier: "focus.close", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
     }
 
@@ -3324,7 +3322,6 @@ struct ReceivedShareSheet: View {
 
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var session: AuthSessionViewModel
-    @Environment(\.dismiss) private var dismiss
     @State private var conversations: [MessageConversation] = []
     /// Conversations archivées pour soi : proposées sous « Archivées ».
     @State private var archived: [MessageConversation] = []
@@ -3376,13 +3373,11 @@ struct ReceivedShareSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(
-                    title: isOutgoing ? "Envoyer dans une conversation" : "Partage reçu",
-                    subtitle: isOutgoing
+                Text(verbatim: isOutgoing
                         ? String(localized: "Choisis la conversation. Tu relis le message avant de l’envoyer.")
-                        : String(localized: "Choisis où le déposer. Rien ne part sans ton accord."),
-                    closeIdentifier: "share.close"
-                ) { dismiss() }
+                        : String(localized: "Choisis où le déposer. Rien ne part sans ton accord."))
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
                 previewCard
                 conversationsSection
                 if !isOutgoing { feedSection }
@@ -3399,6 +3394,8 @@ struct ReceivedShareSheet: View {
             }
             .padding(SQSpace.lg)
         }
+        .sqSheetBar(isOutgoing ? Text("Envoyer dans une conversation") : Text("Partage reçu"),
+                    closeIdentifier: "share.close", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
         .presentationDetents([.large])
         .task { await load() }

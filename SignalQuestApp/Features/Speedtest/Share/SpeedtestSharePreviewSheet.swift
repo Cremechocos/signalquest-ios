@@ -11,7 +11,6 @@ struct SpeedtestSharePreviewSheet: View {
     let result: SpeedtestRunResult
     let theme: SQShareCardTheme
 
-    @Environment(\.dismiss) private var dismiss
     @State private var options = SpeedtestShareOptions()
     @State private var renderedPreview: RenderedPreview?
     @State private var isPreparingShare = false
@@ -32,7 +31,9 @@ struct SpeedtestSharePreviewSheet: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.lg) {
-                    header
+                    Text(verbatim: String(localized: "Le résultat, les graphes et la latence restent visibles. Désactive les détails que tu ne souhaites pas publier."))
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
                     preview
 
                     Text("Détails inclus")
@@ -92,6 +93,7 @@ struct SpeedtestSharePreviewSheet: View {
             Divider()
             actionBar
         }
+        .sqSheetBar("Vérifier le partage", closeIdentifier: "speedtest.share.close", closeLabel: "Annuler")
         .background(SQColor.bg.ignoresSafeArea())
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -112,15 +114,6 @@ struct SpeedtestSharePreviewSheet: View {
                 removeTemporaryShareFile()
             }
         }
-    }
-
-    private var header: some View {
-        MessageSheetHeader(
-            title: "Vérifier le partage",
-            subtitle: String(localized: "Le résultat, les graphes et la latence restent visibles. Désactive les détails que tu ne souhaites pas publier."),
-            closeIdentifier: "speedtest.share.close",
-            onClose: { dismiss() }
-        )
     }
 
     @ViewBuilder

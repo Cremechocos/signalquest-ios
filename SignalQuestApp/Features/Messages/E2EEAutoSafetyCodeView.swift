@@ -177,7 +177,7 @@ struct E2EEAutoSafetyCodeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 if let onClose {
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "safetyCode.close") { onClose() }
+                    SQIconButton("xmark", label: "Fermer", identifier: "safetyCode.close") { onClose() }
                 }
                 Text("Code de sécurité")
                     .font(SQFont.display(28, .bold, relativeTo: .largeTitle))

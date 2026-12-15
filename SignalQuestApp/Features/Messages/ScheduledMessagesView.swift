@@ -30,7 +30,7 @@ struct ScheduledMessagesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                SQSettingsHeader(title: "Messages programmés", subtitle: subtitle.map { LocalizedStringKey($0) }, backIdentifier: "scheduled.back")
+                SQPageTitle(title: "Messages programmés", subtitle: subtitle.map { Text(LocalizedStringKey($0)) })
                 if isLoading && items.isEmpty {
                     SQSpinner().frame(maxWidth: .infinity, minHeight: 200)
                 } else if let errorMessage, items.isEmpty {
@@ -62,8 +62,7 @@ struct ScheduledMessagesView: View {
         // Échec d'une suppression sur une liste remplie : dit près de la liste.
         .actionErrorBar(items.isEmpty ? nil : errorMessage)
         .navigationTitle("Messages programmés")
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Messages programmés", backIdentifier: "scheduled.back")
         .signalQuestBackground()
         // Un programmé en échec ne partira plus : on le retire de la liste, on n'« annule » rien.
         .confirmationDialog(
@@ -389,7 +388,11 @@ struct ScheduledMessageEditSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(title: "Modifier l’envoi", subtitle: subtitle, closeIdentifier: "scheduled.edit.cancel") { dismiss() }
+                if let subtitle {
+                    Text(verbatim: subtitle)
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                }
                 if plainText != nil {
                     VStack(alignment: .leading, spacing: SQSpace.sm) {
                         Text("Message")
@@ -419,6 +422,7 @@ struct ScheduledMessageEditSheet: View {
             .padding(SQSpace.lg)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sqSheetBar("Modifier l’envoi", closeIdentifier: "scheduled.edit.cancel", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
     }
 

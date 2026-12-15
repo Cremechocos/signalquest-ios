@@ -181,9 +181,8 @@ struct ModerationDecisionsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                SQSettingsHeader(title: "Décisions de modération",
-                                 subtitle: "Ce que l’équipe a décidé sur tes contenus",
-                                 backIdentifier: "moderation.back")
+                SQPageTitle(title: "Décisions de modération",
+                            subtitle: Text("Ce que l’équipe a décidé sur tes contenus"))
                 NavigationLink {
                     CommunityRulesView(service: service)
                 } label: {
@@ -207,8 +206,7 @@ struct ModerationDecisionsView: View {
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Décisions de modération")
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Décisions de modération", backIdentifier: "moderation.back")
         .task { if !isSignedOut, !loaded { await load() } }
         .sqRefreshable { await load() }
     }
@@ -390,7 +388,7 @@ struct ModerationDecisionDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 if onClose == nil {
-                    MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "moderation.detail.back") {
+                    SQIconButton("chevron.left", label: "Retour", identifier: "moderation.detail.back") {
                         dismiss()
                     }
                 }
@@ -725,7 +723,7 @@ struct CommunityRulesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                SQSettingsHeader(title: "Règles de la communauté", backIdentifier: "rules.back")
+                SQPageTitle(title: "Règles de la communauté")
                 if let document {
                     if let effective = document.effectiveDate {
                         Text(verbatim: String(localized: "Version du \(ModerationDecisionText.day(effective)) · \(document.version)"))
@@ -758,8 +756,7 @@ struct CommunityRulesView: View {
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Règles de la communauté")
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Règles de la communauté", backIdentifier: "rules.back")
         .task { if document == nil { await load() } }
     }
 

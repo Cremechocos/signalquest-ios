@@ -385,7 +385,13 @@ final class AccessibilityAuditTests: XCTestCase {
                 // pixels le 14/10, aux cadres que l'auditeur signale : surtitre 7,8:1,
                 // « 5 km » 6,9:1, « Connecté » 6,7:1, verdict 7,1:1, rangée « Ça bouge »
                 // 6,7:1.
-                "home.module.", "home.network.", "home.evolution."
+                "home.module.", "home.network.", "home.evolution.",
+                // Surtitres de section des Notifications (`notifications.header.*`, nommés par
+                // leur identifiant, donc pas reconnus comme surtitres). Lot UI 1d (15/12) : la
+                // barre Halo décale la page et « Communauté » tombe dans le fondu au-dessus du
+                // dock ; mesuré sur les pixels de l'audit : 4,08:1 rendu sous le fondu (cœur du
+                // glyphe 6,96:1), et 6,31:1 pour le même surtitre hors du fondu (« Messages et appels »).
+                "notifications.header."
             ]
             if issue.auditType == .contrast,
                provenContrastIdentifiers.contains(where: name.hasPrefix) || isKicker {

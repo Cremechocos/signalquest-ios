@@ -584,7 +584,7 @@ struct ExploreView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                SQSettingsHeader(title: "Explorer", backIdentifier: "explore.back")
+                SQPageTitle(title: "Explorer")
                 SQSearchField(text: $model.searchText, placeholder: "Membre, publication, lieu ou antenne") {
                     model.scheduleSearch()
                 }
@@ -635,9 +635,7 @@ struct ExploreView: View {
             .sqReadableWidth()
         }
         .navigationTitle("Explorer")
-        .toolbar(.hidden, for: .navigationBar)
-        // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Explorer", backIdentifier: "explore.back")
         .signalQuestBackground()
         .task {
             if model.trending.isEmpty && model.suggestions.isEmpty { await model.load() }
@@ -1523,7 +1521,7 @@ struct RoomsListView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                SQSettingsHeader(title: "Salons", subtitle: "Par région et par opérateur", backIdentifier: "rooms.back")
+                SQPageTitle(title: "Salons", subtitle: Text("Par région et par opérateur"))
                 marketPicker
                 content
             }
@@ -1535,8 +1533,7 @@ struct RoomsListView: View {
             .accessibilityIdentifier("rooms.list")
         }
         .navigationTitle("Salons")
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Salons", backIdentifier: "rooms.back")
         .signalQuestBackground()
         .task { await model.load(services) }
         // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
@@ -1880,10 +1877,9 @@ struct RoomThreadView: View {
                         .id(Self.topAnchor)
                         .onAppear { atTop = true }
                         .onDisappear { atTop = false }
-                    SQSettingsHeader(
+                    SQPageTitle(
                         title: LocalizedStringKey(room.name),
-                        subtitle: "Salon public : tout le monde peut lire. Les messages ne sont pas chiffrés.",
-                        backIdentifier: "rooms.thread.back"
+                        subtitle: Text("Salon public : tout le monde peut lire. Les messages ne sont pas chiffrés.")
                     )
                     if isSignedIn && !model.live.isEmpty { liveSection }
                     if let actionError = model.actionError { SQInlineError(message: actionError) }
@@ -1901,8 +1897,7 @@ struct RoomThreadView: View {
             .overlay(alignment: .top) { pendingPill(proxy) }
         }
         .navigationTitle(Text(verbatim: room.name))
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: LocalizedStringKey(room.name), backIdentifier: "rooms.thread.back")
         .signalQuestBackground()
         .onAppear { services.router.isDockHidden = true }
         .onDisappear {

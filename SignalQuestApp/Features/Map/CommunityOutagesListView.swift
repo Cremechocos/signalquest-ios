@@ -918,7 +918,7 @@ struct CommunityOutagesListView: View {
 
     private var listHeader: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "outages.back") { dismiss() }
+            SQIconButton("chevron.left", label: "Retour", identifier: "outages.back") { dismiss() }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 Text("Pannes signalées")
                     .font(SQFont.display(28, .bold, relativeTo: .largeTitle))

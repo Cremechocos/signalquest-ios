@@ -24,7 +24,6 @@ struct SavedMessagesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(title: "Messages enregistrés", closeIdentifier: "saved.close") { dismiss() }
                 if isLoading && entries.isEmpty {
                     SQSpinner()
                         .tint(SQColor.brandRed)
@@ -50,6 +49,7 @@ struct SavedMessagesView: View {
         }
         // Échec d'un retrait sur une liste remplie : dit près de la liste.
         .actionErrorBar(entries.isEmpty ? nil : errorMessage)
+        .sqSheetBar("Messages enregistrés", closeIdentifier: "saved.close", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
         .task { await load() }
     }

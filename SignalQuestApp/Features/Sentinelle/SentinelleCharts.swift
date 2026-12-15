@@ -529,7 +529,7 @@ struct SentinelleChartFullScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
             HStack(spacing: SQSpace.sm2) {
-                MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "sentinelle.chart.fullscreen.close") { onClose() }
+                SQIconButton("xmark", label: "Fermer", identifier: "sentinelle.chart.fullscreen.close") { onClose() }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: title)
                         .font(SQType.heading)

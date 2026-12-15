@@ -973,11 +973,6 @@ struct SpeedtestView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.md) {
-                    MessageSheetHeader(title: "Réglages du test", closeIdentifier: "speedtest.settings.close") {
-                        showSettings = false
-                    }
-                    .padding(.bottom, SQSpace.xs)
-
                     settingsKicker("Nombre de tests")
                     MapSegmented(
                         selection: $burstCount,
@@ -1069,7 +1064,9 @@ struct SpeedtestView: View {
             }
             .accessibilityIdentifier("speedtest.settings.scroll")
             .signalQuestBackground()
-            .toolbar(.hidden, for: .navigationBar)
+            // En-tête fixe (masque aussi la barre système) ; la page du serveur gardera la sienne.
+            .sqSheetBar("Réglages du test", closeIdentifier: "speedtest.settings.close",
+                        onClose: { showSettings = false }, closeLabel: "Annuler")
         }
         .presentationDetents([.large, .medium])
         .presentationDragIndicator(.visible)

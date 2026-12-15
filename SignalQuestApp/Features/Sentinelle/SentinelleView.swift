@@ -458,7 +458,7 @@ struct SentinelleView: View {
     /// Retour, puis les actions de l'accueil.
     private var actionBar: some View {
         HStack(spacing: SQSpace.sm) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "sentinelle.back") { dismiss() }
+            SQIconButton("chevron.left", label: "Retour", identifier: "sentinelle.back") { dismiss() }
             Spacer(minLength: 0)
             rootActionButtons
         }
@@ -473,7 +473,7 @@ struct SentinelleView: View {
     @ViewBuilder
     private var rootActionButtons: some View {
         if !model.accessDenied {
-            MapChipIconButton(systemImage: "bell.badge", label: "Réglages des alertes", identifier: "sentinelle.settings") {
+            SQIconButton("bell.badge", label: "Réglages des alertes", identifier: "sentinelle.settings") {
                 showSettings = true
             }
         }
@@ -484,7 +484,7 @@ struct SentinelleView: View {
             orderMenu
         }
         if canAttemptCreate {
-            MapChipIconButton(systemImage: "plus", label: "Ajouter une connexion", identifier: "sentinelle.add") {
+            SQIconButton("plus", label: "Ajouter une connexion", identifier: "sentinelle.add") {
                 if model.quota?.isFull == true {
                     // Le « + » ne disparaît pas sans rien dire : on explique pourquoi.
                     // Hors Premium, la limite se lève avec Premium (D14) : on le dit.

@@ -326,7 +326,7 @@ struct LoginView: View {
 
     private var twoFactorContent: some View {
         VStack(alignment: .leading, spacing: SQSpace.lg) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Annuler", identifier: "login.twoFactor.cancel") {
+            SQIconButton("chevron.left", label: "Annuler", identifier: "login.twoFactor.cancel") {
                 code = ""
                 backupCode = ""
                 usesBackupCode = false
@@ -478,7 +478,7 @@ struct AppleTermsConsentSheet: View {
                             .sqHeader()
                     }
                     Spacer(minLength: 0)
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "login.apple.close", action: onFinish)
+                    SQIconButton("xmark", label: "Fermer", identifier: "login.apple.close", action: onFinish)
                         .disabled(session.isBusy)
                 }
                 Text("Aucun compte SignalQuest n’est encore lié à cet identifiant Apple. Pour le créer, choisis ton nom d’utilisateur et accepte les conditions.")
@@ -546,7 +546,6 @@ struct AppleTermsConsentSheet: View {
 
 struct GuestSpeedtestReceiptsView: View {
     @EnvironmentObject private var services: AppServices
-    @Environment(\.dismiss) private var dismiss
     @State private var receipts: [GuestSpeedtestDeletionReceipt] = []
     @State private var receiptToDelete: GuestSpeedtestDeletionReceipt?
     @State private var deletingID: String?
@@ -603,13 +602,7 @@ struct GuestSpeedtestReceiptsView: View {
         }
         .scrollContentBackground(.hidden)
         .signalQuestBackground()
-        .navigationTitle("Tests partagés")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Fermer") { dismiss() }.tint(SQColor.brandRed)
-            }
-        }
+        .sqSheetBar("Tests partagés", closeIdentifier: "guestReceipts.close")
         .task {
             refresh()
             let history = await services.speedtest.history()

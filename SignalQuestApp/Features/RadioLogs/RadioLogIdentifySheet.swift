@@ -70,10 +70,6 @@ struct RadioLogIdentifySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: SQSpace.md) {
-                    MapSheetHeader(
-                        title: identifiedSiteId == nil ? String(localized: "Identifier ce site") : String(localized: "Site identifié"),
-                        closeIdentifier: "radioLogs.identify.close"
-                    ) { dismiss() }
                     header
                     if let identifiedSiteId {
                         resultCard(siteId: identifiedSiteId)
@@ -118,8 +114,11 @@ struct RadioLogIdentifySheet: View {
                 .padding(.bottom, M.sheetPaddingBottom)
             }
             .background(SQColor.bg.ignoresSafeArea())
-            // En-tête Halo des feuilles : grand titre et bouton de fermeture rond.
-            .toolbar(.hidden, for: .navigationBar)
+            // En-tête fixe : titre compact à gauche, croix à droite.
+            .sqSheetBar(
+                Text(verbatim: identifiedSiteId == nil ? String(localized: "Identifier ce site") : String(localized: "Site identifié")),
+                closeIdentifier: "radioLogs.identify.close"
+            )
             .task { await picker.load(for: site) }
             .onChangeCompat(of: identifiedSiteId) { _, siteId in
                 guard siteId != nil else { return }

@@ -427,16 +427,16 @@ struct ANFRStatsView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             HStack {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "anfr.stats.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "anfr.stats.back") { dismiss() }
                 Spacer(minLength: SQSpace.md)
                 // Le web n'a pas d'image pour le Canada.
                 if model.stats != nil, model.market != .ca {
-                    MapChipIconButton(systemImage: "square.and.arrow.up", label: "Partager l’image", identifier: "anfr.stats.share") {
+                    SQIconButton("square.and.arrow.up", label: "Partager l’image", identifier: "anfr.stats.share") {
                         showShare = true
                     }
                 }
                 if model.stats != nil {
-                    MapChipIconButton(systemImage: "slider.horizontal.3", label: "Filtres", identifier: "anfr.stats.filters") {
+                    SQIconButton("slider.horizontal.3", label: "Filtres", identifier: "anfr.stats.filters") {
                         showFilters = true
                     }
                     .accessibilityValue(Text(verbatim: filtersSummary))
@@ -755,8 +755,8 @@ struct ANFRStatsView: View {
         let points = model.trendSeries
         let op = model.selectedOperator
         return statsCard("Évolution") {
-            MapChipIconButton(
-                systemImage: "arrow.up.left.and.arrow.down.right",
+            SQIconButton(
+                "arrow.up.left.and.arrow.down.right",
                 label: "Ouvrir le graphique en plein écran",
                 identifier: "anfr.stats.fullscreen"
             ) {
@@ -1453,7 +1453,7 @@ private struct ANFRTrendFullScreen: View {
     }
 
     private var closeButton: some View {
-        MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "anfr.stats.fullscreen.close") { onClose() }
+        SQIconButton("xmark", label: "Fermer", identifier: "anfr.stats.fullscreen.close") { onClose() }
     }
 
     private var titleStack: some View {

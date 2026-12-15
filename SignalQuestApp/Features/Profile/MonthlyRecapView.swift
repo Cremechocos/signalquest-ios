@@ -240,10 +240,10 @@ struct MonthlyRecapView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             HStack {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "recap.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "recap.back") { dismiss() }
                 Spacer()
                 if model.recap != nil {
-                    MapChipIconButton(systemImage: "square.and.arrow.up", label: "Partager l’image",
+                    SQIconButton("square.and.arrow.up", label: "Partager l’image",
                                       identifier: "recap.share") { showsShare = true }
                 }
             }

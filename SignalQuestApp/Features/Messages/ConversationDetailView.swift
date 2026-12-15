@@ -1392,7 +1392,7 @@ struct ConversationDetailView: View {
     private var topBar: some View {
         HStack(spacing: SQSpace.sm2) {
             if !inSplitDetail {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "conversation.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "conversation.back") { dismiss() }
             }
 
             // Avatar, nom et statut forment un seul élément VoiceOver : seule,
@@ -4354,7 +4354,7 @@ struct ConversationDetailView: View {
         }
         .overlay(alignment: .topLeading) {
             if !inSplitDetail {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "conversation.veil.back") { closeConversation() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "conversation.veil.back") { closeConversation() }
                     .padding(SQSpace.lg)
             }
         }
@@ -6425,7 +6425,9 @@ private struct LiveShareManagementSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(title: "Partage en direct", subtitle: subtitle, closeIdentifier: "liveshare.close") { dismiss() }
+                Text(verbatim: subtitle)
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
 
                 if !sessions.isEmpty {
                     VStack(alignment: .leading, spacing: SQSpace.sm) {
@@ -6484,6 +6486,7 @@ private struct LiveShareManagementSheet: View {
             .padding(SQSpace.lg)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sqSheetBar("Partage en direct", closeIdentifier: "liveshare.close", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
         .presentationDetents([.medium, .large])
     }
@@ -6898,12 +6901,10 @@ private struct ScheduleSeed: Identifiable {
 /// Le texte d'un message, sélectionnable à la main (copier un passage, chercher un mot).
 private struct SelectableTextSheet: View {
     let text: String
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(title: "Sélectionner le texte", closeIdentifier: "message.select.close") { dismiss() }
                 Text(verbatim: text)
                     .font(SQType.body)
                     .foregroundStyle(SQColor.label)
@@ -6912,6 +6913,7 @@ private struct SelectableTextSheet: View {
             }
             .padding(SQSpace.lg)
         }
+        .sqSheetBar("Sélectionner le texte", closeIdentifier: "message.select.close", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
         .presentationDetents([.medium, .large])
     }
@@ -6921,16 +6923,15 @@ private struct SelectableTextSheet: View {
 private struct MessageInfoSheet: View {
     let info: MessageReadInfo
     let sentAt: Date?
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.xl) {
-                MessageSheetHeader(
-                    title: "Infos",
-                    subtitle: sentAt.map { String(localized: "Envoyé le \($0.sqFormatted(date: .medium))") },
-                    closeIdentifier: "message.info.close"
-                ) { dismiss() }
+                if let sentAt {
+                    Text(verbatim: String(localized: "Envoyé le \(sentAt.sqFormatted(date: .medium))"))
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                }
                 group("Lu", members: info.read, systemImage: "checkmark.circle.fill", tint: SQColor.accentInk)
                 group("Distribué", members: info.delivered, systemImage: "checkmark.circle", tint: SQColor.labelSecondary)
                 group("Pas encore reçu", members: info.pending, systemImage: "circle.dashed", tint: SQColor.labelSecondary)
@@ -6942,9 +6943,11 @@ private struct MessageInfoSheet: View {
             }
             .padding(SQSpace.lg)
         }
+        // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant de la croix.
+        .accessibilityIdentifier("message.info")
+        .sqSheetBar("Infos", closeIdentifier: "message.info.close", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
         .presentationDetents([.medium, .large])
-        .accessibilityIdentifier("message.info")
     }
 
     @ViewBuilder
@@ -7407,7 +7410,6 @@ private struct EmojiReactionSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(title: "Choisir un emoji", closeIdentifier: "emoji.close") { dismiss() }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: SQSpace.xs)], spacing: SQSpace.xs) {
                     ForEach(Self.emojis, id: \.self) { emoji in
                         Button {
@@ -7428,6 +7430,7 @@ private struct EmojiReactionSheet: View {
             }
             .padding(SQSpace.lg)
         }
+        .sqSheetBar("Choisir un emoji", closeIdentifier: "emoji.close", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
         .presentationDetents([.medium, .large])
     }
@@ -7479,17 +7482,16 @@ private struct ForwardMessageSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(
-                    title: "Transférer",
-                    subtitle: text.isEmpty && media != nil
+                Text(verbatim: text.isEmpty && media != nil
                         ? String(localized: "Pièce jointe chiffrée")
-                        : String(text.prefix(80)),
-                    closeIdentifier: "forward.close"
-                ) { dismiss() }
+                        : String(text.prefix(80)))
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
                 content
             }
             .padding(SQSpace.lg)
         }
+        .sqSheetBar("Transférer", closeIdentifier: "forward.close", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
         .presentationDetents([.medium, .large])
         .task { await load() }

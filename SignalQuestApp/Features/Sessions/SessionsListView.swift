@@ -306,7 +306,7 @@ struct SessionsListView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "sessions.back") { dismiss() }
+            SQIconButton("chevron.left", label: "Retour", identifier: "sessions.back") { dismiss() }
             // Un titre court et le compte ; l'origine Android n'est dite que dans l'état vide.
             VStack(alignment: .leading, spacing: 2) {
                 Text("Trajets")
@@ -365,7 +365,7 @@ private struct LocalCoverageArchivesView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: SQSpace.md) {
-                    MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "sessions.localArchives.back") { dismiss() }
+                    SQIconButton("chevron.left", label: "Retour", identifier: "sessions.localArchives.back") { dismiss() }
                     VStack(alignment: .leading, spacing: SQSpace.xs) {
                         Text("Archives locales")
                             .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
@@ -492,7 +492,7 @@ private struct LocalCoverageArchiveDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 VStack(alignment: .leading, spacing: SQSpace.md) {
-                    MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "sessions.localArchive.back") { dismiss() }
+                    SQIconButton("chevron.left", label: "Retour", identifier: "sessions.localArchive.back") { dismiss() }
                     VStack(alignment: .leading, spacing: SQSpace.xs) {
                         Text(archive.state == .recording ? LocalizedStringKey("Brouillon de couverture") : LocalizedStringKey("Ancienne capture de couverture"))
                             .font(SQFont.display(28, .bold, relativeTo: .largeTitle))

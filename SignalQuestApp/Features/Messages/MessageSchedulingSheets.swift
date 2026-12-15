@@ -45,7 +45,11 @@ struct ScheduleMessageSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(title: "Programmer l'envoi", subtitle: subtitle, closeIdentifier: "schedule.cancel") { dismiss() }
+                if let subtitle {
+                    Text(verbatim: subtitle)
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                }
 
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
                     Text("Message")
@@ -72,6 +76,7 @@ struct ScheduleMessageSheet: View {
             .padding(SQSpace.lg)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sqSheetBar("Programmer l'envoi", closeIdentifier: "schedule.cancel", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
     }
 
@@ -133,7 +138,11 @@ struct AddReminderSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MessageSheetHeader(title: "Nouveau rappel", subtitle: subtitle, closeIdentifier: "reminder.cancel") { dismiss() }
+                if let subtitle {
+                    Text(verbatim: subtitle)
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                }
 
                 // Le motif partirait en clair : pas de champ en conversation
                 // chiffrée (E2E-05).
@@ -169,6 +178,7 @@ struct AddReminderSheet: View {
             .padding(SQSpace.lg)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sqSheetBar("Nouveau rappel", closeIdentifier: "reminder.cancel", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
     }
 
@@ -190,32 +200,6 @@ struct AddReminderSheet: View {
         } catch {
             errorMessage = error.userFacingMessage
             Haptics.error()
-        }
-    }
-}
-
-/// Tête des feuilles Halo de la conversation : croix ronde, grand titre et,
-/// dessous, la conversation visée.
-struct MessageSheetHeader: View {
-    let title: LocalizedStringKey
-    var subtitle: String? = nil
-    let closeIdentifier: String
-    let onClose: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: SQSpace.lg) {
-            MapChipIconButton(systemImage: "xmark", label: "Annuler", identifier: closeIdentifier, action: onClose)
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text(title)
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .accessibilityAddTraits(.isHeader)
-                if let subtitle {
-                    Text(verbatim: subtitle)
-                        .font(SQType.callout)
-                        .foregroundStyle(SQColor.labelSecondary)
-                }
-            }
         }
     }
 }

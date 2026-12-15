@@ -26,10 +26,9 @@ struct FeedPreferencesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.md) {
-                SQSettingsHeader(
+                SQPageTitle(
                     title: "Préférences du fil",
-                    subtitle: "Ce que tu suis et ce que tu ne veux plus voir.",
-                    backIdentifier: "feedPrefs.back"
+                    subtitle: Text("Ce que tu suis et ce que tu ne veux plus voir.")
                 )
                 .padding(.bottom, SQSpace.xs)
 
@@ -143,9 +142,7 @@ struct FeedPreferencesView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Préférences du fil")
-        .toolbar(.hidden, for: .navigationBar)
-        // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Préférences du fil", backIdentifier: "feedPrefs.back")
         .signalQuestBackground()
         .overlay {
             if isLoading { SQSpinner().tint(SQColor.brandRed) }

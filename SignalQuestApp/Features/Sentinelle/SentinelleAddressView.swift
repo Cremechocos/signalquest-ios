@@ -100,12 +100,12 @@ struct SentinelleAddressView: View {
     private func header(_ target: SentinelleTarget, _ address: SentinelleAddress) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             HStack(spacing: SQSpace.sm) {
-                MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "sentinelle.address.back") { dismiss() }
+                SQIconButton("chevron.left", label: "Retour", identifier: "sentinelle.address.back") { dismiss() }
                 Spacer(minLength: 0)
                 // La modification vit en tête de page : c'est une action sur
                 // l'objet de la page entière, pas sur l'une de ses cartes.
                 if !address.fromHostname {
-                    MapChipIconButton(systemImage: "pencil", label: "Modifier l’adresse", identifier: "sentinelle.address.edit") {
+                    SQIconButton("pencil", label: "Modifier l’adresse", identifier: "sentinelle.address.edit") {
                         editing = true
                     }
                 }
