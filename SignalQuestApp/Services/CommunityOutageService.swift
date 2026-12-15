@@ -1,5 +1,84 @@
 import Foundation
 
+/// L33 : les réglages de la liste « Pannes signalées » en plus de « Toutes / Les miennes ».
+///
+/// Le serveur ne connaît qu'un cadre, un marché et un opérateur : le client les compose, et
+/// aucune position exacte n'y entre (voir `OutageNearMeArea`).
+struct OutageFeedFilter: Equatable, Sendable {
+    var bounds: MapBounds?
+    /// Les clés d'opérateur dépendent du marché (« ORANGE » existe dans plusieurs pays) : un
+    /// opérateur part donc TOUJOURS avec son marché.
+    var marketCode: String?
+    var operatorKey: String?
+
+    static let none = OutageFeedFilter()
+
+    var queryItems: [URLQueryItem] {
+        var items: [URLQueryItem] = []
+        if let bounds, bounds.isFinite {
+            // Deux décimales : les bornes sont déjà arrondies à 0,01°, et un `Double` imprimé tel
+            // quel écrirait « 45.660000000000004 », une URL différente pour le même cadre.
+            items += [
+                URLQueryItem(name: "south", value: Self.coordinate(bounds.south)),
+                URLQueryItem(name: "west", value: Self.coordinate(bounds.west)),
+                URLQueryItem(name: "north", value: Self.coordinate(bounds.north)),
+                URLQueryItem(name: "east", value: Self.coordinate(bounds.east)),
+            ]
+        }
+        if let operatorKey, !operatorKey.isEmpty, operatorKey.uppercased() != "ALL",
+           let marketCode, !marketCode.isEmpty {
+            items += [
+                URLQueryItem(name: "marketCode", value: marketCode),
+                URLQueryItem(name: "operatorKey", value: operatorKey),
+            ]
+        }
+        return items
+    }
+
+    private static func coordinate(_ value: Double) -> String {
+        String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
+    }
+}
+
+/// « Près de moi » sans envoyer sa position (règle commune avec le web, 15/12).
+///
+/// Le centre est arrondi à une grille de 0,1° (environ 11 km), puis le cadre s'étend de 10 km
+/// plus une demi-maille autour de ce centre : il couvre toujours les 10 km autour de la vraie
+/// position, et ni l'URL ni les journaux du serveur ne la portent à mieux qu'une dizaine de
+/// kilomètres. Pas de filtre de cercle ensuite : la pagination du serveur reste intacte, et
+/// le texte dit « environ 10 km ».
+enum OutageNearMeArea {
+    static let radiusMeters: Double = 10_000
+    static let gridDegrees: Double = 0.1
+    private static let metersPerDegree: Double = 111_320
+
+    static func bounds(latitude: Double, longitude: Double) -> MapBounds? {
+        guard latitude.isFinite, longitude.isFinite, abs(latitude) <= 90, abs(longitude) <= 180 else { return nil }
+        let half = gridDegrees / 2
+        let centerLatitude = (latitude / gridDegrees).rounded() * gridDegrees
+        let centerLongitude = (longitude / gridDegrees).rounded() * gridDegrees
+        let latitudeDelta = radiusMeters / metersPerDegree + half
+        // Le cosinus le plus défavorable de la maille, côté pôle, avec le même plancher que le
+        // préfiltre du serveur.
+        let poleward = min(abs(centerLatitude) + half, 90)
+        let cosine = max(cos(poleward * .pi / 180), 0.01)
+        let longitudeDelta = radiusMeters / (metersPerDegree * cosine) + half
+        return MapBounds(
+            north: outward(min(centerLatitude + latitudeDelta, 90), up: true),
+            south: outward(max(centerLatitude - latitudeDelta, -90), up: false),
+            east: outward(min(centerLongitude + longitudeDelta, 180), up: true),
+            west: outward(max(centerLongitude - longitudeDelta, -180), up: false)
+        )
+    }
+
+    /// Arrondi au centième VERS L'EXTÉRIEUR du cadre, pour ne jamais le rétrécir.
+    private static func outward(_ value: Double, up: Bool) -> Double {
+        let scaled = value * 100
+        let rounded = up ? scaled.rounded(.up) : scaled.rounded(.down)
+        return rounded / 100
+    }
+}
+
 /// Signalement communautaire de pannes.
 ///
 /// Lire les pannes d'un site ou d'une emprise de carte, ouvrir la fiche de l'une d'elles, en
@@ -8,7 +87,7 @@ import Foundation
 protocol CommunityOutageServicing: Sendable {
     func outages(forSiteId siteId: String, targetKind: String, marketCode: String, operatorKey: String?) async throws -> [CommunityOutage]
     func outages(in bounds: MapBounds, marketCode: String, operatorKey: String?) async throws -> [CommunityOutage]
-    func feed(scope: OutageFeedScope, offset: Int, limit: Int) async throws -> (outages: [CommunityOutage], hasMore: Bool)
+    func feed(scope: OutageFeedScope, filter: OutageFeedFilter, offset: Int, limit: Int) async throws -> (outages: [CommunityOutage], hasMore: Bool)
     func detail(outageId: String) async throws -> CommunityOutage
     func report(_ request: OutageReportRequest) async throws -> OutageWriteResponse
     func vote(outageId: String, kind: String, latitude: Double?, longitude: Double?, accuracyMeters: Double?) async throws -> OutageWriteResponse
@@ -97,6 +176,7 @@ final class CommunityOutageService: CommunityOutageServicing {
     /// doit le lui montrer.
     func feed(
         scope: OutageFeedScope,
+        filter: OutageFeedFilter,
         offset: Int,
         limit: Int
     ) async throws -> (outages: [CommunityOutage], hasMore: Bool) {
@@ -110,6 +190,7 @@ final class CommunityOutageService: CommunityOutageServicing {
         if scope == .mine {
             query.append(URLQueryItem(name: "includeClosed", value: "true"))
         }
+        query += filter.queryItems
         let response: CommunityOutagesResponse = try await api.request(
             APIEndpoint(path: "/api/community-outages", method: .get, query: query),
             as: CommunityOutagesResponse.self

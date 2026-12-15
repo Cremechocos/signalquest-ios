@@ -172,6 +172,8 @@ struct PrivacyZonesResponse: Decodable {
 
 struct PrivacyZoneResponse: Decodable, Sendable {
     let zone: PrivacyZone
+    /// `created` ou `updated` sur un POST (une suggestion proche confirmée) ; absent ailleurs.
+    let action: String?
 }
 
 struct CreatePrivacyZoneRequest: Encodable, Sendable {

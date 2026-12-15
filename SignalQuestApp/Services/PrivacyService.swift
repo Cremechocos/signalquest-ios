@@ -118,6 +118,10 @@ protocol PrivacyServicing: Sendable {
     /// carte publique.
     func zones() async throws -> [PrivacyZone]
     func createZone(_ request: CreatePrivacyZoneRequest) async throws -> PrivacyZone
+    /// La même création, avec ce que le serveur en a fait : `true` pour un lieu créé, `false`
+    /// quand il a confirmé une suggestion automatique proche (`action: "updated"`), `nil` s'il
+    /// ne le dit pas. « Annuler » ne supprime qu'un lieu dont on SAIT qu'il vient d'être créé.
+    func createZoneReportingCreation(_ request: CreatePrivacyZoneRequest) async throws -> (zone: PrivacyZone, created: Bool?)
     func updateZone(_ patch: UpdatePrivacyZoneRequest) async throws -> PrivacyZone
     func deleteZone(id: String) async throws
 }
@@ -125,6 +129,10 @@ protocol PrivacyServicing: Sendable {
 extension PrivacyServicing {
     func setDefaultPostVisibility(_ value: DefaultPostVisibility, applyToExistingPosts: Bool) async throws -> DefaultPostVisibilityUpdate {
         throw APIError.decoding("default-post-visibility-unsupported")
+    }
+
+    func createZoneReportingCreation(_ request: CreatePrivacyZoneRequest) async throws -> (zone: PrivacyZone, created: Bool?) {
+        (try await createZone(request), nil)
     }
 }
 
@@ -167,9 +175,18 @@ final class PrivacyService: PrivacyServicing {
     }
 
     func createZone(_ request: CreatePrivacyZoneRequest) async throws -> PrivacyZone {
+        try await createZoneReportingCreation(request).zone
+    }
+
+    func createZoneReportingCreation(_ request: CreatePrivacyZoneRequest) async throws -> (zone: PrivacyZone, created: Bool?) {
         let response: PrivacyZoneResponse = try await requestJSON("/api/user/zones", body: request)
         await invalidateMapAfterZoneMutation()
-        return response.zone
+        let created: Bool? = switch response.action {
+        case "created": true
+        case "updated": false
+        default: nil
+        }
+        return (response.zone, created)
     }
 
     func updateZone(_ patch: UpdatePrivacyZoneRequest) async throws -> PrivacyZone {

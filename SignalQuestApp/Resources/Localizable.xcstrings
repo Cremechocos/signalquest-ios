@@ -124829,6 +124829,398 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "Partout" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everywhere"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partout"
+          }
+        }
+      }
+    },
+    "Près de moi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Near me"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Près de moi"
+          }
+        }
+      }
+    },
+    "Où" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Où"
+          }
+        }
+      }
+    },
+    "Autour de %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Around %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autour de %@"
+          }
+        }
+      }
+    },
+    "Autour de la panne" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Around the outage"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autour de la panne"
+          }
+        }
+      }
+    },
+    "Active la localisation pour voir les pannes près de toi." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on Location Services to see outages near you."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active la localisation pour voir les pannes près de toi."
+          }
+        }
+      }
+    },
+    "SQFormal|Active la localisation pour voir les pannes près de toi." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activez la localisation pour voir les pannes près de vous."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "à environ %@ de toi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "within about %@ of you"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "à environ %@ de toi"
+          }
+        }
+      }
+    },
+    "SQFormal|à environ %@ de toi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "à environ %@ de vous"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Dans ton lieu « %@ »" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In your place “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans ton lieu « %@ »"
+          }
+        }
+      }
+    },
+    "SQFormal|Dans ton lieu « %@ »" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans votre lieu « %@ »"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Surveiller cette zone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch this area"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surveiller cette zone"
+          }
+        }
+      }
+    },
+    "Ajoute ce lieu à tes lieux : on te préviendra des pannes signalées autour." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adds this area to your places, so you’re alerted to outages reported nearby."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoute ce lieu à tes lieux : on te préviendra des pannes signalées autour."
+          }
+        }
+      }
+    },
+    "SQFormal|Ajoute ce lieu à tes lieux : on te préviendra des pannes signalées autour." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoute ce lieu à vos lieux : on vous préviendra des pannes signalées autour."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "« %@ » ajouté à tes lieux" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” added to your places"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » ajouté à tes lieux"
+          }
+        }
+      }
+    },
+    "SQFormal|« %@ » ajouté à tes lieux" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » ajouté à vos lieux"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "On te préviendra des pannes signalées près de ce lieu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ll be alerted to outages reported near this place."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On te préviendra des pannes signalées près de ce lieu."
+          }
+        }
+      }
+    },
+    "SQFormal|On te préviendra des pannes signalées près de ce lieu." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On vous préviendra des pannes signalées près de ce lieu."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton lieu suggéré « %@ » est confirmé." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your suggested place “%@” is confirmed."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton lieu suggéré « %@ » est confirmé."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton lieu suggéré « %@ » est confirmé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre lieu suggéré « %@ » est confirmé."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Déjà dans tes lieux." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already in your places."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjà dans tes lieux."
+          }
+        }
+      }
+    },
+    "SQFormal|Déjà dans tes lieux." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjà dans vos lieux."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Tu as atteint le nombre maximum de lieux. Retires-en un dans Mes lieux pour en ajouter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ve reached the maximum number of places. Remove one in My places to add another."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu as atteint le nombre maximum de lieux. Retires-en un dans Mes lieux pour en ajouter."
+          }
+        }
+      }
+    },
+    "SQFormal|Tu as atteint le nombre maximum de lieux. Retires-en un dans Mes lieux pour en ajouter." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez atteint le nombre maximum de lieux. Retirez-en un dans Mes lieux pour en ajouter."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Aucune panne pour ces réglages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No outages for these settings"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune panne pour ces réglages"
+          }
+        }
+      }
+    },
+    "Change « Où » ou « Opérateur » pour en voir d’autres." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change “Where” or “Operator” to see others."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change « Où » ou « Opérateur » pour en voir d’autres."
+          }
+        }
+      }
+    },
+    "SQFormal|Change « Où » ou « Opérateur » pour en voir d’autres." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changez « Où » ou « Opérateur » pour en voir d’autres."
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

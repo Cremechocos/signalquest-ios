@@ -974,6 +974,7 @@
 		F00E9F34E654165B81980678 /* CarPlayTemplateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C40F2FA1DB9ADDD6852D0D3F /* CarPlayTemplateTests.swift */; };
 		F020D97899075EA0F52630BF /* AppLockSetupControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3989C649CB0FD9537D6A9D9 /* AppLockSetupControllerTests.swift */; };
 		F050FA0F301F3A0DC24B0C8F /* OnboardingEntryState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 215E38C32F0A73519D129BB7 /* OnboardingEntryState.swift */; };
+		F08B2C373C844CBA8BB65959 /* OutageListPlacesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 816434B7500636C5B3C366B0 /* OutageListPlacesTests.swift */; };
 		F0EC9A9C4E9DFA6818AEF0B3 /* FavoriteAntennasTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28B47498218EE99E0870A720 /* FavoriteAntennasTests.swift */; };
 		F0FF923934F4384BE0412EC0 /* E2EEV2MessageFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4AA301C2A48D3E0CBD91A4B /* E2EEV2MessageFormats.swift */; };
 		F22045A3CF1CDB73F010AB90 /* CoordinateGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65EBA6352C0FC36FBB95501E /* CoordinateGrid.swift */; };
@@ -1628,6 +1629,7 @@
 		80A33A13EF17389629679997 /* MonthlyRecapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthlyRecapTests.swift; sourceTree = "<group>"; };
 		80C917F21DE1EEDB7822C844 /* InternationalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InternationalTests.swift; sourceTree = "<group>"; };
 		8117ED0BFD9D37569D811ABC /* IdentificationCorrectionBlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentificationCorrectionBlock.swift; sourceTree = "<group>"; };
+		816434B7500636C5B3C366B0 /* OutageListPlacesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutageListPlacesTests.swift; sourceTree = "<group>"; };
 		81DBD896295D1CABACD61CEC /* LiveKitCallSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveKitCallSettingsTests.swift; sourceTree = "<group>"; };
 		81FB8B7245C8C64D14F46655 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		8285E18A8C25FEC98790A174 /* PhotosView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosView.swift; sourceTree = "<group>"; };
@@ -3474,6 +3476,7 @@
 				84F212DE136A70B29A2C43DE /* OperatorBadgeContrastTests.swift */,
 				2D55A0951C713BB1F69DC4F0 /* OperatorDeclarationTests.swift */,
 				1B1A5B76D33ECAD240F471C5 /* OutageContextTests.swift */,
+				816434B7500636C5B3C366B0 /* OutageListPlacesTests.swift */,
 				EFE20C5C158D1152BD31B74A /* OutageNotificationReceiptTests.swift */,
 				24A015456C34BD38CF95EBF3 /* OutageReportDraftStoreTests.swift */,
 				B4206EF6BFCD2CCF04B359CA /* PasswordResetLinkTests.swift */,
@@ -4968,6 +4971,7 @@
 				CE8B237C2246E46949991896 /* OperatorBadgeContrastTests.swift in Sources */,
 				54FB4FB02101BCCFBD406E89 /* OperatorDeclarationTests.swift in Sources */,
 				3817D42225B030A228C581D5 /* OutageContextTests.swift in Sources */,
+				F08B2C373C844CBA8BB65959 /* OutageListPlacesTests.swift in Sources */,
 				FD138DC8B007C51B00E95A22 /* OutageNotificationReceiptTests.swift in Sources */,
 				F79845E2A174240210426EF9 /* OutageReportDraftStoreTests.swift in Sources */,
 				B9EF819D7C25F55340BA9BCB /* PasswordResetLinkTests.swift in Sources */,

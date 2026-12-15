@@ -319,6 +319,13 @@ struct CommunityOutage: Decodable, Identifiable, Equatable {
     /// dirait « aucun événement », ce qui n'arrive jamais — toute panne porte au moins sa création.
     let timeline: [OutageTimelineEntry]?
 
+    /// L33 : le lieu du membre connecté qui couvre déjà cette panne, ou `nil`.
+    ///
+    /// Calculé par le SERVEUR avec la règle des alertes (lieu confirmé, à moins de la distance
+    /// d'alerte) : le client ne la recopie pas, deux règles ont déjà divergé côté serveur. Absent
+    /// en invité et sur un serveur antérieur au champ, ce qui laisse « Surveiller cette zone ».
+    let inMyPlaces: OutagePlaceRef?
+
     /// Services touchés, tels qu'on les lit — pas trois icônes à décoder.
     var affectedServicesLabel: String {
         OutageServices.label(data: affectsData, voice: affectsVoice, sms: affectsSms)
@@ -338,7 +345,7 @@ struct CommunityOutage: Decodable, Identifiable, Equatable {
         case sightings
         case confirmCount, disputeCount, confirmationsRemaining, confirmThreshold
         case operatorConfirmed, operatorConfirmationPossible, operatorRaison, operatorIncident, startedAt
-        case reporter, myVote, canVote, canClose, timeline
+        case reporter, myVote, canVote, canClose, timeline, inMyPlaces
     }
 
     private struct Reporter: Decodable { let displayName: String? }
@@ -408,6 +415,30 @@ struct CommunityOutage: Decodable, Identifiable, Equatable {
             timeline = c.decodeLossyArray([OutageTimelineEntry].self, forKey: .timeline)
         } else {
             timeline = nil
+        }
+        // Tolérant : un lieu illisible ne doit jamais faire perdre la panne, il redonne le bouton.
+        inMyPlaces = (try? c.decodeIfPresent(OutagePlaceRef.self, forKey: .inMyPlaces)) ?? nil
+    }
+}
+
+/// Le lieu du membre qui couvre une panne (`inMyPlaces`, L33).
+struct OutagePlaceRef: Decodable, Equatable, Sendable {
+    let zoneId: String
+    let name: String
+
+    enum CodingKeys: String, CodingKey { case zoneId, name }
+
+    init(zoneId: String, name: String) {
+        self.zoneId = zoneId
+        self.name = name
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        zoneId = try c.decode(String.self, forKey: .zoneId)
+        name = try c.decode(String.self, forKey: .name).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !zoneId.isEmpty, !name.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .name, in: c, debugDescription: "Empty place reference")
         }
     }
 }

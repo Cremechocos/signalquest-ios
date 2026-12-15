@@ -300,7 +300,7 @@ private final class ProgressiveMapService: MapSnapshotServicing, CommunityOutage
         try await communityOutages.response(operatorKey ?? "ALL", default: [])
     }
     func outages(forSiteId siteId: String, targetKind: String, marketCode: String, operatorKey: String?) async throws -> [CommunityOutage] { [] }
-    func feed(scope: OutageFeedScope, offset: Int, limit: Int) async throws -> (outages: [CommunityOutage], hasMore: Bool) { ([], false) }
+    func feed(scope: OutageFeedScope, filter: OutageFeedFilter, offset: Int, limit: Int) async throws -> (outages: [CommunityOutage], hasMore: Bool) { ([], false) }
     func detail(outageId: String) async throws -> CommunityOutage { throw APIError.cancelled }
     func report(_ request: OutageReportRequest) async throws -> OutageWriteResponse { throw APIError.cancelled }
     func vote(outageId: String, kind: String, latitude: Double?, longitude: Double?, accuracyMeters: Double?) async throws -> OutageWriteResponse { throw APIError.cancelled }

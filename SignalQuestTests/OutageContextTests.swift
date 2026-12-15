@@ -233,7 +233,7 @@ private struct VMOutageService: CommunityOutageServicing {
     let loads = VMRequestQueue<(outages: [CommunityOutage], hasMore: Bool)>()
     func outages(forSiteId siteId: String, targetKind: String, marketCode: String, operatorKey: String?) async throws -> [CommunityOutage] { throw VMTestError.unexpectedCall }
     func outages(in bounds: MapBounds, marketCode: String, operatorKey: String?) async throws -> [CommunityOutage] { throw VMTestError.unexpectedCall }
-    func feed(scope: OutageFeedScope, offset: Int, limit: Int) async throws -> (outages: [CommunityOutage], hasMore: Bool) { return try await loads.request() }
+    func feed(scope: OutageFeedScope, filter: OutageFeedFilter, offset: Int, limit: Int) async throws -> (outages: [CommunityOutage], hasMore: Bool) { return try await loads.request() }
     func detail(outageId: String) async throws -> CommunityOutage { throw VMTestError.unexpectedCall }
     func report(_ request: OutageReportRequest) async throws -> OutageWriteResponse { throw VMTestError.unexpectedCall }
     func vote(outageId: String, kind: String, latitude: Double?, longitude: Double?, accuracyMeters: Double?) async throws -> OutageWriteResponse { try await votes.request() }

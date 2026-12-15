@@ -14,20 +14,86 @@ enum OutageFeedScope: String, CaseIterable, Identifiable {
     }
 }
 
+/// L33 : où chercher, en plus de « Toutes / Les miennes ». « Autour d'un lieu » et « Tous mes
+/// lieux » viendront quand le serveur servira `place=<id>` et `places=mine`.
+enum OutagePlaceFilter: String, CaseIterable, Identifiable {
+    case everywhere
+    case nearMe
+
+    var id: String { rawValue }
+    var label: String {
+        self == .everywhere ? String(localized: "Partout") : String(localized: "Près de moi")
+    }
+    var systemImage: String { self == .everywhere ? "globe" : "location" }
+}
+
+/// « Surveiller cette zone » (L33) : un lieu de 500 m au point de la panne, nommé d'après sa
+/// commune. Règle commune avec le web (15/12).
+enum OutageWatchPlace {
+    static let radiusMeters: Double = 500
+
+    /// La commune d'une adresse française, DROM compris : cinq chiffres, une espace, puis le
+    /// nom jusqu'à la virgule ou la fin. « 12 avenue Jean-Jaurès, 33600 Pessac » donne
+    /// « Pessac ». La DERNIÈRE occurrence : le code postal suit la voie.
+    static func city(in address: String?) -> String? {
+        guard let address, !address.isEmpty else { return nil }
+        let pattern = #"(?:^|[\s,])\d{5}\s+([^,]+)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let range = NSRange(address.startIndex..., in: address)
+        guard let match = regex.matches(in: address, range: range).last,
+              let cityRange = Range(match.range(at: 1), in: address) else { return nil }
+        let city = address[cityRange].trimmingCharacters(in: .whitespacesAndNewlines)
+        return city.isEmpty ? nil : city
+    }
+
+    /// « Autour de Pessac », « Autour d’Angers » ; sans commune, « Autour de la panne » — jamais
+    /// le nom du site, qui casserait l'élision (« Autour de Les Combes »).
+    static func name(for outage: CommunityOutage) -> String {
+        guard let city = city(in: outage.address) else { return String(localized: "Autour de la panne") }
+        return SQElision.apply(String(localized: "Autour de \(city)"), name: city)
+    }
+
+    /// Un lieu de suivi, pas un lieu de confidentialité : il ne masque aucun speedtest.
+    static func request(for outage: CommunityOutage) -> CreatePrivacyZoneRequest {
+        CreatePrivacyZoneRequest(
+            name: name(for: outage), type: PrivacyZoneType.custom.rawValue,
+            latitude: outage.latitude, longitude: outage.longitude,
+            radius: radiusMeters, hideSpeedtestsOnMap: false
+        )
+    }
+}
+
+/// Ce que « Surveiller cette zone » a donné, pour la phrase qui suit.
+enum OutageWatchOutcome: Equatable {
+    /// Lieu créé : « Annuler » le supprime.
+    case created(OutagePlaceRef)
+    /// Le serveur a confirmé une suggestion automatique proche : rien à annuler.
+    case confirmed(OutagePlaceRef)
+    /// Le serveur n'a pas dit ce qu'il a fait : rien à annuler non plus.
+    case added(OutagePlaceRef)
+    case alreadyThere
+    case limitReached
+    case failed(String)
+}
+
 @MainActor
 final class CommunityOutagesListViewModel: ObservableObject {
     @Published var scope: OutageFeedScope = .all {
-        didSet {
-            guard scope != oldValue else { return }
-            contextRevision = UUID()
-            clearContext()
-            let requestedContext = context
-            Task {
-                guard requestedContext == context else { return }
-                await reload()
-            }
-        }
+        didSet { if scope != oldValue { filtersChanged() } }
     }
+    @Published var placeFilter: OutagePlaceFilter = .everywhere {
+        didSet { if placeFilter != oldValue { filtersChanged() } }
+    }
+    /// Clé d'un opérateur du marché de la carte, `nil` pour tous.
+    @Published var operatorFilter: String? {
+        didSet { if operatorFilter != oldValue { filtersChanged() } }
+    }
+    /// Un réglage qui n'a pas pu s'appliquer (position indisponible), dit une fois.
+    @Published private(set) var filterNotice: String?
+    /// Panne dont le lieu est en cours de création.
+    @Published private(set) var watchingOutageId: String?
+    /// Lieux créés depuis cette page : la ligne dit « Dans ton lieu » sans attendre le serveur.
+    @Published private(set) var createdPlaces: [String: OutagePlaceRef] = [:]
     @Published private(set) var outages: [CommunityOutage] = []
     @Published private(set) var isLoading = false
     @Published private(set) var isLoadingMore = false
@@ -43,13 +109,22 @@ final class CommunityOutagesListViewModel: ObservableObject {
 
     private let service: CommunityOutageServicing
     private let markets: MarketRegistryServicing
+    private let zones: PrivacyServicing?
+    private let locate: @MainActor () async -> CLLocation?
+    private let hasAccount: @MainActor () -> Bool
+    /// Le marché de la carte : c'est lui qui donne la liste des opérateurs.
+    private let marketCode: String
     private let pageSize = 30
+    /// Le cadre de « Près de moi », résolu une fois par chargement et gardé pour les pages suivantes.
+    private var nearMeBounds: MapBounds?
     /// Registre des marchés, pour écrire « Orange » là où la panne ne porte que « ORANGE ».
     /// Chaque ligne a son propre `marketCode` : la page mélange les marchés, on ne peut donc pas
     /// se contenter du marché courant de la carte.
-    private var registry: MarketRegistryPayload = .empty
+    @Published private var registry: MarketRegistryPayload = .empty
     private struct Context: Equatable {
         let scope: OutageFeedScope
+        let place: OutagePlaceFilter
+        let operatorKey: String?
         let owner: String
         let session: LocalAccountSession?
         let revision: UUID
@@ -60,14 +135,26 @@ final class CommunityOutagesListViewModel: ObservableObject {
     private var displayedContext: Context?
     private var nextOffset = 0
     private var context: Context {
-        Context(scope: scope, owner: LocalAccountScope.currentOwnerScopeId,
+        Context(scope: scope, place: placeFilter, operatorKey: operatorFilter,
+                owner: LocalAccountScope.currentOwnerScopeId,
                 session: LocalAccountScope.sessionSnapshot(), revision: contextRevision)
     }
 
     private func clearContext() {
         loadRevision = UUID(); closeRevision = nil
-        outages = []; nextOffset = 0; hasMore = false; hasLoaded = false
+        outages = []; nextOffset = 0; hasMore = false; hasLoaded = false; nearMeBounds = nil
         isLoading = false; isLoadingMore = false; closingId = nil; errorMessage = nil
+    }
+
+    private func filtersChanged() {
+        contextRevision = UUID()
+        clearContext()
+        filterNotice = nil
+        let requestedContext = context
+        Task {
+            guard requestedContext == context else { return }
+            await reload()
+        }
     }
 
     /// Leaving invalidates reads and mutation feedback without discarding a
@@ -77,10 +164,37 @@ final class CommunityOutagesListViewModel: ObservableObject {
         isLoading = false; isLoadingMore = false; closingId = nil
     }
 
-    init(service: CommunityOutageServicing, markets: MarketRegistryServicing) {
+    init(service: CommunityOutageServicing, markets: MarketRegistryServicing, zones: PrivacyServicing? = nil,
+         marketCode: String = MapMarketStore.initialMarketCode(),
+         locate: @escaping @MainActor () async -> CLLocation? = { nil },
+         hasAccount: @escaping @MainActor () -> Bool = { AppEnvironment.usesDemoData || LocalAccountScope.sessionSnapshot() != nil }) {
         self.service = service
         self.markets = markets
+        self.zones = zones
+        self.marketCode = marketCode
+        self.locate = locate
+        self.hasAccount = hasAccount
     }
+
+    /// Les opérateurs du marché de la carte, dans l'ordre du registre.
+    var operatorOptions: [MarketRegistryOperator] {
+        (registry.market(forCode: marketCode)?.selectableOperators ?? []).filter { $0.key.uppercased() != "ALL" }
+    }
+
+    func operatorFilterLabel(_ key: String) -> String {
+        MarketRegistryEntry.operatorLabel(key, in: registry.market(forCode: marketCode))
+    }
+
+    /// Le lieu qui couvre déjà la panne : servi par le serveur, ou créé à l'instant ici.
+    func placeRef(for outage: CommunityOutage) -> OutagePlaceRef? {
+        outage.inMyPlaces ?? createdPlaces[outage.id]
+    }
+
+    /// Un lieu appartient à un compte : en invité, le bouton n'existe pas.
+    var canWatch: Bool { zones != nil && hasAccount() }
+
+    /// Un réglage restreint la liste : une liste vide ne veut alors pas dire « aucune panne ».
+    var hasActiveFilters: Bool { placeFilter != .everywhere || operatorFilter != nil }
 
     /// Le nom d'opérateur du registre, résolu par le SEUL helper de l'app.
     ///
@@ -107,6 +221,20 @@ final class CommunityOutagesListViewModel: ObservableObject {
             let loaded = await markets.registry()
             guard context == requestedContext, loadRevision == request, !Task.isCancelled else { return }
             registry = loaded
+        }
+        if requestedContext.place == .nearMe {
+            let location = await locate()
+            guard context == requestedContext, loadRevision == request, !Task.isCancelled else { return }
+            guard let location,
+                  let bounds = OutageNearMeArea.bounds(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
+            else {
+                // Retour à « Partout », qui recharge ; la phrase vient APRÈS, sinon ce
+                // changement l'effacerait aussitôt.
+                placeFilter = .everywhere
+                filterNotice = String(localized: "Active la localisation pour voir les pannes près de toi.")
+                return
+            }
+            nearMeBounds = bounds
         }
         await fetch(offset: 0, replacing: true, context: requestedContext, request: request)
     }
@@ -175,10 +303,59 @@ final class CommunityOutagesListViewModel: ObservableObject {
         }
     }
 
+    /// « Surveiller cette zone ». Rend `nil` quand la page a changé de contexte entre-temps.
+    func watch(_ outage: CommunityOutage) async -> OutageWatchOutcome? {
+        guard let zones, canWatch, watchingOutageId == nil, placeRef(for: outage) == nil else { return nil }
+        let requestedContext = context
+        watchingOutageId = outage.id
+        defer { if watchingOutageId == outage.id { watchingOutageId = nil } }
+        do {
+            let result = try await zones.createZoneReportingCreation(OutageWatchPlace.request(for: outage))
+            guard requestedContext == context, !Task.isCancelled else { return nil }
+            let place = OutagePlaceRef(zoneId: result.zone.id, name: result.zone.name)
+            createdPlaces[outage.id] = place
+            switch result.created {
+            case true?: return .created(place)
+            case false?: return .confirmed(place)
+            case nil: return .added(place)
+            }
+        } catch {
+            guard requestedContext == context, !Task.isCancelled, !error.isCancellation else { return nil }
+            if case .http(_, let code, _, _, _) = error as? APIError {
+                switch code?.uppercased() {
+                case "ZONE_ALREADY_EXISTS": return .alreadyThere
+                case "ZONE_LIMIT_REACHED": return .limitReached
+                default: break
+                }
+            }
+            return .failed(error.userFacingMessage)
+        }
+    }
+
+    /// « Annuler » : retire le lieu qu'on vient de créer. Rend la phrase d'un échec, sinon `nil`.
+    func undoWatch(outageId: String, place: OutagePlaceRef) async -> String? {
+        guard let zones else { return nil }
+        do {
+            try await zones.deleteZone(id: place.zoneId)
+            if createdPlaces[outageId] == place { createdPlaces[outageId] = nil }
+            return nil
+        } catch {
+            guard !error.isCancellation else { return nil }
+            return error.userFacingMessage
+        }
+    }
+
     private func fetch(offset: Int, replacing: Bool, context requestedContext: Context, request: UUID) async {
         guard context == requestedContext, loadRevision == request, !Task.isCancelled else { return }
         do {
-            let page = try await service.feed(scope: requestedContext.scope, offset: offset, limit: pageSize)
+            let filter = OutageFeedFilter(
+                bounds: requestedContext.place == .nearMe ? nearMeBounds : nil,
+                marketCode: requestedContext.operatorKey == nil ? nil : marketCode,
+                operatorKey: requestedContext.operatorKey
+            )
+            // « Près de moi » sans cadre chercherait partout en le disant proche.
+            guard requestedContext.place != .nearMe || filter.bounds != nil else { return }
+            let page = try await service.feed(scope: requestedContext.scope, filter: filter, offset: offset, limit: pageSize)
             guard context == requestedContext, loadRevision == request, !Task.isCancelled else { return }
             var seen = Set(replacing ? [] : outages.map(\.id))
             let unique = page.outages.filter { seen.insert($0.id).inserted }
@@ -204,13 +381,17 @@ struct CommunityOutagesListView: View {
     @StateObject private var model: CommunityOutagesListViewModel
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var services: AppServices
+    @EnvironmentObject private var inAppNotifications: SQInAppNotificationCenter
     @Environment(\.dismiss) private var dismiss
     /// Panne dont la fermeture attend confirmation. Le geste est irréversible et collectif : il
     /// ne part jamais du premier appui.
     @State private var pendingClose: CommunityOutage?
 
-    init(service: CommunityOutageServicing, markets: MarketRegistryServicing) {
-        _model = StateObject(wrappedValue: CommunityOutagesListViewModel(service: service, markets: markets))
+    init(service: CommunityOutageServicing, markets: MarketRegistryServicing, zones: PrivacyServicing? = nil,
+         locate: @escaping @MainActor () async -> CLLocation? = { nil }) {
+        _model = StateObject(wrappedValue: CommunityOutagesListViewModel(
+            service: service, markets: markets, zones: zones, locate: locate
+        ))
     }
 
     var body: some View {
@@ -226,7 +407,11 @@ struct CommunityOutagesListView: View {
                 )
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: SQSpace.sm, trailing: 0))
+                .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: 0, trailing: 0))
+                filterRow
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: SQSpace.lg, bottom: SQSpace.sm, trailing: SQSpace.lg))
             }
 
             if let error = model.errorMessage, model.outages.isEmpty {
@@ -242,8 +427,12 @@ struct CommunityOutagesListView: View {
             } else if model.hasLoaded, !model.isLoading, model.outages.isEmpty {
                 Section {
                     EmptyStateView(
-                        title: model.scope == .mine ? "Rien signalé pour l'instant" : "Aucune panne signalée",
-                        message: model.scope == .mine
+                        title: model.hasActiveFilters
+                            ? "Aucune panne pour ces réglages"
+                            : model.scope == .mine ? "Rien signalé pour l'instant" : "Aucune panne signalée",
+                        message: model.hasActiveFilters
+                            ? "Change « Où » ou « Opérateur » pour en voir d’autres."
+                            : model.scope == .mine
                             ? "Ouvre la fiche d'une antenne sur la carte pour signaler une panne, ou confirme celle de quelqu'un d'autre."
                             : "Personne n'a signalé de panne en ce moment. Bonne nouvelle.",
                         systemImage: "exclamationmark.triangle"
@@ -321,6 +510,81 @@ struct CommunityOutagesListView: View {
         }
     }
 
+    // MARK: - Réglages (L33)
+
+    /// « Où » et « Opérateur » sur une ligne, sous « Toutes / Les miennes » : deux menus, pas une
+    /// rangée de pastilles. Le choix s'affiche court (« Près de moi », « SFR »), l'icône dit lequel.
+    private var filterRow: some View {
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            HStack(spacing: SQSpace.sm) {
+                Menu {
+                    Picker(selection: $model.placeFilter) {
+                        ForEach(OutagePlaceFilter.allCases) { place in
+                            Label(place.label, systemImage: place.systemImage).tag(place)
+                        }
+                    } label: { EmptyView() }
+                    .pickerStyle(.inline)
+                } label: {
+                    filterMenuLabel(model.placeFilter.label, systemImage: model.placeFilter.systemImage,
+                                    isActive: model.placeFilter != .everywhere)
+                }
+                .accessibilityLabel(Text("Où"))
+                .accessibilityValue(Text(verbatim: model.placeFilter.label))
+                .accessibilityIdentifier("outages.filter.place")
+
+                if !model.operatorOptions.isEmpty {
+                    Menu {
+                        Picker(selection: $model.operatorFilter) {
+                            Text("Tous les opérateurs").tag(String?.none)
+                            ForEach(model.operatorOptions) { item in
+                                Text(verbatim: item.label).tag(String?.some(item.key))
+                            }
+                        } label: { EmptyView() }
+                        .pickerStyle(.inline)
+                    } label: {
+                        filterMenuLabel(
+                            model.operatorFilter.map(model.operatorFilterLabel) ?? String(localized: "Opérateur"),
+                            systemImage: "antenna.radiowaves.left.and.right",
+                            isActive: model.operatorFilter != nil
+                        )
+                    }
+                    .accessibilityLabel(Text("Opérateur"))
+                    .accessibilityValue(Text(verbatim: model.operatorFilter.map(model.operatorFilterLabel)
+                        ?? String(localized: "Tous les opérateurs")))
+                    .accessibilityIdentifier("outages.filter.operator")
+                }
+                Spacer(minLength: 0)
+            }
+            if let notice = model.filterNotice {
+                Label(notice, systemImage: "location.slash")
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("outages.filter.notice")
+            }
+        }
+    }
+
+    /// L'allure d'une `SQChip`, avec un chevron : c'est un menu, pas une bascule.
+    private func filterMenuLabel(_ text: String, systemImage: String, isActive: Bool) -> some View {
+        HStack(spacing: SQSpace.xs2) {
+            Image(systemName: systemImage)
+                .accessibilityHidden(true)
+            Text(verbatim: text)
+                .lineLimit(1)
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.semibold))
+                .accessibilityHidden(true)
+        }
+        .font(SQType.chip)
+        .padding(.horizontal, SQSpace.md)
+        .padding(.vertical, SQSpace.sm)
+        .foregroundStyle(isActive ? SQColor.accentInk : SQColor.chipInk)
+        .sqSurface(isActive ? SQColor.accentSoft : SQColor.chip, in: Capsule(style: .continuous))
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
     // MARK: - En-tête
 
     private var listHeader: some View {
@@ -357,6 +621,13 @@ struct CommunityOutagesListView: View {
             : (count == 1 ? String(localized: "1 panne") : String(localized: "\(count) pannes"))]
         let open = model.outages.filter { $0.state.isVisible }.count
         if open > 0, open < count { parts.append(String(localized: "\(open) en cours")) }
+        // Ce qui est affiché, dit en clair : sans ces mots, une liste filtrée se lit comme le tout.
+        if model.placeFilter == .nearMe {
+            // L'unité de la région : un anglophone américain lit des miles.
+            let distance = SQUnits.distanceCompact(meters: OutageNearMeArea.radiusMeters)
+            parts.append(String(localized: "à environ \(distance) de toi"))
+        }
+        if let key = model.operatorFilter { parts.append(model.operatorFilterLabel(key)) }
         return parts.joined(separator: " · ")
     }
 
@@ -403,6 +674,10 @@ struct CommunityOutagesListView: View {
                     .foregroundStyle(SQColor.labelSecondary)
             }
 
+            if outage.state.isVisible {
+                watchLine(outage)
+            }
+
             if canClose(outage) {
                 closeButton(outage)
             }
@@ -446,6 +721,87 @@ struct CommunityOutagesListView: View {
                 .accessibilityHidden(true)
         }
         .contentShape(Rectangle())
+    }
+
+    /// « Dans ton lieu « Travail » » quand un lieu couvre déjà la panne, sinon « Surveiller cette
+    /// zone » : jamais les deux, pour ne pas créer un doublon.
+    @ViewBuilder
+    private func watchLine(_ outage: CommunityOutage) -> some View {
+        if let place = model.placeRef(for: outage) {
+            Label {
+                Text("Dans ton lieu « \(place.name) »")
+            } icon: {
+                Image(systemName: "mappin.circle.fill")
+            }
+            .font(SQType.caption)
+            .foregroundStyle(SQColor.labelSecondary)
+            .accessibilityIdentifier("outages.inPlace")
+        } else if model.canWatch {
+            Button {
+                Haptics.selection()
+                Task { await watch(outage) }
+            } label: {
+                HStack(spacing: SQSpace.xs2) {
+                    if model.watchingOutageId == outage.id {
+                        SQSpinner()
+                    } else {
+                        Image(systemName: "bell.badge")
+                            .accessibilityHidden(true)
+                    }
+                    Text("Surveiller cette zone")
+                }
+                .font(SQType.caption.weight(.semibold))
+                .foregroundStyle(SQColor.accentInk)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(model.watchingOutageId != nil)
+            .accessibilityHint(Text("Ajoute ce lieu à tes lieux : on te préviendra des pannes signalées autour."))
+            .accessibilityIdentifier("outages.watch")
+        }
+    }
+
+    /// La phrase qui suit « Surveiller cette zone ». « Annuler » ne vit que 6 s, et seulement
+    /// pour un lieu que le serveur dit avoir CRÉÉ.
+    private func watch(_ outage: CommunityOutage) async {
+        guard let outcome = await model.watch(outage) else { return }
+        switch outcome {
+        case .created(let place):
+            inAppNotifications.show(SQInAppNotificationItem(
+                title: String(localized: "« \(place.name) » ajouté à tes lieux"),
+                body: String(localized: "On te préviendra des pannes signalées près de ce lieu."),
+                variant: .success,
+                duration: .seconds(6),
+                actionLabel: String(localized: "Annuler"),
+                action: { [model, inAppNotifications] in
+                    Task {
+                        if let failure = await model.undoWatch(outageId: outage.id, place: place) {
+                            inAppNotifications.showError(failure)
+                        }
+                    }
+                },
+                priority: .high,
+                canBePreempted: false
+            ))
+        case .confirmed(let place):
+            inAppNotifications.show(SQInAppNotificationItem(
+                body: String(localized: "Ton lieu suggéré « \(place.name) » est confirmé."), variant: .success
+            ))
+        case .added(let place):
+            inAppNotifications.show(SQInAppNotificationItem(
+                body: String(localized: "« \(place.name) » ajouté à tes lieux"), variant: .success
+            ))
+        case .alreadyThere:
+            inAppNotifications.show(SQInAppNotificationItem(body: String(localized: "Déjà dans tes lieux.")))
+        case .limitReached:
+            inAppNotifications.show(SQInAppNotificationItem(
+                body: String(localized: "Tu as atteint le nombre maximum de lieux. Retires-en un dans Mes lieux pour en ajouter."),
+                variant: .warning, duration: .seconds(5)
+            ))
+        case .failed(let message):
+            inAppNotifications.showError(message)
+        }
     }
 
     /// « La panne est terminée » — le composant partagé, pour que le geste soit rigoureusement le

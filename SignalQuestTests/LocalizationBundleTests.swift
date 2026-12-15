@@ -358,6 +358,8 @@ final class LocalizationBundleTests: XCTestCase {
             "Options du commentaire de %@", "J’aime le commentaire de %@", "Je n’aime plus le commentaire de %@",
             "Zone blanche · antennes de %@ · Déclaré par la communauté",
             "Publication citée de %@", "Publication citée de %@ : %@",
+            // L33 : le nom d'un lieu surveillé reçoit une commune (« Autour d’Angers »).
+            "Autour de %@",
         ]
         // Nombres, distances, plages, dates, lieux et libellés libres : jamais élidés.
         let excluded = found.subtracting(elided).filter { key in
