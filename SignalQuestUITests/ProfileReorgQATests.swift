@@ -9,6 +9,52 @@ import XCTest
 final class ProfileReorgQATests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
 
+    func testAvatarAndBioOpenEditor() {
+        checkProfileHeader(largeText: false)
+    }
+
+    func testAvatarAndBioOpenEditorWithAccessibilityText() {
+        checkProfileHeader(largeText: true)
+    }
+
+    private func checkProfileHeader(largeText: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let size = largeText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"] : []
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-demo-friends"] + size, locale: "fr")
+        defer { app.terminate() }
+        let profile = SignalQuestUITestSupport.tab(named: "Profil", in: app)
+        XCTAssertTrue(profile.waitForExistence(timeout: 15))
+        profile.tap()
+
+        let edit = app.buttons["profile.edit"].firstMatch
+        let bio = app.buttons["profile.addBio"].firstMatch
+        let name = app.staticTexts["profile.displayName"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        snap(app, largeText ? "profil-crayon-AX" : "profil-crayon-standard")
+        XCTAssertEqual(name.frame.midX, app.frame.midX, accuracy: 2)
+        XCTAssertGreaterThan(edit.frame.midX, name.frame.midX)
+        XCTAssertLessThanOrEqual(edit.frame.maxY, name.frame.minY + 1)
+        XCTAssertEqual(edit.label, "Modifier le profil")
+        XCTAssertEqual(bio.frame.midX, name.frame.midX, accuracy: 2)
+
+        let close = app.buttons["profile.edit.close"].firstMatch
+        for button in [edit, bio] {
+            XCTAssertTrue(button.isHittable)
+            // Sur écran 3×, XCTest peut rapporter 43,99999999999997 pour 44 pt.
+            let roundingError: CGFloat = 0.000001
+            let frame = button.frame
+            XCTAssertGreaterThanOrEqual(frame.width + roundingError, 44)
+            XCTAssertGreaterThanOrEqual(frame.height + roundingError, 44)
+            button.tap()
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.descendants(matching: .any)["profile.edit.bio"].firstMatch.waitForExistence(timeout: 5))
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        }
+    }
+
     func testReorganisedNavigation() throws {
         let app = XCUIApplication()
         let token = ProcessInfo.processInfo.environment["SQ_AUTH_TOKEN"] ?? ""

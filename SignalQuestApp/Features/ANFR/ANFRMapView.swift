@@ -1197,19 +1197,17 @@ private struct ANFRMapContent: View {
     }
 
     private var topBarTrailing: some View {
-        HStack(spacing: SQSpace.sm) {
+        SQHeaderActions {
             // Sur iPhone, les réglages sont dans le panneau du bas ; sur iPad, on masque la colonne.
             if isRegularWidth {
                 MapChipIconButton(systemImage: "sidebar.right",
                                   label: showsSidePanel ? "Masquer le panneau" : "Afficher le panneau",
-                                  identifier: "anfr.map.list") { showsSidePanel.toggle() }
-                    .sqShadowCard()
+                                  identifier: "anfr.map.list", grouped: true) { showsSidePanel.toggle() }
             }
             MapChipIconButton(systemImage: "chart.bar.xaxis", label: "Statistiques des antennes",
-                              identifier: "anfr.map.stats") {
+                              identifier: "anfr.map.stats", grouped: true) {
                 if cameFromStats { dismiss() } else { showsStats = true }
             }
-            .sqShadowCard()
         }
     }
 

@@ -1149,3 +1149,17 @@ struct SQInAppNotificationHost: View {
         }
     }
 }
+
+/// Les icônes partagent une surface, mais chaque commande garde sa cible
+/// de 44 points et son propre élément d’accessibilité.
+struct SQHeaderActions<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 0) { content }
+            .fixedSize()
+            .padding(.horizontal, 2)
+            .sqSurface(SQColor.surface, in: Capsule())
+            .sqShadowSoft()
+    }
+}

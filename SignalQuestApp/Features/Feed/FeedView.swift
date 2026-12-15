@@ -2104,14 +2104,34 @@ struct FeedView: View {
     }
 
     private var header: some View {
-        HStack(spacing: SQSpace.sm) {
-            headerTitle(singleLine: true)
-            Spacer(minLength: SQSpace.xs)
-            headerRoundButton(identifier: "explore", systemImage: "magnifyingglass",
+        ViewThatFits(in: .horizontal) {
+            headerLine(28)
+            headerLine(26)
+            headerLine(24)
+            VStack(alignment: .leading, spacing: SQSpace.sm) {
+                headerTitle(30)
+                headerActions
+            }
+        }
+        .padding(.top, SQSpace.xs)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func headerLine(_ size: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            headerTitle(size).fixedSize(horizontal: true, vertical: true)
+            Spacer(minLength: SQSpace.sm)
+            headerActions
+        }
+    }
+
+    private var headerActions: some View {
+        SQHeaderActions {
+            headerAction(identifier: "explore", systemImage: "magnifyingglass",
                               label: "Explorer") {
                 showExplore = true
             }
-            headerRoundButton(identifier: "messages", systemImage: "bubble.left.and.bubble.right",
+            headerAction(identifier: "messages", systemImage: "bubble.left.and.bubble.right",
                               label: "Messages", badgeCount: services.unreadConversations) {
                 showMessages = true
             }
@@ -2120,24 +2140,19 @@ struct FeedView: View {
                                 : "\(services.unreadConversations) conversation non lue")
             communityMenu
         }
-        .padding(.top, SQSpace.xs)
-        .accessibilityElement(children: .contain)
     }
 
-    /// Titre sur une ligne, qui se réduit plutôt que de sortir de l'écran en
-    /// très grand texte et de pousser les boutons (UI-15).
-    private func headerTitle(singleLine: Bool) -> some View {
+    private func headerTitle(_ size: CGFloat) -> some View {
         Text("Communauté")
-            .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
+            .font(SQFont.display(size, .bold, relativeTo: .largeTitle))
             .foregroundStyle(SQColor.label)
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("feed.header")
     }
 
-    /// Bouton rond de l'en-tête, comme la cloche de l'Accueil.
-    private func headerRoundButton(
+    /// Chaque action reste identifiable indépendamment de la capsule.
+    private func headerAction(
         identifier: String,
         systemImage: String,
         label: String,
@@ -2152,12 +2167,12 @@ struct FeedView: View {
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(SQColor.label)
                 .frame(width: 44, height: 44)
-                .sqSurface(SQColor.surface, in: Circle())
-                .sqShadowSoft()
+                .contentShape(Rectangle())
                 .overlay(alignment: .topTrailing) {
                     if badgeCount > 0 {
                         SQCountBadge(count: badgeCount)
                             .offset(x: 4, y: -4)
+                            .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
                 }
@@ -2460,8 +2475,7 @@ struct FeedView: View {
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(SQColor.label)
                 .frame(width: 44, height: 44)
-                .sqSurface(SQColor.surface, in: Circle())
-                .sqShadowSoft()
+                .contentShape(Rectangle())
         }
         // Même libellé que le Web et Android (contrôle croisé Fil Communauté, 25/11).
         .accessibilityLabel("Options du fil")

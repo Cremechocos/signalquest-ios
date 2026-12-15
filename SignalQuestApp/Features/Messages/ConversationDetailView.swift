@@ -1460,6 +1460,19 @@ struct ConversationDetailView: View {
 
             Spacer(minLength: SQSpace.sm)
 
+            conversationActions
+        }
+        .padding(.horizontal, SQSpace.lg)
+        .padding(.vertical, SQSpace.sm)
+        .background {
+            SQColor.bg
+                .overlay(alignment: .bottom) { Rectangle().fill(SQColor.separator).frame(height: 1) }
+                .ignoresSafeArea(edges: .top)
+        }
+    }
+
+    private var conversationActions: some View {
+        SQHeaderActions {
             // CALL-SCOPE-17 : kill-switch de repli — masque toute initiation
             // d'appel quand SQFeatures.callsEnabled est false.
             // Une demande en aperçu ne sonne pas chez l'expéditeur (DM-REQ-1) : pas d'appel avant l'acceptation.
@@ -1476,8 +1489,7 @@ struct ConversationDetailView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(networkPath.isOnline ? SQColor.label : SQColor.labelTertiary)
                         .frame(width: 44, height: 44)
-                        .sqSurface(SQColor.chip, in: Circle())
-                        .contentShape(Circle())
+                        .contentShape(Rectangle())
                 }
                 // CALL-OFFLINE-21 : grisé + désactivé hors-ligne (un appel
                 // lancé sans réseau échouerait et ferait flasher l'écran).
@@ -1569,17 +1581,9 @@ struct ConversationDetailView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(SQColor.label)
                     .frame(width: 44, height: 44)
-                    .sqSurface(SQColor.chip, in: Circle())
-                    .contentShape(Circle())
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Plus d’options")
-        }
-        .padding(.horizontal, SQSpace.lg)
-        .padding(.vertical, SQSpace.sm)
-        .background {
-            SQColor.bg
-                .overlay(alignment: .bottom) { Rectangle().fill(SQColor.separator).frame(height: 1) }
-                .ignoresSafeArea(edges: .top)
         }
     }
 

@@ -262,15 +262,17 @@ struct RadioLogsView: View {
             HStack(spacing: SQSpace.sm) {
                 MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "radioLogs.back") { dismiss() }
                 Spacer(minLength: 0)
-                MapChipIconButton(
-                    systemImage: showsSearch ? "xmark" : "magnifyingglass",
-                    label: showsSearch ? "Fermer la recherche" : "Rechercher un site",
-                    identifier: "radioLogs.search"
-                ) {
-                    showsSearch.toggle()
-                    if !showsSearch { model.searchText = "" }
+                SQHeaderActions {
+                    MapChipIconButton(
+                        systemImage: showsSearch ? "xmark" : "magnifyingglass",
+                        label: showsSearch ? "Fermer la recherche" : "Rechercher un site",
+                        identifier: "radioLogs.search", grouped: true
+                    ) {
+                        showsSearch.toggle()
+                        if !showsSearch { model.searchText = "" }
+                    }
+                    optionsMenu
                 }
-                optionsMenu
             }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 Text("Logs antennes")
@@ -313,8 +315,7 @@ struct RadioLogsView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(SQColor.label)
                 .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("Plus d'options")
         .accessibilityIdentifier("radioLogs.more")

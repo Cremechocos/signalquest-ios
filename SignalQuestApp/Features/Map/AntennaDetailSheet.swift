@@ -778,7 +778,7 @@ struct AntennaDetailSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
-                HStack(spacing: SQSpace.xs2) {
+                SQHeaderActions {
                     FavoriteAntennaButton(
                         favorites: services.favoriteAntennas,
                         siteId: site.writeSiteId,
@@ -790,21 +790,19 @@ struct AntennaDetailSheet: View {
                         latitude: site.latitude,
                         longitude: site.longitude
                     )
-                    .sqSurface(SQColor.chip, in: Circle())
                     if let shareURL {
                         ShareLink(item: shareURL, subject: Text(headerTitle)) {
                             Image(systemName: "square.and.arrow.up")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(SQColor.label)
                                 .frame(width: 44, height: 44)
-                                .sqSurface(SQColor.chip, in: Circle())
-                                .contentShape(Circle())
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(SQPressButtonStyle())
                         .accessibilityLabel("Partager ce site")
                         .accessibilityIdentifier("antenna.detail.share")
                     }
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "antenna.detail.close") {
+                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "antenna.detail.close", grouped: true) {
                         close()
                     }
                 }

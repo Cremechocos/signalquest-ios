@@ -340,10 +340,18 @@ struct SentinelleView: View {
                 }
             } else if let errorMessage = model.errorMessage, model.targets.isEmpty {
                 withActionBar {
-                    ErrorStateView(title: "Chargement impossible", message: errorMessage) {
-                        Task { await model.load() }
+                    // Garder le retour fixe et laisser le message et « Réessayer »
+                    // défiler ensemble quand le texte dépasse la hauteur disponible.
+                    GeometryReader { viewport in
+                        ScrollView {
+                            ErrorStateView(title: "Chargement impossible", message: errorMessage) {
+                                Task { await model.load() }
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(SQSpace.lg)
+                            .frame(minHeight: viewport.size.height)
+                        }
                     }
-                    .padding(SQSpace.lg)
                 }
             } else if model.targets.isEmpty && model.following.isEmpty {
                 ScrollView {
@@ -472,30 +480,32 @@ struct SentinelleView: View {
     /// n'avoir pas été prévenu, donc là qu'on veut corriger.
     @ViewBuilder
     private var rootActionButtons: some View {
-        if !model.accessDenied {
-            MapChipIconButton(systemImage: "bell.badge", label: "Réglages des alertes", identifier: "sentinelle.settings") {
-                showSettings = true
+        SQHeaderActions {
+            if !model.accessDenied {
+                MapChipIconButton(systemImage: "bell.badge", label: "Réglages des alertes", identifier: "sentinelle.settings", grouped: true) {
+                    showSettings = true
+                }
             }
-        }
-        // Dès DEUX box : au-dessous il n'y a rien à ordonner, mais à deux la
-        // fonction doit être VISIBLE — la cacher donnerait l'impression
-        // qu'elle n'existe pas.
-        if rootTarget == nil, model.targets.count + model.following.count >= 2 {
-            orderMenu
-        }
-        if canAttemptCreate {
-            MapChipIconButton(systemImage: "plus", label: "Ajouter une connexion", identifier: "sentinelle.add") {
-                if model.quota?.isFull == true {
-                    // Le « + » ne disparaît pas sans rien dire : on explique pourquoi.
-                    // Hors Premium, la limite se lève avec Premium (D14) : on le dit.
-                    if services.entitlements.serverState.snapshot != nil,
-                       services.entitlements.confirmedServerTier != .premium {
-                        showQuotaUpsell = true
+            // Dès DEUX box : au-dessous il n'y a rien à ordonner, mais à deux la
+            // fonction doit être VISIBLE — la cacher donnerait l'impression
+            // qu'elle n'existe pas.
+            if rootTarget == nil, model.targets.count + model.following.count >= 2 {
+                orderMenu
+            }
+            if canAttemptCreate {
+                MapChipIconButton(systemImage: "plus", label: "Ajouter une connexion", identifier: "sentinelle.add", grouped: true) {
+                    if model.quota?.isFull == true {
+                        // Le « + » ne disparaît pas sans rien dire : on explique pourquoi.
+                        // Hors Premium, la limite se lève avec Premium (D14) : on le dit.
+                        if services.entitlements.serverState.snapshot != nil,
+                           services.entitlements.confirmedServerTier != .premium {
+                            showQuotaUpsell = true
+                        } else {
+                            model.actionError = String(localized: "Tu as atteint le nombre maximal de connexions surveillées. Retire-en une pour en ajouter une autre.")
+                        }
                     } else {
-                        model.actionError = String(localized: "Tu as atteint le nombre maximal de connexions surveillées. Retire-en une pour en ajouter une autre.")
+                        showCreate = true
                     }
-                } else {
-                    showCreate = true
                 }
             }
         }
@@ -526,8 +536,7 @@ struct SentinelleView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(SQColor.label)
                 .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("Regrouper et trier")
         .accessibilityValue(Text("\(group.label), \(sort.label)"))
