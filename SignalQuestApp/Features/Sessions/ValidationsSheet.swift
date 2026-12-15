@@ -45,7 +45,6 @@ final class ValidationsViewModel: ObservableObject {
 /// Consultation + vote des identifiants radio validés d'un site (eNB/PCI/CellID/gNB).
 struct ValidationsSheet: View {
     @StateObject private var model: ValidationsViewModel
-    @Environment(\.dismiss) private var dismiss
 
     init(siteId: String, operatorName: String?, service: ValidationsServicing) {
         _model = StateObject(wrappedValue: ValidationsViewModel(siteId: siteId, operatorName: operatorName, service: service))
@@ -84,32 +83,27 @@ struct ValidationsSheet: View {
             .padding(.bottom, SQSpace.xxl)
         }
         .background(SQColor.bg.ignoresSafeArea())
+        .sqSheetBar("Validations", closeIdentifier: "validations.close")
         .overlay { if model.isLoading && model.validations == nil { SQSpinner().tint(SQColor.brandRed) } }
         .task { await model.load() }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 
+    /// Le site et la consigne, en tête du contenu : le titre et la croix sont dans l'en-tête fixe.
     private var header: some View {
-        HStack(alignment: .top, spacing: SQSpace.sm2) {
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Validations")
-                    .font(SQFont.display(24, .bold, relativeTo: .title))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                Text(verbatim: subtitle)
-                    .font(SQFont.body(13, relativeTo: .footnote))
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .monospacedDigit()
-                Text("Confirme les identifiants que tu as relevés, conteste ceux qui te semblent faux.")
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
-            }
-            Spacer(minLength: 0)
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "validations.close") { dismiss() }
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            Text(verbatim: subtitle)
+                .font(SQFont.body(13, relativeTo: .footnote))
+                .foregroundStyle(SQColor.labelSecondary)
+                .monospacedDigit()
+            Text("Confirme les identifiants que tu as relevés, conteste ceux qui te semblent faux.")
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder

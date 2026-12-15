@@ -744,26 +744,12 @@ extension View {
 
 // MARK: - Composants des fiches
 
-/// Croix ronde des fiches de la carte des évolutions.
+/// Croix ronde des fiches de la carte des évolutions (dessin commun Halo).
 struct ANFRSheetCloseButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button {
-            Haptics.light()
-            action()
-        } label: {
-            Image(systemName: "xmark")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(SQColor.labelSecondary)
-                .frame(width: 32, height: 32)
-                .background(SQColor.surfaceMuted, in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityLabel("Fermer")
-        .accessibilityIdentifier("anfr.detail.close")
+        SQIconButton("xmark", label: "Fermer", identifier: "anfr.detail.close", action: action)
     }
 }
 

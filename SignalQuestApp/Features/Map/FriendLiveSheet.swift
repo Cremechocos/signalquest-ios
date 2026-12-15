@@ -30,13 +30,14 @@ struct FriendLiveSheet: View {
             .padding(.bottom, SQSpace.xl)
         }
         .background(SQColor.bg.ignoresSafeArea())
+        .sqSheetBar("Ami en direct", closeIdentifier: "friendLive.close")
         .sqSheet(background: SQColor.bg)
     }
 
     // MARK: En-tête
 
-    /// En-tête Halo, comme `ObservedCellSheet` : petites capitales, titre, ligne de statut et
-    /// bouton rond « Fermer ». L'avatar garde sa pastille de présence, le texte du statut la dit.
+    /// Identité de l'ami en tête du contenu (titre et croix dans l'en-tête fixe) : nom, ligne de statut.
+    /// L'avatar garde sa pastille de présence, le texte du statut la dit.
     private var header: some View {
         HStack(alignment: .top, spacing: SQSpace.sm2) {
             SQAvatar(url: friend.avatarUrl, name: friend.name ?? "Ami", size: 60)
@@ -47,7 +48,6 @@ struct FriendLiveSheet: View {
                         .overlay(Circle().strokeBorder(SQColor.bg, lineWidth: 2.5))
                 }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Ami en direct").sqKicker()
                 Text(friend.name ?? String(localized: "Ami"))
                     .font(SQType.title)
                     .foregroundStyle(SQColor.label)
@@ -64,7 +64,6 @@ struct FriendLiveSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "friendLive.close") { dismiss() }
         }
     }
 

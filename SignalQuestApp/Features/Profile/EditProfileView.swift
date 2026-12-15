@@ -38,18 +38,6 @@ struct EditProfileView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                HStack {
-                    Spacer(minLength: 0)
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "profile.edit.close") {
-                        dismiss()
-                    }
-                }
-                Text("Modifier le profil")
-                    .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .sqHeader()
-
                 avatarEditor
 
                 AuthFieldGroup {
@@ -135,6 +123,7 @@ struct EditProfileView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sqSheetBar("Modifier le profil", closeIdentifier: "profile.edit.close")
         .sqSheet(background: SQColor.bg)
         .interactiveDismissDisabled(isBusy)
         .onChangeCompat(of: avatarItem) { _, newValue in
@@ -606,7 +595,6 @@ enum ProfileSpotlightAccess {
 /// « Mise en valeur du profil » : Premium, gratuit, ou gardé après la fin de Premium (D13,
 /// planches 3 et 4 d'Android, sans maquette iOS : choix d'Alexandre du 24/11).
 struct ProfileSpotlightSettingsView: View {
-    @Environment(\.dismiss) private var dismiss
     let user: AuthUser
     /// Observé : un achat fait depuis « Découvrir Premium » ouvre les réglages sans rouvrir l'écran.
     @ObservedObject private var store: EntitlementsStore
@@ -626,17 +614,6 @@ struct ProfileSpotlightSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                HStack {
-                    Spacer(minLength: 0)
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "profile.spotlight.close") {
-                        dismiss()
-                    }
-                }
-                Text("Mise en valeur du profil")
-                    .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .sqHeader()
                 content
             }
             .padding(.horizontal, SQSpace.lg)
@@ -645,6 +622,7 @@ struct ProfileSpotlightSettingsView: View {
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
         }
+        .sqSheetBar("Mise en valeur du profil", closeIdentifier: "profile.spotlight.close")
         .sqSheet(background: SQColor.bg)
         .interactiveDismissDisabled(model.saving)
         .task { if model.settings == nil { await model.load() } }
@@ -875,16 +853,6 @@ struct ProfileSpotlightPhotoPicker: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.md) {
-                HStack {
-                    Text("Choisis une photo")
-                        .font(SQFont.display(22, .bold, relativeTo: .title2))
-                        .foregroundStyle(SQColor.label)
-                        .sqHeader()
-                    Spacer(minLength: SQSpace.sm)
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "profile.spotlight.picker.close") {
-                        onClose()
-                    }
-                }
                 let picker = model.picker
                 if picker.photos.isEmpty && (picker.loading || !picker.loaded) && !picker.failed {
                     RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous)
@@ -905,6 +873,7 @@ struct ProfileSpotlightPhotoPicker: View {
             }
             .padding(SQSpace.lg)
         }
+        .sqSheetBar("Choisis une photo", closeIdentifier: "profile.spotlight.picker.close", onClose: onClose)
         .sqSheet(background: SQColor.bg)
         .presentationDetents([.medium, .large])
         .task { if !model.picker.loaded { await model.loadMorePhotos() } }

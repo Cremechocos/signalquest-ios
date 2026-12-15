@@ -12,7 +12,6 @@ struct PlannedDetailSheet: View {
     /// le flux prévisionnel n'en a pas.
     var antennas: AntennasServicing?
 
-    @Environment(\.dismiss) private var dismiss
     @State private var anfr: AntennaCoreDetails?
     @State private var isLoadingAddress = false
     /// Repli sans support apparié : l'adresse approchée de la position du site.
@@ -34,6 +33,7 @@ struct PlannedDetailSheet: View {
             .padding(.bottom, SQSpace.xl)
         }
         .background(SQColor.bg.ignoresSafeArea())
+        .sqSheetBar("Site prévisionnel", closeIdentifier: "planned.detail.close")
         .presentationDetents([.height(460), .medium, .large])
         .sqSheet(background: SQColor.bg)
         .task(id: site.id) { await loadAddress() }
@@ -112,8 +112,8 @@ struct PlannedDetailSheet: View {
         if !parts.isEmpty { geocodedAddress = parts.joined(separator: ", ") }
     }
 
-    /// En-tête Halo, comme `ObservedCellSheet` : l'opérateur en petites capitales, le code du
-    /// site, puis le statut ; la fermeture est un bouton rond de 44 pt.
+    /// L'opérateur en petites capitales, le code du site, puis le statut, en tête du contenu :
+    /// le titre « Site prévisionnel » et la croix sont dans l'en-tête fixe.
     private var header: some View {
         HStack(alignment: .top, spacing: SQSpace.sm2) {
             VStack(alignment: .leading, spacing: SQSpace.xs) {
@@ -138,7 +138,6 @@ struct PlannedDetailSheet: View {
                 .foregroundStyle(statusInk)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "planned.detail.close") { dismiss() }
         }
     }
 

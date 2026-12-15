@@ -19,7 +19,6 @@ struct ObservedCellSheet: View {
     let onCreateSite: ([AndroidCommunitySiteMarker]) -> Void
 
     @State private var selectedIds: Set<String> = []
-    @Environment(\.dismiss) private var dismiss
 
     private var plmn: String? {
         guard let mcc = cell.mcc, let mnc = cell.mnc else { return nil }
@@ -40,33 +39,31 @@ struct ObservedCellSheet: View {
             .padding(.bottom, SQSpace.xl)
         }
         .background(SQColor.bg.ignoresSafeArea())
+        .sqSheetBar("Cellule observée", closeIdentifier: "observedCell.close")
         .presentationDetents([.medium, .large])
         .sqSheet(background: SQColor.bg)
     }
 
+    /// L'identité précise de la cellule : le nom de la feuille est déjà dans l'en-tête fixe.
     private var header: some View {
-        HStack(alignment: .top, spacing: SQSpace.sm2) {
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Cellule observée").sqKicker()
-                Text(title)
-                    .font(SQType.title)
-                    .foregroundStyle(SQColor.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .sqHeader()
-                HStack(spacing: SQSpace.xs2) {
-                    if let tech = cell.radioNodeType, !tech.isEmpty {
-                        MapTechTag(technology: tech, label: tech)
-                    }
-                    if let count = cell.distinctUserCount, count > 0 {
-                        Text("vue par \(count) contributeurs")
-                            .font(SQType.caption)
-                            .foregroundStyle(SQColor.labelSecondary)
-                    }
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            Text(title)
+                .font(SQType.title)
+                .foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .sqHeader()
+            HStack(spacing: SQSpace.xs2) {
+                if let tech = cell.radioNodeType, !tech.isEmpty {
+                    MapTechTag(technology: tech, label: tech)
+                }
+                if let count = cell.distinctUserCount, count > 0 {
+                    Text("vue par \(count) contributeurs")
+                        .font(SQType.caption)
+                        .foregroundStyle(SQColor.labelSecondary)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "observedCell.close") { dismiss() }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// « eNB 812977 · Orange » : l'identité radio d'abord, l'opérateur ensuite.

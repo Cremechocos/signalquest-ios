@@ -1476,9 +1476,10 @@ extension View {
     }
 
     func sqSheetBar(_ title: LocalizedStringKey, closeIdentifier: String, background: Color = SQColor.bg,
-                    onClose: (() -> Void)? = nil, closeDisabled: Bool = false) -> some View {
+                    onClose: (() -> Void)? = nil, closeDisabled: Bool = false,
+                    closeLabel: LocalizedStringKey = "Fermer") -> some View {
         sqSheetBar(title, closeIdentifier: closeIdentifier, background: background, onClose: onClose,
-                   closeDisabled: closeDisabled) { EmptyView() }
+                   closeDisabled: closeDisabled, closeLabel: closeLabel) { EmptyView() }
     }
 
     func sqSheetBar(_ title: Text, closeIdentifier: String, background: Color = SQColor.bg,

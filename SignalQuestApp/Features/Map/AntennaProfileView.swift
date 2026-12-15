@@ -28,7 +28,6 @@ struct AntennaProfileView: View {
     var isSearchedAddress = false
     var originTimestamp: Date?
     @State private var glossaryEntry: AntennaGlossaryEntry?
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -72,6 +71,8 @@ struct AntennaProfileView: View {
             .padding(.bottom, SQSpace.xl)
         }
         .background(SQColor.bg.ignoresSafeArea())
+        // En-tête fixe : titre compact et croix ; l'origine du profil ouvre le contenu.
+        .sqSheetBar("Profil d'altitude", closeIdentifier: "antenna.profile.close")
         .presentationDetents([.large])
         .sqSheet(background: SQColor.bg)
         .sheet(item: $glossaryEntry) { entry in
@@ -80,27 +81,16 @@ struct AntennaProfileView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: SQSpace.sm2) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Profil d'altitude")
-                    .font(SQType.title)
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                HStack(spacing: 0) {
-                    Text(originLabel)
-                        .accessibilityIdentifier("antenna.profile.origin")
-                    if let originTimestamp {
-                        Text(verbatim: " · \(originTimestamp.sqFormatted(date: .none))")
-                    }
-                }
-                .font(SQType.subhead)
-                .foregroundStyle(SQColor.labelSecondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "antenna.profile.close") {
-                dismiss()
+        HStack(spacing: 0) {
+            Text(originLabel)
+                .accessibilityIdentifier("antenna.profile.origin")
+            if let originTimestamp {
+                Text(verbatim: " · \(originTimestamp.sqFormatted(date: .none))")
             }
         }
+        .font(SQType.subhead)
+        .foregroundStyle(SQColor.labelSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var chart: some View {

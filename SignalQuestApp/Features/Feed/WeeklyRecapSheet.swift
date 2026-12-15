@@ -10,7 +10,6 @@ struct WeeklyRecapSheet: View {
     let service: SocialFeedServicing
     /// Appelé quand une nouvelle story vient d'être créée, pour que le fil l'affiche.
     var onPublished: () -> Void = {}
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var stats: WeeklyRecapStats?
@@ -23,18 +22,10 @@ struct WeeklyRecapSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "weeklyRecap.close") { dismiss() }
-
-                VStack(alignment: .leading, spacing: SQSpace.xs) {
-                    Text("Ma semaine")
-                        .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                        .foregroundStyle(SQColor.label)
-                        .accessibilityAddTraits(.isHeader)
-                    if let stats {
-                        Text(verbatim: Self.weekRange(stats))
-                            .font(SQType.callout)
-                            .foregroundStyle(SQColor.labelSecondary)
-                    }
+                if let stats {
+                    Text(verbatim: Self.weekRange(stats))
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
                 }
 
                 if isLoading {
@@ -59,6 +50,7 @@ struct WeeklyRecapSheet: View {
             }
             .padding(SQSpace.lg)
         }
+        .sqSheetBar("Ma semaine", closeIdentifier: "weeklyRecap.close")
         .sqSheet(background: SQColor.bg)
         .task { await load() }
         .sheet(item: Binding(

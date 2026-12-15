@@ -99,7 +99,9 @@ struct OutageReportSheet: View {
             }
             .background(SQColor.bg)
             .navigationTitle("Signaler un problème")
-            .toolbar(.hidden, for: .navigationBar)
+            // En-tête fixe : titre compact et croix « Annuler » (grisée pendant l'envoi).
+            .sqSheetBar("Signaler un problème", closeIdentifier: "outageReport.close",
+                        onClose: { dismiss() }, closeDisabled: submitting, closeLabel: "Annuler")
         }
         .task {
             restoreDraft()
@@ -125,32 +127,20 @@ struct OutageReportSheet: View {
 
     // MARK: - Sections
 
-    /// En-tête Halo : le titre, le lieu et l'opérateur en dessous, et la fermeture en bouton rond.
+    /// Le lieu et l'opérateur, en tête du contenu : le titre et la croix sont dans l'en-tête fixe.
     /// La pastille de gravité reste à côté du lieu : elle prend la teinte choisie plus bas.
     private var header: some View {
-        HStack(alignment: .top, spacing: SQSpace.sm) {
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Signaler un problème")
-                    .font(SQFont.display(24, .bold, relativeTo: .title2))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                HStack(alignment: .firstTextBaseline, spacing: SQSpace.xs) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(tint)
-                        .accessibilityHidden(true)
-                    Text(verbatim: "\(siteLabel) · \(operatorLabel)")
-                        .font(SQType.callout)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            MapChipIconButton(systemImage: "xmark", label: "Annuler", identifier: "outageReport.close") {
-                dismiss()
-            }
-            .disabled(submitting)
+        HStack(alignment: .firstTextBaseline, spacing: SQSpace.xs) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(verbatim: "\(siteLabel) · \(operatorLabel)")
+                .font(SQType.callout)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, SQSpace.xs)
     }
 

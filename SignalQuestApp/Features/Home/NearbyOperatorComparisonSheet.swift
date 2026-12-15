@@ -78,7 +78,7 @@ struct NearbyOperatorComparisonSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.md) {
-                header
+                Text(kickerText).sqKicker()
                 if isSignedOut {
                     guestInvitation
                 } else {
@@ -97,6 +97,8 @@ struct NearbyOperatorComparisonSheet: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
+        // En-tête fixe : titre compact et croix ; « Autour de toi / de ce point » ouvre le contenu.
+        .sqSheetBar("Comparer les opérateurs", closeIdentifier: "home.compare.close", background: SQColor.surface)
         .presentationDetents([.medium, .large])
         .modifier(MapBackgroundInteraction(enabled: onRadiusChange != nil))
         .sqSheet()
@@ -131,20 +133,6 @@ struct NearbyOperatorComparisonSheet: View {
     /// Le cercle de la carte suit le rayon commun aux trois onglets.
     private func reportRadius() {
         onRadiusChange?(Double(zone.radius.kilometers) * 1000, true)
-    }
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: SQSpace.sm2) {
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text(kickerText).sqKicker()
-                Text("Comparer les opérateurs")
-                    .font(SQType.title)
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "home.compare.close") { dismiss() }
-        }
     }
 
     /// Invité (voir `isSignedOut`) : ce que la comparaison montre, et comment y accéder.
@@ -702,12 +690,11 @@ private struct ZoneOperatorDetailSheet: View {
     let radiusKm: Int
     let isChosenPoint: Bool
     let color: Color
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                header
+                kickerRow
                 headline
                 if !item.distribution.isEmpty { ZoneTierDistribution(tiers: item.distribution, metric: metric) }
                 if !item.byTechnology.isEmpty { technologies }
@@ -718,28 +705,20 @@ private struct ZoneOperatorDetailSheet: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
+        // En-tête fixe : l'opérateur en titre ; sa pastille de couleur et le contexte restent en tête du contenu.
+        .sqSheetBar(Text(verbatim: item.label), closeIdentifier: "home.compare.detail.close", background: SQColor.surface)
         .presentationDetents([.medium, .large])
         .sqSheet()
         .accessibilityIdentifier("home.compare.detail")
     }
 
-    private var header: some View {
-        HStack(alignment: .top, spacing: SQSpace.sm2) {
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text(verbatim: kicker).sqKicker()
-                HStack(spacing: SQSpace.sm) {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(color)
-                        .frame(width: 4, height: 22)
-                        .accessibilityHidden(true)
-                    Text(verbatim: item.label)
-                        .font(SQType.title)
-                        .foregroundStyle(SQColor.label)
-                        .sqHeader()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "home.compare.detail.close") { dismiss() }
+    private var kickerRow: some View {
+        HStack(spacing: SQSpace.sm) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(color)
+                .frame(width: 4, height: 16)
+                .accessibilityHidden(true)
+            Text(verbatim: kicker).sqKicker()
         }
     }
 

@@ -83,7 +83,7 @@ struct OutageDetailSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
-                MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "operatorOutage.close") {
+                SQIconButton("xmark", label: "Fermer", identifier: "operatorOutage.close") {
                     dismiss()
                 }
             }

@@ -375,12 +375,24 @@ struct ModerationDecisionDetailView: View {
         _decision = State(initialValue: decision)
     }
 
+    /// En feuille (ouverture par notification, `onClose` fourni) : en-tête Halo
+    /// avec croix ; poussée dans une pile : chevron retour dans le contenu.
+    @ViewBuilder
     var body: some View {
+        if let onClose {
+            page.sqSheetBar("Décision de modération", closeIdentifier: "moderation.detail.back", onClose: onClose)
+        } else {
+            page
+        }
+    }
+
+    private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                MapChipIconButton(systemImage: onClose == nil ? "chevron.left" : "xmark",
-                                  label: onClose == nil ? "Retour" : "Fermer", identifier: "moderation.detail.back") {
-                    if let onClose { onClose() } else { dismiss() }
+                if onClose == nil {
+                    MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "moderation.detail.back") {
+                        dismiss()
+                    }
                 }
                 if let decision {
                     header(decision)

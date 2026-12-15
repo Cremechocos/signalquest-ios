@@ -1484,8 +1484,8 @@ struct PhotoUploadView: View {
                 }
                 .padding(SQSpace.lg)
             }
+            .sqSheetBar("Nouvelle photo", closeIdentifier: "photoUpload.close", closeLabel: "Annuler")
             .navigationTitle("Nouvelle photo")
-            .toolbar(.hidden, for: .navigationBar)
             .signalQuestBackground()
             .sheet(isPresented: $showSitePicker) {
                 AntennaSitePickerSheet(antennas: antennas, markets: markets) { site, market in
@@ -1499,21 +1499,11 @@ struct PhotoUploadView: View {
     }
 
     private var uploadHeader: some View {
-        HStack(alignment: .top, spacing: SQSpace.md) {
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Nouvelle photo")
-                    .font(SQFont.display(24, .bold, relativeTo: .title2))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                Text("Elle rejoint la galerie une fois vérifiée par la modération.")
-                    .font(SQType.callout)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            MapChipIconButton(systemImage: "xmark", label: "Annuler", identifier: "photoUpload.close") { dismiss() }
-        }
-        .padding(.top, SQSpace.sm)
+        Text("Elle rejoint la galerie une fois vérifiée par la modération.")
+            .font(SQType.callout)
+            .foregroundStyle(SQColor.labelSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var availableOperators: [String] {

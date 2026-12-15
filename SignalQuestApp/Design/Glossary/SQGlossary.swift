@@ -31,7 +31,6 @@ struct SQGlossaryEntry: Identifiable, Equatable {
 /// termes liés s'ouvrent sur place, sans empiler de feuilles.
 struct SQGlossarySheet: View {
     @State private var entry: SQGlossaryEntry
-    @Environment(\.dismiss) private var dismiss
 
     init(entry: SQGlossaryEntry) {
         _entry = State(initialValue: entry)
@@ -44,19 +43,6 @@ struct SQGlossarySheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                // En-tête Halo : le terme en titre et un bouton rond pour fermer,
-                // comme les autres feuilles ; un terme lié remplace le titre sur place.
-                HStack(alignment: .top, spacing: SQSpace.sm) {
-                    Text(entry.title)
-                        .font(SQType.title)
-                        .foregroundStyle(SQColor.label)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityAddTraits(.isHeader)
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "glossary.close") {
-                        dismiss()
-                    }
-                }
                 if let reading = entry.reading {
                     Text(reading)
                         .font(SQType.heading)
@@ -145,6 +131,8 @@ struct SQGlossarySheet: View {
             .padding(SQSpace.cardPadding)
         }
         .signalQuestBackground()
+        // En-tête fixe : le terme en titre (un terme lié le remplace sur place) et la croix.
+        .sqSheetBar(Text(entry.title), closeIdentifier: "glossary.close")
         .frame(minWidth: 320, idealWidth: 400, minHeight: 360, idealHeight: 520)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

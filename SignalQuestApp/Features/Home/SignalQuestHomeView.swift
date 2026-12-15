@@ -2220,17 +2220,6 @@ private struct HomeLayoutPresetsSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.md) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Modifier l’accueil").sqKicker()
-                        Text("Préréglages")
-                            .font(SQType.title)
-                            .foregroundStyle(SQColor.label)
-                            .sqHeader()
-                    }
-                    Spacer(minLength: SQSpace.sm)
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "home.presets.close") { dismiss() }
-                }
                 ForEach(HomeLayout.Preset.allCases) { preset in
                     let selected = preset == current
                     Button {
@@ -2278,6 +2267,8 @@ private struct HomeLayoutPresetsSheet: View {
             }
             .padding(SQSpace.lg)
         }
+        // En-tête fixe : titre compact et croix (le sur-titre « Modifier l’accueil » disparaît).
+        .sqSheetBar("Préréglages", closeIdentifier: "home.presets.close", background: SQColor.surface)
         .presentationDetents([.medium, .large])
         .sqSheet()
     }

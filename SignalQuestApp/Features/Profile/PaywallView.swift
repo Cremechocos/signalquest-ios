@@ -395,7 +395,17 @@ struct PaywallView: View {
         self.entryPoint = entryPoint
     }
 
+    /// Poussée depuis le Profil : la page garde son retour ; en feuille, en-tête Halo avec croix.
+    @ViewBuilder
     var body: some View {
+        if entryPoint == .profile {
+            page
+        } else {
+            page.sqSheetBar("SignalQuest Premium", closeIdentifier: "paywall.close")
+        }
+    }
+
+    private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.xl) {
                 header
@@ -442,16 +452,17 @@ struct PaywallView: View {
             // en feuille depuis une fonction Premium, elle se ferme.
             if entryPoint == .profile {
                 MapChipIconButton(systemImage: "chevron.left", label: "Retour", identifier: "paywall.back") { dismiss() }
-            } else {
-                MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "paywall.close") { dismiss() }
             }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("SignalQuest Premium")
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("paywall.title")
+                // En feuille, le titre est dans l'en-tête fixe.
+                if entryPoint == .profile {
+                    Text("SignalQuest Premium")
+                        .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
+                        .foregroundStyle(SQColor.label)
+                        .sqHeader()
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("paywall.title")
+                }
                 Text(entryPoint.introduction)
                     .font(SQType.callout)
                     .foregroundStyle(SQColor.labelSecondary)

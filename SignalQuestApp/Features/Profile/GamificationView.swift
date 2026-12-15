@@ -1211,15 +1211,10 @@ struct GamificationRarityPill: View {
 struct GamificationBadgeSheet: View {
     let badge: GamificationBadge
     let isUnlocked: Bool
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.xl) {
-                HStack {
-                    Spacer()
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "rewards.badge.close") { dismiss() }
-                }
                 VStack(spacing: SQSpace.md) {
                     GamificationBadgeMedallion(badge: badge, size: 88, isLocked: !isUnlocked)
                     Text(badge.title ?? String(localized: "Badge"))
@@ -1257,6 +1252,7 @@ struct GamificationBadgeSheet: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
+        .sqSheetBar("Badge", closeIdentifier: "rewards.badge.close", background: SQColor.surface)
         .background(SQColor.surface.ignoresSafeArea())
         // Pas de détent moyen : iOS 26 y réduit la feuille à 96 % et les
         // cibles de 44 pt tombent à 42.

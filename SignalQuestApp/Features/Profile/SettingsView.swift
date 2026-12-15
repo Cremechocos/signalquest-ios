@@ -742,20 +742,6 @@ struct SettingsView: View {
     private var appleSheet: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: SQSpace.xs) {
-                        Text("Compte").sqKicker()
-                        Text(appleLinked ? "Compte Apple associé" : "Associer ton compte Apple")
-                            .font(SQFont.display(22, .bold, relativeTo: .title2))
-                            .foregroundStyle(SQColor.label)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .sqHeader()
-                    }
-                    Spacer(minLength: SQSpace.sm)
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "settings.apple.close") {
-                        showAppleSheet = false
-                    }
-                }
                 Text(appleLinked
                      ? "Tu peux te connecter avec Apple, même en masquant ton e-mail."
                      : "Tu pourras te connecter en un geste, même avec « Masquer mon e-mail ». Ton mot de passe actuel reste valable.")
@@ -790,6 +776,9 @@ struct SettingsView: View {
             .frame(maxWidth: 520, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .sqSheetBar(appleLinked ? Text("Compte Apple associé") : Text("Associer ton compte Apple"),
+                    closeIdentifier: "settings.apple.close", background: SQColor.surface,
+                    onClose: { showAppleSheet = false })
         .presentationDetents([.medium, .large])
         .sqSheet(background: SQColor.surface)
         .alert("Dissocier le compte Apple ?", isPresented: $showUnlinkAppleConfirm) {
@@ -1414,31 +1403,16 @@ private struct DeleteAccountSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                HStack {
-                    Spacer(minLength: 0)
-                    MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "settings.delete.close") {
-                        dismiss()
-                    }
-                    .disabled(isBusy)
-                }
                 Image(systemName: "trash")
                     .font(.system(size: 21, weight: .semibold))
                     .foregroundStyle(SQColor.dangerInk)
                     .frame(width: 48, height: 48)
                     .background(SQColor.dangerSoft, in: Circle())
                     .accessibilityHidden(true)
-                    .padding(.top, -SQSpace.md)
-                VStack(alignment: .leading, spacing: SQSpace.xs) {
-                    Text("Supprimer ton compte")
-                        .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
-                        .foregroundStyle(SQColor.label)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .sqHeader()
-                    Text("C’est définitif. Voici ce qui se passe pour tes données.")
-                        .font(SQType.callout)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text("C’est définitif. Voici ce qui se passe pour tes données.")
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if model.isDeletionPreviewLoading && model.deletionPreview == nil {
                     HStack(spacing: SQSpace.sm) {
@@ -1486,6 +1460,7 @@ private struct DeleteAccountSheet: View {
         .onChangeCompat(of: model.deletionSubscriptionConflict) { _, conflict in
             if conflict { Task { await services.entitlements.refreshBackendSnapshot() } }
         }
+        .sqSheetBar("Supprimer ton compte", closeIdentifier: "settings.delete.close", closeDisabled: isBusy)
         .presentationDetents([.large])
         .sqSheet(background: SQColor.bg)
         .interactiveDismissDisabled(isBusy)

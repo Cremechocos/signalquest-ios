@@ -5,12 +5,11 @@ import SwiftUI
 /// comment il est calculé (le moins bon de la couverture et du débit). Lecture seule.
 struct NearbyNetworkQualityDetailSheet: View {
     let quality: NearbyNetworkQuality
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                header
+                verdictTitle
                 Text("Ce verdict s’appuie sur les mesures partagées par la communauté à moins de \(radiusText) de toi, pour le réseau \(quality.operatorLabel).")
                     .font(SQType.callout)
                     .foregroundStyle(SQColor.ink2)
@@ -32,23 +31,19 @@ struct NearbyNetworkQualityDetailSheet: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
+        // En-tête fixe : ce que c'est la feuille ; « opérateur · niveau » ouvre le contenu.
+        .sqSheetBar("D’où vient ce verdict", closeIdentifier: "home.verdict.close", background: SQColor.surface)
         .presentationDetents([.medium, .large])
         .sqSheet()
     }
 
-    private var header: some View {
-        HStack(alignment: .top, spacing: SQSpace.sm2) {
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("D’où vient ce verdict").sqKicker()
-                Text(verbatim: "\(quality.operatorLabel) · \(quality.level.title)")
-                    .font(SQType.title)
-                    .foregroundStyle(SQColor.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .sqHeader()
-            }
+    private var verdictTitle: some View {
+        Text(verbatim: "\(quality.operatorLabel) · \(quality.level.title)")
+            .font(SQType.title)
+            .foregroundStyle(SQColor.label)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            MapChipIconButton(systemImage: "xmark", label: "Fermer", identifier: "home.verdict.close") { dismiss() }
-        }
+            .sqHeader()
     }
 
     private var operatorSourceText: String {
