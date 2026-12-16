@@ -72,6 +72,23 @@ final class LocalizationBundleTests: XCTestCase {
         }
     }
 
+    /// « Probable » est un niveau de score (70 et plus, TA fiable : décision d'Alexandre du 16/12) :
+    /// le premier du classement se dit « meilleur candidat », comme sur le web et Android (7d311fcdd).
+    func testTheFirstRankedSiteIsTheBestCandidateNotTheMostLikely() throws {
+        func table(_ language: String) throws -> [String: String] {
+            let url = try XCTUnwrap(Bundle.main.url(forResource: "Localizable", withExtension: "strings",
+                subdirectory: "\(language).lproj"))
+            return try XCTUnwrap(PropertyListSerialization.propertyList(
+                from: Data(contentsOf: url), options: [], format: nil) as? [String: String])
+        }
+        let french = try table("fr"), english = try table("en")
+        XCTAssertEqual(french.values.filter { $0.contains("l’antenne la plus probable") }, [])
+        XCTAssertEqual(english.values.filter { $0.localizedCaseInsensitiveContains("most likely antenna") }, [])
+        let legend = "Identifiée : confirmée par la communauté. Hypothèse : le meilleur candidat d’après tes mesures. Proximité : le site ANFR le plus proche du trajet."
+        XCTAssertTrue(english[legend]?.contains("the best candidate") == true)
+        XCTAssertTrue(french[SQAddress.formalKeyPrefix + legend]?.contains("le meilleur candidat d’après vos mesures") == true)
+    }
+
     /// App Store Connect refuse de reconnaître une langue privée (ITMS-90176) :
     /// l'app et ses extensions n'embarquent que le français, l'anglais et Base.
     func testBundlesShipOnlyRecognisedLanguages() throws {

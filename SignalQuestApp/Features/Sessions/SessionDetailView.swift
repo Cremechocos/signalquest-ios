@@ -1089,7 +1089,7 @@ struct SessionDetailView: View {
             .padding(.vertical, SQSpace.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
             .sqCardBackground()
-            Text("Identifiée : confirmée par la communauté. Hypothèse : l’antenne la plus probable d’après tes mesures. Proximité : le site ANFR le plus proche du trajet.")
+            Text("Identifiée : confirmée par la communauté. Hypothèse : le meilleur candidat d’après tes mesures. Proximité : le site ANFR le plus proche du trajet.")
                 .font(SQType.caption)
                 .foregroundStyle(SQColor.labelSecondary)
                 .fixedSize(horizontal: false, vertical: true)

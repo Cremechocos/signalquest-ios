@@ -24643,34 +24643,6 @@
         }
       }
     },
-    "Identifiée : confirmée par la communauté. Hypothèse : l’antenne la plus probable d’après tes mesures. Proximité : le site ANFR le plus proche du trajet." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Identified: confirmed by the community. Hypothesis: the most likely antenna from your measurements. Proximity: the ANFR site closest to the trip."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Identifiée : confirmée par la communauté. Hypothèse : l’antenne la plus probable d’après tes mesures. Proximité : le site ANFR le plus proche du trajet."
-          }
-        }
-      }
-    },
-    "SQFormal|Identifiée : confirmée par la communauté. Hypothèse : l’antenne la plus probable d’après tes mesures. Proximité : le site ANFR le plus proche du trajet." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Identifiée : confirmée par la communauté. Hypothèse : l’antenne la plus probable d’après vos mesures. Proximité : le site ANFR le plus proche du trajet."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "Idée" : {
       "localizations" : {
         "en" : {
@@ -127981,6 +127953,34 @@
           }
         }
       }
+    },
+    "Identifiée : confirmée par la communauté. Hypothèse : le meilleur candidat d’après tes mesures. Proximité : le site ANFR le plus proche du trajet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identified: confirmed by the community. Hypothesis: the best candidate from your measurements. Proximity: the ANFR site closest to the trip."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identifiée : confirmée par la communauté. Hypothèse : le meilleur candidat d’après tes mesures. Proximité : le site ANFR le plus proche du trajet."
+          }
+        }
+      }
+    },
+    "SQFormal|Identifiée : confirmée par la communauté. Hypothèse : le meilleur candidat d’après tes mesures. Proximité : le site ANFR le plus proche du trajet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identifiée : confirmée par la communauté. Hypothèse : le meilleur candidat d’après vos mesures. Proximité : le site ANFR le plus proche du trajet."
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"
