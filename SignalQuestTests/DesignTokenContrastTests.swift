@@ -54,6 +54,18 @@ final class DesignTokenContrastTests: XCTestCase {
 
     // MARK: - Texte : seuil AA 4,5:1
 
+    /// Le segment choisi se distingue de sa piste en sombre (pastille éclaircie, choix
+    /// d'Alexandre du 16/12) : à 1,14:1, il se confondait avec elle. Le texte reste lisible
+    /// sur la pastille dans les deux apparences.
+    func testSelectedSegmentStandsOutFromItsTrackInDark() {
+        let thumb = UIColor(SQColor.segThumb), track = UIColor(SQColor.segTrack)
+        let r = ratio(thumb, on: track, .dark)
+        XCTAssertGreaterThanOrEqual(r, 1.7, "Segment choisi en sombre : \(String(format: "%.2f", r)):1 sur sa piste")
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            XCTAssertGreaterThanOrEqual(ratio(UIColor(SQColor.label), on: thumb, style), 4.5)
+        }
+    }
+
     func testBodyTextTokensMeetAA() {
         assertMinimum(UIColor(SQColor.label), named: "label", atLeast: 4.5)
         assertMinimum(UIColor(SQColor.labelSecondary), named: "labelSecondary", atLeast: 4.5)

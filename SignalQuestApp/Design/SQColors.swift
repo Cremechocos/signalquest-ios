@@ -78,9 +78,11 @@ enum SQColor {
         light: (0xE6, 0xE3, 0xD9, 1.0), dark: (0x20, 0x26, 0x23, 1.0),
         oled: (0x16, 0x1B, 0x19, 1.0)
     )
-    /// Pastille active d'un segmenté (`--h-seg-thumb`).
+    /// Pastille active d'un segmenté (`--h-seg-thumb`). En sombre, #454D49 (choix
+    /// d'Alexandre du 16/12, « pastille éclaircie ») : l'ancien #2A302D se confondait avec
+    /// la piste #202623 (1,14:1), le segment choisi ne se voyait plus.
     static let segThumb = dynamicTint(
-        light: (0xFF, 0xFF, 0xFF, 1.0), dark: (0x2A, 0x30, 0x2D, 1.0)
+        light: (0xFF, 0xFF, 0xFF, 1.0), dark: (0x45, 0x4D, 0x49, 1.0)
     )
     /// Blocs de squelette (`--h-skel`).
     static let skeleton = dynamicTint(
