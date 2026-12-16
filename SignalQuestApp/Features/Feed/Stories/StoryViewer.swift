@@ -263,7 +263,8 @@ struct StoryViewer: View {
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(SQColor.onGlass)
                         .frame(width: 44, height: 44)
-                        .background(.ultraThinMaterial, in: Circle())
+                        .background(SQColor.glass, in: Circle())
+                        .overlay { Circle().strokeBorder(SQColor.glassLine, lineWidth: 1) }
                 }
                 .accessibilityLabel("Plus d’options")
                 .accessibilityIdentifier("story.more")
@@ -290,7 +291,8 @@ struct StoryViewer: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(SQColor.onGlass)
                     .frame(width: 44, height: 44)
-                    .background(.ultraThinMaterial, in: Circle())
+                    .background(SQColor.glass, in: Circle())
+                    .overlay { Circle().strokeBorder(SQColor.glassLine, lineWidth: 1) }
             }
             .accessibilityLabel("Fermer")
         }
@@ -345,7 +347,7 @@ struct StoryViewer: View {
                     .foregroundStyle(SQColor.onGlass)
                     .padding(.horizontal, SQSpace.md)
                     .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .background(SQColor.glassDense, in: Capsule())
                     .transition(.opacity.combined(with: .scale))
             }
             if replySubmission.failedStoryID == currentStory?.id {
@@ -354,7 +356,7 @@ struct StoryViewer: View {
                     .foregroundStyle(SQColor.onGlass)
                     .padding(.horizontal, SQSpace.md)
                     .padding(.vertical, SQSpace.sm)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .background(SQColor.glassDense, in: Capsule())
                     .accessibilityIdentifier("story.reply.error")
             }
             if replySubmission.isSending {
@@ -445,7 +447,7 @@ struct StoryViewer: View {
                 .foregroundStyle(SQColor.onGlass)
                 .padding(.horizontal, SQSpace.lg)
                 .frame(minHeight: 44)
-                .background(.ultraThinMaterial, in: Capsule())
+                .background(SQColor.glassDense, in: Capsule())
             }
             .accessibilityLabel("Voir qui a vu la story")
             .accessibilityIdentifier("story.viewers")
@@ -639,7 +641,7 @@ private struct StoryVideoPlayer: View {
                     .foregroundStyle(SQColor.onGlass)
                     .padding(.horizontal, SQSpace.lg)
                     .frame(minHeight: 44)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .background(SQColor.glassDense, in: Capsule())
             } else if needsStart {
                 Button {
                     userStarted = true
@@ -649,7 +651,7 @@ private struct StoryVideoPlayer: View {
                         .foregroundStyle(SQColor.onGlass)
                         .padding(.horizontal, SQSpace.lg)
                         .frame(minHeight: 44)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .background(SQColor.glassDense, in: Capsule())
                 }
                 .buttonStyle(.plain)
             }

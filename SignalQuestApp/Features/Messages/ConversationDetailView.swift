@@ -6746,7 +6746,7 @@ private struct LiveShareMapPreview: View {
                 .font(SQType.micro.monospacedDigit())
                 .padding(.horizontal, SQSpace.sm)
                 .padding(.vertical, SQSpace.xs)
-                .background(.ultraThinMaterial, in: Capsule())
+                .sqSurface(in: Capsule())
                 .padding(SQSpace.sm)
         }
         .onChangeCompat(of: location) { _, newValue in

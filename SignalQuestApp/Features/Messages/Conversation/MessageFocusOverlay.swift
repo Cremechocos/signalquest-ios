@@ -207,18 +207,17 @@ struct MessageFocusOverlay<Bubble: View>: View {
     // MARK: Fond
 
     private var backdrop: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            SQColor.scrim.opacity(0.18)
-        }
-        .opacity(shown ? 1 : 0)
-        .ignoresSafeArea()
-        .contentShape(Rectangle())
-        .onTapGesture { dismiss() }
-        .accessibilityElement()
-        .accessibilityLabel(Text("Fermer"))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { dismiss() }
+        // Papier opaque, plus de flou (lot UI 2, choix d'Alexandre du 16/12) : le
+        // message choisi, ses réactions et son menu restent seuls à l'écran.
+        SQColor.bg
+            .opacity(shown ? 1 : 0)
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture { dismiss() }
+            .accessibilityElement()
+            .accessibilityLabel(Text("Fermer"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { dismiss() }
     }
 
     // MARK: Réactions

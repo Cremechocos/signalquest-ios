@@ -273,7 +273,7 @@ struct SentinelleSheetShell<Content: View>: View {
         .background(SQColor.bg)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackgroundCompat(.ultraThinMaterial)
+        .presentationBackgroundCompat(SQColor.bg)
     }
 }
 

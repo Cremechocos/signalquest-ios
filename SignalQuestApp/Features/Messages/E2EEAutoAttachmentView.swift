@@ -217,8 +217,9 @@ struct E2EEAutoAttachmentView: View {
                 if phase == .unavailable {
                     Label(String(localized: "Toucher pour réessayer"), systemImage: "arrow.clockwise")
                         .font(SQType.micro)
+                        .foregroundStyle(SQColor.onGlass)
                         .padding(.horizontal, SQSpace.sm).padding(.vertical, SQSpace.xs)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .background(SQColor.glassDense, in: Capsule())
                 }
                 if phase == .loading, presentation == .video {
                     ProgressView().tint(.white)

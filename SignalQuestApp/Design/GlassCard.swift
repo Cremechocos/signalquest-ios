@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Fond « verre » des contrôles posés sur une carte (Carte, Drive Test) :
-/// verre dépoli teinté, le seul verre de la DA.
+/// Fond des contrôles posés sur une carte (Drive Test, visionneuse photo de la
+/// carte) : surface opaque avec le liseré « Noir intense », comme les contrôles
+/// de la carte principale (`sqSurface`). Plus de verre dépoli (lot UI 2).
 func sqMapGlassBackground<S: InsettableShape>(_ shape: S) -> some View {
     shape
-        .fill(SQColor.surfaceGlass)
-        .background(.ultraThinMaterial, in: shape)
+        .fill(SQColor.surface)
+        .overlay { shape.strokeBorder(SQOledPalette.cardStroke, lineWidth: 1) }
 }
 
 /// Élévation d'une carte : `card` pour les cartes de contenu, `rest` (ombre
