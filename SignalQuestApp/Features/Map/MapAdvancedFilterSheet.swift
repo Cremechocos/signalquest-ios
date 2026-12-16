@@ -610,6 +610,12 @@ struct MapSegmented<Value: Hashable>: View {
     let identifier: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Bords estompés de la piste qui défile.
+    @State private var fadingEdges = MapSegmentedEdges()
+    /// Dernières mesures de la piste, hors état observé : le défilement envoie un cadre par
+    /// image, seul un changement de bords redessine la piste.
+    @State private var measures = MapSegmentedMeasures()
+    private static var scrollSpace: String { "map.segmented.scroll" }
 
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
@@ -621,6 +627,13 @@ struct MapSegmented<Value: Hashable>: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     ScrollViewReader { proxy in
                         track(HStackLayout(spacing: 3), fills: false, singleLine: true)
+                            .background(GeometryReader { geo in
+                                Color.clear
+                                    .onAppear { updateEdges(track: geo.frame(in: .named(Self.scrollSpace))) }
+                                    .onChangeCompat(of: geo.frame(in: .named(Self.scrollSpace))) { _, frame in
+                                        updateEdges(track: frame)
+                                    }
+                            })
                             // L'onglet choisi reste visible, même ouvert d'office (Discussion d'une notification).
                             .onAppear { proxy.scrollTo(selection, anchor: .center) }
                             .onChangeCompat(of: selection) { _, value in
@@ -628,9 +641,42 @@ struct MapSegmented<Value: Hashable>: View {
                             }
                     }
                 }
+                .coordinateSpace(name: Self.scrollSpace)
+                // Largeur visible ; le cadre de la piste vient de la piste elle-même (une préférence
+                // ne sort pas du défilement sur iOS 27 : elle restait à zéro).
+                .background(GeometryReader { viewport in
+                    Color.clear
+                        .onAppear { updateEdges(viewportWidth: viewport.size.width) }
+                        .onChangeCompat(of: viewport.size.width) { _, width in updateEdges(viewportWidth: width) }
+                })
                 .clipShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+                // Lot 1e : la piste coupée au bord (« Discussion » de la fiche antenne) ne disait pas
+                // qu'elle défile. Le bord s'estompe tant qu'il reste des onglets de ce côté.
+                .mask {
+                    HStack(spacing: 0) {
+                        edgeMask(fades: fadingEdges.leading, towards: .leading)
+                        Rectangle()
+                        edgeMask(fades: fadingEdges.trailing, towards: .trailing)
+                    }
+                }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: fadingEdges)
             }
         }
+    }
+
+    private func updateEdges(track: CGRect? = nil, viewportWidth: CGFloat? = nil) {
+        if let track { measures.track = track }
+        if let viewportWidth { measures.viewportWidth = viewportWidth }
+        let edges = MapSegmentedEdges.fading(track: measures.track, viewportWidth: measures.viewportWidth)
+        if edges != fadingEdges { fadingEdges = edges }
+    }
+
+    /// Bande de masque d'un bord : dégradé vers le transparent s'il s'estompe, plein sinon.
+    private func edgeMask(fades: Bool, towards edge: HorizontalEdge) -> some View {
+        LinearGradient(colors: [fades ? .clear : .black, .black],
+                       startPoint: edge == .leading ? .leading : .trailing,
+                       endPoint: edge == .leading ? .trailing : .leading)
+            .frame(width: MapSegmentedEdges.fadeWidth)
     }
 
     private func track<L: Layout>(_ layout: L, fills: Bool, singleLine: Bool = false) -> some View {
@@ -671,6 +717,28 @@ struct MapSegmented<Value: Hashable>: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("\(identifier).\(String(describing: value))")
     }
+}
+
+/// Bords d'une piste segmentée qui défile à estomper : un bord s'estompe seulement s'il reste
+/// des onglets de ce côté, pour signaler le défilement sans voiler l'onglet du bout.
+struct MapSegmentedEdges: Equatable {
+    var leading = false
+    var trailing = false
+
+    static let fadeWidth: CGFloat = 28
+
+    /// `track` : cadre de la piste dans le repère du défilement ; `viewportWidth` : largeur visible.
+    /// Une marge d'un point absorbe les arrondis de mise en page.
+    static func fading(track: CGRect, viewportWidth: CGFloat) -> MapSegmentedEdges {
+        guard viewportWidth > 0, track.width > viewportWidth + 1 else { return MapSegmentedEdges() }
+        return MapSegmentedEdges(leading: track.minX < -1, trailing: track.maxX > viewportWidth + 1)
+    }
+}
+
+/// Mesures de la piste qui défile, gardées par `MapSegmented` sans être observées.
+private final class MapSegmentedMeasures {
+    var track: CGRect = .zero
+    var viewportWidth: CGFloat = 0
 }
 
 /// Section d'une feuille de la carte, comme Réglages : un titre, une carte de lignes, une note.

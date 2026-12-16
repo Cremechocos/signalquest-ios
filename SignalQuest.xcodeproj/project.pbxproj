@@ -989,6 +989,7 @@
 		F08B2C373C844CBA8BB65959 /* OutageListPlacesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 816434B7500636C5B3C366B0 /* OutageListPlacesTests.swift */; };
 		F0EC9A9C4E9DFA6818AEF0B3 /* FavoriteAntennasTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28B47498218EE99E0870A720 /* FavoriteAntennasTests.swift */; };
 		F0FF923934F4384BE0412EC0 /* E2EEV2MessageFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4AA301C2A48D3E0CBD91A4B /* E2EEV2MessageFormats.swift */; };
+		F1CEC76A7929687E501CE9AC /* MapSegmentedEdgesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFC7B4200D6B28BBD32F4A16 /* MapSegmentedEdgesTests.swift */; };
 		F22045A3CF1CDB73F010AB90 /* CoordinateGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65EBA6352C0FC36FBB95501E /* CoordinateGrid.swift */; };
 		F2820BE04436D4C594CC0C28 /* MapFilterSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7FBE82FA919B1973379ED38 /* MapFilterSelection.swift */; };
 		F2C6455F39565642CFC5EA48 /* NearbyNetworkQualityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02B8E44000E7F6CDC6104D82 /* NearbyNetworkQualityService.swift */; };
@@ -2077,6 +2078,7 @@
 		EF1CBBB47AF9B0D1E7B04560 /* TerritoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerritoryTests.swift; sourceTree = "<group>"; };
 		EF23833766EA28356D14B5E1 /* MessageLinkPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageLinkPreview.swift; sourceTree = "<group>"; };
 		EF6835ADAA41625A09DC3013 /* PollBubble.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PollBubble.swift; sourceTree = "<group>"; };
+		EFC7B4200D6B28BBD32F4A16 /* MapSegmentedEdgesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapSegmentedEdgesTests.swift; sourceTree = "<group>"; };
 		EFE20C5C158D1152BD31B74A /* OutageNotificationReceiptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutageNotificationReceiptTests.swift; sourceTree = "<group>"; };
 		F01158B4674EEE6415B11968 /* SecurityPromptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecurityPromptTests.swift; sourceTree = "<group>"; };
 		F031B14E382FDADDEAEFECE1 /* AppEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironment.swift; sourceTree = "<group>"; };
@@ -3478,6 +3480,7 @@
 				BFFDE5301B27871440AFD669 /* MapPartialTilesTests.swift */,
 				B6E973B43C3108240D1CD5A6 /* MapProgressivePublicationTests.swift */,
 				AB3FB8DEBAD180B509683C8D /* MapSearchTests.swift */,
+				EFC7B4200D6B28BBD32F4A16 /* MapSegmentedEdgesTests.swift */,
 				F9D4816039C8B5C174F95E4B /* MapTileAdmissionTests.swift */,
 				3ACBE0C346533C680160DD79 /* MapTilePlannerTests.swift */,
 				E6BBB060D05107E9625F2915 /* MapViewportProjectionTests.swift */,
@@ -4998,6 +5001,7 @@
 				F94F714BF73E1CD5DA89E712 /* MapPartialTilesTests.swift in Sources */,
 				1E1CD4866A389E7F2AB1DBEA /* MapProgressivePublicationTests.swift in Sources */,
 				E9D5E1E145866A01C6966810 /* MapSearchTests.swift in Sources */,
+				F1CEC76A7929687E501CE9AC /* MapSegmentedEdgesTests.swift in Sources */,
 				5EB04D8D9DD9882534B141BC /* MapTileAdmissionTests.swift in Sources */,
 				F4E123AEFA4420930223E175 /* MapTilePlannerTests.swift in Sources */,
 				A205060A7769AD504A4E6DCE /* MapViewportProjectionTests.swift in Sources */,
