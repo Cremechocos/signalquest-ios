@@ -380,7 +380,7 @@ struct CardHeader: View {
     @ViewBuilder
     private var menuButton: some View {
         if let menu {
-            Menu {
+            SQMenu("Publication") {
                 menu
             } label: {
                 Image(systemName: "ellipsis")

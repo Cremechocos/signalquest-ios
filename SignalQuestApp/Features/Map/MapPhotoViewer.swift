@@ -251,9 +251,9 @@ struct MapPhotoViewer: View {
                 .accessibilityIdentifier("photoViewer.close")
             Spacer()
             if case .authenticated = session.state {
-                Menu {
-                    Button(role: .destructive) { reportTarget = .photo(photoId) } label: {
-                        Label("Signaler la photo", systemImage: "flag")
+                SQMenu("Photo") {
+                    SQActionSection {
+                        SQAction("Signaler la photo", systemImage: "flag", role: .destructive) { reportTarget = .photo(photoId) }
                     }
                 } label: {
                     glassIcon("ellipsis")

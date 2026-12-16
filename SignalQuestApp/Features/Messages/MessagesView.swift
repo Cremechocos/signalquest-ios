@@ -1478,33 +1478,24 @@ struct MessagesView: View {
 
     /// Menu de la liste : dossiers et mode focus.
     private var listMenu: some View {
-        Menu {
-            Button {
-                folderSheet = FolderSheetRequest()
-            } label: {
-                Label("Gérer les dossiers", systemImage: "folder")
+        SQMenu("Options de la liste") {
+            SQActionSection {
+                SQAction("Gérer les dossiers", systemImage: "folder") { folderSheet = FolderSheetRequest() }
+                if model.focus != nil {
+                    SQAction("Modifier le mode focus", systemImage: "scope") { showFocusSheet = true }
+                } else {
+                    SQAction("Mode focus", systemImage: "scope") { showFocusSheet = true }
+                }
             }
             if model.focus != nil {
-                Button { showFocusSheet = true } label: {
-                    Label("Modifier le mode focus", systemImage: "scope")
-                }
-                Button(role: .destructive) {
-                    Task { await endFocus() }
-                } label: {
-                    Label("Terminer le mode focus", systemImage: "xmark.circle")
-                }
-            } else {
-                Button { showFocusSheet = true } label: {
-                    Label("Mode focus", systemImage: "scope")
+                SQActionSection {
+                    SQAction("Terminer le mode focus", systemImage: "xmark.circle", role: .destructive) {
+                        Task { await endFocus() }
+                    }
                 }
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(SQColor.label)
-                .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
+            SQIconButtonLabel(systemImage: "ellipsis")
         }
         .accessibilityLabel("Options de la liste")
         .accessibilityIdentifier("messages.menu")
@@ -2387,17 +2378,15 @@ private struct ConversationFoldersSheet: View {
                     .foregroundStyle(SQColor.labelSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Menu {
-                Button {
-                    renameText = folder.name
-                    renaming = folder
-                } label: {
-                    Label("Renommer", systemImage: "pencil")
+            SQMenu(Text(verbatim: folder.name)) {
+                SQActionSection {
+                    SQAction("Renommer", systemImage: "pencil") {
+                        renameText = folder.name
+                        renaming = folder
+                    }
                 }
-                Button(role: .destructive) {
-                    pendingDelete = folder
-                } label: {
-                    Label("Supprimer", systemImage: "trash")
+                SQActionSection {
+                    SQAction("Supprimer", systemImage: "trash", role: .destructive) { pendingDelete = folder }
                 }
             } label: {
                 Image(systemName: "ellipsis")

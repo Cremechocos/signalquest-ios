@@ -1460,12 +1460,10 @@ struct ConversationDetailView: View {
             // d'appel quand SQFeatures.callsEnabled est false.
             // Une demande en aperçu ne sonne pas chez l'expéditeur (DM-REQ-1) : pas d'appel avant l'acceptation.
             if SQFeatures.callsEnabled && !isPreviewingRequest {
-                Menu {
-                    Button { startCall(mode: "audio") } label: {
-                        Label("Appel audio", systemImage: "phone.fill")
-                    }
-                    Button { startCall(mode: "video") } label: {
-                        Label("Appel vidéo", systemImage: "video.fill")
+                SQMenu("Appeler") {
+                    SQActionSection {
+                        SQAction("Appel audio", systemImage: "phone.fill") { startCall(mode: "audio") }
+                        SQAction("Appel vidéo", systemImage: "video.fill") { startCall(mode: "video") }
                     }
                 } label: {
                     Image(systemName: "phone")

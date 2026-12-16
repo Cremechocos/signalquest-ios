@@ -158,6 +158,38 @@ final class SheetHeaderQATests: XCTestCase {
         XCTAssertTrue(firstItem.exists, "« Annuler » a supprimé les notifications")
     }
 
+    /// Menus d'actions Halo (lot UI 4b) : le « ⋯ » de la liste des messages ouvre sa feuille
+    /// d'actions ; « Mode focus » la ferme puis ouvre la feuille du mode focus. Un `Menu`
+    /// n'était pas une présentation : sans l'action différée, la seconde feuille serait
+    /// refusée par SwiftUI. Rien n'est écrit : la feuille du mode focus se ferme sans choix.
+    func testMessagesListMenuOpensTheFocusSheetAfterItCloses() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data"], locale: "fr")
+        defer { app.terminate() }
+
+        SignalQuestUITestSupport.openMessages(in: app)
+        let unlockCancel = app.buttons["Annuler"].firstMatch
+        if unlockCancel.waitForExistence(timeout: 3) { unlockCancel.tap() }
+        let menu = app.buttons["messages.menu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 15), "« ⋯ » de la liste introuvable")
+        menu.tap()
+
+        let close = app.buttons["actionSheet.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "Le « ⋯ » n'ouvre pas la feuille d'actions")
+        XCTAssertTrue(app.staticTexts["Options de la liste"].firstMatch.exists, "Titre de la feuille absent")
+        XCTAssertTrue(app.buttons["Gérer les dossiers"].firstMatch.exists, "Action « Gérer les dossiers » absente")
+        let focus = app.buttons.matching(NSPredicate(format: "label IN %@", ["Mode focus", "Modifier le mode focus"])).firstMatch
+        XCTAssertTrue(focus.exists, "Action du mode focus absente")
+        focus.tap()
+
+        let focusClose = app.buttons["focus.close"]
+        XCTAssertTrue(focusClose.waitForExistence(timeout: 5), "La feuille du mode focus ne s'ouvre pas après la feuille d'actions")
+        XCTAssertFalse(close.exists, "La feuille d'actions est restée ouverte")
+        focusClose.tap()
+        XCTAssertTrue(focusClose.waitForNonExistence(timeout: 5), "La feuille du mode focus ne se ferme pas")
+    }
+
     /// Fiche antenne (lot 1e) : en grand, suivre, partager et fermer restent épinglés en haut
     /// quand on fait défiler. Avant, l'en-tête partait avec le contenu et il ne restait que le
     /// glissé pour fermer la feuille.

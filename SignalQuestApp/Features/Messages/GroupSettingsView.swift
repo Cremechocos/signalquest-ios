@@ -319,24 +319,22 @@ struct GroupSettingsView: View {
                     .background(SQColor.chip, in: Capsule())
             }
             if isAdmin && participant.userId != currentUserId {
-                Menu {
+                SQMenu(Text(verbatim: participant.user.displayName)) {
                     if canChangeRoles {
-                        let admin = isAdminMember(participant)
-                        Button {
-                            Task { await changeRole(participant, to: admin ? "member" : "admin") }
-                        } label: {
-                            Label(
-                                admin ? "Rétrograder" : "Promouvoir admin",
-                                systemImage: admin ? "person.badge.minus" : "person.badge.shield.checkmark"
-                            )
+                        SQActionSection {
+                            let admin = isAdminMember(participant)
+                            SQAction(admin ? "Rétrograder" : "Promouvoir admin",
+                                     systemImage: admin ? "person.badge.minus" : "person.badge.shield.checkmark") {
+                                Task { await changeRole(participant, to: admin ? "member" : "admin") }
+                            }
                         }
                     }
-                    Button(role: .destructive) {
-                        // Confirmer avant de retirer (comme « Quitter le
-                        // groupe ») : évite un retrait accidentel d'un tap (UX-4).
-                        participantToRemove = participant
-                    } label: {
-                        Label("Retirer du groupe", systemImage: "person.fill.xmark")
+                    SQActionSection {
+                        // Confirmer avant de retirer (comme « Quitter le groupe ») : évite un retrait
+                        // accidentel d'un tap (UX-4).
+                        SQAction("Retirer du groupe", systemImage: "person.fill.xmark", role: .destructive) {
+                            participantToRemove = participant
+                        }
                     }
                 } label: {
                     Image(systemName: "ellipsis")

@@ -204,7 +204,7 @@ struct SignalDetailSheet: View {
     private var topBar: some View {
         HStack {
             Spacer(minLength: 0)
-            Menu {
+            SQMenu("Publication") {
                 // Pas de `dismiss()` ici : le parent remplace la fiche par
                 // le signalement ; fermer en plus annulait cette présentation (AF-FIL-02).
                 PostOptionsMenu(

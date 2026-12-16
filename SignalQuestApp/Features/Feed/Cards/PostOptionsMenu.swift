@@ -30,6 +30,9 @@ struct PostOptionsMenu: View {
     var onReport: (() -> Void)? = nil
     /// Préfixe des identifiants d'accessibilité (« feed.post », « signal.detail »…).
     var identifierPrefix = "post"
+    /// Présent dans la feuille d'actions Halo (lot UI 4b) ; absent dans l'appui long
+    /// (menu contextuel système) et dans les actions VoiceOver de la carte.
+    @Environment(\.sqActionCommit) private var actionSheet
 
     enum Entry: Equatable {
         case profile, copyLink, share, quote, edit, visibility, location, pin, mute, delete, muteAuthor, blockAuthor, report
@@ -92,11 +95,102 @@ struct PostOptionsMenu: View {
 
     var body: some View {
         let entries = entries
-        ForEach(Array(entries.enumerated()), id: \.element) { index, entry in
-            if index > 0, entries[index - 1].section != entry.section {
-                Divider()
+        if actionSheet != nil {
+            // Feuille Halo : une carte par groupe, au lieu des séparateurs du menu.
+            let groups = Dictionary(grouping: entries, by: \.section).sorted { $0.key < $1.key }
+            ForEach(groups, id: \.key) { group in
+                SQActionSection {
+                    ForEach(group.value, id: \.self) { sheetRow($0) }
+                }
             }
-            row(entry)
+        } else {
+            ForEach(Array(entries.enumerated()), id: \.element) { index, entry in
+                if index > 0, entries[index - 1].section != entry.section {
+                    Divider()
+                }
+                row(entry)
+            }
+        }
+    }
+
+    /// Une entrée de la feuille d'actions Halo : mêmes libellés, précisions et identifiants
+    /// que le menu ; la visibilité s'ouvre en sous-menu, sans fermer la feuille.
+    @ViewBuilder
+    private func sheetRow(_ entry: Entry) -> some View {
+        let name = item.author.displayName
+        switch entry {
+        case .profile:
+            SQAction("Voir le profil",
+                     subtitle: item.author.handle.flatMap { $0.isEmpty ? nil : Text(verbatim: "@\($0)") },
+                     systemImage: "person.crop.circle") { onViewProfile?() }
+                .accessibilityIdentifier("\(identifierPrefix).profile")
+        case .copyLink:
+            SQAction("Copier le lien", systemImage: "link") { Self.copyLink(of: item) }
+                .accessibilityIdentifier("\(identifierPrefix).copyLink")
+        case .share:
+            SQAction("Partager", subtitle: Text("Dans Messages"), systemImage: "square.and.arrow.up") { onShare?() }
+                .accessibilityIdentifier("\(identifierPrefix).share")
+        case .quote:
+            SQAction("Citer", subtitle: Text("Ta publication, avec ce post en encart"), systemImage: "quote.opening") { onQuote?() }
+                .accessibilityIdentifier("\(identifierPrefix).quote")
+        case .edit:
+            SQAction("Modifier", systemImage: "pencil") { onEdit?() }
+                .accessibilityIdentifier("\(identifierPrefix).edit")
+        case .visibility:
+            let current = item.visibility.flatMap(SocialVisibility.init(rawValue:))
+            SQActionSubmenu("Visibilité", value: current.map { Text(verbatim: $0.label) }, systemImage: "eye") {
+                SQActionSection {
+                    ForEach(SocialVisibility.allCases) { value in
+                        SQActionCheck(Text(verbatim: value.label), systemImage: value.icon, isOn: current == value) {
+                            onSetVisibility?(value)
+                        }
+                    }
+                }
+            }
+            .accessibilityIdentifier("\(identifierPrefix).visibility")
+        case .location:
+            let shown = item.effectiveLocationPrecision == "city"
+            SQAction(shown ? "Masquer le lieu" : "Afficher le lieu",
+                     subtitle: item.cardPlace.map { Text(verbatim: $0) },
+                     systemImage: shown ? "mappin.slash" : "mappin.and.ellipse") {
+                onSetLocation?(shown ? "none" : "city")
+            }
+            .accessibilityIdentifier("\(identifierPrefix).location")
+        case .pin:
+            Group {
+                if item.isPinned {
+                    SQAction("Désépingler", systemImage: "pin.slash") { onTogglePin?() }
+                } else {
+                    SQAction("Épingler", subtitle: Text("Une seule publication épinglée à la fois"), systemImage: "pin") {
+                        onTogglePin?()
+                    }
+                }
+            }
+            .accessibilityIdentifier("\(identifierPrefix).pin")
+        case .mute:
+            let muted = item.notificationsMutedByMe == true
+            SQAction(muted ? "Réactiver les notifications" : "Couper les notifications",
+                     subtitle: Text("Pour cette publication"), systemImage: muted ? "bell" : "bell.slash") { onMute?() }
+                .accessibilityIdentifier("\(identifierPrefix).mute")
+        case .delete:
+            SQAction("Supprimer", subtitle: Text("Annulable quelques secondes"), systemImage: "trash", role: .destructive) {
+                onDelete?()
+            }
+            .accessibilityIdentifier("\(identifierPrefix).delete")
+        case .muteAuthor:
+            SQAction(Text("Mettre \(name) en sourdine"),
+                     subtitle: Text("Retire ses publications de ton fil, sans bloquer ce membre"),
+                     systemImage: "speaker.slash") { onMuteAuthor?() }
+                .accessibilityIdentifier("\(identifierPrefix).muteAuthor")
+        case .blockAuthor:
+            SQAction(Text("Bloquer \(name)"), subtitle: Text("Masque ses publications et son profil"),
+                     systemImage: "hand.raised", role: .destructive) { onBlockAuthor?() }
+                .accessibilityIdentifier("\(identifierPrefix).blockAuthor")
+        case .report:
+            SQAction("Signaler", subtitle: Text("Contenu problématique"), systemImage: "flag", role: .destructive) {
+                onReport?()
+            }
+            .accessibilityIdentifier("\(identifierPrefix).report")
         }
     }
 

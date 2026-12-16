@@ -1174,9 +1174,9 @@ struct BugReportDetailView: View {
             }
             Spacer()
             if model.report != nil {
-                Menu {
-                    Button(role: .destructive) { confirmDelete = true } label: {
-                        Label("Supprimer le signalement", systemImage: "trash")
+                SQMenu(Text(verbatim: model.report?.title ?? "")) {
+                    SQActionSection {
+                        SQAction("Supprimer le signalement", systemImage: "trash", role: .destructive) { confirmDelete = true }
                     }
                 } label: {
                     SQIconButtonLabel(systemImage: "ellipsis")

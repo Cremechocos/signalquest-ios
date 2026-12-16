@@ -379,18 +379,12 @@ struct OutageThreadSection: View {
     /// Supprimer le sien, signaler celui des autres : même geste que la discussion du site, sur la
     /// route des commentaires sociaux (le fil d'une panne EST un post).
     private func rowMenu(_ comment: SocialComment) -> some View {
-        Menu {
-            if comment.author.id == LocalAccountScope.currentUserId {
-                Button(role: .destructive) {
-                    pendingDelete = comment
-                } label: {
-                    Label("Supprimer le commentaire", systemImage: "trash")
-                }
-            } else {
-                Button {
-                    reportTarget = comment
-                } label: {
-                    Label("Signaler le commentaire", systemImage: "flag")
+        SQMenu(Text(verbatim: comment.author.displayName)) {
+            SQActionSection {
+                if comment.author.id == LocalAccountScope.currentUserId {
+                    SQAction("Supprimer le commentaire", systemImage: "trash", role: .destructive) { pendingDelete = comment }
+                } else {
+                    SQAction("Signaler le commentaire", systemImage: "flag") { reportTarget = comment }
                 }
             }
         } label: {
@@ -1163,18 +1157,12 @@ struct SiteThreadSection: View {
     }
 
     private func rowMenu(_ comment: SiteComment) -> some View {
-        Menu {
-            if comment.canDelete {
-                Button(role: .destructive) {
-                    pendingDelete = comment
-                } label: {
-                    Label("Supprimer", systemImage: "trash")
-                }
-            } else {
-                Button {
-                    reportTarget = comment
-                } label: {
-                    Label("Signaler", systemImage: "flag")
+        SQMenu(comment.author.map { Text(verbatim: $0.displayName) } ?? Text("Message")) {
+            SQActionSection {
+                if comment.canDelete {
+                    SQAction("Supprimer", systemImage: "trash", role: .destructive) { pendingDelete = comment }
+                } else {
+                    SQAction("Signaler", systemImage: "flag") { reportTarget = comment }
                 }
             }
         } label: {

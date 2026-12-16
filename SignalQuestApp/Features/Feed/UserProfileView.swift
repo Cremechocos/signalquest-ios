@@ -668,24 +668,13 @@ struct UserProfileView: View {
     /// Profil privé : on ne peut ni l'ouvrir ni retirer l'amitié, mais on peut
     /// toujours le signaler ou le bloquer.
     private var privateProfileMenu: some View {
-        Menu {
-            Button {
-                presentedSheet = .reportUser
-            } label: {
-                Label("Signaler ce profil", systemImage: "flag")
-            }
-            Button(role: .destructive) {
-                showBlockConfirm = true
-            } label: {
-                Label("Bloquer", systemImage: "hand.raised")
+        SQMenu(Text(verbatim: model.profile?.displayName ?? "")) {
+            SQActionSection {
+                SQAction("Signaler ce profil", systemImage: "flag") { presentedSheet = .reportUser }
+                SQAction("Bloquer", systemImage: "hand.raised", role: .destructive) { showBlockConfirm = true }
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(SQColor.label)
-                .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
+            SQIconButtonLabel(systemImage: "ellipsis")
         }
         .accessibilityLabel("Plus d’options")
         .accessibilityIdentifier("profile.member.more")
@@ -695,39 +684,28 @@ struct UserProfileView: View {
     /// (surface + ombre repos, règle DA des boutons d'en-tête).
     /// « Retirer des amis » n'apparaît que si l'amitié est active.
     private func manageMenu(_ profile: SocialUserProfile) -> some View {
-        Menu {
-            if profile.isFriend {
-                Button(role: .destructive) {
-                    showRemoveFriendConfirm = true
-                } label: {
-                    Label("Retirer des amis", systemImage: "person.fill.xmark")
+        SQMenu(Text(verbatim: profile.displayName)) {
+            if profile.isFriend || !profile.isSelf {
+                SQActionSection {
+                    if profile.isFriend {
+                        SQAction("Retirer des amis", systemImage: "person.fill.xmark", role: .destructive) {
+                            showRemoveFriendConfirm = true
+                        }
+                    } else if !profile.isSelf {
+                        SQAction(friendRequestSent ? "Demande envoyée" : "Ajouter en ami",
+                                 systemImage: friendRequestSent ? "checkmark" : "person.fill.badge.plus") {
+                            Task { await addFriend() }
+                        }
+                        .disabled(friendRequestSent)
+                    }
                 }
-            } else if !profile.isSelf {
-                Button {
-                    Task { await addFriend() }
-                } label: {
-                    Label(friendRequestSent ? "Demande envoyée" : "Ajouter en ami",
-                          systemImage: friendRequestSent ? "checkmark" : "person.fill.badge.plus")
-                }
-                .disabled(friendRequestSent)
             }
-            Button {
-                presentedSheet = .reportUser
-            } label: {
-                Label("Signaler ce profil", systemImage: "flag")
-            }
-            Button(role: .destructive) {
-                showBlockConfirm = true
-            } label: {
-                Label("Bloquer", systemImage: "hand.raised")
+            SQActionSection {
+                SQAction("Signaler ce profil", systemImage: "flag") { presentedSheet = .reportUser }
+                SQAction("Bloquer", systemImage: "hand.raised", role: .destructive) { showBlockConfirm = true }
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(SQColor.label)
-                .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
+            SQIconButtonLabel(systemImage: "ellipsis")
         }
         .accessibilityLabel("Gérer la relation avec \(profile.displayName)")
         .accessibilityIdentifier("profile.member.more")

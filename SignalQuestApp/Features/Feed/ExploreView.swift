@@ -2074,18 +2074,12 @@ struct RoomThreadView: View {
     }
 
     private func rowMenu(_ message: RoomMessage) -> some View {
-        Menu {
-            if message.canDelete {
-                Button(role: .destructive) {
-                    pendingDelete = message
-                } label: {
-                    Label("Supprimer", systemImage: "trash")
-                }
-            } else {
-                Button {
-                    reportTarget = message
-                } label: {
-                    Label("Signaler", systemImage: "flag")
+        SQMenu(Text(verbatim: message.author.displayName)) {
+            SQActionSection {
+                if message.canDelete {
+                    SQAction("Supprimer", systemImage: "trash", role: .destructive) { pendingDelete = message }
+                } else {
+                    SQAction("Signaler", systemImage: "flag") { reportTarget = message }
                 }
             }
         } label: {

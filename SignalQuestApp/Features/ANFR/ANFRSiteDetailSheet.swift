@@ -53,6 +53,9 @@ struct ANFRSiteDetailSheet: View {
     @State private var copiedCoordinates = false
     /// Texte du site à envoyer dans une conversation (P2-47) ; non nil = sélecteur ouvert.
     @State private var siteShareDraft: SiteShareDraft?
+    /// Feuille de partage d'iOS, ouverte par la feuille d'actions « Partager » (lot UI 4b).
+    @State private var showsSystemShare = false
+    @Environment(\.openURL) private var openURL
 
     init(site: ANFRMapSite, service: ANFRServicing, snapshotDate: String? = nil,
          reorientations: [ANFRReorientation] = [], showsChanges: Bool = true) {
@@ -207,37 +210,33 @@ struct ANFRSiteDetailSheet: View {
             .accessibilityIdentifier("anfr.detail.mainSite")
 
             // Partager, envoyer dans une conversation, copier et Cartoradio : un seul bouton, un menu.
-            Menu {
-                // Même texte que « Envoyer dans une conversation » : le format commun au web, à iOS et à Android.
-                ShareLink(item: Self.conversationShareText(for: site, baseURL: AppConfig.current.appBaseURL)) {
-                    Label("Partager…", systemImage: "square.and.arrow.up")
-                }
-                Button {
-                    Haptics.selection()
-                    siteShareDraft = SiteShareDraft(text: Self.conversationShareText(for: site, baseURL: AppConfig.current.appBaseURL))
-                } label: {
-                    Label("Envoyer dans une conversation", systemImage: "paperplane")
-                }
-                .accessibilityIdentifier("anfr.detail.sendToConversation")
-                Button {
-                    Haptics.light()
-                    UIPasteboard.general.string = Self.posixCoordinates(site)
-                    copiedCoordinates = true
-                    Task {
-                        try? await Task.sleep(nanoseconds: 2_000_000_000)
-                        copiedCoordinates = false
+            SQMenu("Partager") {
+                SQActionSection {
+                    // Même texte que « Envoyer dans une conversation » : le format commun au web, à iOS et à Android.
+                    SQAction("Partager…", systemImage: "square.and.arrow.up") { showsSystemShare = true }
+                    SQAction("Envoyer dans une conversation", systemImage: "paperplane") {
+                        siteShareDraft = SiteShareDraft(text: Self.conversationShareText(for: site, baseURL: AppConfig.current.appBaseURL))
                     }
-                } label: {
-                    Label("Copier les coordonnées", systemImage: "doc.on.doc")
-                }
-                if let url = Self.cartoradioURL(site) {
-                    Link(destination: url) {
-                        Label("Ouvrir dans Cartoradio", systemImage: "arrow.up.right.square")
+                    .accessibilityIdentifier("anfr.detail.sendToConversation")
+                    SQAction("Copier les coordonnées", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = Self.posixCoordinates(site)
+                        copiedCoordinates = true
+                        Task {
+                            try? await Task.sleep(nanoseconds: 2_000_000_000)
+                            copiedCoordinates = false
+                        }
+                    }
+                    if let url = Self.cartoradioURL(site) {
+                        SQAction("Ouvrir dans Cartoradio", systemImage: "arrow.up.right.square") { openURL(url) }
                     }
                 }
             } label: {
                 ANFRRoundActionLabel(title: copiedCoordinates ? "Coordonnées copiées" : "Partager",
                                      systemImage: copiedCoordinates ? "checkmark" : "square.and.arrow.up")
+            }
+            // La feuille de partage d'iOS s'ouvre une fois la feuille d'actions fermée.
+            .sheet(isPresented: $showsSystemShare) {
+                ShareSheet(items: [Self.conversationShareText(for: site, baseURL: AppConfig.current.appBaseURL)])
             }
             .accessibilityIdentifier("anfr.detail.share")
         }

@@ -293,30 +293,16 @@ struct RadioLogsView: View {
     /// rangée à part et annonce par ses points de suspension qu'elle demande
     /// confirmation.
     private var optionsMenu: some View {
-        Menu {
-            Button {
-                showsFilterSheet = true
-            } label: {
-                Label("Trier et afficher", systemImage: "slider.horizontal.3")
+        SQMenu("Logs antennes") {
+            SQActionSection {
+                SQAction("Trier et afficher", systemImage: "slider.horizontal.3") { showsFilterSheet = true }
+                SQAction("Tout revérifier", systemImage: "arrow.clockwise") { model.rescanAll() }
             }
-            Button {
-                model.rescanAll()
-            } label: {
-                Label("Tout revérifier", systemImage: "arrow.clockwise")
-            }
-            Divider()
-            Button(role: .destructive) {
-                showsPurgeConfirmation = true
-            } label: {
-                Label("Supprimer le journal…", systemImage: "trash")
+            SQActionSection {
+                SQAction("Supprimer le journal…", systemImage: "trash", role: .destructive) { showsPurgeConfirmation = true }
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(SQColor.label)
-                .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
+            SQIconButtonLabel(systemImage: "ellipsis")
         }
         .accessibilityLabel("Plus d'options")
         .accessibilityIdentifier("radioLogs.more")

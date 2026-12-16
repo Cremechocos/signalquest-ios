@@ -160,56 +160,57 @@ struct MessageComposerBar: View {
 
     /// « + » rond, champ blanc avec le trombone dedans, puis micro rond ou
     /// envoi encre dès qu'il y a du texte.
+    /// Actions du « + » (feuille d'actions Halo, lot UI 4b), sorties du corps : imbriquées
+    /// dans la rangée, elles saturaient le vérificateur de types.
+    @ViewBuilder
+    private var addActions: some View {
+        SQActionSection {
+            if canSchedule {
+                SQAction("Programmer l'envoi", systemImage: "clock") { onSchedule(text) }
+            }
+            // Les contenus structurés et médias v1 exposeraient encore
+            // leurs métadonnées : ils restent masqués jusqu'au runtime v2.
+            if !isE2EE || encryptedMedia {
+                SQAction("Créer un sondage", systemImage: "chart.bar") { onPoll() }
+            }
+            if !isE2EE {
+                SQAction("Partager ma position", systemImage: "location.fill") { onShareLocation() }
+            }
+            if canLiveShare {
+                SQAction("Partager en direct", systemImage: "dot.radiowaves.left.and.right") { onLiveShare() }
+            }
+            // Documents et vidéos : en clair par la route des pièces jointes, chiffrés en blobs en v2.
+            SQAction("Joindre un fichier", systemImage: "doc") {
+                if isE2EE && !encryptedMedia { onFilesUnavailable() } else { showsFileImporter = true }
+            }
+            .disabled(isEditing)
+            // Photo ou texte du presse-papiers : lu seulement à cet appui.
+            SQAction("Coller", systemImage: "doc.on.clipboard") { onPaste() }
+                .disabled(isEditing)
+        }
+        SQActionSection {
+            SQActionToggle(Text(String(localized: "Messages éphémères (\(ProtectedConversationSheet.durationLabel(ephemeralSeconds)))")),
+                           systemImage: "timer", isOn: $ephemeralEnabled)
+        }
+    }
+
+    private var addButtonLabel: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 17, weight: .semibold))
+            // Grisé tant que le chiffrement est verrouillé : la couleur
+            // imposée masquait l'état désactivé du menu.
+            .foregroundStyle(canSend && !isSending && !isSharingLocation ? SQColor.label : SQColor.labelTertiary)
+            .frame(width: 44, height: 44)
+            .sqSurface(SQColor.chip, in: Circle())
+            .contentShape(Circle())
+    }
+
     private var inputRow: some View {
         HStack(alignment: .bottom, spacing: SQSpace.sm) {
-            Menu {
-                if canSchedule {
-                    Button { onSchedule(text) } label: {
-                        Label("Programmer l'envoi", systemImage: "clock")
-                    }
-                }
-                // Les contenus structurés et médias v1 exposeraient encore
-                // leurs métadonnées : ils restent masqués jusqu'au runtime v2.
-                if !isE2EE || encryptedMedia {
-                    Button { onPoll() } label: {
-                        Label("Créer un sondage", systemImage: "chart.bar")
-                    }
-                }
-                if !isE2EE {
-                    Button { onShareLocation() } label: {
-                        Label("Partager ma position", systemImage: "location.fill")
-                    }
-                }
-                if canLiveShare {
-                    Button { onLiveShare() } label: {
-                        Label("Partager en direct", systemImage: "dot.radiowaves.left.and.right")
-                    }
-                }
-                // Documents et vidéos : en clair par la route des pièces jointes, chiffrés en blobs en v2.
-                Button {
-                    if isE2EE && !encryptedMedia { onFilesUnavailable() } else { showsFileImporter = true }
-                } label: {
-                    Label("Joindre un fichier", systemImage: "doc")
-                }
-                .disabled(isEditing)
-                // Photo ou texte du presse-papiers : lu seulement à cet appui.
-                Button { onPaste() } label: {
-                    Label("Coller", systemImage: "doc.on.clipboard")
-                }
-                .disabled(isEditing)
-                Divider()
-                Toggle(isOn: $ephemeralEnabled) {
-                    Label(String(localized: "Messages éphémères (\(ProtectedConversationSheet.durationLabel(ephemeralSeconds)))"), systemImage: "timer")
-                }
+            SQMenu("Ajouter au message") {
+                addActions
             } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 17, weight: .semibold))
-                    // Grisé tant que le chiffrement est verrouillé : la couleur
-                    // imposée masquait l'état désactivé du menu.
-                    .foregroundStyle(canSend && !isSending && !isSharingLocation ? SQColor.label : SQColor.labelTertiary)
-                    .frame(width: 44, height: 44)
-                    .sqSurface(SQColor.chip, in: Circle())
-                    .contentShape(Circle())
+                addButtonLabel
             }
             .disabled(!canSend || isSending || isSharingLocation)
             .accessibilityLabel("Plus d'actions")

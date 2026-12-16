@@ -580,8 +580,16 @@ struct CommentsSheet: View {
     @ViewBuilder
     private func moreButton(_ comment: SocialComment) -> some View {
         if comment.author.id == LocalAccountScope.currentUserId || reports != nil {
-            Menu {
-                commentMenu(comment)
+            SQMenu(Text(verbatim: comment.author.displayName)) {
+                SQActionSection {
+                    if comment.author.id == LocalAccountScope.currentUserId {
+                        SQAction("Supprimer le commentaire", systemImage: "trash", role: .destructive) {
+                            pendingCommentDeletion = comment
+                        }
+                    } else if reports != nil {
+                        SQAction("Signaler le commentaire", systemImage: "flag", role: .destructive) { reportedComment = comment }
+                    }
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .semibold))

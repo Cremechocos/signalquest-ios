@@ -330,6 +330,7 @@ struct SQStepper<Label: View>: View {
 /// (signaler, confirmer) sans que SwiftUI refuse la seconde présentation.
 struct SQAction: View {
     let title: Text
+    var subtitle: Text?
     var systemImage: String?
     var role: ButtonRole?
     let action: @MainActor () -> Void
@@ -337,21 +338,22 @@ struct SQAction: View {
     @Environment(\.sqActionLayout) private var layout
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: LocalizedStringKey, systemImage: String? = nil, role: ButtonRole? = nil,
+    init(_ title: LocalizedStringKey, subtitle: Text? = nil, systemImage: String? = nil, role: ButtonRole? = nil,
          action: @escaping @MainActor () -> Void) {
-        self.init(Text(title), systemImage: systemImage, role: role, action: action)
+        self.init(Text(title), subtitle: subtitle, systemImage: systemImage, role: role, action: action)
     }
 
     /// Libellé déjà localisé ou nom propre (opérateur, membre), lu tel quel.
     @_disfavoredOverload
-    init<S: StringProtocol>(_ title: S, systemImage: String? = nil, role: ButtonRole? = nil,
+    init<S: StringProtocol>(_ title: S, subtitle: Text? = nil, systemImage: String? = nil, role: ButtonRole? = nil,
                             action: @escaping @MainActor () -> Void) {
-        self.init(Text(String(title)), systemImage: systemImage, role: role, action: action)
+        self.init(Text(String(title)), subtitle: subtitle, systemImage: systemImage, role: role, action: action)
     }
 
-    init(_ title: Text, systemImage: String? = nil, role: ButtonRole? = nil,
+    init(_ title: Text, subtitle: Text? = nil, systemImage: String? = nil, role: ButtonRole? = nil,
          action: @escaping @MainActor () -> Void) {
         self.title = title
+        self.subtitle = subtitle
         self.systemImage = systemImage
         self.role = role
         self.action = action
@@ -366,7 +368,7 @@ struct SQAction: View {
         } label: {
             switch layout {
             case .row:
-                SQActionRowLabel(title: title, systemImage: systemImage, isDestructive: isDestructive)
+                SQActionRowLabel(title: title, subtitle: subtitle, systemImage: systemImage, isDestructive: isDestructive)
             case .button:
                 // Destructif : le bouton destructif Halo (`dangerSoft`, encre `dangerInk`) ;
                 // sinon la capsule encre des actions de feuille.
@@ -388,13 +390,15 @@ struct SQAction: View {
 /// Dessin d'une ligne de feuille d'actions : icône à gauche, libellé, rouge si destructif.
 struct SQActionRowLabel<Trailing: View>: View {
     let title: Text
+    var subtitle: Text?
     var systemImage: String?
     var isDestructive = false
     @ViewBuilder var trailing: Trailing
 
-    init(title: Text, systemImage: String?, isDestructive: Bool = false,
+    init(title: Text, subtitle: Text? = nil, systemImage: String?, isDestructive: Bool = false,
          @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
         self.title = title
+        self.subtitle = subtitle
         self.systemImage = systemImage
         self.isDestructive = isDestructive
         self.trailing = trailing()
@@ -409,11 +413,20 @@ struct SQActionRowLabel<Trailing: View>: View {
                     .frame(width: 26)
                     .accessibilityHidden(true)
             }
-            title
-                .font(SQType.callout(.semibold))
-                .foregroundStyle(isDestructive ? SQColor.danger : SQColor.label)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: SQSpace.xxs) {
+                title
+                    .font(SQType.callout(.semibold))
+                    .foregroundStyle(isDestructive ? SQColor.danger : SQColor.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                // La précision de la planche, en deuxième ligne (« Annulable quelques secondes »).
+                if let subtitle {
+                    subtitle
+                        .font(SQType.caption)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             trailing
         }
         .padding(.horizontal, SQSpace.lg)
@@ -467,6 +480,12 @@ struct SQActionToggle: View {
         _isOn = isOn
     }
 
+    init(_ title: Text, systemImage: String? = nil, isOn: Binding<Bool>) {
+        self.title = title
+        self.systemImage = systemImage
+        _isOn = isOn
+    }
+
     var body: some View {
         Toggle(isOn: $isOn) {
             SQActionRowLabel(title: title, systemImage: systemImage)
@@ -514,6 +533,50 @@ struct SQActionCheck: View {
     }
 }
 
+/// Sous-menu d'une feuille d'actions (remplace un `Picker` ou un `Menu` imbriqué dans un
+/// `Menu`) : la ligne montre la valeur et un chevron ; l'ouvrir remplace le contenu de la
+/// feuille par le sien, avec un retour, sans fermer la feuille.
+struct SQActionSubmenu<Content: View>: View {
+    let title: Text
+    var value: Text?
+    var systemImage: String?
+    let content: () -> Content
+    @Environment(\.sqActionPush) private var push
+
+    init(_ title: LocalizedStringKey, value: Text? = nil, systemImage: String? = nil,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.title = Text(title)
+        self.value = value
+        self.systemImage = systemImage
+        self.content = content
+    }
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            push?(SQActionPage(title: title, content: AnyView(content())))
+        } label: {
+            SQActionRowLabel(title: title, systemImage: systemImage) {
+                HStack(spacing: SQSpace.sm) {
+                    value?
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .lineLimit(1)
+                    SQChoiceChevron()
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(value ?? Text(verbatim: ""))
+    }
+}
+
+/// Page d'une feuille d'actions ouverte par un sous-menu.
+struct SQActionPage {
+    let title: Text
+    let content: AnyView
+}
+
 /// Remplace `Menu { … } label: { … }` : le libellé ouvre une feuille d'actions Halo,
 /// titrée (le menu système n'en avait pas ; la croix de la feuille, si).
 struct SQMenu<Actions: View, Label: View>: View {
@@ -557,6 +620,10 @@ private struct SQActionLayoutKey: EnvironmentKey {
     static var defaultValue: SQActionLayout { .row }
 }
 
+private struct SQActionPushKey: EnvironmentKey {
+    static var defaultValue: (@MainActor (SQActionPage) -> Void)? { nil }
+}
+
 extension EnvironmentValues {
     var sqActionCommit: SQActionCommit? {
         get { self[SQActionCommitKey.self] }
@@ -566,6 +633,12 @@ extension EnvironmentValues {
     var sqActionLayout: SQActionLayout {
         get { self[SQActionLayoutKey.self] }
         set { self[SQActionLayoutKey.self] = newValue }
+    }
+
+    /// Ouvre la page d'un sous-menu dans la feuille d'actions qui le contient.
+    var sqActionPush: (@MainActor (SQActionPage) -> Void)? {
+        get { self[SQActionPushKey.self] }
+        set { self[SQActionPushKey.self] = newValue }
     }
 }
 
@@ -746,6 +819,7 @@ private struct SQActionSheetBody<Actions: View, Message: View>: View {
     let actions: Actions
     @Environment(\.dismiss) private var dismiss
     @State private var height: CGFloat?
+    @State private var page: SQActionPage?
 
     var body: some View {
         ScrollView {
@@ -768,18 +842,44 @@ private struct SQActionSheetBody<Actions: View, Message: View>: View {
     private var content: some View {
         switch kind {
         case .menu(let title):
-            VStack(alignment: .leading, spacing: SQSpace.md) {
-                SQSheetHeader(title, closeIdentifier: "actionSheet.close") { EmptyView() }
-                message
-                    .font(SQType.callout)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let page {
+                // Sous-menu : retour à gauche, titre, croix ; la feuille garde sa présentation.
+                VStack(alignment: .leading, spacing: SQSpace.md) {
+                    HStack(spacing: SQSpace.sm) {
+                        SQIconButton("chevron.left", label: "Retour", identifier: "actionSheet.back") {
+                            withAnimation(SQMotion.fast) { self.page = nil }
+                        }
+                        page.title
+                            .font(SQType.title)
+                            .foregroundStyle(SQColor.label)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .sqHeader()
+                        SQIconButton("xmark", label: "Fermer", identifier: "actionSheet.close") { dismiss() }
+                    }
                     .padding(.horizontal, SQSpace.lg)
-                VStack(spacing: SQSpace.md) { actions }
-                    .padding(.horizontal, SQSpace.lg)
-                    .environment(\.sqActionLayout, .row)
+                    .padding(.top, SQSpace.lg)
+                    VStack(spacing: SQSpace.md) { page.content }
+                        .padding(.horizontal, SQSpace.lg)
+                        .environment(\.sqActionLayout, .row)
+                }
+                .padding(.bottom, SQSpace.lg)
+            } else {
+                VStack(alignment: .leading, spacing: SQSpace.md) {
+                    SQSheetHeader(title, closeIdentifier: "actionSheet.close") { EmptyView() }
+                    message
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, SQSpace.lg)
+                    VStack(spacing: SQSpace.md) { actions }
+                        .padding(.horizontal, SQSpace.lg)
+                        .environment(\.sqActionLayout, .row)
+                        .environment(\.sqActionPush) { next in
+                            withAnimation(SQMotion.fast) { page = next }
+                        }
+                }
+                .padding(.bottom, SQSpace.lg)
             }
-            .padding(.bottom, SQSpace.lg)
         case .confirmation(let title):
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 VStack(alignment: .leading, spacing: SQSpace.xs) {

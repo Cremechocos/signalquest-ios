@@ -103,7 +103,7 @@ struct PostDetailView: View {
         .navigationTitle("Publication")
         // Barre Halo, titre fixe : une publication n'a pas de grand titre (lot UI 1).
         .sqPageBar(title: "Publication", inlineTitle: true, backIdentifier: "post.detail.back") {
-                Menu {
+                SQMenu("Publication") {
                     // Ordre commun à toutes les surfaces ; le serveur revérifie.
                     PostOptionsMenu(
                         item: actions.item,

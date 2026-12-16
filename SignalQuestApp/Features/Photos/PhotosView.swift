@@ -1097,12 +1097,10 @@ struct PhotoDetailView: View {
             Spacer()
 
             // Partager
-            Menu {
-                Button { showShareSheet = true } label: {
-                    Label("Partager sur SignalQuest", systemImage: "bubble.left.and.bubble.right")
-                }
-                Button { showNativeShare = true } label: {
-                    Label("Partager ailleurs…", systemImage: "square.and.arrow.up")
+            SQMenu("Partager") {
+                SQActionSection {
+                    SQAction("Partager sur SignalQuest", systemImage: "bubble.left.and.bubble.right") { showShareSheet = true }
+                    SQAction("Partager ailleurs…", systemImage: "square.and.arrow.up") { showNativeShare = true }
                 }
             } label: {
                 Image(systemName: "paperplane")
