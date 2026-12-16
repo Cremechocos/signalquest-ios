@@ -2818,7 +2818,7 @@ struct MapExplorerView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, SQSpace.md)
             .padding(.vertical, SQSpace.xs2)
-            .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
+            .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous))
             .sqShadowSoft()
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("map.friends.empty")
@@ -2928,7 +2928,7 @@ struct MapExplorerView: View {
         }
         .padding(.horizontal, SQSpace.md)
         .padding(.vertical, SQSpace.sm)
-        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
         .sqShadowSoft()
         .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: effectiveFriendsConnectionState)
     }
@@ -3084,7 +3084,7 @@ struct MapExplorerView: View {
         }
         .padding(.leading, SQSpace.md)
         .padding(.vertical, SQSpace.xxs)
-        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
         .sqShadowCard()
         // Comme les bandeaux de l'app : sur iPad, il s'étirait sur toute la carte (IOS-089).
         .frame(maxWidth: 520)
@@ -3146,7 +3146,7 @@ struct MapExplorerView: View {
         }
         .padding(.leading, SQSpace.md)
         .padding(.vertical, SQSpace.xxs)
-        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
         .sqShadowCard()
         .frame(maxWidth: 520)
         .accessibilityElement(children: .contain)
@@ -3184,7 +3184,7 @@ struct MapExplorerView: View {
                 }
                 .padding(.horizontal, SQSpace.lg)
                 .padding(.vertical, SQSpace.sm2)
-                .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
+                .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous))
                 .sqShadowCard()
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -3263,7 +3263,7 @@ struct MapExplorerView: View {
             .disabled(model.registryMarkets.isEmpty)
         }
         .frame(height: 48)
-        .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
+        .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous), interactive: true)
         .sqShadowCard()
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
@@ -3386,7 +3386,7 @@ struct MapExplorerView: View {
         // Toute la barre donne le focus au champ, pas seulement sa ligne de texte.
         .contentShape(Self.topBarControlShape)
         .onTapGesture { searchFieldFocused = true }
-        .sqSurface(SQColor.surface, in: Self.topBarControlShape)
+        .sqGlassSurface(SQColor.surface, in: Self.topBarControlShape)
         .overlay {
             Self.topBarControlShape
                 .strokeBorder(searchFieldFocused ? SQColor.brandRed : .clear, lineWidth: 1.5)
@@ -3408,7 +3408,7 @@ struct MapExplorerView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(SQColor.label)
                     .frame(width: Self.topBarControlHeight, height: Self.topBarControlHeight)
-                    .sqSurface(SQColor.surface, in: Self.topBarControlShape)
+                    .sqGlassSurface(SQColor.surface, in: Self.topBarControlShape, interactive: true)
                     .sqShadowCard()
                 if activeFilterCount > 0 && !dynamicTypeSize.isAccessibilitySize {
                     SQCountBadge(count: activeFilterCount)
@@ -3456,7 +3456,7 @@ struct MapExplorerView: View {
         }
         .frame(height: 48)
         .clipShape(Capsule(style: .continuous))
-        .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
+        .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous), interactive: true)
         .sqShadowCard()
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
@@ -3550,7 +3550,7 @@ struct MapExplorerView: View {
                             .foregroundStyle(SQColor.onInk)
                             .padding(.horizontal, 3)
                             .frame(minWidth: 15, minHeight: 15)
-                            .background(SQColor.label, in: Capsule(style: .continuous))
+                            .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
                             .padding(.top, 7)
                             .padding(.trailing, 7)
                             .accessibilityHidden(true)
@@ -3623,7 +3623,7 @@ struct MapExplorerView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .frame(width: 48, height: 48)
                 .foregroundStyle(tint)
-                .sqSurface(SQColor.surface, in: Circle())
+                .sqGlassSurface(SQColor.surface, in: Circle(), interactive: true)
                 .sqShadowCard()
         }
         .buttonStyle(SQPressButtonStyle())
@@ -3665,7 +3665,7 @@ struct MapExplorerView: View {
             .foregroundStyle(SQColor.label)
             .padding(.horizontal, SQSpace.md)
             .padding(.vertical, SQSpace.sm + 1)
-            .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
+            .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous))
             .sqShadowCard()
             .padding(.horizontal, SQSpace.lg)
         }
@@ -3718,7 +3718,7 @@ struct MapExplorerView: View {
             .foregroundStyle(SQColor.label)
             .padding(.horizontal, SQSpace.md)
             .padding(.vertical, SQSpace.sm + 1)
-            .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
+            .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous))
             .sqShadowCard()
             .padding(.horizontal, SQSpace.lg)
         }
@@ -3818,7 +3818,7 @@ struct MapExplorerView: View {
         }
         .padding(.horizontal, SQSpace.md2)
         .padding(.vertical, SQSpace.sm2)
-        .sqCardBackground(cornerRadius: SQRadius.md)
+        .modifier(SQGlassCardBackground(cornerRadius: SQRadius.md))
         // Bornée à 280 (repli 2 lignes pour les erreurs longues) et CENTRÉE dans la
         // colonne bas-centre (alignement centré par défaut du `.frame`) — plus
         // d'alignement `.leading` hérité de l'ancienne position bas-gauche.
@@ -3961,7 +3961,7 @@ struct MapExplorerView: View {
     private struct SearchCardBackground: ViewModifier {
         func body(content: Content) -> some View {
             content
-                .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
+                .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
                 .sqShadowCard()
         }
     }
@@ -4065,7 +4065,7 @@ struct MapExplorerView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(SQColor.ink2)
                     .frame(width: 46, height: 46)
-                    .background(SQColor.chip, in: Circle())
+                    .sqGlassFill(SQColor.chip, in: Circle(), interactive: false)
                     .accessibilityHidden(true)
                 Text(model.searchFailed ? "Recherche indisponible" : "Aucun résultat")
                     .font(SQType.stateTitle)

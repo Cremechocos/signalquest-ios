@@ -288,21 +288,76 @@ final class SheetHeaderQATests: XCTestCase {
             return
         }
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(toggle, in: app), "Réglage Liquid Glass absent")
+        // Touché du côté de l'interrupteur : en verre, l'interrupteur natif ne bascule pas quand on
+        // touche son libellé (comme dans les Réglages d'iOS) ; en Halo, toute la rangée réagit.
         let before = toggle.value as? String
         let flipped = before == "1" ? "0" : "1"
-        toggle.tap()
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(toggle.value as? String, flipped, "Le réglage ne bascule pas")
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "settings-liquid-glass-on"
         shot.lifetime = .keepAlways
         add(shot)
-        toggle.tap()
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(toggle.value as? String, before)
         // Toujours rendu désactivé : le simulateur garde le réglage d'un lancement à l'autre, et
         // les autres tests attendent la barre Halo (qui se masque au défilement).
-        if toggle.value as? String == "1" { toggle.tap() }
+        if toggle.value as? String == "1" { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
         XCTAssertEqual(toggle.value as? String, "0")
         Thread.sleep(forTimeInterval: 1)
+    }
+
+    /// Parcours en Liquid Glass (lot 4b, 16/12) : le réglage activé, l'Accueil, la Carte, Messages
+    /// et une feuille restent utilisables (barre, loupe, filtre, feuille), puis le réglage est
+    /// rendu désactivé pour les autres tests.
+    func testLiquidGlassTourKeepsTheAppUsable() throws {
+        continueAfterFailure = false
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Liquid Glass : iOS 26 et plus") }
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data"], locale: "fr")
+        defer { app.terminate() }
+        let toggle = app.switches["settings.liquidGlass"].firstMatch
+        func setGlass(_ on: Bool) {
+            let drawer = SignalQuestUITestSupport.tab(named: "Profil", in: app)
+            XCTAssertTrue(drawer.waitForExistence(timeout: 20))
+            drawer.tap()
+            let settings = app.buttons["profile.settings"].firstMatch
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            settings.tap()
+            XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(toggle, in: app), "Réglage Liquid Glass absent")
+            if (toggle.value as? String == "1") != on { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
+            XCTAssertEqual(toggle.value as? String, on ? "1" : "0")
+            app.buttons["settings.back"].firstMatch.tap()
+            // Retour dans « ton espace » : on le referme.
+            let closeDrawer = app.buttons["account.close"].firstMatch
+            if closeDrawer.waitForExistence(timeout: 5) { closeDrawer.tap() }
+        }
+        setGlass(true)
+        defer { setGlass(false); Thread.sleep(forTimeInterval: 1) }
+        func snap(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+        XCTAssertTrue(dock.waitForExistence(timeout: 10), "Barre absente en verre")
+        XCTAssertTrue(app.buttons["home.search"].firstMatch.isHittable, "Loupe de l'Accueil hors d'atteinte en verre")
+        snap("glass-home")
+        dock.buttons["Carte"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 3)
+        snap("glass-map")
+        SignalQuestUITestSupport.openMessages(in: app)
+        let mode = app.buttons["messages.mode"].firstMatch
+        XCTAssertTrue(mode.waitForExistence(timeout: 10), "« Toutes ⌄ » absent en verre")
+        XCTAssertTrue(app.buttons["messages.new"].firstMatch.isHittable, "Pilule « Nouveau message » hors d'atteinte en verre")
+        mode.tap()
+        let close = app.buttons["messages.choices.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "La feuille ne s'ouvre pas en verre")
+        snap("glass-sheet")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        dock.buttons["Accueil"].firstMatch.tap()
     }
 
     /// Menus de choix Halo (lot UI 4c) : le mois du bilan mensuel s'ouvre en feuille d'actions,

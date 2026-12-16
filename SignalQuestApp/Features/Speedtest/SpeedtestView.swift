@@ -562,7 +562,7 @@ struct SpeedtestView: View {
             .foregroundStyle(SQColor.chipInk)
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
-            .background(SQColor.chip, in: Capsule(style: .continuous))
+            .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
             .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(SQPressButtonStyle())
@@ -622,7 +622,7 @@ struct SpeedtestView: View {
                     .foregroundStyle(SQColor.label)
                     .padding(.horizontal, 26)
                     .frame(minHeight: 48)
-                    .background(SQColor.chip, in: Capsule(style: .continuous))
+                    .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
                     .contentShape(Capsule(style: .continuous))
             }
             .buttonStyle(SQPressButtonStyle())
@@ -773,7 +773,7 @@ struct SpeedtestView: View {
             .foregroundStyle(SQColor.onInk)
             .padding(.horizontal, SQSpace.md)
             .frame(minHeight: 28)
-            .background(SQColor.label, in: Capsule(style: .continuous))
+            .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
             // Un segment par test : vert une fois mesuré, encre pour le test en
             // cours, teinte de la piste de la jauge pour les suivants.
             HStack(spacing: SQSpace.xs) {

@@ -276,7 +276,7 @@ struct GroupSettingsView: View {
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(SQColor.label)
                                 .frame(width: 36, height: 36)
-                                .background(SQColor.chip, in: Circle())
+                                .sqGlassFill(SQColor.chip, in: Circle(), interactive: false)
                             Text("Ajouter des membres")
                                 .font(SQType.body(.semibold))
                                 .foregroundStyle(SQColor.label)
@@ -316,7 +316,7 @@ struct GroupSettingsView: View {
                     .foregroundStyle(SQColor.chipInk)
                     .padding(.horizontal, SQSpace.sm)
                     .padding(.vertical, 3)
-                    .background(SQColor.chip, in: Capsule())
+                    .sqGlassFill(SQColor.chip, in: Capsule(), interactive: false)
             }
             if isAdmin && participant.userId != currentUserId {
                 SQMenu(Text(verbatim: participant.user.displayName)) {
@@ -543,7 +543,7 @@ struct GroupSettingsView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(SQColor.onInk)
                         .frame(width: 28, height: 28)
-                        .background(SQColor.label, in: Circle())
+                        .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
                         .overlay(Circle().stroke(SQColor.bg, lineWidth: 2.5))
                         .offset(x: 4, y: 4)
                         .accessibilityHidden(true)

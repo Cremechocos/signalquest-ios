@@ -1301,7 +1301,7 @@ struct UserProfileView: View {
                     .foregroundStyle(SQColor.onInk)
                     .padding(.horizontal, SQSpace.sm)
                     .padding(.vertical, 2)
-                    .background(SQColor.label, in: Capsule(style: .continuous))
+                    .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
                     // Posée sur un avatar de taille fixe : plafonnée et jamais tronquée. En AX5 elle
                     // devenait « N… » et couvrait l'initiale ; VoiceOver lit le niveau ailleurs.
                     .fixedSize()

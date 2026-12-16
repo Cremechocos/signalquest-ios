@@ -331,7 +331,7 @@ struct TerritoriesView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(SQColor.labelSecondary)
                         .frame(width: 32, height: 32)
-                        .background(SQColor.chip, in: Circle())
+                        .sqGlassFill(SQColor.chip, in: Circle(), interactive: false)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }

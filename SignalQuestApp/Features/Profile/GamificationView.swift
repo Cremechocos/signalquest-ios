@@ -878,7 +878,7 @@ private struct QuestRowView: View {
             .foregroundStyle(SQColor.onInk)
             .padding(.horizontal, SQSpace.md2)
             .frame(minHeight: 36)
-            .background(SQColor.label, in: Capsule(style: .continuous))
+            .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
             .padding(.vertical, 4)
             .contentShape(Rectangle())
         }

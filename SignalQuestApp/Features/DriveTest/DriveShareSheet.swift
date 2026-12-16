@@ -147,7 +147,7 @@ struct DriveShareSheet: View {
                         .font(SQType.button)
                         .frame(maxWidth: .infinity, minHeight: SQSpace.primaryActionHeight)
                         .foregroundStyle(SQColor.onInk)
-                        .background(SQColor.label, in: Capsule(style: .continuous))
+                        .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
                 }
                 .accessibilityIdentifier("driveShare.share")
                 .padding(.horizontal, SQSpace.lg)

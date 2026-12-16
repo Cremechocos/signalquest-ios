@@ -449,12 +449,9 @@ struct SQSearchField: View {
         // Hauteur minimale et non fixe : en grande taille de texte, le champ
         // coupait sa propre saisie (TRX-12).
         .frame(minHeight: 44)
-        .background(SQColor.surface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(SQOledPalette.fieldStroke, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        // Liquid Glass (lot 4) : un champ de verre ; sinon la surface Halo et son filet.
+        .sqGlassFill(SQColor.surface, outline: SQOledPalette.fieldStroke,
+                     in: RoundedRectangle(cornerRadius: 13, style: .continuous), interactive: false)
     }
 }
 
@@ -474,7 +471,9 @@ struct SQSegmentedFilter<Value: Hashable>: View {
                 }
             }
             .padding(SQSpace.xs)
-            .background(SQColor.segTrack, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+            // Liquid Glass (lot 4) : la piste en verre, le curseur reste plein.
+            .sqGlassFill(SQColor.segTrack, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous),
+                         interactive: false)
             .padding(.horizontal)
         }
     }
@@ -572,7 +571,9 @@ struct SQChip: View {
             .padding(.horizontal, SQSpace.md)
             .padding(.vertical, SQSpace.sm)
             .foregroundStyle(ink)
-            .sqSurface(isSelected ? selectedFill : restFill, in: Capsule(style: .continuous))
+            // Liquid Glass (lot 4) : une puce de verre, teintée quand elle est choisie.
+            .sqGlassFill(isSelected ? selectedFill : restFill, tint: isSelected ? selectedFill : nil,
+                         outline: SQOledPalette.cardStroke, in: Capsule(style: .continuous))
             .frame(minWidth: 44, minHeight: controlSize == .large ? 50 : 44)
             .contentShape(Rectangle())
         }
@@ -1134,13 +1135,11 @@ struct SQInAppNotificationHost: View {
                 .padding(.trailing, SQSpace.xs)
                 .padding(.vertical, SQSpace.xs)
                 .frame(maxWidth: 520)
-                .background(SQColor.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 // Ombre seule, jamais avec un contour : la variante se lit à l'icône
-                // teintée. Le liseré ne sert qu'en OLED et en mode terrain.
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(SQOledPalette.cardStroke, lineWidth: 1)
-                }
+                // teintée. Le liseré ne sert qu'en OLED et en mode terrain. En Liquid Glass,
+                // une bannière de verre, comme celles d'iOS 26.
+                .sqGlassFill(SQColor.surface, outline: SQOledPalette.cardStroke,
+                             in: RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: false)
                 .sqShadowDock()
                 .padding(.horizontal, SQSpace.md)
                 .accessibilityElement(children: .contain)
@@ -1632,9 +1631,14 @@ private struct SQStackRootProbe: UIViewRepresentable {
 /// iOS 26 floute le contenu au bord haut d'une vue qui défile, même sans barre
 /// visible. Sous une barre Halo opaque, ce flou n'a plus rien à séparer.
 private struct SQHidesTopScrollEdge: ViewModifier {
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+
     func body(content: Content) -> some View {
+        // Liquid Glass (lot 4) : le flou d'iOS au bord haut reste, comme dans les apps d'iOS 26.
+        // Une valeur, pas deux branches : changer le réglage ne recrée pas la page (la liste des
+        // Réglages remontait en haut au toucher de l'interrupteur).
         if #available(iOS 26.0, *) {
-            content.scrollEdgeEffectHidden(true, for: .top)
+            content.scrollEdgeEffectHidden(!usesGlass, for: .top)
         } else {
             content
         }

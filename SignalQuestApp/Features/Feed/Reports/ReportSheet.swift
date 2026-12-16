@@ -1435,7 +1435,7 @@ struct BugReportDetailView: View {
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(SQColor.onInk)
                             .frame(width: 44, height: 44)
-                            .background(SQColor.label, in: Circle())
+                            .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
                             .opacity(model.canSend ? 1 : 0.45)
                     }
                     .buttonStyle(SQPressButtonStyle())
@@ -2404,7 +2404,7 @@ struct AdminBugDetailView: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(SQColor.onInk)
                         .frame(width: 44, height: 44)
-                        .background(SQColor.label, in: Circle())
+                        .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
                         .opacity(model.canSend ? 1 : 0.45)
                 }
                 .buttonStyle(SQPressButtonStyle())

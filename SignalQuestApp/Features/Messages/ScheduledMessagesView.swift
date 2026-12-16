@@ -131,7 +131,7 @@ struct ScheduledMessagesView: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(SQColor.chipInk)
                     .frame(width: 28, height: 28)
-                    .background(SQColor.chip, in: Circle())
+                    .sqGlassFill(SQColor.chip, in: Circle(), interactive: false)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }

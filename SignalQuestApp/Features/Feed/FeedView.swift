@@ -2547,7 +2547,7 @@ struct FeedView: View {
             .foregroundStyle(SQColor.onInk)
             .padding(.horizontal, SQSpace.lg)
             .frame(minHeight: 40)
-            .background(SQColor.label, in: Capsule(style: .continuous))
+            .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
             .sqShadowDock()
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -2660,7 +2660,7 @@ struct FeedView: View {
                 .foregroundStyle(SQColor.onInk)
                 .padding(.horizontal, SQSpace.md2)
                 .frame(minHeight: 34)
-                .background(SQColor.label, in: Capsule(style: .continuous))
+                .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -2853,7 +2853,7 @@ struct PostShareSheet: View {
                         .foregroundStyle(SQColor.label)
                         .padding(.horizontal, 13)
                         .frame(height: 32)
-                        .background(SQColor.chip, in: Capsule())
+                        .sqGlassFill(SQColor.chip, in: Capsule(), interactive: false)
                 }
             }
             .padding(.horizontal, SQSpace.md)

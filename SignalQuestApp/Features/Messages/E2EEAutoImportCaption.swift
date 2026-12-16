@@ -8,7 +8,7 @@ struct E2EEAutoImportedHistoryHeader: View {
             .foregroundStyle(SQColor.chipInk)
             .padding(.horizontal, SQSpace.sm2)
             .padding(.vertical, 4)
-            .background(SQColor.chip, in: Capsule(style: .continuous))
+            .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
             .frame(maxWidth: .infinity)
             .padding(.vertical, SQSpace.sm)
             .accessibilityAddTraits(.isHeader)

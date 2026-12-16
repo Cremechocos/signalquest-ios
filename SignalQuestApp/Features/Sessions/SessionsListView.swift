@@ -737,7 +737,7 @@ struct SessionRow: View {
                 .foregroundStyle(SQColor.chipInk)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(SQColor.chip, in: Capsule(style: .continuous))
+                .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
                 .fixedSize()
         }
         ForEach(visible.shown) { op in

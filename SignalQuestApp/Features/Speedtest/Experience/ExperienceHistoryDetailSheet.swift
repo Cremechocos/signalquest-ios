@@ -76,7 +76,7 @@ struct ExperienceHistoryDetailSheet: View {
                         .foregroundStyle(SQColor.chipInk)
                         .padding(.horizontal, SQSpace.sm2)
                         .padding(.vertical, SQSpace.xs)
-                        .background(SQColor.chip, in: Capsule(style: .continuous))
+                        .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
                         .padding(.top, SQSpace.xxs)
                 }
             }

@@ -761,7 +761,7 @@ struct AntennaReportHeaderCard: View {
                         .foregroundStyle(SQColor.labelSecondary)
                         .padding(.horizontal, SQSpace.sm)
                         .padding(.vertical, 4)
-                        .background(SQColor.chip, in: Capsule())
+                        .sqGlassFill(SQColor.chip, in: Capsule(), interactive: false)
                 }
             }
             if let current = report.currentValue?.nonEmpty, let suggested = report.suggestedValue?.nonEmpty {

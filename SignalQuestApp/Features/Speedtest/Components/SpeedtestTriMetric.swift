@@ -475,7 +475,7 @@ struct SpeedtestResultSummary: View {
                     .foregroundStyle(SQColor.onInk)
                     .padding(.horizontal, 22)
                     .frame(minHeight: 48)
-                    .background(SQColor.label, in: Capsule(style: .continuous))
+                    .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
                     .contentShape(Capsule(style: .continuous))
             }
             .buttonStyle(SQPressButtonStyle())
@@ -490,7 +490,7 @@ struct SpeedtestResultSummary: View {
                     .foregroundStyle(SQColor.label)
                     .padding(.horizontal, 22)
                     .frame(minHeight: 48)
-                    .background(SQColor.chip, in: Capsule(style: .continuous))
+                    .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
                     .contentShape(Capsule(style: .continuous))
             }
             .buttonStyle(SQPressButtonStyle())

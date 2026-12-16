@@ -368,7 +368,7 @@ struct IdentificationStatsView: View {
                 .foregroundStyle(SQColor.chipInk)
                 .padding(.horizontal, SQSpace.sm)
                 .frame(minHeight: 22)
-                .background(SQColor.chip, in: Capsule())
+                .sqGlassFill(SQColor.chip, in: Capsule(), interactive: false)
             Text(verbatim: item.value)
                 .font(SQFont.display(26, .bold, relativeTo: .title))
                 .foregroundStyle(SQColor.label)

@@ -78,7 +78,7 @@ struct VoiceNoteRecordingBar: View {
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(SQColor.onInk)
                     .frame(width: 44, height: 44)
-                    .background(SQColor.label, in: Circle())
+                    .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
                     .contentShape(Circle())
             }
             .accessibilityLabel("Terminer l’enregistrement")

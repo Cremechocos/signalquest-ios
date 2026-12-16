@@ -1777,7 +1777,7 @@ struct DriveTestView: View {
         .padding(.horizontal, SQSpace.sm2)
         .padding(.vertical, 6)
         .frame(minHeight: 30)
-        .background(SQColor.chip, in: Capsule(style: .continuous))
+        .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Opérateur détecté")
         .accessibilityValue(model.displayedOperatorLabel.map { [$0, operatorRowSubtitle].compactMap { $0 }.joined(separator: ", ") } ?? operatorRowTitle)
@@ -2020,7 +2020,7 @@ struct DriveTestView: View {
         .padding(.horizontal, SQSpace.sm2)
         .padding(.vertical, 6)
         .frame(minHeight: 30)
-        .background(SQColor.label, in: Capsule(style: .continuous))
+        .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
         .accessibilityElement(children: .combine)
     }
 

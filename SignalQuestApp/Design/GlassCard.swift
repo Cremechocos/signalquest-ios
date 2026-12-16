@@ -4,9 +4,8 @@ import SwiftUI
 /// carte) : surface opaque avec le liseré « Noir intense », comme les contrôles
 /// de la carte principale (`sqSurface`). Plus de verre dépoli (lot UI 2).
 func sqMapGlassBackground<S: InsettableShape>(_ shape: S) -> some View {
-    shape
-        .fill(SQColor.surface)
-        .overlay { shape.strokeBorder(SQOledPalette.cardStroke, lineWidth: 1) }
+    // Liquid Glass (lot 4) : du verre sur la carte ; sinon la surface opaque et son liseré.
+    SQGlassBackdrop(shape: shape)
 }
 
 /// Élévation d'une carte : `card` pour les cartes de contenu, `rest` (ombre
@@ -178,14 +177,11 @@ struct GradientButton: View {
             // Mode terrain : `controlSize(.large)` posé à la racine agrandit la cible.
             .frame(minHeight: controlSize == .large ? SQSpace.primaryActionHeight + 8 : SQSpace.primaryActionHeight)
             .foregroundStyle(foreground)
-            .background(background, in: Capsule(style: .continuous))
+            // Liquid Glass (lot 4) : un verre, teinté pour les aplats pleins ; le fantôme reste nu.
+            .sqGlassFill(background, tint: glassTint, outline: outline, in: Capsule(style: .continuous),
+                         glassWhenEnabled: style != .ghost)
             // Style `ghost` : son fond transparent ne capte pas le toucher ; toute la capsule doit réagir.
             .contentShape(Capsule(style: .continuous))
-            .overlay {
-                if let line = outline {
-                    Capsule(style: .continuous).strokeBorder(line, lineWidth: 1)
-                }
-            }
             // Désactivé : le bouton garde son dessin, atténué (Halo : 46 %).
             .opacity(isEnabled ? 1 : 0.46)
         }
@@ -217,6 +213,15 @@ struct GradientButton: View {
     }
 
     /// Filet des boutons posés sur une surface : `--h-hair`, encre en mode terrain.
+    /// Teinte du verre en Liquid Glass : celle de l'aplat plein, rien pour un bouton clair.
+    private var glassTint: Color? {
+        switch style {
+        case .primary, .accent: return SQColor.label
+        case .destructiveFill: return SQColor.danger
+        case .secondary, .destructive, .ghost, .glass, .inverse: return nil
+        }
+    }
+
     private var outline: Color? {
         switch style {
         case .secondary, .destructive: return SQColor.separator

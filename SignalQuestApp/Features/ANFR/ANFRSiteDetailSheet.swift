@@ -557,7 +557,7 @@ struct ANFRSiteDetailSheet: View {
             .foregroundStyle(SQColor.labelSecondary)
             .padding(.horizontal, SQSpace.sm)
             .padding(.vertical, 2)
-            .background(SQColor.chip, in: Capsule(style: .continuous))
+            .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
     }
 
     // Formats : l'écran suit la langue, la copie et les liens restent universels (point décimal).

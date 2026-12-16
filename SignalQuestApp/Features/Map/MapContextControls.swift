@@ -1014,7 +1014,7 @@ private struct MapDisplayLimitControl: View {
             .padding(.horizontal, SQSpace.md)
             .padding(.vertical, SQSpace.xs)
             .frame(minHeight: 44)
-            .sqSurface(SQColor.surface, in: Capsule())
+            .sqGlassSurface(SQColor.surface, in: Capsule(), interactive: true)
             .sqShadowSoft()
         }
         .buttonStyle(SQPressButtonStyle())
@@ -1367,7 +1367,7 @@ struct MapColorScalePill: View {
             .padding(.leading, SQSpace.md2)
             .padding(.trailing, SQSpace.md)
             .frame(minHeight: 44)
-            .sqSurface(isOpen ? SQColor.chip : SQColor.surface, in: Capsule(style: .continuous))
+            .sqGlassSurface(isOpen ? SQColor.chip : SQColor.surface, in: Capsule(style: .continuous), interactive: true)
             .sqShadowCard()
         }
         .buttonStyle(SQPressButtonStyle())
@@ -1509,7 +1509,7 @@ struct MapColorScaleCard: View {
         // Toute la largeur de la rangée (choix d'Alexandre du 30/11 : plus de place pour les
         // seuils), au plus celle des bandeaux de l'app sur iPad.
         .frame(maxWidth: 520, alignment: .leading)
-        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .sqShadowCard()
     }
 

@@ -198,7 +198,8 @@ struct AppRootView: View {
             .environment(\.signedInUser, signedInUser)
             .environment(\.legibilityWeight, fieldMode ? .bold : nil)
             .controlSize(fieldMode ? .large : .regular)
-            // Interrupteur Halo pour tous les `Toggle` de l'app (lot UI 3).
+            // Interrupteur Halo pour tous les `Toggle` de l'app (lot UI 3) ; celui d'iOS en Liquid
+            // Glass, choisi dans `SQToggleStyle` même (lot 4) : la bascule ne reconstruit pas l'app.
             .toggleStyle(SQToggleStyle())
             .modifier(SQAppearanceRepaint(fieldMode: fieldMode, pureBlack: pureBlack))
             .environment(\.sqUsesLiquidGlass, SQLiquidGlass.isActive(stored: liquidGlass))

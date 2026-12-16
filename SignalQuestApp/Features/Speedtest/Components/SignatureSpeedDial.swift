@@ -363,7 +363,7 @@ struct SpeedtestGoButton: View {
                     .animation(SQMotion.repeating(.easeInOut(duration: 1.8), active: animating, reduceMotion: reduceMotion),
                                value: animating)
                     .frame(width: 150, height: 150)
-                    .background(SQColor.label, in: Circle())
+                    .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
                     .contentShape(Circle())
                     .shadow(color: SQColor.shadowCard.opacity(0.9), radius: 17, y: 14)
             }

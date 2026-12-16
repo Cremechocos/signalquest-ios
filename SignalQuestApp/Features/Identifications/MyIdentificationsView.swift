@@ -554,7 +554,7 @@ struct MyIdentificationsView: View {
                     .font(SQFont.body(13, .semibold))
                     .foregroundStyle(SQColor.onInk)
                     .padding(.horizontal, SQSpace.md).padding(.vertical, SQSpace.sm)
-                    .background(SQColor.label, in: Capsule(style: .continuous))
+                    .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
                     .sqShadowCard()
                     // Posé après le fond de page, il se calait derrière le dock.
                     .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.lg))

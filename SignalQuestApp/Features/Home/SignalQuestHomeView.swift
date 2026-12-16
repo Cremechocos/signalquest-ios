@@ -563,7 +563,7 @@ struct SignalQuestHomeView: View {
                 .padding(.horizontal, SQSpace.lg)
                 .frame(minHeight: 44)
                 .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil)
-                .background(SQColor.label, in: Capsule(style: .continuous))
+                .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
                 .opacity(isOnline ? 1 : 0.46)
         }
         .buttonStyle(SQPressButtonStyle(scale: 0.97))
@@ -2032,7 +2032,7 @@ struct HomeLayoutEditor: View {
                     .foregroundStyle(SQColor.onInk)
                     .padding(.horizontal, SQSpace.lg)
                     .frame(minHeight: 38)
-                    .background(SQColor.label, in: Capsule(style: .continuous))
+                    .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }

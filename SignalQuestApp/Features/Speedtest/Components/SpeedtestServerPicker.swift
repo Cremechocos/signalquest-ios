@@ -199,7 +199,7 @@ struct SpeedtestServerPicker: View {
                     .foregroundStyle(SQColor.labelSecondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
-                    .background(SQColor.chip, in: Capsule(style: .continuous))
+                    .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
                 Spacer(minLength: 6)
                 if let current, !isExpanded {
                     Text(verbatim: current)

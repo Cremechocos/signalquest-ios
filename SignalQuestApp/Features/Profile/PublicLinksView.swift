@@ -440,7 +440,7 @@ private struct PublicLinkRow: View {
             .foregroundStyle(SQColor.ink2)
             .padding(.horizontal, SQSpace.sm)
             .padding(.vertical, 2)
-            .background(SQColor.chip, in: Capsule())
+            .sqGlassFill(SQColor.chip, in: Capsule(), interactive: false)
             .fixedSize()
     }
 }

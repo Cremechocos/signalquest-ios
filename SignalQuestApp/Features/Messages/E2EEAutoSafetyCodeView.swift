@@ -362,7 +362,7 @@ struct E2EEAutoSafetyCodeContent: View {
             .foregroundStyle(SQColor.labelSecondary)
             .padding(.horizontal, SQSpace.md)
             .padding(.vertical, SQSpace.xs2)
-            .background(SQColor.chip, in: Capsule(style: .continuous))
+            .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
             .accessibilityIdentifier("safetyCode.status.unverified")
         }
     }

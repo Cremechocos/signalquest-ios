@@ -771,7 +771,7 @@ struct RadioLogsView: View {
                 .foregroundStyle(SQColor.onInk)
                 .padding(.horizontal, SQSpace.lg)
                 .padding(.vertical, SQSpace.md)
-                .background(SQColor.label, in: Capsule(style: .continuous))
+                .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
                 // Posé après le fond de page, il se calait derrière le dock.
                 .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.xxl))
                 .transition(.move(edge: .bottom).combined(with: .opacity))

@@ -678,7 +678,8 @@ struct ProfileView: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.xs)
-        .background(SQColor.bg)
+        // Liquid Glass (lot 4) : un pied de verre, la liste défile dessous ; sinon le papier.
+        .sqGlassFill(SQColor.bg, in: Rectangle(), interactive: false)
         .overlay(alignment: .top) {
             Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true)
         }

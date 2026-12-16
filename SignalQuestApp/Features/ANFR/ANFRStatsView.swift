@@ -675,7 +675,7 @@ struct ANFRStatsView: View {
                 .foregroundStyle(SQColor.labelSecondary)
                 .padding(.horizontal, SQSpace.sm)
                 .padding(.vertical, SQSpace.xs)
-                .background(SQColor.chip, in: Capsule(style: .continuous))
+                .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
                 .sqSingleLine()
                 .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
                 .accessibilityLabel(monthly ? "stable en un mois" : "stable cette semaine")

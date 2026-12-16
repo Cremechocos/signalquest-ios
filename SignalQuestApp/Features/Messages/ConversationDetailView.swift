@@ -1821,7 +1821,7 @@ struct ConversationDetailView: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(SQColor.label)
                     .frame(width: 28, height: 28)
-                    .background(SQColor.chip, in: Circle())
+                    .sqGlassFill(SQColor.chip, in: Circle(), interactive: false)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -3250,7 +3250,7 @@ struct ConversationDetailView: View {
             .foregroundStyle(SQColor.chipInk)
             .padding(.horizontal, SQSpace.sm2)
             .padding(.vertical, 4)
-            .background(SQColor.chip, in: Capsule(style: .continuous))
+            .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
             .frame(maxWidth: .infinity)
             .padding(.vertical, SQSpace.sm)
             .accessibilityIdentifier("conversation.stamp")
@@ -7007,7 +7007,7 @@ private struct StagedAttachmentsTray: View {
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(SQColor.onInk)
                                     .frame(width: 22, height: 22)
-                                    .background(SQColor.label, in: Circle())
+                                    .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
                                     .frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                             }

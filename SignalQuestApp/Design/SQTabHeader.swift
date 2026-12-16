@@ -85,7 +85,7 @@ struct SQAccountButton: View {
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(SQColor.label)
                         .frame(width: 44, height: 44)
-                        .sqSurface(SQColor.chip, in: Circle())
+                        .sqGlassSurface(SQColor.chip, in: Circle(), interactive: true)
                 }
             }
             .contentShape(Circle())
@@ -130,7 +130,7 @@ struct SQTabActionLabel: View {
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(SQColor.onInk)
                 .frame(width: 26, height: 26)
-                .background(SQColor.label, in: Circle())
+                .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
                 .accessibilityHidden(true)
             Text(title)
                 .font(SQFont.body(15, .semibold, relativeTo: .body))

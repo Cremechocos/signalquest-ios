@@ -892,7 +892,7 @@ struct ComposerSheet: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(SQColor.chipInk)
                                 .frame(width: 36, height: 36)
-                                .background(SQColor.chip, in: Circle())
+                                .sqGlassFill(SQColor.chip, in: Circle(), interactive: false)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: "#\(suggestion.tag)")
@@ -943,7 +943,7 @@ struct ComposerSheet: View {
             .foregroundStyle(SQColor.chipInk)
             .padding(.horizontal, SQSpace.sm)
             .padding(.vertical, 3)
-            .background(SQColor.chip, in: Capsule(style: .continuous))
+            .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
     }
 
     var body: some View {
@@ -1220,7 +1220,7 @@ struct ComposerSheet: View {
                     .foregroundStyle(SQColor.chipInk)
                     .padding(.horizontal, SQSpace.sm2)
                     .padding(.vertical, SQSpace.xs)
-                    .background(SQColor.chip, in: Capsule(style: .continuous))
+                    .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }

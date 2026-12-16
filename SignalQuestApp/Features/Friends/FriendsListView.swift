@@ -450,7 +450,7 @@ struct FriendsListView: View {
                 }
             }
             .frame(width: 36, height: 36)
-            .background(SQColor.chip, in: Circle())
+            .sqGlassFill(SQColor.chip, in: Circle(), interactive: false)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }

@@ -220,7 +220,7 @@ private struct ExperienceEntryView: View {
             .foregroundStyle(SQColor.label)
             .padding(.horizontal, SQSpace.lg)
             .frame(minHeight: 44)
-            .background(SQColor.chip, in: Capsule(style: .continuous))
+            .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
             .buttonStyle(SQPressButtonStyle())
         }
         .padding(SQSpace.cardPadding)
@@ -412,7 +412,7 @@ private struct ExperienceResultView: View {
                     .foregroundStyle(SQColor.chipInk)
                     .padding(.horizontal, SQSpace.sm2)
                     .padding(.vertical, SQSpace.xs)
-                    .background(SQColor.chip, in: Capsule(style: .continuous))
+                    .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
             }
         }
     }

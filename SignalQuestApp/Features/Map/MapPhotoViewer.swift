@@ -618,7 +618,7 @@ struct MapPhotoViewer: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(SQColor.onInk)
                         .frame(width: 44, height: 44)
-                        .background(SQColor.label, in: Circle())
+                        .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
                         .opacity(canSend ? 1 : 0.46)
                 }
                 .disabled(!canSend || sendingComment)

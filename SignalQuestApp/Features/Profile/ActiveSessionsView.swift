@@ -326,7 +326,7 @@ struct ActiveSessionsView: View {
                             .foregroundStyle(SQColor.chipInk)
                             .padding(.horizontal, SQSpace.sm)
                             .padding(.vertical, 2)
-                            .background(SQColor.chip, in: Capsule(style: .continuous))
+                            .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
                     }
                 }
                 Text(verbatim: ActiveSessionText.meta(session))

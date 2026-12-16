@@ -1821,7 +1821,7 @@ struct MessagesView: View {
                             .foregroundStyle(SQColor.chipInk)
                             .padding(.horizontal, SQSpace.xs2)
                             .padding(.vertical, 2)
-                            .background(SQColor.chip, in: Capsule())
+                            .sqGlassFill(SQColor.chip, in: Capsule(), interactive: false)
                             .fixedSize()
                             .accessibilityHidden(true)
                     }
@@ -3639,7 +3639,7 @@ struct ReceivedShareSheet: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(blocker == nil ? SQColor.accentInk : SQColor.labelSecondary)
                         .frame(width: 40, height: 40)
-                        .background(SQColor.chip, in: Circle())
+                        .sqGlassFill(SQColor.chip, in: Circle(), interactive: false)
                         .accessibilityHidden(true)
                     Text("Publier dans le fil")
                         .font(SQType.rowTitle)

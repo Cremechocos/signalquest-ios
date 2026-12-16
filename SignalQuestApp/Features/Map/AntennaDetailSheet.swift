@@ -488,7 +488,7 @@ struct AntennaDetailSheet: View {
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: SQSpace.primaryActionHeight)
                 .foregroundStyle(SQColor.onInk)
-                .background(SQColor.label, in: Capsule(style: .continuous))
+                .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
             }
             .buttonStyle(SQPressButtonStyle(scale: 0.97))
             .accessibilityIdentifier("antenna.detail.addPhoto")

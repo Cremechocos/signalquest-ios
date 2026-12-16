@@ -201,7 +201,7 @@ struct MessageComposerBar: View {
             // imposée masquait l'état désactivé du menu.
             .foregroundStyle(canSend && !isSending && !isSharingLocation ? SQColor.label : SQColor.labelTertiary)
             .frame(width: 44, height: 44)
-            .sqSurface(SQColor.chip, in: Circle())
+            .sqGlassSurface(SQColor.chip, in: Circle(), interactive: true)
             .contentShape(Circle())
     }
 
@@ -259,12 +259,11 @@ struct MessageComposerBar: View {
             // Toute la capsule ouvre le clavier, pas seulement la ligne de
             // texte qu'elle entoure : le fond reçoit les touchers autour.
             .background {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(SQColor.surface)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .strokeBorder(SQColor.separator, lineWidth: 1)
-                    }
+                // Liquid Glass (lot 4) : un champ de verre, comme Messages d'iOS 26.
+                Color.clear
+                    .sqGlassFill(SQColor.surface, outline: SQColor.separator,
+                                 in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
+                    .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .onTapGesture { if canSend { fieldFocused = true } }
             }
 
@@ -281,7 +280,7 @@ struct MessageComposerBar: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(inCall ? SQColor.labelTertiary : SQColor.label)
                         .frame(width: 44, height: 44)
-                        .sqSurface(SQColor.chip, in: Circle())
+                        .sqGlassSurface(SQColor.chip, in: Circle(), interactive: true)
                         .contentShape(Circle())
                 }
                 .disabled(!canSend || inCall)
@@ -296,7 +295,9 @@ struct MessageComposerBar: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(sendable ? SQColor.onInk : SQColor.labelTertiary)
                     .frame(width: 44, height: 44)
-                    .background(sendable ? SQColor.label : SQColor.chip, in: Circle())
+                    // Liquid Glass (lot 4) : verre teinté d'encre quand l'envoi est possible.
+                    .sqGlassFill(sendable ? SQColor.label : SQColor.chip, tint: sendable ? SQColor.label : nil,
+                                 in: Circle())
                     .contentShape(Circle())
             }
             .disabled(!sendable)
@@ -364,7 +365,7 @@ struct MessageComposerBar: View {
                         }
                         .padding(.horizontal, SQSpace.md)
                         .frame(minHeight: 44)
-                        .sqSurface(SQColor.chip, in: Capsule())
+                        .sqGlassSurface(SQColor.chip, in: Capsule(), interactive: true)
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)

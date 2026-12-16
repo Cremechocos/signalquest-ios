@@ -25,8 +25,25 @@ private struct SQToggleBody: View {
     let showsLabel: Bool
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Réglage Liquid Glass (lot 4, 16/12) : l'interrupteur d'iOS 26, en verre ; jamais sans le réglage.
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
 
     var body: some View {
+        if usesGlass {
+            // Le dessin natif de la MÊME configuration : un Toggle imbriqué devenait un second
+            // élément, sans l'identifiant ni le libellé posés sur le premier.
+            if showsLabel {
+                SwitchToggleStyle(tint: SQColor.brandRed).makeBody(configuration: configuration)
+            } else {
+                SwitchToggleStyle(tint: SQColor.brandRed).makeBody(configuration: configuration)
+                    .labelsHidden()
+            }
+        } else {
+            haloBody
+        }
+    }
+
+    private var haloBody: some View {
         HStack(spacing: SQSpace.md) {
             if showsLabel {
                 configuration.label
@@ -100,7 +117,25 @@ struct SQSlider: View {
         self.onEditingChanged = onEditingChanged
     }
 
+    /// Réglage Liquid Glass (lot 4, 16/12) : le curseur d'iOS 26, en verre ; jamais sans le réglage.
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+
     var body: some View {
+        if usesGlass {
+            Group {
+                if step > 0 {
+                    Slider(value: $value, in: bounds, step: step, onEditingChanged: onEditingChanged)
+                } else {
+                    Slider(value: $value, in: bounds, onEditingChanged: onEditingChanged)
+                }
+            }
+            .tint(SQColor.brandRed)
+        } else {
+            haloBody
+        }
+    }
+
+    private var haloBody: some View {
         GeometryReader { proxy in
             let usable = max(proxy.size.width - Self.thumb, 1)
             let x = Self.thumb / 2 + usable * fraction

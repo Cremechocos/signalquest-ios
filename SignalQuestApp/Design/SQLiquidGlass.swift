@@ -66,7 +66,7 @@ struct SQGlassSurface<S: InsettableShape>: ViewModifier {
 }
 
 extension View {
-    func sqGlassSurface<S: InsettableShape>(_ fallback: Color, in shape: S, interactive: Bool = false,
+    nonisolated func sqGlassSurface<S: InsettableShape>(_ fallback: Color, in shape: S, interactive: Bool = false,
                                             softShadow: Bool = false) -> some View {
         modifier(SQGlassSurface(fallback: fallback, shape: shape, interactive: interactive, softShadow: softShadow))
     }
@@ -85,6 +85,77 @@ struct SQGlassRowCapsule: ViewModifier {
                 .glassEffect(.regular.interactive(), in: Capsule())
         } else {
             content
+        }
+    }
+}
+
+/// Fond d'un contrôle (bouton, puce, champ, piste) : en Liquid Glass, un verre, teinté pour un
+/// aplat plein (bouton principal à l'encre, puce choisie) ; sinon le fond Halo et son filet.
+/// `glassWhenEnabled` à faux : le fond Halo reste (bouton fantôme, sans fond à vitrer).
+struct SQGlassFill<S: InsettableShape>: ViewModifier {
+    let fallback: AnyShapeStyle
+    var tint: Color?
+    var outline: Color?
+    let shape: S
+    var interactive = true
+    var glassWhenEnabled = true
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), usesGlass, glassWhenEnabled {
+            let glass: Glass = tint.map { Glass.regular.tint($0) } ?? .regular
+            content.glassEffect(interactive ? glass.interactive() : glass, in: shape)
+        } else {
+            content
+                .background(fallback, in: shape)
+                .overlay {
+                    if let outline {
+                        shape.strokeBorder(outline, lineWidth: 1).allowsHitTesting(false)
+                    }
+                }
+        }
+    }
+}
+
+extension View {
+    nonisolated func sqGlassFill<S: InsettableShape>(_ fallback: some ShapeStyle, tint: Color? = nil, outline: Color? = nil,
+                                         in shape: S, interactive: Bool = true,
+                                         glassWhenEnabled: Bool = true) -> some View {
+        modifier(SQGlassFill(fallback: AnyShapeStyle(fallback), tint: tint, outline: outline, shape: shape,
+                             interactive: interactive, glassWhenEnabled: glassWhenEnabled))
+    }
+}
+
+/// Fond posé en `background` (contrôles de la carte, du Drive Test, de la visionneuse) : du verre en
+/// Liquid Glass, sinon la surface opaque et son liseré « Noir intense ».
+struct SQGlassBackdrop<S: InsettableShape>: View {
+    let shape: S
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+
+    var body: some View {
+        if #available(iOS 26.0, *), usesGlass {
+            Color.clear.glassEffect(.regular, in: shape)
+        } else {
+            shape
+                .fill(SQColor.surface)
+                .overlay { shape.strokeBorder(SQOledPalette.cardStroke, lineWidth: 1) }
+        }
+    }
+}
+
+/// Carte flottante (message passager posé sur la carte) : du verre en Liquid Glass, sinon la carte
+/// Halo et son ombre.
+struct SQGlassCardBackground: ViewModifier {
+    var cornerRadius: CGFloat = SQRadius.xl
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), usesGlass {
+            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        } else {
+            content.sqCardBackground(cornerRadius: cornerRadius)
         }
     }
 }
