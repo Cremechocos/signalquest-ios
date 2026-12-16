@@ -229,6 +229,29 @@ final class DockMinimizeQATests: XCTestCase {
                       "« Nouveau message » n'ouvre pas Messages")
     }
 
+    /// Comme dans l'app Claude : appui long sur Messages, puis, sans lever le doigt, glissé
+    /// jusqu'à Communauté ; la carte passe à « Publier » et reste ouverte au relâché ; un toucher
+    /// sur la page effacée la referme sans changer d'onglet.
+    func testLongPressThenSlideMovesTheQuickActionsToTheHoveredTab() throws {
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: "fr")
+        defer { app.terminate() }
+        let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+        XCTAssertTrue(dock.waitForExistence(timeout: 20), "Barre absente")
+        let messages = dock.buttons["Messages"].firstMatch
+        let community = dock.buttons["Communauté"].firstMatch
+        XCTAssertTrue(messages.exists && community.exists, "Icônes absentes de la barre")
+        messages.press(forDuration: 0.8, thenDragTo: community)
+        let publish = app.buttons["dock.quick.newPost"].firstMatch
+        XCTAssertTrue(publish.waitForExistence(timeout: 5), "La carte n'est pas passée à Communauté")
+        XCTAssertFalse(app.buttons["dock.quick.newMessage"].exists, "La carte de Messages est restée")
+        snap(app, "dock-quick-menu-community")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(publish.waitForNonExistence(timeout: 5), "Un toucher hors de la carte ne la referme pas")
+        XCTAssertTrue(app.descendants(matching: .any)["home.greeting"].firstMatch.exists,
+                      "Refermer la carte ne change pas d'onglet")
+    }
+
     private func snap(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

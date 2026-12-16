@@ -57,6 +57,32 @@ final class DockQuickActionsTests: XCTestCase {
         XCTAssertEqual(router.pendingMapFocus?.latitude, 45.0)
     }
 
+    /// La carte suit l'onglet survolé : en changer efface l'action mise en avant ; la refermer
+    /// rend la page ; elle reste dans l'écran au bord gauche comme au bord droit.
+    func testQuickMenuFollowsTheHoveredTabAndClosesCleanly() {
+        let content = SQDockQuickActions(actions: [.init(id: "a", title: "A", systemImage: "plus") {}])
+        let scroll = SQDockScroll()
+        scroll.setScrubbing(true, icon: "house", tab: .home)
+        scroll.showMenu(.init(tab: .home, content: content, anchorX: 40))
+        scroll.highlightedItemId = "a"
+        scroll.showMenu(.init(tab: .home, content: content, anchorX: 40))
+        XCTAssertEqual(scroll.highlightedItemId, "a", "même onglet : l'action reste en avant")
+        scroll.showMenu(.init(tab: .messages, content: content, anchorX: 300))
+        XCTAssertNil(scroll.highlightedItemId, "autre onglet : plus d'action en avant")
+        XCTAssertEqual(scroll.menu?.tab, .messages)
+        XCTAssertEqual(content.item(id: "a")?.title, "A")
+        scroll.menuRowFrames = ["a": CGRect(x: 0, y: 0, width: 10, height: 10)]
+        scroll.closeMenu()
+        XCTAssertNil(scroll.menu)
+        XCTAssertFalse(scroll.isScrubbing, "la page revient")
+        XCTAssertTrue(scroll.menuRowFrames.isEmpty)
+
+        let width = SQDockQuickMenu.width(in: 400)
+        XCTAssertEqual(SQDockQuickMenu.leading(anchorX: 10, containerWidth: 400), SQSpace.lg)
+        XCTAssertEqual(SQDockQuickMenu.leading(anchorX: 395, containerWidth: 400), 400 - SQSpace.lg - width)
+        XCTAssertEqual(SQDockQuickMenu.leading(anchorX: 200, containerWidth: 400), 200 - width / 2)
+    }
+
     func testTestTabLongPressStartsInAppWithoutTheExternalConfirmation() {
         let router = AppRouter()
         let content = MainTabView.dockQuickActions(for: .speed, signedIn: false, conversations: [],

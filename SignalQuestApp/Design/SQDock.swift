@@ -17,11 +17,16 @@ struct SQDock: View {
     /// Position de masquage, observée par le dock SEUL (voir `SQDockScroll`).
     @ObservedObject var scroll: SQDockScroll
     /// Appui long sur une icône (lot 2 de la refonte, façon Claude) : les récents de l'onglet,
-    /// puis ses actions « Nouveau… ». Lu au moment de l'appui, jamais au rendu.
+    /// puis ses actions « Nouveau… », dans une carte posée au-dessus de la barre. Le doigt peut
+    /// ensuite glisser sur la barre : la carte suit l'icône survolée et change de contenu, ou
+    /// monter sur la carte et se relâcher sur une action. Lu au moment de l'appui, jamais au rendu.
     var quickActions: ((AppRouter.AppTab) -> SQDockQuickActions)?
-    /// Onglet dont la feuille d'actions rapides est ouverte.
-    @State private var quickActionsTab: AppRouter.AppTab?
-    @State private var shownQuickActions = SQDockQuickActions()
+    /// Point du premier toucher du geste en cours ; nil entre deux gestes.
+    @State private var touchStart: CGPoint?
+    /// Minuterie de l'appui long, annulée dès que le doigt bouge ou se lève.
+    @State private var longPressTask: Task<Void, Never>?
+    /// Vrai quand ce toucher a ouvert la carte : le relâché ne choisit pas l'onglet.
+    @State private var menuOpenedThisTouch = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var pillSpace
@@ -34,7 +39,8 @@ struct SQDock: View {
     /// tap (iOS tolère qu'un doigt sorte un peu d'un bouton) : il ramenait l'onglet
     /// de départ. Ses taps sont ignorés jusqu'à cette heure.
     @State private var tapsSuppressedUntil = Date.distantPast
-    @State private var rowWidth: CGFloat = 0
+    /// Cadre de la rangée d'icônes, en coordonnées de l'écran : le geste et la carte s'y repèrent.
+    @State private var rowFrame: CGRect = .zero
 
     /// Écart entre le bas du dock et la safe area : la barre y est posée à ras.
     static let bottomGap: CGFloat = 0
@@ -83,8 +89,9 @@ struct SQDock: View {
         return min(count - 1, max(0, index))
     }
 
-    /// L'onglet mis en avant : celui sous le doigt pendant un glissé, sinon l'onglet actif.
-    private var highlighted: AppRouter.AppTab { scrubbedTab ?? selection }
+    /// L'onglet mis en avant : celui de la carte d'actions, puis celui sous le doigt pendant un
+    /// glissé, sinon l'onglet actif.
+    private var highlighted: AppRouter.AppTab { scroll.menu?.tab ?? scrubbedTab ?? selection }
 
     var body: some View {
         let _ = SQRenderProbe.hit("dock")
@@ -94,16 +101,24 @@ struct SQDock: View {
             }
         }
         .frame(height: Self.rowHeight)
-        .background(widthReader)
+        .background(frameReader)
         .overlay(alignment: .topLeading) { scrubLabel }
-        .simultaneousGesture(scrubGesture)
+        .simultaneousGesture(dockGesture)
         .onChangeCompat(of: isScrubGestureActive) { _, active in
             // Geste interrompu (appel, geste système), ou fin vue avant `onEnded` :
             // au tour suivant, un glissé encore ouvert finit sur l'onglet survolé.
             // Jamais avant `onEnded`, qui sinon trouvait le glissé déjà effacé et
             // laissait l'onglet de départ.
             guard !active else { return }
-            Task { @MainActor in finishScrub(at: nil) }
+            Task { @MainActor in
+                endTouch()
+                finishScrub(at: nil)
+            }
+        }
+        .onChangeCompat(of: scroll.menu == nil) { _, closed in
+            // Carte refermée (action choisie, toucher hors de la carte) : les icônes répondent de
+            // nouveau, après le relâché qui l'a peut-être fermée.
+            if closed { tapsSuppressedUntil = Date().addingTimeInterval(0.35) }
         }
         .padding(.horizontal, SQSpace.md)
         .padding(.top, SQSpace.sm)
@@ -113,57 +128,14 @@ struct SQDock: View {
         .frame(maxWidth: .infinity)
         // Sur la carte, pas de fondu : il recouvrirait la mention légale « Plans »,
         // qu'Apple impose lisible juste au-dessus du dock.
-        .background(SQDockScrim(fades: selection != .map).padding(.top, selection == .map ? 0 : -SQDockScrim.fadeHeight))
+        // Page effacée (glissé, carte d'actions) : pas de fondu, il estompait le bas de la carte.
+        .background(SQDockScrim(fades: selection != .map && !scroll.isScrubbing)
+            .padding(.top, selection == .map || scroll.isScrubbing ? 0 : -SQDockScrim.fadeHeight))
         .offset(y: scroll.offset)
         .opacity(1 - scroll.progress * 0.4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Navigation principale")
         .accessibilityIdentifier("main.navigation")
-        .sqActionSheet(Text(verbatim: quickActionsTitle), isPresented: Binding(
-            get: { quickActionsTab != nil },
-            set: { if !$0 { quickActionsTab = nil } }
-        )) {
-            quickActionsSheet
-        }
-    }
-
-    private var quickActionsTitle: String {
-        Self.items.first { $0.tab == quickActionsTab }?.label ?? ""
-    }
-
-    /// Les récents de l'onglet, puis ses actions « Nouveau… ».
-    @ViewBuilder
-    private var quickActionsSheet: some View {
-        if !shownQuickActions.recents.isEmpty {
-            SQActionSection("Récents") {
-                ForEach(shownQuickActions.recents) { item in
-                    SQAction(item.title, subtitle: item.subtitle.map { Text(verbatim: $0) },
-                             systemImage: item.systemImage, action: item.perform)
-                        .accessibilityIdentifier("dock.quick.\(item.id)")
-                }
-            }
-        }
-        if !shownQuickActions.actions.isEmpty {
-            SQActionSection {
-                ForEach(shownQuickActions.actions) { item in
-                    SQAction(item.title, systemImage: item.systemImage, action: item.perform)
-                        .accessibilityIdentifier("dock.quick.\(item.id)")
-                }
-            }
-        }
-    }
-
-    /// Appui long sur une icône, ou action VoiceOver « Actions rapides » : la feuille ne s'ouvre
-    /// que si l'onglet a quelque chose à proposer.
-    private func openQuickActions(for tab: AppRouter.AppTab) {
-        guard let quickActions, scrubbedTab == nil else { return }
-        let content = quickActions(tab)
-        guard !content.isEmpty else { return }
-        Haptics.medium()
-        // Le relâché de l'appui long ne doit pas choisir l'onglet en plus.
-        tapsSuppressedUntil = Date().addingTimeInterval(0.6)
-        shownQuickActions = content
-        quickActionsTab = tab
     }
 
     private func dockItem(_ item: Item) -> some View {
@@ -196,16 +168,9 @@ struct SQDock: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SQDockPressStyle())
-        // Appui long : les actions rapides de l'onglet (lot 2). Aux tailles d'accessibilité,
-        // l'appui long reste au Large Content Viewer ; l'action VoiceOver ci-dessous demeure.
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.45)
-                .onEnded { _ in
-                    guard !dynamicTypeSize.isAccessibilitySize else { return }
-                    openQuickActions(for: item.tab)
-                }
-        )
-        .accessibilityAction(named: Text("Actions rapides")) { openQuickActions(for: item.tab) }
+        // Appui long : la carte des actions rapides (voir `dockGesture`). Aux tailles
+        // d'accessibilité, l'appui long reste au Large Content Viewer ; l'action VoiceOver demeure.
+        .accessibilityAction(named: Text("Actions rapides")) { _ = openMenu(for: item.tab) }
         // Large Content Viewer : appui long = HUD agrandi de l'onglet, seul moyen
         // de lire le nom des onglets aux grandes tailles Dynamic Type pour les
         // malvoyants non-VoiceOver (A11Y-09) — d'autant que le dock n'a plus de libellé.
@@ -220,38 +185,156 @@ struct SQDock: View {
         // Un glissé en cours ou tout juste fini a déjà choisi son onglet.
         guard scrubbedTab == nil, Date() >= tapsSuppressedUntil else { return }
         Haptics.selection()
+        // Carte ouverte : toucher une icône la referme et ouvre l'onglet.
+        if scroll.menu != nil {
+            withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
+        }
         withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
             selection = tab
         }
     }
 
-    /// Glisser sur la rangée : la pastille et l'étiquette suivent le doigt, un
-    /// retour haptique marque chaque onglet franchi, l'onglet est choisi au
-    /// relâché (changer d'écran à chaque onglet survolé chargerait la carte
-    /// pour rien). Comme dans l'app Claude, la page s'efface pendant le glissé
-    /// (`SQDockScrubVeil`) et la nouvelle apparaît en fondu au relâché.
-    /// Simultané : un simple toucher reste celui du bouton.
-    private var scrubGesture: some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .local)
+    /// L'onglet sous un point de l'écran, si le point est à hauteur de la barre (ou juste au-dessus).
+    private func tab(atScreen point: CGPoint, slack: CGFloat = 28) -> AppRouter.AppTab? {
+        guard rowFrame.width > 0, point.y >= rowFrame.minY - slack else { return nil }
+        return Self.itemIndex(at: point.x - rowFrame.minX, width: rowFrame.width, count: Self.items.count)
+            .map { Self.items[$0].tab }
+    }
+
+    /// Centre horizontal d'une icône, en coordonnées de l'écran : la carte s'y ancre.
+    private func anchorX(of tab: AppRouter.AppTab) -> CGFloat {
+        let index = Self.items.firstIndex { $0.tab == tab } ?? 0
+        let slot = rowFrame.width / CGFloat(Self.items.count)
+        return rowFrame.minX + slot * (CGFloat(index) + 0.5)
+    }
+
+    /// Ouvre (ou déplace) la carte sur un onglet. Une ouverture exige des actions ; pendant un
+    /// glissé, un onglet sans actions garde la page effacée, sans carte.
+    @discardableResult
+    private func openMenu(for tab: AppRouter.AppTab, allowEmpty: Bool = false) -> Bool {
+        guard let quickActions, let item = Self.items.first(where: { $0.tab == tab }) else { return false }
+        let content = quickActions(tab)
+        guard allowEmpty || !content.isEmpty else { return false }
+        if scroll.menu == nil {
+            Haptics.medium()
+            withAnimation(SQMotion.resolve(.easeOut(duration: 0.12), reduceMotion)) {
+                scroll.setScrubbing(true, icon: item.icon, tab: tab)
+            }
+        }
+        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
+            scroll.showMenu(SQDockScroll.Menu(tab: tab, content: content, anchorX: anchorX(of: tab)))
+            scroll.setScrubbing(true, icon: item.icon, tab: tab)
+        }
+        return true
+    }
+
+    /// Un seul geste pour la rangée, simultané avec les boutons (un simple toucher reste le leur) :
+    /// - glisser : la pastille et l'étiquette suivent le doigt, un retour haptique marque chaque
+    ///   onglet franchi, l'onglet est choisi au relâché (changer d'écran à chaque onglet survolé
+    ///   chargerait la carte pour rien). Comme dans l'app Claude, la page s'efface pendant le
+    ///   glissé (`SQDockScrubVeil`) et la nouvelle apparaît en fondu au relâché ;
+    /// - appui long (0,38 s sans bouger) : la carte des actions rapides de l'onglet. Sans lever le
+    ///   doigt, glisser sur la barre la déplace d'une icône à l'autre, monter sur la carte met une
+    ///   action en avant, s'y relâcher la lance ; relâcher ailleurs laisse la carte ouverte.
+    private var dockGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($isScrubGestureActive) { _, active, _ in active = true }
             .onChanged { value in
-                guard let index = Self.itemIndex(at: value.location.x, width: rowWidth, count: Self.items.count) else { return }
-                let item = Self.items[index]
-                guard scrubbedTab != item.tab else { return }
-                if scrubbedTab != nil || item.tab != selection { Haptics.selection() }
-                if scrubbedTab == nil {
-                    // La page s'efface aussitôt : jamais l'étiquette d'un onglet
-                    // posée sur la page d'un autre.
-                    withAnimation(SQMotion.resolve(.easeOut(duration: 0.12), reduceMotion)) {
-                        scroll.setScrubbing(true, icon: item.icon, tab: item.tab)
-                    }
+                if touchStart == nil {
+                    touchStart = value.startLocation
+                    startLongPressTimer(at: value.startLocation)
                 }
-                withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
-                    scrubbedTab = item.tab
-                    scroll.setScrubbing(true, icon: item.icon, tab: item.tab)
+                let moved = hypot(value.translation.width, value.translation.height) >= 10
+                if scroll.menu != nil {
+                    trackMenu(at: value.location, moved: moved)
+                    return
                 }
+                guard moved else { return }
+                longPressTask?.cancel()
+                scrub(at: value.location)
             }
-            .onEnded { value in finishScrub(at: value.location.x) }
+            .onEnded { value in
+                let moved = hypot(value.translation.width, value.translation.height) >= 10
+                if scroll.menu != nil {
+                    releaseOnMenu(moved: moved)
+                } else {
+                    finishScrub(at: value.location.x - rowFrame.minX)
+                }
+                endTouch()
+            }
+    }
+
+    private func startLongPressTimer(at point: CGPoint) {
+        longPressTask?.cancel()
+        guard quickActions != nil, scroll.menu == nil, !dynamicTypeSize.isAccessibilitySize,
+              let tab = tab(atScreen: point, slack: 0) else { return }
+        longPressTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            guard !Task.isCancelled, touchStart != nil, scrubbedTab == nil, scroll.menu == nil else { return }
+            // Le relâché de cet appui ne doit pas choisir l'onglet en plus.
+            tapsSuppressedUntil = .distantFuture
+            menuOpenedThisTouch = openMenu(for: tab)
+            if !menuOpenedThisTouch { tapsSuppressedUntil = .distantPast }
+        }
+    }
+
+    private func endTouch() {
+        longPressTask?.cancel()
+        longPressTask = nil
+        touchStart = nil
+        menuOpenedThisTouch = false
+    }
+
+    /// Glissé simple, sans carte : la pastille suit le doigt et la page s'efface.
+    private func scrub(at point: CGPoint) {
+        guard let index = Self.itemIndex(at: point.x - rowFrame.minX, width: rowFrame.width, count: Self.items.count) else { return }
+        let item = Self.items[index]
+        guard scrubbedTab != item.tab else { return }
+        if scrubbedTab != nil || item.tab != selection { Haptics.selection() }
+        if scrubbedTab == nil {
+            // La page s'efface aussitôt : jamais l'étiquette d'un onglet
+            // posée sur la page d'un autre.
+            withAnimation(SQMotion.resolve(.easeOut(duration: 0.12), reduceMotion)) {
+                scroll.setScrubbing(true, icon: item.icon, tab: item.tab)
+            }
+        }
+        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
+            scrubbedTab = item.tab
+            scroll.setScrubbing(true, icon: item.icon, tab: item.tab)
+        }
+    }
+
+    /// Carte ouverte, doigt posé : une rangée de la carte sous le doigt est mise en avant ; à
+    /// hauteur de la barre, la carte passe à l'onglet survolé (pas pour un simple toucher).
+    private func trackMenu(at point: CGPoint, moved: Bool) {
+        if let id = scroll.menuRowFrames.first(where: { $0.value.contains(point) })?.key {
+            if scroll.highlightedItemId != id {
+                Haptics.selection()
+                scroll.highlightedItemId = id
+            }
+            return
+        }
+        if scroll.highlightedItemId != nil { scroll.highlightedItemId = nil }
+        guard menuOpenedThisTouch || moved, let tab = tab(atScreen: point), tab != scroll.menu?.tab else { return }
+        Haptics.selection()
+        openMenu(for: tab, allowEmpty: true)
+    }
+
+    /// Relâché, carte ouverte : sur une action, elle part ; après un appui long ou un glissé, la
+    /// carte reste ouverte ; un simple toucher d'icône est laissé au bouton.
+    private func releaseOnMenu(moved: Bool) {
+        if let id = scroll.highlightedItemId, let item = scroll.menu?.content.item(id: id) {
+            withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
+            item.perform()
+            return
+        }
+        if menuOpenedThisTouch || moved {
+            // Le bouton sous le doigt valide son tap au relâché : il ne doit pas fermer la carte.
+            tapsSuppressedUntil = Date().addingTimeInterval(0.4)
+            if scroll.menu?.content.isEmpty == true {
+                withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
+            }
+        }
     }
 
     /// Fin d'un glissé, une seule fois : l'onglet sous le doigt au relâché (le
@@ -259,7 +342,7 @@ struct SQDock: View {
     /// sa page apparaît en fondu sous le voile qui se retire.
     private func finishScrub(at x: CGFloat?) {
         guard let hovered = scrubbedTab else { return }
-        let released = x.flatMap { Self.itemIndex(at: $0, width: rowWidth, count: Self.items.count) }.map { Self.items[$0].tab }
+        let released = x.flatMap { Self.itemIndex(at: $0, width: rowFrame.width, count: Self.items.count) }.map { Self.items[$0].tab }
         tapsSuppressedUntil = Date().addingTimeInterval(0.5)
         withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
             scrubbedTab = nil
@@ -275,10 +358,10 @@ struct SQDock: View {
     private var scrubLabel: some View {
         if let tab = scrubbedTab,
            let index = Self.items.firstIndex(where: { $0.tab == tab }),
-           rowWidth > 0 {
-            let slot = rowWidth / CGFloat(Self.items.count)
+           rowFrame.width > 0 {
+            let slot = rowFrame.width / CGFloat(Self.items.count)
             // Centre borné : l'étiquette du premier et du dernier onglet ne sort pas de l'écran.
-            let x = min(max(slot * (CGFloat(index) + 0.5), 48), rowWidth - 48)
+            let x = min(max(slot * (CGFloat(index) + 0.5), 48), rowFrame.width - 48)
             Text(Self.items[index].label)
                 .font(SQFont.body(15, .semibold))
                 .foregroundStyle(SQColor.onInk)
@@ -293,11 +376,12 @@ struct SQDock: View {
         }
     }
 
-    private var widthReader: some View {
+    private var frameReader: some View {
         GeometryReader { proxy in
+            let frame = proxy.frame(in: .global)
             Color.clear
-                .onAppear { rowWidth = proxy.size.width }
-                .onChangeCompat(of: proxy.size.width) { _, width in rowWidth = width }
+                .onAppear { rowFrame = frame }
+                .onChangeCompat(of: frame) { _, frame in rowFrame = frame }
         }
     }
 }
@@ -318,6 +402,37 @@ final class SQDockScroll: ObservableObject {
     @Published private(set) var scrubIcon: String?
     /// L'onglet survolé : le voile montre sa pilule d'action (lot 2 de la refonte).
     @Published private(set) var scrubTab: AppRouter.AppTab?
+
+    /// Carte des actions rapides d'un onglet, ancrée au-dessus de son icône.
+    struct Menu: Equatable {
+        let tab: AppRouter.AppTab
+        let content: SQDockQuickActions
+        /// Centre de l'icône, en coordonnées de l'écran.
+        let anchorX: CGFloat
+    }
+
+    /// Carte ouverte ; nil sinon. La page reste effacée tant qu'elle l'est.
+    @Published private(set) var menu: Menu?
+    /// Action sous le doigt pendant qu'il glisse sur la carte.
+    @Published var highlightedItemId: String?
+    /// Cadres des rangées de la carte, en coordonnées de l'écran : lus par le geste du dock,
+    /// jamais affichés, donc pas publiés.
+    var menuRowFrames: [String: CGRect] = [:]
+
+    func showMenu(_ menu: Menu) {
+        if self.menu != menu {
+            if self.menu?.tab != menu.tab { highlightedItemId = nil }
+            self.menu = menu
+        }
+    }
+
+    /// Referme la carte et rend la page.
+    func closeMenu() {
+        menu = nil
+        highlightedItemId = nil
+        menuRowFrames = [:]
+        setScrubbing(false)
+    }
 
     /// 0 = déployé, 1 = masqué.
     var progress: CGFloat { offset / Self.hideDistance }
@@ -357,6 +472,7 @@ final class SQDockScroll: ObservableObject {
 /// N'observe que `SQDockScroll` : rien d'autre ne se recalcule.
 struct SQDockScrubVeil: View {
     @ObservedObject var scroll: SQDockScroll
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Pilule d'action de chaque onglet qui en a une : montrée pour l'onglet survolé, à la
     /// place exacte de sa pilule, comme dans l'app Claude (lot 2 de la refonte, 16/12).
     var actions: [AppRouter.AppTab: SQTabQuickAction] = [:]
@@ -369,7 +485,8 @@ struct SQDockScrubVeil: View {
         // Les fondus d'entrée et de sortie viennent des withAnimation du geste.
         if scroll.isScrubbing {
             ZStack {
-                // Le papier et l'icône couvrent tout l'écran, barre d'état comprise.
+                // Le papier et l'icône couvrent tout l'écran, barre d'état comprise. Carte ouverte,
+                // un toucher sur la page effacée la referme.
                 ZStack {
                     SQColor.bg
                     if let icon = scroll.scrubIcon {
@@ -384,22 +501,141 @@ struct SQDockScrubVeil: View {
                     }
                 }
                 .ignoresSafeArea()
-                // La pilule reste dans la zone sûre, à la place exacte de celle de la page.
-                Color.clear
-                    .overlay(alignment: .bottomLeading) {
-                        if let tab = scroll.scrubTab, let action = actions[tab] {
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
+                }
+                .allowsHitTesting(scroll.menu != nil)
+                .accessibilityHidden(true)
+                // Dans la zone sûre : la pilule à la place exacte de celle de la page, ou la carte
+                // des actions rapides au-dessus de l'icône pressée.
+                GeometryReader { proxy in
+                    let origin = proxy.frame(in: .global).minX
+                    ZStack(alignment: .bottomLeading) {
+                        Color.clear
+                        if let menu = scroll.menu {
+                            if !menu.content.isEmpty {
+                                SQDockQuickMenu(scroll: scroll, menu: menu)
+                                    .frame(width: SQDockQuickMenu.width(in: proxy.size.width))
+                                    .offset(x: SQDockQuickMenu.leading(anchorX: menu.anchorX - origin,
+                                                                       containerWidth: proxy.size.width))
+                                    // Juste au-dessus des icônes, comme dans Claude : pas au-dessus du
+                                    // fondu, où se pose la pilule (elle flottait trop haut, 16/12).
+                                    .padding(.bottom, SQDock.clearance + SQSpace.xs)
+                                    .id(menu.tab)
+                                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
+                            }
+                        } else if let tab = scroll.scrubTab, let action = actions[tab] {
                             SQTabActionLabel(title: action.title, systemImage: action.systemImage)
                                 .id(tab)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
                                 .padding(.leading, SQSpace.lg)
                                 .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.sm))
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                         }
                     }
+                }
             }
             .transition(.opacity)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
+    }
+}
+
+/// La carte des actions rapides (lot 2 de la refonte, façon Claude) : les récents de l'onglet,
+/// un filet, puis ses actions. Une rangée se touche, ou s'atteint en glissant depuis la barre
+/// (elle se met alors en avant et part au relâché).
+struct SQDockQuickMenu: View {
+    @ObservedObject var scroll: SQDockScroll
+    let menu: SQDockScroll.Menu
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func width(in containerWidth: CGFloat) -> CGFloat {
+        min(290, containerWidth - 2 * SQSpace.lg)
+    }
+
+    /// Bord gauche de la carte : centrée sur l'icône, gardée dans l'écran.
+    static func leading(anchorX: CGFloat, containerWidth: CGFloat) -> CGFloat {
+        let width = width(in: containerWidth)
+        return min(max(anchorX - width / 2, SQSpace.lg), containerWidth - SQSpace.lg - width)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(menu.content.recents) { item in row(item) }
+            if !menu.content.recents.isEmpty, !menu.content.actions.isEmpty {
+                Rectangle()
+                    .fill(SQColor.separator)
+                    .frame(height: 1)
+                    .padding(.vertical, SQSpace.xs)
+                    .padding(.horizontal, SQSpace.md)
+                    .accessibilityHidden(true)
+            }
+            ForEach(menu.content.actions) { item in row(item) }
+        }
+        .padding(SQSpace.xs2)
+        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        .sqShadowSoft()
+        .onPreferenceChange(SQDockQuickMenuRowFrames.self) { scroll.menuRowFrames = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Actions rapides"))
+        .accessibilityAction(.escape) {
+            withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
+        }
+        .accessibilityIdentifier("dock.quick.menu")
+    }
+
+    private func row(_ item: SQDockQuickActions.Item) -> some View {
+        let isHighlighted = scroll.highlightedItemId == item.id
+        return Button {
+            Haptics.light()
+            withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
+            item.perform()
+        } label: {
+            HStack(spacing: SQSpace.md) {
+                Image(systemName: item.systemImage)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(SQColor.label)
+                    .frame(width: 22)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: item.title)
+                        .font(SQType.callout(.semibold))
+                        .foregroundStyle(SQColor.label)
+                        .lineLimit(1)
+                    if let subtitle = item.subtitle {
+                        Text(verbatim: subtitle)
+                            .font(SQType.caption)
+                            .foregroundStyle(SQColor.labelSecondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, SQSpace.md)
+            .frame(minHeight: 44)
+            .background {
+                if isHighlighted {
+                    RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous).fill(SQColor.chip)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: SQDockQuickMenuRowFrames.self,
+                                       value: [item.id: proxy.frame(in: .global)])
+            }
+        }
+        .accessibilityIdentifier("dock.quick.\(item.id)")
+    }
+}
+
+private struct SQDockQuickMenuRowFrames: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { $1 }
     }
 }
 
@@ -626,4 +862,8 @@ struct SQDockQuickActions: Equatable {
     var actions: [Item] = []
 
     var isEmpty: Bool { recents.isEmpty && actions.isEmpty }
+
+    func item(id: String) -> Item? {
+        (recents + actions).first { $0.id == id }
+    }
 }
