@@ -585,6 +585,16 @@ struct MessagesView: View {
     @State private var showingRequests = false
     @State private var folderSheet: FolderSheetRequest?
     @State private var showFocusSheet = false
+    /// Feuille « Toutes ⌄ » sous le titre (page Messages allégée, choix d'Alexandre du 16/12).
+    @State private var showListChoices = false
+    /// Écran demandé depuis cette feuille, ouvert une fois la feuille partie.
+    @State private var pendingListChoice: ListChoice?
+    /// Champ de recherche ouvert par la loupe de l'en-tête.
+    @State private var showsSearch = false
+
+    enum ListChoice {
+        case friends, calls, folders, focus
+    }
 
     enum InboxFilter: String, CaseIterable {
         case all, unread, groups
@@ -597,6 +607,24 @@ struct MessagesView: View {
             case .unread: "Non lues"
             case .groups: "Groupes"
             case .focus: "Focus"
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .all: String(localized: "Toutes")
+            case .unread: String(localized: "Non lues")
+            case .groups: String(localized: "Groupes")
+            case .focus: String(localized: "Focus")
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .all: "bubble.left.and.bubble.right"
+            case .unread: "message.badge"
+            case .groups: "person.3"
+            case .focus: "scope"
             }
         }
     }
@@ -743,21 +771,35 @@ struct MessagesView: View {
                 if let focus = model.focus, !showingShelved, !showingRequests {
                     focusBanner(focus)
                 }
-                if (!model.conversations.isEmpty || showingShelved) && !showingRequests {
-                    // Aux tailles d'accessibilité, l'intitulé long ne tient pas sur une ligne.
-                    SQSearchField(
-                        text: $query,
-                        placeholder: dynamicTypeSize.isAccessibilitySize ? "Rechercher" : "Rechercher une conversation",
-                        focusRequest: searchFocusRequest
-                    )
-                        .accessibilityIdentifier("messages.search")
-                    if !showingShelved { filterChips }
+                // Le champ ne s'affiche qu'à la demande (loupe de l'en-tête, ⌘F) ou avec une recherche
+                // en cours ; les Archivées le gardent sous leur titre.
+                if !showingRequests, showingShelved || showsSearch || !query.isEmpty {
+                    HStack(spacing: SQSpace.sm) {
+                        // Aux tailles d'accessibilité, l'intitulé long ne tient pas sur une ligne.
+                        SQSearchField(
+                            text: $query,
+                            placeholder: dynamicTypeSize.isAccessibilitySize ? "Rechercher" : "Rechercher une conversation",
+                            focusRequest: searchFocusRequest
+                        )
+                            .accessibilityIdentifier("messages.search")
+                        if !showingShelved {
+                            Button {
+                                query = ""
+                                showsSearch = false
+                            } label: {
+                                Text("Annuler")
+                                    .font(SQType.callout(.semibold))
+                                    .foregroundStyle(SQColor.label)
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("messages.search.cancel")
+                        }
+                    }
                 }
-                if !showingShelved, !showingRequests, let summary = model.requestsSummary, summary.count > 0 {
-                    requestsRow(summary)
-                }
-                if !showingShelved, !showingRequests, let summary = model.shelvedSummary, summary.count > 0 {
-                    shelvedRow(summary)
+                if !showingShelved, !showingRequests {
+                    inboxLinksLine
                 }
             }
                 .listRowBackground(Color.clear)
@@ -786,17 +828,17 @@ struct MessagesView: View {
                 // Une seule carte pour toute la liste : chaque rangée en porte un
                 // morceau, arrondi en haut pour la première, en bas pour la dernière.
                 // À côté de la conversation (iPad), la rangée ouverte est teintée.
+                // Liste nue, posée sur le fond (16/12) : plus de carte. À côté de la conversation
+                // (iPad), la rangée ouverte reste teintée.
                 .listRowBackground(
-                    MessagesCardSegment(top: index == 0, bottom: index == visible.count - 1)
-                        .fill(usesSplitLayout && routedConversationId == conversation.id ? SQColor.accentSoft : SQColor.surface)
-                        .overlay {
-                            MessagesCardSegment(top: index == 0, bottom: index == visible.count - 1)
-                                .strokeBorder(SQOledPalette.cardStroke, lineWidth: 1)
-                        }
-                        .padding(.horizontal, SQSpace.xl)
+                    RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous)
+                        .fill(usesSplitLayout && routedConversationId == conversation.id ? SQColor.accentSoft : Color.clear)
+                        .padding(.horizontal, SQSpace.xl - SQSpace.lg)
                 )
                 .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 0, leading: SQSpace.xl, bottom: 0, trailing: SQSpace.xl))
+                // L'avatar s'aligne sur le titre de la page : la rangée a sa propre marge.
+                .listRowInsets(EdgeInsets(top: 0, leading: SQSpace.xl - SQSpace.lg, bottom: 0,
+                                          trailing: SQSpace.xl - SQSpace.lg))
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     if isUnread(conversation) {
                         Button { setRead(true, conversation) } label: {
@@ -955,8 +997,9 @@ struct MessagesView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
         .signalQuestBackground()
+        // Pendant une recherche, la pilule se retire : elle flottait sur les résultats, au-dessus du clavier.
         .sqTabAction("Nouveau message", systemImage: "square.and.pencil", identifier: "messages.new",
-                     isShown: !showingShelved && !showingRequests) {
+                     isShown: !showingShelved && !showingRequests && !showsSearch) {
             showNewConversation = true
         }
         .navigationDestination(isPresented: $showFriends) {
@@ -1087,7 +1130,7 @@ struct MessagesView: View {
         .onChangeCompat(of: query) { _, _ in scheduleMessageSearch() }
         // ⌘F : le curseur va dans la recherche de la liste.
         .background {
-            Button("") { searchFocusRequest += 1 }
+            Button("") { openSearch() }
                 .keyboardShortcut("f", modifiers: .command)
                 .opacity(0)
                 .frame(width: 0, height: 0)
@@ -1387,68 +1430,108 @@ struct MessagesView: View {
                 }
                 headerTitle
             } else {
+                // Page allégée (choix d'Alexandre du 16/12) : le filtre sous le titre, comme « Débit ⌄ »
+                // et « Fil ⌄ » ; la recherche derrière la loupe ; Amis et Appels dans la feuille.
                 SQTabHeader(
                     title: "Messages",
                     titleIdentifier: "messages.title",
-                    // Le champ de recherche de la liste est juste dessous : pas de loupe en double,
-                    // jusqu'à la recherche unique de l'en-tête (lot 3).
-                    onNotifications: { showNotifications = true }
+                    searchLabel: "Rechercher une conversation",
+                    searchIdentifier: "messages.search.open",
+                    onSearch: { openSearch() },
+                    onNotifications: { showNotifications = true },
+                    mode: AnyView(listModeButton)
                 )
-                let unread = model.conversations.filter(isUnread).count
-                if unread > 0 {
-                    Text("\(unread) conversations non lues")
-                        .font(SQType.callout)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .accessibilityIdentifier("messages.unreadCount")
-                }
-                messagesShortcuts
             }
         }
     }
 
-    /// Amis et Appels, venus du menu ⋯ de Communauté : deux tuiles sous l'en-tête.
-    private var messagesShortcuts: some View {
-        // Très grand texte : les deux tuiles s'empilent, leur libellé garde toute la largeur.
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: SQSpace.sm))
-            : AnyLayout(HStackLayout(spacing: SQSpace.sm))
-        return layout {
-            shortcutTile("Amis", systemImage: "person.2", identifier: "messages.friends") { showFriends = true }
-            shortcutTile("Appels", systemImage: "phone", identifier: "messages.calls") { showCalls = true }
+    /// Ouvre le champ de recherche et y pose le curseur, une fois le champ affiché.
+    private func openSearch() {
+        showsSearch = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            searchFocusRequest += 1
         }
     }
 
-    private func shortcutTile(
-        _ title: LocalizedStringKey, systemImage: String, identifier: String, action: @escaping () -> Void
-    ) -> some View {
+    /// « Toutes ⌄ » sous le titre : le filtre ou le dossier affiché ; il ouvre la feuille de la liste.
+    private var listModeButton: some View {
         Button {
-            Haptics.light()
-            action()
+            Haptics.selection()
+            showListChoices = true
         } label: {
-            HStack(spacing: SQSpace.sm) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(SQColor.label)
-                    .frame(width: 32, height: 32)
-                    .sqSurface(SQColor.chip, in: Circle())
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(SQFont.body(15, .semibold, relativeTo: .body))
-                    .foregroundStyle(SQColor.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(SQColor.labelTertiary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, SQSpace.md)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+            SQTabModeLabel(text: listModeTitle)
         }
-        .buttonStyle(SQPressButtonStyle(scale: 0.97))
-        .accessibilityIdentifier(identifier)
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Conversations"))
+        .accessibilityValue(Text(verbatim: listModeTitle))
+        .accessibilityIdentifier("messages.mode")
+        .sheet(isPresented: $showListChoices, onDismiss: openPendingListChoice) { listChoicesSheet }
+    }
+
+    private var listModeTitle: String {
+        if let id = folderFilterId, let folder = model.folders.first(where: { $0.id == id }) { return folder.name }
+        return filter.label
+    }
+
+    /// Les filtres et les dossiers, coche sur celui affiché ; puis Amis et Appels, et de quoi
+    /// organiser la liste. À la hauteur de son contenu.
+    private var listChoicesSheet: some View {
+        SQFittedSheet("Conversations", closeIdentifier: "messages.choices.close") {
+            VStack(alignment: .leading, spacing: SQSpace.md) {
+                SQSheetCard {
+                    ForEach(Array(listChips.enumerated()), id: \.element) { index, chip in
+                        SQSheetChoiceRow(title: chipTitle(chip), systemImage: chipSymbol(chip),
+                                         isSelected: isSelected(chip), identifier: chipIdentifier(chip),
+                                         showsSeparator: index > 0) {
+                            select(chip)
+                            showListChoices = false
+                        }
+                    }
+                }
+                Text("Aller à")
+                    .font(SQType.subhead(.semibold))
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .padding(.leading, SQSpace.cardPadding)
+                    .padding(.top, SQSpace.xs)
+                    .accessibilityAddTraits(.isHeader)
+                SQSheetCard {
+                    SQSheetLinkRow(title: "Amis", systemImage: "person.2", identifier: "messages.friends",
+                                   showsSeparator: false) { chooseFromList(.friends) }
+                    SQSheetLinkRow(title: "Appels", systemImage: "phone", identifier: "messages.calls") {
+                        chooseFromList(.calls)
+                    }
+                }
+                SQSheetCard {
+                    SQSheetLinkRow(title: "Gérer les dossiers", systemImage: "folder",
+                                   identifier: "messages.folders.manage", showsSeparator: false) {
+                        chooseFromList(.folders)
+                    }
+                    SQSheetLinkRow(title: model.focus != nil ? "Modifier le mode focus" : "Mode focus",
+                                   systemImage: "scope", identifier: "messages.focus.open") {
+                        chooseFromList(.focus)
+                    }
+                }
+            }
+        }
+    }
+
+    private func chooseFromList(_ choice: ListChoice) {
+        pendingListChoice = choice
+        showListChoices = false
+    }
+
+    /// Un écran ne s'ouvre qu'une fois la feuille partie : présentés ensemble, l'un des deux
+    /// serait refusé.
+    private func openPendingListChoice() {
+        guard let choice = pendingListChoice else { return }
+        pendingListChoice = nil
+        switch choice {
+        case .friends: showFriends = true
+        case .calls: showCalls = true
+        case .folders: folderSheet = FolderSheetRequest()
+        case .focus: showFocusSheet = true
+        }
     }
 
     private var headerTitle: some View {
@@ -1479,32 +1562,7 @@ struct MessagesView: View {
         }
     }
 
-    /// Menu de la liste : dossiers et mode focus.
-    private var listMenu: some View {
-        SQMenu("Options de la liste") {
-            SQActionSection {
-                SQAction("Gérer les dossiers", systemImage: "folder") { folderSheet = FolderSheetRequest() }
-                if model.focus != nil {
-                    SQAction("Modifier le mode focus", systemImage: "scope") { showFocusSheet = true }
-                } else {
-                    SQAction("Mode focus", systemImage: "scope") { showFocusSheet = true }
-                }
-            }
-            if model.focus != nil {
-                SQActionSection {
-                    SQAction("Terminer le mode focus", systemImage: "xmark.circle", role: .destructive) {
-                        Task { await endFocus() }
-                    }
-                }
-            }
-        } label: {
-            SQIconButtonLabel(systemImage: "ellipsis")
-        }
-        .accessibilityLabel("Options de la liste")
-        .accessibilityIdentifier("messages.menu")
-    }
-
-    /// Une puce de la rangée de filtres.
+    /// Un choix de la feuille de la liste : un filtre ou un dossier.
     private enum ListChip: Hashable {
         case filter(InboxFilter)
         case folder(String)
@@ -1537,56 +1595,22 @@ struct MessagesView: View {
         }
     }
 
-    /// Filtres de la liste en pastilles : la pastille active est pleine encre.
-    /// Les dossiers suivent les filtres, dans le même style.
-    private var filterChips: some View {
-        HStack(spacing: SQSpace.xs) {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: SQSpace.sm) {
-                ForEach(listChips, id: \.self) { chip in
-                    let selected = isSelected(chip)
-                    Button {
-                        select(chip)
-                    } label: {
-                        HStack(spacing: SQSpace.xs) {
-                            chipTitle(chip)
-                            let count = chipCount(chip)
-                            if count > 0 { Text(verbatim: "\(count)").monospacedDigit() }
-                        }
-                        .font(SQType.subhead(.semibold))
-                        .sqSingleLine()
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, SQSpace.md2)
-                        .frame(minHeight: 34)
-                        .foregroundStyle(selected ? SQColor.onInk : SQColor.chipInk)
-                        .background(selected ? SQColor.label : SQColor.chip, in: Capsule(style: .continuous))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(SQPressButtonStyle(scale: 0.97))
-                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityIdentifier(chipIdentifier(chip))
-                }
-            }
-            .padding(.horizontal, SQSpace.xl)
-        }
-        .padding(.leading, -SQSpace.xl)
-            // Dossiers et mode focus : au bout des filtres, qu'ils complètent (16/12).
-            listMenu
-        }
-    }
-
-    @ViewBuilder
-    private func chipTitle(_ chip: ListChip) -> some View {
+    private func chipTitle(_ chip: ListChip) -> Text {
         switch chip {
-        case .filter(let option): Text(option.title)
-        case .folder(let id): Text(verbatim: model.folders.first { $0.id == id }?.name ?? "")
+        case .filter(.unread):
+            // Le nombre de non lues suit le filtre, comme l'ancienne puce.
+            let count = model.conversations.filter(isUnread).count
+            return count > 0 ? Text("Non lues") + Text(verbatim: " · \(count)") : Text("Non lues")
+        case .filter(let option): return Text(option.title)
+        case .folder(let id): return Text(verbatim: model.folders.first { $0.id == id }?.name ?? "")
         }
     }
 
-    private func chipCount(_ chip: ListChip) -> Int {
-        guard case .filter(.unread) = chip else { return 0 }
-        return model.conversations.filter(isUnread).count
+    private func chipSymbol(_ chip: ListChip) -> String {
+        switch chip {
+        case .filter(let option): return option.systemImage
+        case .folder: return "folder"
+        }
     }
 
     private func chipIdentifier(_ chip: ListChip) -> String {
@@ -1632,7 +1656,26 @@ struct MessagesView: View {
         .accessibilityIdentifier("messages.focus.banner")
     }
 
-    /// Ligne « Archivées » en tête de liste : le nombre, et celui des non lues.
+    /// Demandes et Archivées sur une seule ligne discrète, au-dessus des conversations (16/12) ;
+    /// rien quand il n'y a ni l'une ni l'autre.
+    @ViewBuilder
+    private var inboxLinksLine: some View {
+        let requests = model.requestsSummary.flatMap { $0.count > 0 ? $0 : nil }
+        let shelved = model.shelvedSummary.flatMap { $0.count > 0 ? $0 : nil }
+        if requests != nil || shelved != nil {
+            // Très grand texte : l'une sous l'autre, chacune garde sa ligne.
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                : AnyLayout(HStackLayout(spacing: SQSpace.lg))
+            layout {
+                if let requests { requestsRow(requests) }
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                if let shelved { shelvedRow(shelved) }
+            }
+        }
+    }
+
+    /// « Archivées » : le nombre, et un point quand certaines ne sont pas lues.
     private func shelvedRow(_ summary: ShelvedSummary) -> some View {
         Button {
             Haptics.selection()
@@ -1642,41 +1685,23 @@ struct MessagesView: View {
             query = ""
             Task { await model.loadShelved() }
         } label: {
-            HStack(spacing: SQSpace.md) {
+            HStack(spacing: SQSpace.xs2) {
                 Image(systemName: "archivebox")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(SQColor.chipInk)
-                    .frame(width: 32, height: 32)
+                    .font(.system(size: 14, weight: .medium))
                     .accessibilityHidden(true)
-                Text("Archivées")
-                    .font(SQType.body(.semibold))
-                    .foregroundStyle(SQColor.label)
-                Spacer(minLength: SQSpace.sm)
+                Text("\(summary.count) archivées")
+                    .font(SQType.callout(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                // Des archivées non lues : un point carmin, sans pastille.
                 if summary.unreadCount > 0 {
-                    Text(verbatim: "\(summary.unreadCount)")
-                        .font(SQType.micro(.heavy))
-                        .monospacedDigit()
-                        .foregroundStyle(SQColor.onAccent)
-                        .padding(.horizontal, 6)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(SQColor.brandRed, in: Capsule())
-                        .accessibilityHidden(true)
-                } else {
-                    // Le total seulement sans non lues : deux nombres côte à côte se lisent mal.
-                    Text(verbatim: "\(summary.count)")
-                        .font(SQType.subhead)
-                        .monospacedDigit()
-                        .foregroundStyle(SQColor.labelSecondary)
+                    Circle()
+                        .fill(SQColor.brandRed)
+                        .frame(width: 7, height: 7)
                         .accessibilityHidden(true)
                 }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(SQColor.labelTertiary)
-                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, SQSpace.md)
-            .frame(minHeight: 48)
-            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+            .foregroundStyle(SQColor.labelSecondary)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(SQPressButtonStyle(scale: 0.99))
@@ -1695,8 +1720,7 @@ struct MessagesView: View {
 
     // MARK: - Demandes de message (DM-REQ-1)
 
-    /// Ligne « Demandes de message » en tête de liste. Le compteur est à l'encre, pas au carmin : une
-    /// demande n'est pas une alerte.
+    /// « Demandes » : le nombre, à l'encre, pas au carmin : une demande n'est pas une alerte.
     private func requestsRow(_ summary: MessageRequestsSummary) -> some View {
         Button {
             Haptics.selection()
@@ -1706,41 +1730,16 @@ struct MessagesView: View {
             query = ""
             Task { await model.loadRequests() }
         } label: {
-            HStack(spacing: SQSpace.md) {
+            HStack(spacing: SQSpace.xs2) {
                 Image(systemName: "tray")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(SQColor.chipInk)
-                    .frame(width: 32, height: 32)
+                    .font(.system(size: 14, weight: .medium))
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Demandes de message")
-                        .font(SQType.body(.semibold))
-                        .foregroundStyle(SQColor.label)
-                    Text("\(summary.count) personnes veulent t’écrire")
-                        .font(SQType.subhead)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        // Très grand texte : sans limite ; deux lignes y coupaient la phrase (25/11).
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
-                }
-                Spacer(minLength: SQSpace.sm)
-                Text(verbatim: "\(summary.count)")
-                    .font(SQType.micro(.heavy))
-                    .monospacedDigit()
-                    .foregroundStyle(SQColor.onInk)
-                    .padding(.horizontal, 6)
-                    .frame(minWidth: 20, minHeight: 20)
-                    .background(SQColor.label, in: Capsule())
-                    .accessibilityHidden(true)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(SQColor.labelTertiary)
-                    .accessibilityHidden(true)
+                Text("\(summary.count) demandes")
+                    .font(SQType.callout(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, SQSpace.md)
-            .padding(.vertical, SQSpace.sm)
-            .frame(minHeight: 56)
-            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+            .foregroundStyle(SQColor.label)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(SQPressButtonStyle(scale: 0.99))
@@ -2054,7 +2053,7 @@ struct MessagesView: View {
                         Circle()
                             .fill(SQColor.brandGreen)
                             .frame(width: 13, height: 13)
-                            .overlay { Circle().stroke(SQColor.surface, lineWidth: 2.5) }
+                            .overlay { Circle().stroke(SQColor.bg, lineWidth: 2.5) }
                             .offset(x: 2, y: 2)
                             .accessibilityLabel("En ligne")
                     }

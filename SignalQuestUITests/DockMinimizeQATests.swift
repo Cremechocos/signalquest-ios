@@ -127,8 +127,12 @@ final class DockMinimizeQATests: XCTestCase {
         let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
         XCTAssertTrue(dock.waitForExistence(timeout: 20), "Dock absent")
         let dockTop = dock.frame.minY
+        // Appels est dans la feuille « Toutes ⌄ » depuis la page Messages allégée (16/12).
+        let mode = app.buttons["messages.mode"].firstMatch
+        XCTAssertTrue(mode.waitForExistence(timeout: 20), "« Toutes ⌄ » absent de l'onglet Messages")
+        mode.tap()
         let calls = app.buttons["messages.calls"].firstMatch
-        XCTAssertTrue(calls.waitForExistence(timeout: 20), "« Appels » absent de l'onglet Messages")
+        XCTAssertTrue(calls.waitForExistence(timeout: 10), "« Appels » absent de la feuille de Messages")
         calls.tap()
         let bar = app.staticTexts["Le retrait n’a pas abouti. Réessaie."].firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 15), "Barre d'erreur absente de la page Appels")

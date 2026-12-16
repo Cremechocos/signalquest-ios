@@ -72,7 +72,7 @@ final class AccessibilityAuditTests: XCTestCase {
         let messagesMenu = app.buttons["messages.menu"].firstMatch
         let messagesMenuFrame = messagesMenu.exists ? messagesMenu.frame : nil
         // « Débit ⌄ », « Pour toi ⌄ » : le mode sous le titre d'un onglet (16/12).
-        let tabModeFrames = ["speedtest.mode", "feed.mode"].compactMap { id -> CGRect? in
+        let tabModeFrames = ["speedtest.mode", "feed.mode", "messages.mode"].compactMap { id -> CGRect? in
             let mode = app.buttons[id].firstMatch
             return mode.exists ? mode.frame : nil
         }

@@ -167,6 +167,8 @@ final class SheetHeaderQATests: XCTestCase {
     /// d'actions ; « Mode focus » la ferme puis ouvre la feuille du mode focus. Un `Menu`
     /// n'était pas une présentation : sans l'action différée, la seconde feuille serait
     /// refusée par SwiftUI. Rien n'est écrit : la feuille du mode focus se ferme sans choix.
+    /// Page Messages allégée (16/12) : « Mode focus » est dans la feuille « Toutes ⌄ » ; la feuille
+    /// du focus s'ouvre une fois la première refermée.
     func testMessagesListMenuOpensTheFocusSheetAfterItCloses() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -176,23 +178,62 @@ final class SheetHeaderQATests: XCTestCase {
         SignalQuestUITestSupport.openMessages(in: app)
         let unlockCancel = app.buttons["Annuler"].firstMatch
         if unlockCancel.waitForExistence(timeout: 3) { unlockCancel.tap() }
-        let menu = app.buttons["messages.menu"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 15), "« ⋯ » de la liste introuvable")
+        let menu = app.buttons["messages.mode"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 15), "« Toutes ⌄ » de la liste introuvable")
         menu.tap()
 
-        let close = app.buttons["actionSheet.close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 5), "Le « ⋯ » n'ouvre pas la feuille d'actions")
-        XCTAssertTrue(app.staticTexts["Options de la liste"].firstMatch.exists, "Titre de la feuille absent")
-        XCTAssertTrue(app.buttons["Gérer les dossiers"].firstMatch.exists, "Action « Gérer les dossiers » absente")
-        let focus = app.buttons.matching(NSPredicate(format: "label IN %@", ["Mode focus", "Modifier le mode focus"])).firstMatch
-        XCTAssertTrue(focus.exists, "Action du mode focus absente")
+        let close = app.buttons["messages.choices.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "« Toutes ⌄ » n'ouvre pas la feuille de la liste")
+        XCTAssertTrue(app.buttons["messages.filter.unread"].firstMatch.exists, "Filtre « Non lues » absent")
+        XCTAssertTrue(app.buttons["messages.folders.manage"].firstMatch.exists, "« Gérer les dossiers » absent")
+        let focus = app.buttons["messages.focus.open"].firstMatch
+        XCTAssertTrue(focus.exists, "Entrée du mode focus absente")
         focus.tap()
 
         let focusClose = app.buttons["focus.close"]
-        XCTAssertTrue(focusClose.waitForExistence(timeout: 5), "La feuille du mode focus ne s'ouvre pas après la feuille d'actions")
-        XCTAssertFalse(close.exists, "La feuille d'actions est restée ouverte")
+        XCTAssertTrue(focusClose.waitForExistence(timeout: 5), "La feuille du mode focus ne s'ouvre pas après la feuille de la liste")
+        XCTAssertFalse(close.exists, "La feuille de la liste est restée ouverte")
         focusClose.tap()
         XCTAssertTrue(focusClose.waitForNonExistence(timeout: 5), "La feuille du mode focus ne se ferme pas")
+    }
+
+    /// Page Messages allégée (choix d'Alexandre du 16/12) : ni puces, ni tuiles, ni champ de recherche
+    /// à l'ouverture ; la loupe ouvre le champ, « Annuler » le referme ; « Toutes ⌄ » ouvre la feuille,
+    /// et choisir « Non lues » la referme et change le libellé.
+    func testMessagesPageIsLightAndFiltersFromTheSheet() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data"], locale: "fr")
+        defer { app.terminate() }
+
+        SignalQuestUITestSupport.openMessages(in: app)
+        // L'invite de déverrouillage, jamais l'« Annuler » de la recherche.
+        let unlockCancel = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@",
+                                                            "Annuler", "messages.search.cancel")).firstMatch
+        if unlockCancel.waitForExistence(timeout: 3) { unlockCancel.tap() }
+        let mode = app.buttons["messages.mode"].firstMatch
+        XCTAssertTrue(mode.waitForExistence(timeout: 15), "« Toutes ⌄ » introuvable")
+        XCTAssertFalse(app.buttons["messages.filter.all"].exists, "Les puces de filtre sont encore sur la page")
+        XCTAssertFalse(app.buttons["messages.friends"].exists, "La tuile Amis est encore sur la page")
+        XCTAssertFalse(app.descendants(matching: .any)["messages.search"].exists, "Le champ de recherche est ouvert d'office")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "messages-light-page"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        app.buttons["messages.search.open"].firstMatch.tap()
+        let field = app.descendants(matching: .any)["messages.search"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "La loupe n'ouvre pas le champ")
+        app.buttons["messages.search.cancel"].firstMatch.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "« Annuler » ne referme pas le champ")
+
+        mode.tap()
+        let unread = app.buttons["messages.filter.unread"].firstMatch
+        XCTAssertTrue(unread.waitForExistence(timeout: 5), "Filtre « Non lues » absent de la feuille")
+        XCTAssertTrue(app.buttons["messages.calls"].firstMatch.exists, "« Appels » absent de la feuille")
+        unread.tap()
+        XCTAssertTrue(app.buttons["messages.choices.close"].waitForNonExistence(timeout: 5), "La feuille ne se ferme pas")
+        XCTAssertEqual(app.buttons["messages.mode"].firstMatch.value as? String, "Non lues")
     }
 
     /// Menus de choix Halo (lot UI 4c) : le mois du bilan mensuel s'ouvre en feuille d'actions,

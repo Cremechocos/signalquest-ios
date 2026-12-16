@@ -266,12 +266,29 @@ struct SQSheetCard<Content: View>: View {
 
 /// Une rangée de choix : icône, libellé, coche à l'encre sur le choix en cours.
 struct SQSheetChoiceRow: View {
-    let title: LocalizedStringKey
+    let title: Text
     let systemImage: String
     let isSelected: Bool
     let identifier: String
     var showsSeparator = true
     let action: () -> Void
+
+    init(title: LocalizedStringKey, systemImage: String, isSelected: Bool, identifier: String,
+         showsSeparator: Bool = true, action: @escaping () -> Void) {
+        self.init(title: Text(title), systemImage: systemImage, isSelected: isSelected, identifier: identifier,
+                  showsSeparator: showsSeparator, action: action)
+    }
+
+    /// Libellé déjà prêt : un nom choisi par le membre (un dossier) se lit tel quel, jamais traduit.
+    init(title: Text, systemImage: String, isSelected: Bool, identifier: String,
+         showsSeparator: Bool = true, action: @escaping () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.isSelected = isSelected
+        self.identifier = identifier
+        self.showsSeparator = showsSeparator
+        self.action = action
+    }
 
     var body: some View {
         Button {
@@ -317,10 +334,22 @@ struct SQSheetLinkRow: View {
 
 /// Dessin commun des rangées de feuille : 52 pt, filet aligné sur le texte.
 struct SQSheetRowLabel<Trailing: View>: View {
-    let title: LocalizedStringKey
+    let title: Text
     let systemImage: String
     var showsSeparator = true
-    @ViewBuilder let trailing: Trailing
+    let trailing: Trailing
+
+    init(title: LocalizedStringKey, systemImage: String, showsSeparator: Bool = true,
+         @ViewBuilder trailing: () -> Trailing) {
+        self.init(title: Text(title), systemImage: systemImage, showsSeparator: showsSeparator, trailing: trailing)
+    }
+
+    init(title: Text, systemImage: String, showsSeparator: Bool = true, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.systemImage = systemImage
+        self.showsSeparator = showsSeparator
+        self.trailing = trailing()
+    }
 
     var body: some View {
         HStack(spacing: SQSpace.md) {
@@ -329,7 +358,7 @@ struct SQSheetRowLabel<Trailing: View>: View {
                 .foregroundStyle(SQColor.label)
                 .frame(width: 26)
                 .accessibilityHidden(true)
-            Text(title)
+            title
                 .font(SQType.callout(.semibold))
                 .foregroundStyle(SQColor.label)
                 .fixedSize(horizontal: false, vertical: true)

@@ -107,9 +107,13 @@ final class ProfileReorgQATests: XCTestCase {
                       "La feuille du fil ne se ferme pas")
 
         // ── Messages : Amis et Appels ───────────────────────────────────────
+        // Dans la feuille « Toutes ⌄ » depuis la page Messages allégée (16/12).
         SignalQuestUITestSupport.openMessages(in: app)
+        let mode = app.buttons["messages.mode"].firstMatch
+        XCTAssertTrue(mode.waitForExistence(timeout: 10), "« Toutes ⌄ » manque à l'onglet Messages")
+        mode.tap()
         let friends = app.buttons["messages.friends"].firstMatch
-        XCTAssertTrue(friends.waitForExistence(timeout: 10), "« Amis » manque à l'onglet Messages")
+        XCTAssertTrue(friends.waitForExistence(timeout: 10), "« Amis » manque à la feuille de Messages")
         XCTAssertTrue(app.buttons["messages.calls"].firstMatch.exists, "« Appels » manque à l'onglet Messages")
         friends.tap()
         Thread.sleep(forTimeInterval: 4)
