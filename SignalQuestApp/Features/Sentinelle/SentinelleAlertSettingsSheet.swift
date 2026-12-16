@@ -91,10 +91,10 @@ struct SentinelleAlertSettingsSheet: View {
                 // box dure vingt à quarante secondes, donc au seuil d'une minute
                 // l'événement le plus courant ne déclenche jamais rien.
                 if current.notifyDown {
-                    Picker("Seuil de coupure", selection: Binding(
+                    SQChoiceRow("Seuil de coupure", selection: Binding(
                         get: { current.downThresholdSec },
                         set: { value in save(SentinellePreferencesPatch(downThresholdSec: value)) }
-                    )) {
+                    ), value: formatSeconds(current.downThresholdSec), identifier: "sentinelle.downThreshold") {
                         ForEach(Self.thresholdOptions(including: current.downThresholdSec), id: \.self) { seconds in
                             Text(formatSeconds(seconds)).tag(seconds)
                         }

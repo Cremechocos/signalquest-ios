@@ -76,13 +76,10 @@ struct AntennaReportSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     formSection("Problème", footer: "Ton signalement part à l’équipe de modération, qui pourra te répondre.") {
-                        pickerRow("Type", value: reportType.label, identifier: "antennaReport.form.type") {
-                            Picker(selection: $reportType) {
-                                ForEach(availableTypes) { type in
-                                    Label(type.label, systemImage: type.systemImage).tag(type)
-                                }
-                            } label: {
-                                Text("Type de problème")
+                        pickerRow("Type", sheetTitle: "Type de problème", selection: $reportType,
+                                  value: reportType.label, identifier: "antennaReport.form.type") {
+                            ForEach(availableTypes) { type in
+                                Label(type.label, systemImage: type.systemImage).tag(type)
                             }
                         }
                     }
@@ -106,16 +103,13 @@ struct AntennaReportSheet: View {
                                 .frame(minHeight: 48)
                                 Divider().overlay(SQColor.separator).padding(.leading, SQSpace.md)
                             }
-                            pickerRow("Opérateur qui porte le site",
+                            pickerRow("Opérateur qui porte le site", sheetTitle: "Opérateur qui porte le site",
+                                      selection: $suggestedLeader,
                                       value: suggestedLeader.map(AntennaLeaderReport.displayName) ?? String(localized: "À choisir"),
                                       identifier: "antennaReport.form.leader") {
-                                Picker(selection: $suggestedLeader) {
-                                    Text("À choisir").tag(String?.none)
-                                    ForEach(leaderReport.choices, id: \.self) { key in
-                                        Text(verbatim: AntennaLeaderReport.displayName(key)).tag(String?.some(key))
-                                    }
-                                } label: {
-                                    Text("Opérateur qui porte le site")
+                                Text("À choisir").tag(String?.none)
+                                ForEach(leaderReport.choices, id: \.self) { key in
+                                    Text(verbatim: AntennaLeaderReport.displayName(key)).tag(String?.some(key))
                                 }
                             }
                         }
@@ -131,14 +125,11 @@ struct AntennaReportSheet: View {
 
                     if !availableSectors.isEmpty {
                         formSection("Secteur concerné · facultatif") {
-                            pickerRow("Secteur", value: selectedSectorLabel, identifier: "antennaReport.form.sector") {
-                                Picker(selection: $sector) {
-                                    Text("Non précisé").tag(Int?.none)
-                                    ForEach(Array(availableSectors.enumerated()), id: \.element) { index, deg in
-                                        Text(sectorLabel(index: index, azimuth: deg)).tag(Int?.some(deg))
-                                    }
-                                } label: {
-                                    Text("Secteur")
+                            pickerRow("Secteur", sheetTitle: "Secteur", selection: $sector,
+                                      value: selectedSectorLabel, identifier: "antennaReport.form.sector") {
+                                Text("Non précisé").tag(Int?.none)
+                                ForEach(Array(availableSectors.enumerated()), id: \.element) { index, deg in
+                                    Text(sectorLabel(index: index, azimuth: deg)).tag(Int?.some(deg))
                                 }
                             }
                         }
@@ -244,13 +235,13 @@ struct AntennaReportSheet: View {
         }
     }
 
-    /// Ligne « libellé … valeur ⌃⌄ » : toute la ligne ouvre le menu, qui garde
-    /// les icônes et la coche ; la ligne ne montre que la valeur, sur une ligne.
-    private func pickerRow<P: View>(_ title: LocalizedStringKey, value: String, identifier: String,
-                                    @ViewBuilder picker: () -> P) -> some View {
-        Menu {
-            picker().pickerStyle(.inline)
-        } label: {
+    /// Ligne « libellé … valeur › » : toute la ligne ouvre la feuille de choix (lot UI
+    /// 3c), qui garde les icônes et la coche ; la ligne ne montre que la valeur.
+    private func pickerRow<Value: Hashable, Options: View>(
+        _ title: LocalizedStringKey, sheetTitle: LocalizedStringKey, selection: Binding<Value>,
+        value: String, identifier: String, @ViewBuilder options: () -> Options
+    ) -> some View {
+        SQChoiceButton(sheetTitle, selection: selection, identifier: identifier, options: options) {
             HStack(spacing: SQSpace.sm) {
                 Text(title)
                     .foregroundStyle(SQColor.label)
@@ -258,17 +249,13 @@ struct AntennaReportSheet: View {
                 Text(value)
                     .foregroundStyle(SQColor.labelSecondary)
                     .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .accessibilityHidden(true)
+                SQChoiceChevron()
             }
             .font(SQType.body)
             .padding(.horizontal, SQSpace.md)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
-        .accessibilityIdentifier(identifier)
     }
 
     private func fieldRow(_ placeholder: LocalizedStringKey, text: Binding<String>, identifier: String) -> some View {

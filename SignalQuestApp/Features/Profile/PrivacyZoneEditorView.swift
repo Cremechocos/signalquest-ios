@@ -46,7 +46,8 @@ struct PrivacyZoneEditorView: View {
                     if nameTouched, draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         validationMessage(.name)
                     }
-                    Picker("Type de lieu", selection: draftBinding(for: \.type)) {
+                    SQChoiceRow("Type de lieu", selection: draftBinding(for: \.type), value: draft.type.label,
+                                identifier: "privacy-zone.type") {
                         ForEach(PrivacyZoneType.allCases) { type in Text(type.label).tag(type) }
                     }
                 } header: { Text("Lieu") }

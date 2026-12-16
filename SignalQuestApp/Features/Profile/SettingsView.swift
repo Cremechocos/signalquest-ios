@@ -1088,8 +1088,9 @@ struct SQSettingsRowLabel: View {
 }
 
 /// Réglage à choix : la valeur reste à droite du libellé, sur une ligne, et
-/// ouvre un menu natif. Un `Picker` en style menu renvoie sa valeur sous un
-/// libellé un peu long.
+/// ouvre une liste à cocher en feuille (`SQChoiceSheet`, lot UI 3c) au lieu d'un
+/// menu système. Un `Picker` en style menu renvoie sa valeur sous un libellé un
+/// peu long.
 struct SQSettingsMenuRow<Value: Hashable, Options: View>: View {
     let title: String
     let systemImage: String
@@ -1109,19 +1110,11 @@ struct SQSettingsMenuRow<Value: Hashable, Options: View>: View {
     }
 
     var body: some View {
-        Menu {
-            Picker(selection: $selection) { options } label: { Text(LocalizedStringKey(title)) }
-                .pickerStyle(.inline)
+        SQChoiceButton(LocalizedStringKey(title), selection: $selection, identifier: nil) {
+            options
         } label: {
-            HStack(spacing: SQSpace.xs) {
-                SQSettingsRowLabel(title, systemImage: systemImage, subtitle: subtitle, value: valueLabel)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .accessibilityHidden(true)
-            }
+            SQSettingsRowLabel(title, systemImage: systemImage, subtitle: subtitle, value: valueLabel, showsChevron: true)
         }
-        .tint(SQColor.label)
     }
 }
 
@@ -1608,12 +1601,9 @@ private struct DeleteAccountSheet: View {
                     .sqHeader()
 
                 if methods.count > 1 {
-                    Picker("Méthode", selection: $selectedMethod) {
-                        ForEach(methods) { method in
-                            Text(method.title).tag(Optional(method))
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                    MapSegmented(selection: $selectedMethod,
+                                 options: methods.map { (Optional($0), $0.title) },
+                                 identifier: "settings.reauth.method")
                 }
 
                 switch selectedMethod ?? methods.first {

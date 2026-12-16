@@ -2385,21 +2385,27 @@ struct ANFRDatePickerSheet: View {
         }
     }
 
+    /// « Du relevé … date › » : la date ouvre la feuille de choix (lot UI 3c).
     private func comparePicker(title: LocalizedStringKey, selection: Binding<String>, options: [(String, String)]) -> some View {
-        HStack(spacing: SQSpace.sm) {
-            Text(title)
-                .font(SQType.body)
-                .foregroundStyle(SQColor.label)
-            Spacer(minLength: SQSpace.sm)
-            Picker(title, selection: selection) {
-                ForEach(options, id: \.0) { option in
-                    Text(verbatim: option.1).tag(option.0)
-                }
+        SQChoiceButton(title, selection: selection, identifier: "anfr.compare.\(options.first?.0 ?? "")") {
+            ForEach(options, id: \.0) { option in
+                Text(verbatim: option.1).tag(option.0)
             }
-            .pickerStyle(.menu)
-            .tint(SQColor.accentInk)
+        } label: {
+            HStack(spacing: SQSpace.sm) {
+                Text(title)
+                    .font(SQType.body)
+                    .foregroundStyle(SQColor.label)
+                Spacer(minLength: SQSpace.sm)
+                Text(verbatim: options.first { $0.0 == selection.wrappedValue }?.1 ?? "")
+                    .font(SQType.body)
+                    .foregroundStyle(SQColor.accentInk)
+                    .lineLimit(1)
+                SQChoiceChevron()
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .frame(minHeight: 44)
     }
 
     private func dateRow(label: String, value: String?, detail: String?, isSelected: Bool, action: @escaping () -> Void) -> some View {

@@ -151,15 +151,15 @@ struct ZoneAlertSettingsView: View {
         .modifier(SettingsSectionStyle())
 
         Section {
-            Picker("Distance d’un lieu", selection: Binding(
+            SQChoiceRow("Distance d’un lieu", selection: Binding(
                 get: { preferences.notificationRadiusMeters },
                 set: { meters in Task { await model.apply(.radius(meters)) } }
-            )) {
+            ), value: SQUnits.distance(meters: Double(preferences.notificationRadiusMeters)),
+               identifier: "zoneAlerts.radius") {
                 ForEach(settings.capabilities.notificationRadiusOptionsMeters, id: \.self) { meters in
                     Text(verbatim: SQUnits.distance(meters: Double(meters))).tag(meters)
                 }
             }
-            .accessibilityIdentifier("zoneAlerts.radius")
             Button { showsPlaces = true } label: {
                 SQPushRowLabel { Label("Mes lieux", systemImage: "mappin.and.ellipse") }
             }
@@ -194,14 +194,13 @@ struct ZoneAlertSettingsView: View {
                 hourPicker("De", hour: start, id: "zoneAlerts.quietFrom") { .quietHours(start: $0, end: end) }
                 hourPicker("À", hour: end, id: "zoneAlerts.quietTo") { .quietHours(start: start, end: $0) }
             }
-            Stepper(value: Binding(
+            SQStepper(value: Binding(
                 get: { preferences.maxNotificationsPerDay },
                 set: { count in Task { await model.apply(.maxPerDay(count)) } }
-            ), in: ZoneAlertPreferences.maxPerDayRange) {
+            ), in: ZoneAlertPreferences.maxPerDayRange, identifier: "zoneAlerts.maxPerDay") {
                 Text("Maximum par jour : \(preferences.maxNotificationsPerDay)")
             }
             .frame(minHeight: 44)
-            .accessibilityIdentifier("zoneAlerts.maxPerDay")
         } header: {
             Text("Moments calmes")
         }
@@ -242,13 +241,12 @@ struct ZoneAlertSettingsView: View {
     }
 
     private func hourPicker(_ title: LocalizedStringKey, hour: Int, id: String, change: @escaping (Int) -> ZoneAlertChange) -> some View {
-        Picker(title, selection: Binding(get: { hour }, set: { value in Task { await model.apply(change(value)) } })) {
+        SQChoiceRow(title, selection: Binding(get: { hour }, set: { value in Task { await model.apply(change(value)) } }),
+                    value: Self.hourLabel(hour), identifier: id) {
             ForEach(0..<24, id: \.self) { value in
                 Text(verbatim: Self.hourLabel(value)).tag(value)
             }
         }
-        .frame(minHeight: 44)
-        .accessibilityIdentifier(id)
     }
 
     /// « 22 h » en français, « 10 PM » en anglais.

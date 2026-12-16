@@ -70,10 +70,9 @@ struct SentinelleFollowedCard: View {
                 if open {
                     Divider().overlay(SQColor.separator)
 
-                    Picker("Période", selection: $window) {
-                        ForEach(SentinelleWindow.allCases) { Text(LocalizedStringKey($0.label)).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    MapSegmented(selection: $window,
+                                 options: SentinelleWindow.allCases.map { ($0, $0.label) },
+                                 identifier: "sentinelle.window")
 
                     if seriesFailed {
                         SQInlineError(message: String(localized: "Mesures indisponibles"))

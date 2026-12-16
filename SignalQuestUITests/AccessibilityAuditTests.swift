@@ -450,12 +450,14 @@ final class AccessibilityAuditTests: XCTestCase {
                name == name.uppercased(), let element, element.frame.minY < 120 {
                 return exclude("en-tête rendu entier en AX XXL (capture du 14/10)", name, issue.auditType)
             }
-            // Menu natif « Aperçu des messages » (`SQSettingsMenuRow`, textes relatifs) :
-            // même faux positif iOS 27 que « Noir intense » dans Réglages, ici sans
-            // élément ni cadre. Bissection du 14/10 : sans cette rangée, l'écran passe.
+            // Rangée « Aperçu des messages » (`SQSettingsMenuRow`, textes relatifs) :
+            // même faux positif iOS 27 que « Noir intense » dans Réglages. En menu natif,
+            // sans élément ni cadre (bissection du 14/10) ; depuis le lot UI 3c (feuille
+            // de choix), l'auditeur nomme son sous-titre, police relative à `.footnote`
+            // et vue en XXXL le 16/12 : plus grande, sur deux lignes.
             if screen == "Notifications", issue.auditType == .dynamicType,
-               element == nil, name == "sans nom" {
-                return exclude("menu natif sans nœud ; textes relatifs (bissection du 14/10)", name, issue.auditType)
+               (element == nil && name == "sans nom") || name == "Conversations chiffrées" {
+                return exclude("sous-titre relatif de « Aperçu des messages » (vu en XXXL le 16/12)", name, issue.auditType)
             }
             // Emoji choisi par l'utilisateur pour sa box Sentinelle (14/10) : image
             // en couleur, masquée à VoiceOver (`sqDecorative`) et relative à

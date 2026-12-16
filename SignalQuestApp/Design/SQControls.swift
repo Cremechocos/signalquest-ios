@@ -170,3 +170,153 @@ struct SQSlider: View {
     }
 }
 
+
+// MARK: - Choix en feuille
+
+/// Liste d'un seul choix présentée en feuille, à la place d'un menu système (choix
+/// d'Alexandre du 15/12, « sélecteur en feuille », confirmé sur maquette le 16/12) :
+/// les options d'un `Picker` en style inline, coche à l'encre comme les listes des
+/// feuilles de la carte, et la feuille se referme dès qu'on choisit.
+struct SQChoiceSheet<Value: Hashable, Options: View>: View {
+    let title: LocalizedStringKey
+    @Binding var selection: Value
+    let identifier: String
+    @ViewBuilder let options: Options
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            Picker(selection: $selection) { options } label: { Text(title) }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                .font(SQType.callout(.semibold))
+                .foregroundStyle(SQColor.label)
+                .listRowBackground(SQColor.surface)
+        }
+        .tint(SQColor.label)
+        .scrollContentBackground(.hidden)
+        .signalQuestBackground()
+        .sqSheetBar(title, closeIdentifier: "\(identifier).close")
+        .presentationDetents([.medium, .large])
+        .onChangeCompat(of: selection) { _, _ in dismiss() }
+    }
+}
+
+/// N'importe quelle rangée qui ouvre la feuille de choix : l'appelant garde son
+/// dessin (icône, valeur, chevron), le choix passe par `SQChoiceSheet`. Sans
+/// identifiant, la rangée garde ceux de son libellé (un identifiant sur le bouton
+/// écraserait ceux de ses enfants).
+struct SQChoiceButton<Value: Hashable, Options: View, Label: View>: View {
+    let title: LocalizedStringKey
+    @Binding var selection: Value
+    let identifier: String?
+    @ViewBuilder let options: Options
+    @ViewBuilder let label: Label
+    @State private var showsChoices = false
+
+    init(_ title: LocalizedStringKey, selection: Binding<Value>, identifier: String?,
+         @ViewBuilder options: () -> Options, @ViewBuilder label: () -> Label) {
+        self.title = title
+        _selection = selection
+        self.identifier = identifier
+        self.options = options()
+        self.label = label()
+    }
+
+    var body: some View {
+        identified(Button { showsChoices = true } label: { label }.buttonStyle(.plain))
+            .sheet(isPresented: $showsChoices) {
+                SQChoiceSheet(title: title, selection: $selection, identifier: identifier ?? "choice") { options }
+            }
+    }
+
+    @ViewBuilder
+    private func identified<Content: View>(_ content: Content) -> some View {
+        if let identifier { content.accessibilityIdentifier(identifier) } else { content }
+    }
+}
+
+/// Rangée de liste « titre … valeur › » qui ouvre la feuille de choix : remplace un
+/// `Picker` posé dans un `Form` ou une `List`, qu'iOS dessinait en menu « ⌃⌄ ».
+struct SQChoiceRow<Value: Hashable, Options: View>: View {
+    let title: LocalizedStringKey
+    @Binding var selection: Value
+    let valueLabel: String
+    let identifier: String
+    @ViewBuilder let options: Options
+
+    init(_ title: LocalizedStringKey, selection: Binding<Value>, value: String, identifier: String,
+         @ViewBuilder options: () -> Options) {
+        self.title = title
+        _selection = selection
+        self.valueLabel = value
+        self.identifier = identifier
+        self.options = options()
+    }
+
+    var body: some View {
+        SQChoiceButton(title, selection: $selection, identifier: identifier) { options } label: {
+            HStack(spacing: SQSpace.sm) {
+                Text(title).foregroundStyle(SQColor.label)
+                Spacer(minLength: SQSpace.sm)
+                Text(verbatim: valueLabel)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                SQChoiceChevron()
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityValue(Text(verbatim: valueLabel))
+    }
+}
+
+/// Chevron d'une rangée qui ouvre une liste.
+struct SQChoiceChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(SQColor.labelTertiary)
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Compteur
+
+/// Compteur Halo (choix d'Alexandre du 16/12) : le libellé, puis « − » et « + » en
+/// boutons ronds pastille grise, à la place du `Stepper` d'iOS 26. Pour VoiceOver,
+/// c'est un `Stepper` système (`accessibilityRepresentation`).
+struct SQStepper<Label: View>: View {
+    @Binding var value: Int
+    let bounds: ClosedRange<Int>
+    let identifier: String
+    @ViewBuilder let label: Label
+
+    init(value: Binding<Int>, in bounds: ClosedRange<Int>, identifier: String, @ViewBuilder label: () -> Label) {
+        _value = value
+        self.bounds = bounds
+        self.identifier = identifier
+        self.label = label()
+    }
+
+    var body: some View {
+        HStack(spacing: SQSpace.sm) {
+            label.frame(maxWidth: .infinity, alignment: .leading)
+            SQIconButton("minus", label: "Diminuer", identifier: "\(identifier).decrement") {
+                if value > bounds.lowerBound { value -= 1 }
+            }
+            .disabled(value <= bounds.lowerBound)
+            .opacity(value <= bounds.lowerBound ? 0.46 : 1)
+            SQIconButton("plus", label: "Augmenter", identifier: "\(identifier).increment") {
+                if value < bounds.upperBound { value += 1 }
+            }
+            .disabled(value >= bounds.upperBound)
+            .opacity(value >= bounds.upperBound ? 0.46 : 1)
+        }
+        .accessibilityRepresentation {
+            Stepper(value: $value, in: bounds) { label }
+        }
+        .accessibilityIdentifier(identifier)
+    }
+}

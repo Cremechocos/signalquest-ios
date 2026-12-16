@@ -213,20 +213,16 @@ struct SentinelleFollowersCard: View {
                     .foregroundStyle(SQColor.labelSecondary)
                     .padding(.top, SQSpace.xs)
 
-                Picker("Durée du lien", selection: Binding(
+                MapSegmented(selection: Binding<SentinelleShareDuration>(
                     get: {
                         SentinelleShareDuration.allCases.first { $0.matches(currentExpiry) }
                             ?? .unlimited
                     },
                     set: { option in
-                        Task { await setSharing(.init(publicExpiresInHours: .some(option.hours))) }
+                        Task { @MainActor in await setSharing(.init(publicExpiresInHours: .some(option.hours))) }
                     }
-                )) {
-                    ForEach(SentinelleShareDuration.allCases) { option in
-                        Text(LocalizedStringKey(option.label)).tag(option)
-                    }
-                }
-                .pickerStyle(.segmented)
+                ), options: SentinelleShareDuration.allCases.map { ($0, $0.label) },
+                   identifier: "sentinelle.share.duration")
                 .disabled(sharing)
             }
 

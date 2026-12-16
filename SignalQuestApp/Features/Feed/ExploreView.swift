@@ -1549,18 +1549,13 @@ struct RoomsListView: View {
     }
 
     private var marketPicker: some View {
-        Picker("Territoire", selection: Binding(
+        MapSegmented(selection: Binding(
             get: { model.market },
             set: { market in
                 operatorFilter = nil
                 Task { await model.load(services, market: market) }
             }
-        )) {
-            Text("France").tag("FR")
-            Text("Outre-mer").tag("DROM")
-        }
-        .pickerStyle(.segmented)
-        .accessibilityIdentifier("rooms.market")
+        ), options: [("FR", "France"), ("DROM", "Outre-mer")], identifier: "rooms.market")
     }
 
     @ViewBuilder

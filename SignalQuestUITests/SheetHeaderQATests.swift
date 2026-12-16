@@ -77,6 +77,50 @@ final class SheetHeaderQATests: XCTestCase {
         XCTAssertTrue(back.waitForNonExistence(timeout: 5), "Le retour ne quitte pas la page Réglages")
     }
 
+    /// Sélecteurs des Réglages (lot UI 3c, choix d'Alexandre du 16/12) : la rangée
+    /// « valeur › » ouvre une feuille Halo à coches, plus un menu système en verre ;
+    /// choisir referme la feuille et met la valeur à jour. « Fond de carte » : réglage
+    /// local, rien n'est écrit sur le serveur ; la valeur de départ est remise à la fin.
+    func testSettingsChoiceOpensACheckmarkSheet() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: "fr")
+        defer { app.terminate() }
+
+        let profile = SignalQuestUITestSupport.tab(named: "Profil", in: app)
+        XCTAssertTrue(profile.waitForExistence(timeout: 20))
+        profile.tap()
+        let settings = app.staticTexts["Réglages"].firstMatch
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app), "Entrée « Réglages » introuvable")
+        settings.tap()
+        XCTAssertTrue(app.buttons["settings.back"].firstMatch.waitForExistence(timeout: 10), "Page Réglages absente")
+
+        let basemap = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Fond de carte")).firstMatch
+        for _ in 0..<4 where !basemap.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)))
+        }
+        XCTAssertTrue(basemap.isHittable, "Rangée « Fond de carte » introuvable")
+        let start = basemap.label
+        basemap.tap()
+
+        let close = app.buttons["choice.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "La rangée n'ouvre pas la feuille de choix")
+        XCTAssertTrue(app.staticTexts["Fond de carte"].firstMatch.exists, "Titre de la feuille absent")
+        XCTAssertTrue(app.buttons["OpenStreetMap"].firstMatch.waitForExistence(timeout: 5), "Options absentes")
+        let originalLabel = start.contains("OpenStreetMap") ? "OpenStreetMap" : "Plan Apple"
+        let other = start.contains("OpenStreetMap") ? "Plan Apple" : "OpenStreetMap"
+        app.buttons[other].firstMatch.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "Choisir ne referme pas la feuille")
+        XCTAssertTrue(basemap.label.contains(other), "La valeur affichée n'a pas suivi : \(basemap.label)")
+
+        basemap.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        app.buttons[originalLabel].firstMatch.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(basemap.label.contains(originalLabel), "Valeur de départ non remise : \(basemap.label)")
+    }
+
     /// Fiche antenne (lot 1e) : en grand, suivre, partager et fermer restent épinglés en haut
     /// quand on fait défiler. Avant, l'en-tête partait avec le contenu et il ne restait que le
     /// glissé pour fermer la feuille.

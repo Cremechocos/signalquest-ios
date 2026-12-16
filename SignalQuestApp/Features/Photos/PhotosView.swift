@@ -1425,17 +1425,29 @@ struct PhotoUploadView: View {
                             Text("Le support est mutualisé : choisis le réseau visible sur la photo.")
                                 .font(SQType.caption)
                                 .foregroundStyle(SQColor.labelSecondary)
-                            Picker("Réseau concerné", selection: $selectedOperator) {
+                            SQChoiceButton("Réseau concerné", selection: $selectedOperator, identifier: "photos.upload.operator") {
                                 Text("Choisir un réseau").tag(String?.none)
                                 ForEach(availableOperators, id: \.self) { networkOperator in
                                     Text(verbatim: PhotosView.operatorLabel(networkOperator)).tag(Optional(networkOperator))
                                 }
+                            } label: {
+                                HStack(spacing: SQSpace.sm) {
+                                    if let selectedOperator {
+                                        Text(verbatim: PhotosView.operatorLabel(selectedOperator))
+                                            .foregroundStyle(SQColor.label)
+                                    } else {
+                                        Text("Choisir un réseau")
+                                            .foregroundStyle(SQColor.accentInk)
+                                    }
+                                    Spacer(minLength: SQSpace.sm)
+                                    SQChoiceChevron()
+                                }
+                                .font(SQType.body)
+                                .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+                                .padding(SQSpace.md)
+                                .sqSurface(SQColor.surfaceMuted, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+                                .contentShape(Rectangle())
                             }
-                            .pickerStyle(.menu)
-                            .tint(SQColor.brandRed)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(SQSpace.md)
-                            .sqSurface(SQColor.surfaceMuted, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
                             .accessibilityHint("Choisis l'opérateur réellement concerné par la photo")
                         }
                     } else if let networkOperator = availableOperators.first {
