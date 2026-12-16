@@ -128009,6 +128009,102 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "probable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "likely"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "probable"
+          }
+        }
+      }
+    },
+    "possible" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "possible"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "possible"
+          }
+        }
+      }
+    },
+    "à vérifier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "to check"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "à vérifier"
+          }
+        }
+      }
+    },
+    "sans TA" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no TA"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sans TA"
+          }
+        }
+      }
+    },
+    "Hypothèse %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hypothesis: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hypothèse %@"
+          }
+        }
+      }
+    },
+    "Probable : au moins %lld %% avec un TA fiable et %lld points d’avance sur les autres sites. Possible : dès %lld %%. Sinon, à vérifier. Sans TA, un score est plafonné à %lld %%." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Likely: at least %lld%% with a reliable TA and a %lld-point lead over the other sites. Possible: from %lld%%. Otherwise, to check. Without a TA, a score is capped at %lld%%."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probable : au moins %lld %% avec un TA fiable et %lld points d’avance sur les autres sites. Possible : dès %lld %%. Sinon, à vérifier. Sans TA, un score est plafonné à %lld %%."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

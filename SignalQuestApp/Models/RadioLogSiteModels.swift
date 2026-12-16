@@ -604,6 +604,18 @@ struct RadioLogSiteHypothesis: Codable, Sendable, Equatable {
     /// Commune et adresse du support proposé, quand le serveur les donne.
     var commune: String? = nil
     var address: String? = nil
+    /// Niveau servi (#2051), gardé brut : une valeur inconnue d'un fichier ne fait pas
+    /// échouer sa lecture, elle se lit comme une absence.
+    var level: String? = nil
+    /// Score ramené au plafond sans TA.
+    var taCapped: Bool? = nil
+
+    var displayLevel: HypothesisDisplayLevel? { HypothesisDisplayLevel.decode(level) }
+
+    /// « possible · 60 % · sans TA » ; nil sans niveau servi.
+    var levelText: String? {
+        displayLevel.map { HypothesisDisplayLevel.scoreText(level: $0, score: confidenceScore, taCapped: taCapped == true) }
+    }
 
     /// « Le Fontanil — rue du Rocher », ce qui est connu seulement.
     var placeLabel: String? {

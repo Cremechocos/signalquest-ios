@@ -287,10 +287,14 @@ struct QuickIdentifyHypothesis: Decodable, Sendable {
     let sector: Int?
     let confidenceScore: Int?
     let confidence: String?
+    /// Niveau affiché, posé par le serveur sur une hypothèse scorée (16/12) ; nil sinon.
+    let level: HypothesisDisplayLevel?
+    /// Le score a été ramené au plafond sans TA (`score_capped_no_ta`).
+    let taCapped: Bool?
 
     enum CodingKeys: String, CodingKey {
         case siteId, canonicalSiteId, latitude, longitude, commune, address
-        case distanceMeters, sector, confidenceScore, confidence
+        case distanceMeters, sector, confidenceScore, confidence, level, taCapped
         case `operator`
     }
 
@@ -307,5 +311,54 @@ struct QuickIdentifyHypothesis: Decodable, Sendable {
         sector = try? c.decodeIfPresent(Int.self, forKey: .sector)
         confidenceScore = try? c.decodeIfPresent(Int.self, forKey: .confidenceScore)
         confidence = c.decodeFlexibleString(forKey: .confidence)
+        level = HypothesisDisplayLevel.decode(c.decodeFlexibleString(forKey: .level))
+        taCapped = (try? c.decodeIfPresent(Bool.self, forKey: .taCapped)) ?? nil
+    }
+}
+
+// MARK: - Niveau affiché d'une hypothèse (#2051, servi le 16/12)
+
+/// Niveau d'une hypothèse de site, posé par le serveur sur `hypothesis` (et chaque
+/// `alternatives[]`) de lookup-by-enb, pour le détail d'un trajet, et d'identify/quick,
+/// pour les journaux d'antennes. Règle d'Android, appliquée par le serveur : « probable »
+/// dès 70 avec un TA fiable et 10 points d'avance sur le meilleur des autres sites,
+/// « possible » dès 40, sinon « à vérifier ». Le score CLASSE les sites, ce n'est pas une
+/// probabilité : le mot le dit mieux que le pourcentage seul.
+///
+/// Absent (ancien serveur, site identifié ou estimé, valeur inconnue) : l'ancien affichage.
+enum HypothesisDisplayLevel: String, Sendable, Equatable {
+    case probable
+    case possible
+    case verify
+
+    /// Valeur servie, lue sans faire échouer la réponse : une valeur inconnue vaut absence.
+    static func decode(_ raw: String?) -> HypothesisDisplayLevel? {
+        raw.flatMap { HypothesisDisplayLevel(rawValue: $0.trimmingCharacters(in: .whitespaces)) }
+    }
+
+    /// Le mot, en minuscules : il suit « Hypothèse » ou une autre mention de la ligne.
+    var word: String {
+        switch self {
+        case .probable: return String(localized: "probable")
+        case .possible: return String(localized: "possible")
+        case .verify: return String(localized: "à vérifier")
+        }
+    }
+
+    /// « possible · 60 % », puis « · sans TA » quand le serveur a ramené le score au plafond
+    /// sans TA, juste après le pourcentage comme sur Android et le Web (décision du 16/12).
+    /// Chaque morceau est insécable : la ligne ne se coupe qu'entre deux « · ».
+    static func scoreText(level: HypothesisDisplayLevel, score: Int?, taCapped: Bool) -> String {
+        var parts = [level.word]
+        if let score {
+            parts.append(String(localized: "\(min(max(score, 0), 100)) %"))
+            if taCapped { parts.append(String(localized: "sans TA")) }
+        }
+        return parts.map(unbreakable).joined(separator: " · ")
+    }
+
+    /// Espaces insécables dans un morceau de ligne (« à 800 m », « 60 % »).
+    static func unbreakable(_ text: String) -> String {
+        text.replacingOccurrences(of: " ", with: "\u{00A0}")
     }
 }

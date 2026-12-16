@@ -301,4 +301,49 @@ final class SessionTraceSelectionTests: XCTestCase {
             .distance(from: CLLocation(latitude: middle.latitude, longitude: middle.longitude))
         XCTAssertEqual(distance, 1_000, accuracy: 5)
     }
+
+    /// #2051 (servi le 16/12) : le niveau servi remplace « confiance moyenne » après l'étiquette
+    /// « Hypothèse », « sans TA » suit le pourcentage sans être répété par les indices ; sans
+    /// niveau (ancien serveur, valeur inconnue, site identifié), l'ancien affichage reste.
+    func testServedHypothesisLevelReplacesTheConfidenceWord() throws {
+        func antenna(_ extra: String, status: String = "uncertain") throws -> ServingAntenna {
+            let json = """
+            {"id":"10001","ok":true,"result":{"identificationStatus":"\(status)","source":"proximity","confidence":"MEDIUM",
+              "confidenceScore":60,"hypothesis":{"siteId":"0000001","operator":"ORANGE","confidence":"MEDIUM",
+                "confidenceScore":60,"distanceMeters":800,"evidence":["operator_match","score_capped_no_ta"]\(extra)},
+              "antenna":{"latitude":45.0,"longitude":5.0,"operator":"ORANGE","sup_id":"0000001","enb":"10001"}}}
+            """
+            let wrapper = try JSONDecoder().decode(ServingAntennaWrapper.self, from: Data(json.utf8))
+            return try XCTUnwrap(ServingAntenna(wrapper: wrapper))
+        }
+        // Morceaux insécables : la ligne ne se coupe qu'entre deux « · », jamais dans « à 800 m ».
+        func plain(_ text: String?) -> String? { text?.replacingOccurrences(of: "\u{00A0}", with: " ") }
+        let capped = try antenna(#","level":"possible","taCapped":true"#)
+        XCTAssertEqual(capped.hypothesisLevel, .possible)
+        XCTAssertEqual(capped.hypothesisScoreText(), "possible · 60\u{00A0}% · sans\u{00A0}TA")
+        XCTAssertEqual(plain(capped.hypothesisScoreText(showingTaCap: false)), "possible · 60 %", "la ligne d'un point le tait")
+        let detail = try XCTUnwrap(plain(SessionDetailView.statusDetail(capped)))
+        XCTAssertTrue(detail.hasPrefix("possible · 60 % · sans TA · à "), detail)
+        XCTAssertTrue(SessionDetailView.statusDetail(capped)?.hasSuffix("à\u{00A0}800\u{00A0}m") == true)
+        XCTAssertFalse(detail.contains("confiance"), "le niveau remplace la confiance")
+        XCTAssertEqual(capped.evidenceLabels, ["Même opérateur que ta SIM"], "« sans TA » n'est pas dit deux fois")
+
+        let verify = try antenna(#","level":"verify","taCapped":false"#)
+        XCTAssertEqual(plain(verify.hypothesisScoreText()), "à vérifier · 60 %")
+        XCTAssertEqual(verify.evidenceLabels, ["Même opérateur que ta SIM", "Score limité sans TA fiable"])
+        XCTAssertEqual(plain(try antenna(#","level":"probable""#).hypothesisScoreText()), "probable · 60 %")
+
+        for legacy in [try antenna(""), try antenna(#","level":"certain","taCapped":true"#)] {
+            XCTAssertNil(legacy.hypothesisLevel)
+            XCTAssertNil(legacy.hypothesisScoreText())
+            XCTAssertTrue(plain(SessionDetailView.statusDetail(legacy))?.hasPrefix("confiance moyenne") == true)
+            XCTAssertTrue(legacy.evidenceLabels.contains("Score limité sans TA fiable"))
+        }
+        let identified = try antenna(#","level":"possible""#, status: "confirmed")
+        XCTAssertEqual(identified.status, .identified)
+        XCTAssertNil(identified.hypothesisScoreText(), "un site identifié n'a pas de niveau")
+
+        XCTAssertEqual(SessionDetailView.hypothesisLevelsLegend,
+                       "Probable : au moins 70 % avec un TA fiable et 10 points d’avance sur les autres sites. Possible : dès 40 %. Sinon, à vérifier. Sans TA, un score est plafonné à 60 %.")
+    }
 }

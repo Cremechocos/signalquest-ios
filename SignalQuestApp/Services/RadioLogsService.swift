@@ -610,7 +610,9 @@ final class RadioLogsService: RadioLogsServicing, @unchecked Sendable {
             distanceMeters: effectiveDistance.map { Int($0.rounded()) },
             resolutionMode: resolution.resolutionMode ?? resolution.source,
             commune: payload.commune,
-            address: payload.address
+            address: payload.address,
+            level: payload.level?.rawValue,
+            taCapped: payload.taCapped
         )
     }
 }

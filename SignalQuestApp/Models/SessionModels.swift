@@ -626,6 +626,10 @@ struct ServingAntenna: Identifiable, Equatable {
     let identificationConflict: IdentificationConflict?
     /// Support confirmé, mais la cellule du point n'est pas validée : invitation à la valider.
     let cellValidationSuggested: Bool
+    /// Niveau de l'hypothèse servi par le serveur (#2051) ; nil : l'ancien affichage.
+    let hypothesisLevel: HypothesisDisplayLevel?
+    /// Le score de l'hypothèse a été ramené au plafond sans TA.
+    let hypothesisTaCapped: Bool
 
     struct EstimatedSite: Equatable {
         let latitude: Double
@@ -673,6 +677,14 @@ struct ServingAntenna: Identifiable, Equatable {
     /// L'antenne n'est pas encore confirmée → on propose de l'identifier.
     var isUnconfirmed: Bool { status != .identified }
 
+    /// « possible · 60 % · sans TA » pour une hypothèse dont le serveur a donné le niveau ;
+    /// nil sinon, et l'écran garde son ancien libellé. `showingTaCap: false` tait « sans TA ».
+    func hypothesisScoreText(showingTaCap: Bool = true) -> String? {
+        guard status == .hypothesis, let hypothesisLevel else { return nil }
+        return HypothesisDisplayLevel.scoreText(
+            level: hypothesisLevel, score: confidenceScore, taCapped: showingTaCap && hypothesisTaCapped)
+    }
+
     init?(wrapper: ServingAntennaWrapper) {
         guard wrapper.ok != false, let r = wrapper.result else { return nil }
         let a = r.antenna
@@ -713,6 +725,8 @@ struct ServingAntenna: Identifiable, Equatable {
         self.estimatedSite = r.estimatedSite
         self.identificationConflict = r.identificationConflict
         self.cellValidationSuggested = r.cellValidationSuggested == true
+        self.hypothesisLevel = r.hypothesis?.level
+        self.hypothesisTaCapped = r.hypothesis?.taCapped == true
         self.id = wrapper.id ?? resolvedSiteId ?? "\(lat),\(lng)"
     }
 
@@ -742,6 +756,8 @@ struct ServingAntenna: Identifiable, Equatable {
         self.estimatedSite = nil
         self.identificationConflict = nil
         self.cellValidationSuggested = false
+        self.hypothesisLevel = nil
+        self.hypothesisTaCapped = false
     }
 
     /// Même règle que le serveur : empreinte hexadécimale de 40 caractères
@@ -991,16 +1007,22 @@ struct ServingAntennaHypothesis: Decodable {
     let enb: String?
     let confidenceScore: Int?
     let sectorAzimuthDeg: Double?
+    /// Niveau affiché (#2051, 16/12) ; nil sur un ancien serveur ou un site identifié.
+    let level: HypothesisDisplayLevel?
+    /// Score ramené au plafond sans TA (`score_capped_no_ta`).
+    let taCapped: Bool?
 
     enum CodingKeys: String, CodingKey {
         case siteId, confidence, distanceMeters, evidence, enb, confidenceScore, sectorAzimuthDeg
+        case level, taCapped
         case operatorName = "operator"
     }
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
             siteId = nil; operatorName = nil; confidence = nil
-            distanceMeters = nil; evidence = []; enb = nil; confidenceScore = nil; sectorAzimuthDeg = nil; return
+            distanceMeters = nil; evidence = []; enb = nil; confidenceScore = nil; sectorAzimuthDeg = nil
+            level = nil; taCapped = nil; return
         }
         siteId = c.decodeFlexibleString(forKey: .siteId)
         operatorName = c.decodeFlexibleString(forKey: .operatorName)
@@ -1010,6 +1032,8 @@ struct ServingAntennaHypothesis: Decodable {
         enb = c.decodeFlexibleString(forKey: .enb)
         confidenceScore = ((try? c.decodeIfPresent(Double.self, forKey: .confidenceScore)) ?? nil).map { Int($0.rounded()) }
         sectorAzimuthDeg = (try? c.decodeIfPresent(Double.self, forKey: .sectorAzimuthDeg)) ?? nil
+        level = HypothesisDisplayLevel.decode(c.decodeFlexibleString(forKey: .level))
+        taCapped = (try? c.decodeIfPresent(Bool.self, forKey: .taCapped)) ?? nil
     }
 }
 

@@ -2164,4 +2164,48 @@ extension RadioLogsTests {
         }
         XCTAssertEqual(TaRingSelection.rings(for: readings).count, 1, "La ligne gNB ne trace aucun anneau, pas même de rayon 0")
     }
+
+    /// #2051 (servi le 16/12) : identify/quick, unitaire ou en lot, sert `level` et `taCapped` sur
+    /// l'hypothèse. La proposition les garde et se relit d'un fichier ; la ligne d'un candidat dit
+    /// « possible · 60 % · sans TA » à la place de « confiance 60 % ». Un ancien serveur, un ancien
+    /// fichier ou une valeur inconnue gardent l'ancien affichage.
+    @MainActor
+    func testQuickIdentifyHypothesisLevelIsKeptAndShown() throws {
+        func resolution(_ extra: String) throws -> QuickIdentifyResolution {
+            try JSONDecoder.signalQuest.decode(QuickIdentifyResolution.self, from: Data("""
+            {"found":true,"siteId":"0000002","source":"fr_proximity","resolutionMode":"proximity",
+             "requiresUserConfirmation":true,"distanceMeters":240,
+             "hypothesis":{"siteId":"0000002","latitude":45.0,"longitude":5.0,"distanceMeters":240,
+                           "confidenceScore":60\(extra)}}
+            """.utf8))
+        }
+        let proposal = try XCTUnwrap(RadioLogsService.proposal(from: try resolution(#","level":"possible","taCapped":true"#)))
+        XCTAssertEqual(proposal.displayLevel, .possible)
+        XCTAssertEqual(proposal.levelText?.replacingOccurrences(of: "\u{00A0}", with: " "), "possible · 60 % · sans TA")
+        let reread = try JSONDecoder().decode(RadioLogSiteHypothesis.self, from: JSONEncoder().encode(proposal))
+        XCTAssertEqual(reread, proposal, "la proposition gardée se relit avec son niveau")
+
+        let candidate = RadioLogCandidate(
+            id: proposal.siteId, siteId: proposal.siteId, latitude: 45.0, longitude: 5.0, operators: ["Orange"],
+            technologies: ["4G"], address: nil, distanceMeters: proposal.distanceMeters,
+            confidenceScore: proposal.confidenceScore, isServerHypothesis: true,
+            hypothesisLevel: proposal.displayLevel, taCapped: proposal.taCapped == true)
+        XCTAssertEqual(RadioLogCandidateRow.metaLine(candidate)?.replacingOccurrences(of: "\u{00A0}", with: " "),
+                       "à 240 m · possible · 60 % · sans TA · Orange")
+
+        let legacy = try XCTUnwrap(RadioLogsService.proposal(from: try resolution("")))
+        XCTAssertNil(legacy.levelText, "ancien serveur")
+        let unknown = try XCTUnwrap(RadioLogsService.proposal(from: try resolution(#","level":"certain""#)))
+        XCTAssertNil(unknown.levelText, "une valeur inconnue vaut absence")
+        let oldFile = try JSONDecoder().decode(RadioLogSiteHypothesis.self, from: Data(
+            #"{"siteId":"0000002","distanceMeters":240,"confidenceScore":60}"#.utf8))
+        XCTAssertNil(oldFile.levelText, "un fichier d'avant se relit sans niveau")
+        let futureFile = try JSONDecoder().decode(RadioLogSiteHypothesis.self, from: Data(
+            #"{"siteId":"0000002","confidenceScore":60,"level":"certain","taCapped":true}"#.utf8))
+        XCTAssertNil(futureFile.levelText, "une valeur inconnue d'un fichier ne le fait pas échouer")
+        var plain = candidate
+        plain.hypothesisLevel = nil
+        XCTAssertEqual(RadioLogCandidateRow.metaLine(plain)?.replacingOccurrences(of: "\u{00A0}", with: " "),
+                       "à 240 m · confiance 60 % · Orange")
+    }
 }

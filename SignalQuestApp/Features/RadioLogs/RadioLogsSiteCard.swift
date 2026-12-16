@@ -447,12 +447,14 @@ struct RadioLogSiteCard: View {
         .background(P.chip, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
     }
 
-    /// « à 240 m · Le Fontanil — rue du Rocher », ce que le serveur a donné.
+    /// « à 240 m · possible · 60 % · lieu », ce que le serveur a donné. Le niveau (#2051)
+    /// n'apparaît qu'avec un serveur qui le sert : avant, la carte ne montrait aucun score.
     private func proposalDetail(_ proposal: RadioLogSiteHypothesis) -> String? {
         var parts: [String] = []
         if let distance = proposal.distanceMeters {
             parts.append(String(localized: "à \(SQUnits.distance(meters: Double(distance)))"))
         }
+        if let level = proposal.levelText { parts.append(level) }
         if let place = proposal.placeLabel { parts.append(place) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

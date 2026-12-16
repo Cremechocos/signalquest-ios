@@ -89,6 +89,21 @@ final class LocalizationBundleTests: XCTestCase {
         XCTAssertTrue(french[SQAddress.formalKeyPrefix + legend]?.contains("le meilleur candidat d’après vos mesures") == true)
     }
 
+    /// #2051 : les niveaux d'hypothèse ont leurs mots anglais, ceux du Web et d'Android
+    /// (« likely », « to check », « no TA »), et la règle de la légende garde ses seuils.
+    func testHypothesisLevelsHaveTheirEnglishWords() throws {
+        let english = try XCTUnwrap(Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)))
+        let cases: [(key: String, english: String)] = [
+            ("probable", "likely"), ("possible", "possible"), ("à vérifier", "to check"), ("sans TA", "no TA"),
+            ("Hypothèse %@", "Hypothesis: %@"),
+            ("Probable : au moins %lld %% avec un TA fiable et %lld points d’avance sur les autres sites. Possible : dès %lld %%. Sinon, à vérifier. Sans TA, un score est plafonné à %lld %%.",
+             "Likely: at least %lld%% with a reliable TA and a %lld-point lead over the other sites. Possible: from %lld%%. Otherwise, to check. Without a TA, a score is capped at %lld%%.")
+        ]
+        for item in cases {
+            XCTAssertEqual(english.localizedString(forKey: item.key, value: nil, table: nil), item.english)
+        }
+    }
+
     /// App Store Connect refuse de reconnaître une langue privée (ITMS-90176) :
     /// l'app et ses extensions n'embarquent que le français, l'anglais et Base.
     func testBundlesShipOnlyRecognisedLanguages() throws {

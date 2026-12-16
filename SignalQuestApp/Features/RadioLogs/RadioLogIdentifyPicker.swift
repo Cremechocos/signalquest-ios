@@ -29,6 +29,10 @@ struct RadioLogCandidate: Identifiable, Equatable {
     var isRanked = false
     /// Marché de la réponse TA-VISION, pour nommer le registre officiel.
     var market: String? = nil
+    /// Niveau de la piste du serveur (#2051) ; nil sur un ancien serveur.
+    var hypothesisLevel: HypothesisDisplayLevel? = nil
+    /// Score de la piste ramené au plafond sans TA.
+    var taCapped = false
 
     /// Ni la piste du serveur, ni un choix à la main : l'antenne n'est là que parce
     /// qu'elle est proche des relevés. Ce n'est pas une identification. Un candidat
@@ -381,7 +385,9 @@ final class RadioLogIdentifyPicker: ObservableObject {
                     address: nil,
                     distanceMeters: hypothesis.distanceMeters,
                     confidenceScore: hypothesis.confidenceScore,
-                    isServerHypothesis: true
+                    isServerHypothesis: true,
+                    hypothesisLevel: hypothesis.displayLevel,
+                    taCapped: hypothesis.taCapped == true
                 )
             )
         }

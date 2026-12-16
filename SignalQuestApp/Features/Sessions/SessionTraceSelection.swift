@@ -258,10 +258,15 @@ extension ServingAntenna {
         }
     }
 
-    /// Indices lisibles de l'antenne, sans doublon.
+    /// Indices lisibles de l'antenne, sans doublon. Le plafond sans TA n'y est pas répété
+    /// quand « · sans TA » suit déjà le pourcentage (niveau servi, #2051).
     var evidenceLabels: [String] {
         var seen = Set<String>()
-        return evidence.compactMap(Self.evidenceLabel).filter { seen.insert($0).inserted }
+        let saysCap = hypothesisTaCapped && hypothesisScoreText() != nil && confidenceScore != nil
+        return evidence
+            .filter { !(saysCap && $0 == "score_capped_no_ta") }
+            .compactMap(Self.evidenceLabel)
+            .filter { seen.insert($0).inserted }
     }
 }
 

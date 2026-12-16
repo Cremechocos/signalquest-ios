@@ -1094,7 +1094,23 @@ struct SessionDetailView: View {
                 .foregroundStyle(SQColor.labelSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, SQSpace.xs)
+            if antennas.contains(where: { $0.hypothesisScoreText() != nil }) {
+                // Le score classe les sites, ce n'est pas une probabilité : la règle des mots.
+                Text(Self.hypothesisLevelsLegend)
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, SQSpace.xs)
+                    .accessibilityIdentifier("sessionDetail.antennas.levelsLegend")
+            }
         }
+    }
+
+    /// La règle des niveaux d'hypothèse, appliquée par le serveur (#2051) comme sur Android :
+    /// seuils de `packages/core/hypothesis-level` et plafond sans TA (`NO_TA_SCORE_CAP`).
+    static var hypothesisLevelsLegend: String {
+        let (probable, lead, possible, cap) = (70, 10, 40, 60)
+        return String(localized: "Probable : au moins \(probable) % avec un TA fiable et \(lead) points d’avance sur les autres sites. Possible : dès \(possible) %. Sinon, à vérifier. Sans TA, un score est plafonné à \(cap) %.")
     }
 
     /// « Site 0381234 » quand le numéro est lisible ; sinon le nom du site ou l'opérateur.
@@ -1134,14 +1150,19 @@ struct SessionDetailView: View {
                             .foregroundStyle(SQColor.labelSecondary)
                             .lineLimit(2)
                     }
-                    HStack(spacing: SQSpace.sm) {
+                    // En très grand texte, l'étiquette et le détail se suivent l'un sous l'autre :
+                    // côte à côte, les deux finissaient en « Hypo… » et « possible · 60 % · s… ».
+                    let statusLine = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+                        : AnyLayout(HStackLayout(spacing: SQSpace.sm))
+                    statusLine {
                         statusPill(antenna.status)
                         if let detail = Self.statusDetail(antenna) {
                             Text(verbatim: detail)
                                 .font(SQFont.body(12, relativeTo: .caption2))
                                 .foregroundStyle(SQColor.labelSecondary)
                                 .monospacedDigit()
-                                .lineLimit(2)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -1231,10 +1252,17 @@ struct SessionDetailView: View {
     /// Ce qui suit l'étiquette d'état : la confiance d'une hypothèse et la distance au trajet.
     /// SESS-DETAIL-TELECOM-01 : la confiance n'a de sens que pour une hypothèse scorée ;
     /// pour une antenne de proximité, la distance suffit à exprimer l'incertitude.
+    /// Avec le niveau servi (#2051), « possible · 60 % · sans TA » remplace « confiance moyenne ».
     static func statusDetail(_ a: ServingAntenna) -> String? {
         var parts: [String] = []
-        if a.status == .hypothesis, let conf = a.confidenceFR { parts.append(conf) }
-        if let d = a.distanceKm, d > 0 { parts.append(String(localized: "à \(formatKm(d))")) }
+        if let level = a.hypothesisScoreText() {
+            parts.append(level)
+        } else if a.status == .hypothesis, let conf = a.confidenceFR {
+            parts.append(conf)
+        }
+        if let d = a.distanceKm, d > 0 {
+            parts.append(HypothesisDisplayLevel.unbreakable(String(localized: "à \(formatKm(d))")))
+        }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -1974,7 +2002,11 @@ private struct SessionTraceFullScreen: View {
         var parts: [String] = []
         let name = antenna.operatorDisplayName ?? String(localized: "Antenne")
         parts.append(String(localized: "Servi par \(name)"))
-        if antenna.status == .hypothesis, let score = antenna.confidenceScore {
+        // Sans « sans TA » ici : la ligne finit par le TA du point lui-même (cohérent,
+        // incohérent, écarté), et les deux se liraient comme une contradiction.
+        if let level = antenna.hypothesisScoreText(showingTaCap: false) {
+            parts.append(String(localized: "Hypothèse \(level)"))
+        } else if antenna.status == .hypothesis, let score = antenna.confidenceScore {
             parts.append(String(localized: "Hypothèse \(score) %"))
         } else {
             parts.append(antenna.status.label)
@@ -2021,7 +2053,9 @@ private struct SessionTraceFullScreen: View {
             return parts.isEmpty ? nil : parts.joined(separator: " ")
         }
         var status = [String]()
-        if antenna.status == .hypothesis, let score = antenna.confidenceScore {
+        if let level = antenna.hypothesisScoreText() {
+            status.append(level)
+        } else if antenna.status == .hypothesis, let score = antenna.confidenceScore {
             status.append(String(localized: "score \(score) %"))
         }
         if let d = antenna.distanceKm, d > 0 { status.append(String(localized: "à \(SQUnits.distance(kilometers: d)) du trajet")) }

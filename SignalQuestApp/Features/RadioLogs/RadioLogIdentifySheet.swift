@@ -571,12 +571,14 @@ struct RadioLogCandidateRow: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
-                    if let meta = metaLine {
+                    if let meta = Self.metaLine(candidate) {
+                        // Deux lignes : le niveau de la piste allonge la ligne (« à vérifier · 55 % · sans TA »).
                         Text(meta)
                             .font(SQType.caption)
                             .monospacedDigit()
                             .foregroundStyle(P.muted)
-                            .sqSingleLine()
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
                     if isNearest {
                         // Un indice réel (la distance aux relevés), pas un score inventé.
@@ -664,10 +666,17 @@ struct RadioLogCandidateRow: View {
         distance.replacingOccurrences(of: " ", with: "\u{00A0}")
     }
 
-    private var metaLine: String? {
+    /// « à 240 m · possible · 60 % · sans TA · Orange » ; « confiance 60 % » sans niveau servi.
+    static func metaLine(_ candidate: RadioLogCandidate) -> String? {
         var parts: [String] = []
-        if let distanceLabel = candidate.distanceLabel { parts.append(String(localized: "à \(distanceLabel)")) }
-        if let confidenceScore = candidate.confidenceScore { parts.append(String(localized: "confiance \(confidenceScore) %")) }
+        if let distanceLabel = candidate.distanceLabel {
+            parts.append(HypothesisDisplayLevel.unbreakable(String(localized: "à \(distanceLabel)")))
+        }
+        if let level = candidate.hypothesisLevel {
+            parts.append(HypothesisDisplayLevel.scoreText(level: level, score: candidate.confidenceScore, taCapped: candidate.taCapped))
+        } else if let confidenceScore = candidate.confidenceScore {
+            parts.append(String(localized: "confiance \(confidenceScore) %"))
+        }
         let operators = candidate.operators.filter { $0.uppercased() != "ALL" }
         if !operators.isEmpty { parts.append(operators.joined(separator: ", ")) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
