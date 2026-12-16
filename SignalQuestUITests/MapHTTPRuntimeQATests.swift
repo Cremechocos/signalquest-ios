@@ -93,14 +93,20 @@ final class MapHTTPRuntimeQATests: XCTestCase {
         XCTAssertTrue(band.isSelected)
         XCTAssertTrue(app.buttons["map.filters.bandMatch.any"].exists)
         capture(app, name: "map-filters-english-bands")
-        try tap(app.buttons["map.filters.bands.confirm"], in: app)
+        // Plus de « Valider les bandes » : le retour garde le choix (audit du 16/12).
+        try tap(app.buttons["map.filters.bands.back"], in: app)
+        // Listes groupées (maquette v2 du 16/12) : la période s'ouvre en liste depuis sa ligne.
+        let periodRow = app.buttons["map.filters.speedtestDays"]
+        try reveal(periodRow, in: app)
+        XCTAssertTrue(periodRow.label.contains("Throughput"))
+        try tap(periodRow, in: app)
         let period = app.buttons["map.filters.speedtestDays.30"]
-        try reveal(period, in: app)
+        XCTAssertTrue(period.waitForExistence(timeout: 10))
         XCTAssertGreaterThanOrEqual(period.frame.height, 44)
-        XCTAssertTrue(app.staticTexts["Throughput"].exists)
-        // Chaque segment annonce sa durée ; le titre ne nomme que le groupe.
+        // Chaque choix annonce sa durée ; le titre ne nomme que le groupe.
         XCTAssertEqual(period.label, "30 d")
         capture(app, name: "map-filters-english-period")
+        try tap(app.buttons["map.filters.speedtestDays.back"], in: app)
         try tap(app.buttons["map.filters.cancel"], in: app)
     }
 
@@ -176,10 +182,12 @@ final class MapHTTPRuntimeQATests: XCTestCase {
         capture(app, name: "map-filters-after-reset")
         try tap(app.buttons["map.filters"], in: app)
         capture(app, name: "map-filters-initial")
-        // Toutes cochées au départ : décocher la 5G restreint aux autres.
+        // Aucune cochée au départ, comme les bandes : cocher la 5G restreint à elle (audit du 16/12).
         let technology = app.buttons["map.filters.technology.5G"]
-        try reveal(technology, in: app); technology.tap()
+        try reveal(technology, in: app)
         XCTAssertFalse(technology.isSelected)
+        technology.tap()
+        XCTAssertTrue(technology.isSelected)
         let bands = app.buttons["map.filters.bands"]
         try reveal(bands, in: app); try tap(bands, in: app)
         let band = app.buttons["map.filters.band.78"]
@@ -190,12 +198,12 @@ final class MapHTTPRuntimeQATests: XCTestCase {
         capture(app, name: "map-filters-draft")
         try tap(reset, in: app)
         try reveal(technology, in: app)
-        XCTAssertTrue(technology.isSelected)
+        XCTAssertFalse(technology.isSelected)
         try reveal(bands, in: app); try tap(bands, in: app)
         XCTAssertFalse(band.isSelected)
         try tap(app.buttons["map.filters.bands.back"], in: app)
         try reveal(technology, in: app); technology.tap()
-        XCTAssertFalse(technology.isSelected)
+        XCTAssertTrue(technology.isSelected)
         let close = app.buttons["map.filters.cancel"]
         for _ in 0..<2 where close.exists {
             let origin = app.coordinate(withNormalizedOffset: .zero)
@@ -208,24 +216,27 @@ final class MapHTTPRuntimeQATests: XCTestCase {
         }
         try tap(app.buttons["map.filters"], in: app)
         try reveal(technology, in: app)
-        XCTAssertTrue(technology.isSelected, "Swiping away the sheet must not commit its pending choice")
+        // Rien de coché par défaut (audit du 16/12) : la coche en attente ne doit pas survivre au glissement.
+        XCTAssertFalse(technology.isSelected, "Swiping away the sheet must not commit its pending choice")
         try tap(app.buttons["map.filters.done"], in: app)
 
         // L'interrupteur « Azimuts » et le dessin Secteurs / Directions se
         // règlent dans la feuille Carte et s'appliquent aussitôt, sans recharger
         // la vue : ce sont des réglages d'affichage.
         try openLayers(in: app)
+        let azimuths = app.buttons["map.layers.azimuth.toggle"]
+        try reveal(azimuths, in: app, sheet: Self.layersSheet)
+        try tap(azimuths, in: app)
         let sectors = app.buttons["map.layers.azimuth.lobes"]
-        try reveal(sectors, in: app, sheet: Self.layersSheet)
+        XCTAssertTrue(sectors.waitForExistence(timeout: 10))
         XCTAssertTrue(sectors.isSelected, "Sectors is the default, as on the web and Android")
         capture(app, name: "map-azimuth-sectors-before-edit")
         let renderRevision = try await configure("baseline")
-        let azimuths = app.switches["map.layers.azimuth.toggle"]
-        try reveal(azimuths, in: app, sheet: Self.layersSheet)
-        XCTAssertEqual(azimuths.value as? String, "1", "Azimuths are shown by default")
-        azimuths.tap()
-        XCTAssertEqual(azimuths.value as? String, "0")
-        XCTAssertFalse(sectors.exists, "The drawing choice only shows while azimuths are on")
+        let hidden = app.buttons["map.layers.azimuth.hidden"]
+        try tap(hidden, in: app)
+        XCTAssertTrue(hidden.isSelected)
+        XCTAssertFalse(sectors.isSelected)
+        try tap(app.buttons["map.layers.azimuth.back"], in: app)
         try closeLayers(in: app)
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
         repeat {
@@ -253,7 +264,7 @@ final class MapHTTPRuntimeQATests: XCTestCase {
         XCTAssertTrue(country.label.contains("France"))
         let revision = try await configure("baseline")
         try tap(country, in: app)
-        try tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Canada")).firstMatch, in: app)
+        try tap(app.buttons["map.filters.country.CA"], in: app)
         let appliedDeadline = ContinuousClock.now.advanced(by: .seconds(15))
         var loadedCanada = false
         repeat {
@@ -265,6 +276,8 @@ final class MapHTTPRuntimeQATests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
         } while ContinuousClock.now < appliedDeadline
         XCTAssertTrue(loadedCanada, "Choosing a country must load it with a compatible operator")
+        // Le pays se choisit sur sa page (maquette v2 du 16/12) : revenir à la feuille avant de la fermer.
+        try tap(app.buttons["map.layers.country.back"], in: app)
         try closeLayers(in: app)
         XCTAssertTrue(operatorState(in: app).localizedCaseInsensitiveContains("Bell"))
         capture(app, name: "map-country-applied")
@@ -459,10 +472,12 @@ final class MapHTTPRuntimeQATests: XCTestCase {
     private func selectSFR(in app: XCUIApplication) throws {
         if operatorState(in: app).hasPrefix("SFR") { return }
         try openLayers(in: app)
+        // Le réseau se choisit sur sa page, ouverte depuis la ligne « Réseau » (maquette v2 du 16/12).
+        try tap(app.buttons["map.layers.network"], in: app)
         let choice = app.buttons["map.operator.option.SFR"]
-        try reveal(choice, in: app, sheet: Self.layersSheet)
-        choice.tap()
+        try tap(choice, in: app)
         XCTAssertTrue(choice.isSelected)
+        try tap(app.buttons["map.layers.network.back"], in: app)
         try closeLayers(in: app)
         let selected = NSPredicate { _, _ in self.operatorState(in: app).hasPrefix("SFR") }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: nil)], timeout: 10), .completed)
@@ -482,7 +497,8 @@ final class MapHTTPRuntimeQATests: XCTestCase {
 
     /// Une feuille de la carte : sa zone défilante, son en-tête et son pied.
     private struct SheetScroll { let scroll: String; let header: String; let footer: String? }
-    private static let filtersSheet = SheetScroll(scroll: "map.filters.content", header: "map.filters.cancel", footer: "map.filters.reset")
+    // « Effacer » est monté dans l'en-tête (maquette v2 du 16/12) : le bas de la feuille est « Afficher les résultats ».
+    private static let filtersSheet = SheetScroll(scroll: "map.filters.content", header: "map.filters.cancel", footer: "map.filters.done")
     private static let layersSheet = SheetScroll(scroll: "map.layers.content", header: "map.layers.close", footer: nil)
 
     /// Les grilles paresseuses n'exposent un contrôle qu'une fois atteint par le défilement.
@@ -528,7 +544,7 @@ final class MapHTTPRuntimeQATests: XCTestCase {
     /// Les couches s'appliquent dès le toucher, dans la feuille Carte.
     private func setLayer(_ kind: String, selected: Bool, in app: XCUIApplication) throws {
         // En « Tous », la tuile Couverture éteinte n'est pas proposée : rien à éteindre.
-        if kind == "coverage", !selected, app.buttons["map.operator.option.ALL"].isSelected { return }
+        if kind == "coverage", !selected, !app.buttons["map.layer.coverage"].exists { return }
         let button = app.buttons["map.layer." + kind]
         try reveal(button, in: app, sheet: Self.layersSheet)
         if button.isSelected != selected { try tap(button, in: app) }

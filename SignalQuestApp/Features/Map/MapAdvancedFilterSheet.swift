@@ -33,14 +33,19 @@ struct MapAdvancedFilterSheet: View {
     @State private var applyError: String?
     private let dromRegion: DromRegion?
     let allMarkets: [MarketRegistryEntry]
+    /// Photos et identification ne sont servies qu'au zoom quartier : en dessous, leurs filtres
+    /// sont grisés plutôt que de sembler actifs sans rien changer.
+    let contributionDataAvailable: Bool
     let onApply: (MapFilterSelection) -> Bool
     @Environment(\.dismiss) private var dismiss
 
     init(selection: MapFilterSelection, allMarkets: [MarketRegistryEntry],
-         dromRegion: DromRegion?, onApply: @escaping (MapFilterSelection) -> Bool) {
+         dromRegion: DromRegion?, contributionDataAvailable: Bool = true,
+         onApply: @escaping (MapFilterSelection) -> Bool) {
         _draft = State(initialValue: selection)
         self.dromRegion = dromRegion
         self.allMarkets = allMarkets
+        self.contributionDataAvailable = contributionDataAvailable
         self.onApply = onApply
     }
 
@@ -75,8 +80,15 @@ struct MapAdvancedFilterSheet: View {
         return String(localized: "Filtres · \(layer)")
     }
 
+    /// Le brouillon tel qu'il sera appliqué : toutes les technologies choisies valent « toutes ».
+    private var normalizedDraft: MapFilterSelection {
+        var next = draft
+        next.technologies = Self.normalizedTechnologies(draft.technologies, all: Set(technologies.map(\.value)))
+        return next
+    }
+
     private var subtitle: String {
-        let count = draft.activeRefinementCount
+        let count = normalizedDraft.activeRefinementCount
         return count == 0 ? String(localized: "Aucun filtre actif") : String(localized: "\(count) filtres actifs")
     }
 
@@ -92,26 +104,35 @@ struct MapAdvancedFilterSheet: View {
                         }
                         if showsRadio { technologySection }
                         if showsRadio || showsSharing { refineSection }
-                        if showsSiteFilters { siteSection }
+                        if showsSiteFilters { supportSection }
                         if showsSiteFilters && catalogMarket.uppercased() == "CA" { isedSection }
                         if draft.layers.contains(.speedtest) || draft.layers.contains(.coverage) { periodSection }
                         if showsPlanned { plannedSection }
                         if showsObserved { observedSection }
                     }
                     .padding(.horizontal, SQSpace.lg)
-                    .padding(.top, SQSpace.lg)
+                    .padding(.top, SQSpace.sm)
                     .padding(.bottom, SQSpace.xl)
                 }
                 .accessibilityIdentifier("map.filters.content")
                 footer
             }
-            .background(SQColor.surface)
-            // En-tête fixe : titre compact à gauche, croix à droite.
-            .sqSheetBar(Text(verbatim: title), closeIdentifier: "map.filters.cancel", background: SQColor.surface)
+            .background(SQColor.bg)
+            // En-tête fixe : titre à gauche, « Effacer » puis la croix à droite (maquette v2 du 16/12).
+            .sqSheetBar(Text(verbatim: title), closeIdentifier: "map.filters.cancel", background: SQColor.bg) {
+                Button { resetDraft() } label: {
+                    Text("Effacer").font(SQType.callout(.bold)).foregroundStyle(SQColor.label)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(normalizedDraft.activeRefinementCount == 0)
+                .opacity(normalizedDraft.activeRefinementCount == 0 ? 0.4 : 1)
+                .accessibilityIdentifier("map.filters.reset")
+            }
         }
     }
 
-    // MARK: Sections
+    // MARK: Sections (listes groupées, maquette v2 validée le 16/12 : pas de pilule, des coches)
 
     /// La plus récente en tête.
     private var technologies: [MapFilterCatalog.TechOption] {
@@ -119,129 +140,144 @@ struct MapAdvancedFilterSheet: View {
     }
 
     private var technologySection: some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm) {
-            HStack {
-                Text("Technologies").sqKicker().accessibilityAddTraits(.isHeader)
-                Spacer(minLength: SQSpace.sm)
-                if !draft.technologies.isEmpty {
-                    Button {
-                        Haptics.selection()
-                        draft.technologies.removeAll()
-                    } label: {
-                        Text("Tout").font(SQType.caption.weight(.semibold)).foregroundStyle(SQColor.ink2)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Toutes les technologies")
-                    .accessibilityIdentifier("map.filters.technology.all")
+        MapListSection("Technologies", footer: "Aucune cochée : toutes les technologies s’affichent.") {
+            ForEach(Array(technologies.enumerated()), id: \.element.value) { index, technology in
+                // Même sens que les bandes et le partage : rien de coché vaut « toutes », on coche pour restreindre.
+                MapCheckRow(isOn: draft.technologies.contains(technology.value),
+                            identifier: "map.filters.technology.\(technology.value)") {
+                    draft.technologies = Self.toggled(draft.technologies, technology.value)
+                } label: {
+                    Circle().fill(SQBrand.techColor(technology.value))
+                        .frame(width: 10, height: 10)
+                        .frame(width: 22)
+                        .accessibilityHidden(true)
+                    Text(technology.label).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
                 }
-            }
-            MapRowsTile {
-                ForEach(Array(technologies.enumerated()), id: \.element.value) { index, technology in
-                    MapCheckRow(isOn: draft.technologies.isEmpty || draft.technologies.contains(technology.value),
-                                identifier: "map.filters.technology.\(technology.value)") {
-                        toggleTechnology(technology.value)
-                    } label: {
-                        MapTechTag(technology: technology.value, label: technology.label)
-                            .accessibilityHidden(true)
-                        Text(technology.label).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
-                    }
-                    .mapRowDivider(index > 0)
-                }
+                .mapRowDivider(index > 0)
             }
         }
     }
 
     private var refineSection: some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm) {
-            Text("Affiner").sqKicker().accessibilityAddTraits(.isHeader)
-            MapRowsTile {
-                if showsRadio {
-                    NavigationLink {
-                        MapBandsPage(draft: $draft, catalogMarket: catalogMarket,
-                                     marketName: selectedEntry.map(MapMarketNaming.name) ?? catalogMarket)
-                    } label: {
-                        refineRow(String(localized: "Bandes"), value: bandsSummary, active: !draft.bands.isEmpty)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("map.filters.bands")
+        MapListSection("Affiner") {
+            if showsRadio {
+                NavigationLink {
+                    MapBandsPage(draft: $draft, catalogMarket: catalogMarket,
+                                 marketName: selectedEntry.map(MapMarketNaming.name) ?? catalogMarket)
+                } label: {
+                    MapValueRow(title: String(localized: "Bandes"), value: bandsSummary, active: !draft.bands.isEmpty)
                 }
-                if showsSharing {
-                    NavigationLink {
-                        MapSharingPage(draft: $draft, options: sharingOptions)
-                    } label: {
-                        refineRow(String(localized: "Partage"), value: sharingSummary, active: !draft.sharing.isEmpty)
-                    }
-                    .buttonStyle(.plain)
-                    .mapRowDivider(showsRadio)
-                    .accessibilityIdentifier("map.filters.sharing")
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("map.filters.bands")
+            }
+            if showsSharing {
+                NavigationLink {
+                    MapSharingPage(draft: $draft, options: sharingOptions)
+                } label: {
+                    MapValueRow(title: String(localized: "Partage du support"), value: sharingSummary,
+                                active: !draft.sharing.isEmpty)
                 }
+                .buttonStyle(.plain)
+                .mapRowDivider(showsRadio)
+                .accessibilityIdentifier("map.filters.sharing")
             }
         }
     }
 
     /// Comme Android : photos et identification partout, hauteur et mise en service sur les
     /// données ANFR (France, DROM). Le filtrage se fait sur la carte, sans requête.
-    private var siteSection: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
-            Text("Sites").sqKicker().accessibilityAddTraits(.isHeader)
-            segmentedRow("Identification", selection: $draft.siteFilters.identification,
-                         options: [(.all, String(localized: "Tous")), (.notIdentified, String(localized: "Non identifiés")),
-                                   (.identified, String(localized: "Identifiés"))],
-                         identifier: "map.filters.identification")
-            segmentedRow("Photos", selection: $draft.siteFilters.photos,
-                         options: [(.all, String(localized: "Toutes")), (.with, String(localized: "Avec photo")),
-                                   (.without, String(localized: "Sans photo"))],
-                         identifier: "map.filters.photos")
-            Text("Photos et identification se lisent à l’échelle du quartier : zoome pour les filtrer.")
-                .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if MapSiteFilters.isANFRMarket(catalogMarket) {
-                segmentedRow("Hauteur du support", selection: $draft.siteFilters.supportHeight,
-                             options: [(.all, String(localized: "Toutes")), (.under20, "< 20 m"),
-                                       (.from20To40, "20–40 m"), (.over40, "> 40 m")],
-                             identifier: "map.filters.supportHeight")
-                segmentedRow("Mise en service", selection: commissioningChoice,
-                             options: [(0, String(localized: "Toutes")), (6, String(localized: "6 mois")),
-                                       (12, String(localized: "1 an")), (-1, String(localized: "Date"))],
-                             identifier: "map.filters.commissioned")
-                if draft.siteFilters.commissionedSince != nil {
-                    DatePicker("Depuis le", selection: commissionedSince, in: ...Date(), displayedComponents: .date)
-                        .font(SQType.callout(.semibold))
-                        .foregroundStyle(SQColor.label)
-                        .tint(SQColor.accent)
-                        .accessibilityIdentifier("map.filters.commissionedSince")
+    @ViewBuilder
+    private var supportSection: some View {
+        if MapSiteFilters.isANFRMarket(catalogMarket) {
+            MapListSection("Supports") {
+                choiceRow("Hauteur", selection: $draft.siteFilters.supportHeight, options: heightOptions,
+                          identifier: "map.filters.supportHeight")
+                NavigationLink {
+                    MapChoicePage(title: "Mise en service", selection: commissioningChoice,
+                                  options: commissioningOptions, identifier: "map.filters.commissioned") {
+                        if draft.siteFilters.commissionedSince != nil {
+                            DatePicker("Depuis le", selection: commissionedSince, in: ...Date(), displayedComponents: .date)
+                                .font(SQType.callout(.semibold))
+                                .foregroundStyle(SQColor.label)
+                                .tint(SQColor.label)
+                                .padding(.horizontal, SQSpace.md)
+                                .frame(minHeight: 50)
+                                .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+                                .accessibilityIdentifier("map.filters.commissionedSince")
+                        }
+                    }
+                } label: {
+                    MapValueRow(title: String(localized: "Mise en service"), value: commissioningSummary,
+                                active: commissioningChoice.wrappedValue != 0)
                 }
+                .buttonStyle(.plain)
+                .mapRowDivider(true)
+                .accessibilityIdentifier("map.filters.commissioned")
             }
         }
+        // Servis au seul zoom quartier : grisés au-dessus plutôt que de sembler actifs sans effet.
+        MapListSection("Au zoom quartier",
+                       footer: contributionDataAvailable
+                           ? nil : "Photos et identification se lisent à l’échelle du quartier : zoome pour les filtrer.") {
+            choiceRow("Identification", selection: $draft.siteFilters.identification,
+                      options: [(.all, String(localized: "Tous")), (.notIdentified, String(localized: "Non identifiés")),
+                                (.identified, String(localized: "Identifiés"))],
+                      identifier: "map.filters.identification")
+            choiceRow("Photos", selection: $draft.siteFilters.photos,
+                      options: [(.all, String(localized: "Toutes")), (.with, String(localized: "Avec photo")),
+                                (.without, String(localized: "Sans photo"))],
+                      identifier: "map.filters.photos")
+                .mapRowDivider(true)
+        }
+        .disabled(!contributionDataAvailable)
+        .opacity(contributionDataAvailable ? 1 : 0.5)
     }
 
     /// Canada : tranches des émetteurs ISED, seuils d'Android (puissance en watts, gain en dBi).
     private var isedSection: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
-            Text("Émetteurs").sqKicker().accessibilityAddTraits(.isHeader)
-            segmentedRow("Puissance d’émission", selection: $draft.siteFilters.caPower,
-                         options: bucketOptions("≤ 10 W", "10–40 W", "> 40 W"), identifier: "map.filters.caPower")
-            segmentedRow("Gain d’antenne", selection: $draft.siteFilters.caGain,
-                         options: bucketOptions("≤ 5 dBi", "5–20 dBi", "> 20 dBi"), identifier: "map.filters.caGain")
-            segmentedRow("Hauteur de structure", selection: $draft.siteFilters.caHeight,
-                         options: bucketOptions("≤ 10 m", "10–40 m", "> 40 m"), identifier: "map.filters.caHeight")
+        MapListSection("Émetteurs") {
+            choiceRow("Puissance d’émission", selection: $draft.siteFilters.caPower,
+                      options: bucketOptions("≤ 10 W", "10–40 W", "> 40 W"), identifier: "map.filters.caPower")
+            choiceRow("Gain d’antenne", selection: $draft.siteFilters.caGain,
+                      options: bucketOptions("≤ 5 dBi", "5–20 dBi", "> 20 dBi"), identifier: "map.filters.caGain")
+                .mapRowDivider(true)
+            choiceRow("Hauteur de structure", selection: $draft.siteFilters.caHeight,
+                      options: bucketOptions("≤ 10 m", "10–40 m", "> 40 m"), identifier: "map.filters.caHeight")
+                .mapRowDivider(true)
         }
+    }
+
+    private var heightOptions: [(MapSiteFilters.SupportHeight, String)] {
+        [(.all, String(localized: "Toutes")), (.under20, "< 20 m"), (.from20To40, "20–40 m"), (.over40, "> 40 m")]
     }
 
     private func bucketOptions(_ low: String, _ mid: String, _ high: String) -> [(MapSiteFilters.Bucket, String)] {
         [(.all, String(localized: "Tout")), (.low, low), (.mid, mid), (.high, high)]
     }
 
-    private func segmentedRow<Value: Hashable>(_ title: String, selection: Binding<Value>,
-                                               options: [(Value, String)], identifier: String) -> some View {
-        VStack(alignment: .leading, spacing: SQSpace.xs2) {
-            Text(LocalizedStringKey(title)).font(SQType.subhead).foregroundStyle(SQColor.labelSecondary)
-            MapSegmented(selection: selection, options: options, identifier: identifier)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(Text(LocalizedStringKey(title)))
+    /// Une ligne « titre … valeur › » qui ouvre la liste de ses choix.
+    private func choiceRow<Value: Hashable>(_ title: String, selection: Binding<Value>,
+                                            options: [(Value, String)], identifier: String) -> some View {
+        let current = options.first { $0.0 == selection.wrappedValue }
+        return NavigationLink {
+            MapChoicePage(title: LocalizedStringKey(title), selection: selection, options: options, identifier: identifier)
+        } label: {
+            MapValueRow(title: title, value: current?.1 ?? "", active: options.first?.0 != selection.wrappedValue)
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private var commissioningOptions: [(Int, String)] {
+        [(0, String(localized: "Toutes")), (6, String(localized: "6 mois")), (12, String(localized: "1 an")),
+         (-1, String(localized: "Depuis une date"))]
+    }
+
+    private var commissioningSummary: String {
+        if let since = draft.siteFilters.commissionedSince {
+            return String(localized: "Depuis le \(since.formatted(date: .numeric, time: .omitted))")
+        }
+        return commissioningOptions.first { $0.0 == draft.siteFilters.commissionedWithinMonths }?.1 ?? ""
     }
 
     /// 0, 6 ou 12 mois ; -1 : un jour choisi au calendrier (un an en arrière d'abord).
@@ -267,53 +303,48 @@ struct MapAdvancedFilterSheet: View {
     }
 
     private var periodSection: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
-            Text("Période").sqKicker().accessibilityAddTraits(.isHeader)
+        MapListSection("Période") {
             if draft.layers.contains(.speedtest) {
-                periodPicker(String(localized: "Débits"), selection: $draft.speedtestDays, identifier: "map.filters.speedtestDays")
+                choiceRow("Débits", selection: $draft.speedtestDays, options: periodOptions, identifier: "map.filters.speedtestDays")
             }
             if draft.layers.contains(.coverage) {
-                periodPicker(String(localized: "Couverture"), selection: $draft.coverageDays, identifier: "map.filters.coverageDays")
+                choiceRow("Couverture", selection: $draft.coverageDays, options: periodOptions, identifier: "map.filters.coverageDays")
+                    .mapRowDivider(draft.layers.contains(.speedtest))
             }
         }
     }
 
+    private var periodOptions: [(Int, String)] { [0, 7, 30, 90].map { ($0, periodLabel($0)) } }
+
     private var plannedSection: some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm) {
-            Text("Statut prévisionnel").sqKicker().accessibilityAddTraits(.isHeader)
-            MapRowsTile {
-                ForEach(Array(PlannedActivationStatus.allCases.enumerated()), id: \.element) { index, status in
-                    MapCheckRow(isOn: draft.plannedStatuses.contains(status),
-                                identifier: "map.filters.planned.\(status.rawValue)") {
-                        toggle(status, in: &draft.plannedStatuses)
-                    } label: {
-                        Image(systemName: MapExplorerView.plannedStatusGlyph(status))
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(SQColor.labelSecondary)
-                            .frame(width: 22)
-                            .accessibilityHidden(true)
-                        Text(LocalizedStringKey(MapExplorerView.plannedStatusLabel(status)))
-                            .font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .mapRowDivider(index > 0)
+        MapListSection("Statut prévisionnel") {
+            ForEach(Array(PlannedActivationStatus.allCases.enumerated()), id: \.element) { index, status in
+                MapCheckRow(isOn: draft.plannedStatuses.contains(status),
+                            identifier: "map.filters.planned.\(status.rawValue)") {
+                    toggle(status, in: &draft.plannedStatuses)
+                } label: {
+                    Image(systemName: MapExplorerView.plannedStatusGlyph(status))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .frame(width: 22)
+                        .accessibilityHidden(true)
+                    Text(LocalizedStringKey(MapExplorerView.plannedStatusLabel(status)))
+                        .font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .mapRowDivider(index > 0)
             }
         }
     }
 
     private var observedSection: some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm) {
-            Text("Cellules observées").sqKicker().accessibilityAddTraits(.isHeader)
-            Toggle("Inclure les cellules non consolidées", isOn: $draft.includeObserved)
-                .font(SQType.callout(.semibold))
-                .foregroundStyle(SQColor.label)
-                .tint(SQColor.accent)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("map.filters.includeObserved")
-            Text("Affiche aussi les cellules captées, en plus des sites probables consolidés")
-                .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+        MapListSection("Cellules observées", footer: "Affiche aussi les cellules captées, en plus des sites probables consolidés") {
+            MapCheckRow(isOn: draft.includeObserved, identifier: "map.filters.includeObserved") {
+                draft.includeObserved.toggle()
+            } label: {
+                Text("Inclure les cellules non consolidées").font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -324,72 +355,38 @@ struct MapAdvancedFilterSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            MapFooterStack {
-                Button { resetDraft() } label: {
-                    Text("Réinitialiser")
-                        .font(SQType.button).foregroundStyle(SQColor.label)
-                        .padding(.horizontal, SQSpace.xs2)
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(draft.activeRefinementCount == 0)
-                .accessibilityIdentifier("map.filters.reset")
-                GradientButton("Afficher les résultats") {
-                    if onApply(draft) { dismiss() }
-                    else { applyError = String(localized: "Les pays disponibles ont changé. Vérifie ton choix.") }
-                }
-                .disabled(selectedEntry == nil)
-                .accessibilityIdentifier("map.filters.done")
+            MapPrimaryButton(title: "Afficher les résultats", identifier: "map.filters.done") {
+                if onApply(normalizedDraft) { dismiss() }
+                else { applyError = String(localized: "Les pays disponibles ont changé. Vérifie ton choix.") }
             }
+            .disabled(selectedEntry == nil)
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.md)
         .padding(.bottom, SQSpace.sm)
-        .background(SQColor.surface)
+        .background(SQColor.bg)
         .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
     }
 
     // MARK: Aides
 
     private var bandsSummary: String {
-        guard !draft.bands.isEmpty else { return String(localized: "Toutes") }
-        return MapBandsPage.sorted(MapFilterCatalog.bands(forMarket: catalogMarket))
-            .filter { draft.bands.contains($0.band) }
-            .map { MapBandsPage.frequency(of: $0) }
-            .joined(separator: ", ")
+        Self.bandsSummary(draft.bands, options: MapFilterCatalog.bands(forMarket: catalogMarket))
+            ?? String(localized: "Toutes")
+    }
+
+    /// « 700, 3500 MHz » : de la plus basse à la plus haute, l'unité une fois, à la fin, quand
+    /// toutes sont des fréquences. Rien de choisi : nil (« Toutes »).
+    nonisolated static func bandsSummary(_ chosen: Set<Int>, options: [MapFilterCatalog.BandOption]) -> String? {
+        let frequencies = MapBandsPage.sorted(options).filter { chosen.contains($0.band) }.map { MapBandsPage.frequency(of: $0) }
+        guard !frequencies.isEmpty else { return nil }
+        let joined = frequencies.joined(separator: ", ")
+        return frequencies.allSatisfy({ Int($0) != nil }) ? "\(joined) MHz" : joined
     }
 
     private var sharingSummary: String {
         guard !draft.sharing.isEmpty else { return String(localized: "Tous") }
         return sharingOptions.filter { draft.sharing.contains($0.value) }.map(\.label).joined(separator: ", ")
-    }
-
-    private func refineRow(_ title: String, value: String, active: Bool) -> some View {
-        HStack(spacing: SQSpace.sm2) {
-            Text(LocalizedStringKey(title)).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
-            Spacer(minLength: SQSpace.sm)
-            Text(value)
-                .font(SQType.caption.weight(active ? .bold : .semibold))
-                .foregroundStyle(active ? SQColor.accentInk : SQColor.labelSecondary)
-                .multilineTextAlignment(.trailing)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(SQColor.labelTertiary)
-                .accessibilityHidden(true)
-        }
-        .frame(minHeight: 46)
-        .contentShape(Rectangle())
-    }
-
-    private func periodPicker(_ title: String, selection: Binding<Int>, identifier: String) -> some View {
-        VStack(alignment: .leading, spacing: SQSpace.xs2) {
-            Text(LocalizedStringKey(title)).font(SQType.subhead).foregroundStyle(SQColor.labelSecondary)
-            MapSegmented(selection: selection,
-                         options: [0, 7, 30, 90].map { ($0, periodLabel($0)) },
-                         identifier: identifier)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(Text(LocalizedStringKey(title)))
-        }
     }
 
     private func periodLabel(_ days: Int) -> String {
@@ -401,17 +398,16 @@ struct MapAdvancedFilterSheet: View {
         }
     }
 
-    /// Aucune case cochée vaut « toutes » : on ne décoche donc pas la dernière.
-    private func toggleTechnology(_ value: String) {
-        let all = Set(technologies.map(\.value))
-        var current = draft.technologies.isEmpty ? all : draft.technologies
-        if current.contains(value) {
-            guard current.count > 1 else { return }
-            current.remove(value)
-        } else {
-            current.insert(value)
-        }
-        draft.technologies = current == all ? [] : current
+    /// Cocher ajoute, décocher retire ; l'ensemble vide vaut « toutes ».
+    nonisolated static func toggled(_ current: Set<String>, _ value: String) -> Set<String> {
+        var next = current
+        if next.contains(value) { next.remove(value) } else { next.insert(value) }
+        return next
+    }
+
+    /// Toutes cochées équivaut à aucune : le filtre ne restreint rien et ne compte pas.
+    nonisolated static func normalizedTechnologies(_ chosen: Set<String>, all: Set<String>) -> Set<String> {
+        !all.isEmpty && chosen.isSuperset(of: all) ? [] : chosen
     }
 
     /// Pays, opérateur et couches ne bougent pas : ils ne se règlent pas ici.
@@ -433,31 +429,31 @@ struct MapAdvancedFilterSheet: View {
 
 // MARK: - Sous-pages
 
-/// Bandes, en lignes à cocher, et la règle de croisement.
+/// Bandes, en lignes à cocher, et la règle de croisement. Le retour garde le choix : pas de
+/// bouton « Valider » en plus d'« Afficher les résultats » (maquette v2 du 16/12).
 struct MapBandsPage: View {
     @Binding var draft: MapFilterSelection
     let catalogMarket: String
     let marketName: String
-    @Environment(\.dismiss) private var dismiss
 
     private var bands: [MapFilterCatalog.BandOption] { Self.sorted(MapFilterCatalog.bands(forMarket: catalogMarket)) }
 
     /// Du plus bas au plus haut en fréquence, comme on les cite.
-    static func sorted(_ bands: [MapFilterCatalog.BandOption]) -> [MapFilterCatalog.BandOption] {
+    nonisolated static func sorted(_ bands: [MapFilterCatalog.BandOption]) -> [MapFilterCatalog.BandOption] {
         bands.sorted {
             (Int(frequency(of: $0)) ?? .max, $0.band) < (Int(frequency(of: $1)) ?? .max, $1.band)
         }
     }
 
     /// « B3 (1800) » → « 1800 » ; un libellé sans fréquence reste entier.
-    static func frequency(of band: MapFilterCatalog.BandOption) -> String {
+    nonisolated static func frequency(of band: MapFilterCatalog.BandOption) -> String {
         guard let open = band.label.firstIndex(of: "("), let close = band.label.lastIndex(of: ")"), open < close else {
             return band.label
         }
         return String(band.label[band.label.index(after: open)..<close])
     }
 
-    private static func designation(of band: MapFilterCatalog.BandOption) -> String {
+    nonisolated static func designation(of band: MapFilterCatalog.BandOption) -> String {
         guard let open = band.label.firstIndex(of: "(") else { return "" }
         return band.label[..<open].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: " · ")
     }
@@ -467,99 +463,82 @@ struct MapBandsPage: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: SQSpace.xl) {
-                    VStack(alignment: .leading, spacing: SQSpace.sm) {
-                        Text(marketName).sqKicker().accessibilityAddTraits(.isHeader)
-                        MapRowsTile {
-                            ForEach(Array(bands.enumerated()), id: \.element.band) { index, band in
-                                MapCheckRow(isOn: draft.bands.contains(band.band),
-                                            identifier: "map.filters.band.\(band.band)") {
-                                    if draft.bands.contains(band.band) { draft.bands.remove(band.band) }
-                                    else { draft.bands.insert(band.band) }
-                                } label: {
-                                    Text(Self.frequency(of: band))
-                                        .font(SQType.callout(.bold)).monospacedDigit()
-                                        .foregroundStyle(SQColor.label)
-                                        .frame(minWidth: 46, alignment: .leading)
-                                    let designation = Self.designation(of: band)
-                                    Text(designation.isEmpty ? String(localized: "MHz") : String(localized: "MHz · \(designation)"))
-                                        .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
-                                }
-                                .mapRowDivider(index > 0)
-                            }
-                        }
-                    }
-                    if !draft.bands.isEmpty {
-                        VStack(alignment: .leading, spacing: SQSpace.sm) {
-                            Text("Un site doit avoir").sqKicker().accessibilityAddTraits(.isHeader)
-                            MapSegmented(selection: $draft.bandMatch,
-                                         options: BandMatchMode.allCases.map { ($0, $0.label) },
-                                         identifier: "map.filters.bandMatch")
-                            Text(draft.bandMatch.explanation)
+        MapSheetSubpage(title: "Bandes", subtitle: Text(subtitle), backIdentifier: "map.filters.bands.back") {
+            VStack(alignment: .leading, spacing: SQSpace.sm) {
+                MapSubpageKicker(title: marketName, clearLabel: "Toutes les bandes",
+                                 identifier: "map.filters.bands.clear", showsClear: !draft.bands.isEmpty) {
+                    draft.bands.removeAll()
+                }
+                MapRowsTile {
+                    ForEach(Array(bands.enumerated()), id: \.element.band) { index, band in
+                        MapCheckRow(isOn: draft.bands.contains(band.band),
+                                    identifier: "map.filters.band.\(band.band)") {
+                            if draft.bands.contains(band.band) { draft.bands.remove(band.band) }
+                            else { draft.bands.insert(band.band) }
+                        } label: {
+                            let frequency = Self.frequency(of: band)
+                            Text(verbatim: Int(frequency) == nil ? frequency : "\(frequency) MHz")
+                                .font(SQType.callout(.bold)).monospacedDigit()
+                                .foregroundStyle(SQColor.label)
+                                .frame(minWidth: 92, alignment: .leading)
+                            Text(verbatim: Self.designation(of: band))
                                 .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        .mapRowDivider(index > 0)
                     }
                 }
-                .padding(.horizontal, SQSpace.lg)
-                .padding(.top, SQSpace.lg)
-                .padding(.bottom, SQSpace.xl)
             }
-            .sqSheetSubpageBar("Bandes", subtitle: Text(subtitle), backIdentifier: "map.filters.bands.back") { dismiss() }
-            MapSubpageFooter(clearDisabled: draft.bands.isEmpty, confirmTitle: String(localized: "Valider les bandes"),
-                             identifier: "map.filters.bands") {
-                draft.bands.removeAll()
-            } onConfirm: { dismiss() }
+            if !draft.bands.isEmpty {
+                MapListSection("Un site doit avoir", footer: LocalizedStringKey(draft.bandMatch.explanation)) {
+                    ForEach(Array(BandMatchMode.allCases.enumerated()), id: \.element) { index, mode in
+                        MapCheckRow(isOn: draft.bandMatch == mode, identifier: "map.filters.bandMatch.\(mode)") {
+                            draft.bandMatch = mode
+                        } label: {
+                            Text(verbatim: mode.label).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
+                        }
+                        .mapRowDivider(index > 0)
+                    }
+                }
+            }
         }
-        .background(SQColor.surface)
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
     }
 }
 
-/// Partage d'infrastructure, en lignes à cocher.
+/// Partage d'infrastructure, en lignes à cocher, écrit en clair.
 struct MapSharingPage: View {
     @Binding var draft: MapFilterSelection
     let options: [MapFilterCatalog.SharingOption]
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: SQSpace.xl) {
-                    MapRowsTile {
-                        ForEach(Array(options.enumerated()), id: \.element.value) { index, option in
-                            MapCheckRow(isOn: draft.sharing.contains(option.value),
-                                        identifier: "map.filters.sharing.\(option.value)") {
-                                if draft.sharing.contains(option.value) { draft.sharing.remove(option.value) }
-                                else { draft.sharing.insert(option.value) }
-                            } label: {
-                                Image(systemName: option.icon)
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(SQColor.labelSecondary)
-                                    .frame(width: 22)
-                                    .accessibilityHidden(true)
+        MapSheetSubpage(title: "Partage", subtitle: draft.sharing.isEmpty ? Text("Tous les sites") : nil,
+                        backIdentifier: "map.filters.sharing.back") {
+            VStack(alignment: .leading, spacing: SQSpace.sm) {
+                MapSubpageKicker(title: String(localized: "Partage du support"), clearLabel: "Tous les sites",
+                                 identifier: "map.filters.sharing.clear", showsClear: !draft.sharing.isEmpty) {
+                    draft.sharing.removeAll()
+                }
+                MapRowsTile {
+                    ForEach(Array(options.enumerated()), id: \.element.value) { index, option in
+                        MapCheckRow(isOn: draft.sharing.contains(option.value),
+                                    identifier: "map.filters.sharing.\(option.value)") {
+                            if draft.sharing.contains(option.value) { draft.sharing.remove(option.value) }
+                            else { draft.sharing.insert(option.value) }
+                        } label: {
+                            MapRowIcon(systemName: option.icon)
+                            VStack(alignment: .leading, spacing: 2) {
                                 Text(option.label).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
+                                if let detail = option.detail {
+                                    Text(detail).font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
+                                }
                             }
-                            .mapRowDivider(index > 0)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, SQSpace.xs)
                         }
+                        .mapRowDivider(index > 0)
                     }
                 }
-                .padding(.horizontal, SQSpace.lg)
-                .padding(.top, SQSpace.lg)
-                .padding(.bottom, SQSpace.xl)
             }
-            .sqSheetSubpageBar("Partage", subtitle: draft.sharing.isEmpty ? Text("Tous les sites") : nil, backIdentifier: "map.filters.sharing.back") { dismiss() }
-            MapSubpageFooter(clearDisabled: draft.sharing.isEmpty, confirmTitle: String(localized: "Valider"),
-                             identifier: "map.filters.sharing") {
-                draft.sharing.removeAll()
-            } onConfirm: { dismiss() }
         }
-        .background(SQColor.surface)
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
     }
 }
 
@@ -694,18 +673,183 @@ struct MapSegmented<Value: Hashable>: View {
     }
 }
 
-/// Tuile qui groupe des lignes séparées par un filet.
+/// Section d'une feuille de la carte, comme Réglages : un titre, une carte de lignes, une note.
+struct MapListSection<Content: View>: View {
+    let title: LocalizedStringKey
+    var footer: LocalizedStringKey?
+    @ViewBuilder var content: () -> Content
+
+    init(_ title: LocalizedStringKey, footer: LocalizedStringKey? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.footer = footer
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm) {
+            Text(title).sqKicker().accessibilityAddTraits(.isHeader).padding(.horizontal, SQSpace.xs)
+            MapRowsTile(content: content)
+            if let footer {
+                Text(footer).font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, SQSpace.xs)
+            }
+        }
+    }
+}
+
+/// Carte de lignes séparées par un filet : la surface posée sur le fond de la feuille, comme
+/// les listes groupées de Réglages (maquette v2 du 16/12).
 struct MapRowsTile<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(spacing: 0) { content() }
             .padding(.horizontal, SQSpace.md)
-            .sqSurface(SQColor.surfaceMuted, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
     }
 }
 
-/// Ligne à cocher : contenu libre, case à droite, 46 pt de haut.
+/// Petite tuile d'icône en tête de ligne.
+struct MapRowIcon: View {
+    let systemName: String
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 30
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(SQColor.ink2)
+            .frame(width: min(side, 40), height: min(side, 40))
+            .background(SQColor.chip, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Ligne « titre … valeur › » qui ouvre une sous-liste. La valeur passe à l'encre quand elle
+/// restreint quelque chose, jamais en carmin.
+struct MapValueRow<Icon: View>: View {
+    let title: String
+    let value: String
+    var active = false
+    var showsChevron = true
+    /// Trait de couleur devant la valeur (l'opérateur, comme sur la pastille de la carte).
+    var valueAccent: Color?
+    @ViewBuilder var icon: () -> Icon
+
+    var body: some View {
+        HStack(spacing: SQSpace.sm2) {
+            icon()
+            Text(LocalizedStringKey(title)).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: SQSpace.sm)
+            if let valueAccent {
+                Capsule().fill(valueAccent).frame(width: 3, height: 14).accessibilityHidden(true)
+            }
+            if !value.isEmpty {
+                Text(verbatim: value)
+                    .font(SQType.callout(active ? .semibold : .regular))
+                    .foregroundStyle(active ? SQColor.label : SQColor.labelSecondary)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(2)
+            }
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(SQColor.labelTertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: 50)
+        .contentShape(Rectangle())
+    }
+}
+
+extension MapValueRow where Icon == EmptyView {
+    init(title: String, value: String, active: Bool = false, showsChevron: Bool = true, valueAccent: Color? = nil) {
+        self.init(title: title, value: value, active: active, showsChevron: showsChevron, valueAccent: valueAccent) { EmptyView() }
+    }
+}
+
+/// Liste d'un seul choix (coche à l'encre). Le retour garde le choix, sans bouton à valider.
+struct MapChoicePage<Value: Hashable, Footer: View>: View {
+    let title: LocalizedStringKey
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    let identifier: String
+    @ViewBuilder var footer: () -> Footer
+
+    var body: some View {
+        MapSheetSubpage(title: title, backIdentifier: "\(identifier).back") {
+            MapRowsTile {
+                ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                    MapCheckRow(isOn: option.0 == selection, identifier: "\(identifier).\(String(describing: option.0))") {
+                        selection = option.0
+                    } label: {
+                        Text(LocalizedStringKey(option.1)).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
+                    }
+                    .mapRowDivider(index > 0)
+                }
+            }
+            footer()
+        }
+    }
+}
+
+extension MapChoicePage where Footer == EmptyView {
+    init(title: LocalizedStringKey, selection: Binding<Value>, options: [(Value, String)], identifier: String) {
+        self.init(title: title, selection: selection, options: options, identifier: identifier) { EmptyView() }
+    }
+}
+
+/// Sous-page d'une feuille de la carte : retour rond, titre, contenu défilant sur le fond de la feuille.
+struct MapSheetSubpage<Content: View>: View {
+    let title: LocalizedStringKey
+    var subtitle: Text?
+    let backIdentifier: String
+    @ViewBuilder var content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SQSpace.xl) { content() }
+                .padding(.horizontal, SQSpace.lg)
+                .padding(.top, SQSpace.md)
+                .padding(.bottom, SQSpace.xl)
+        }
+        .sqSheetSubpageBar(title, subtitle: subtitle, backIdentifier: backIdentifier, background: SQColor.bg) { dismiss() }
+        .background(SQColor.bg)
+        .toolbar(.hidden, for: .navigationBar)
+        .sqKeepsSwipeBack()
+    }
+}
+
+/// Le seul bouton plein d'une feuille de la carte : un rectangle arrondi à l'encre, pas une capsule.
+struct MapPrimaryButton: View {
+    let title: LocalizedStringKey
+    let identifier: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
+            Text(title)
+                .font(SQType.button)
+                .foregroundStyle(isEnabled ? SQColor.onInk : SQColor.labelSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(isEnabled ? SQColor.label : SQColor.chip,
+                            in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Ligne à cocher : contenu libre, coche à l'encre à droite, 50 pt de haut.
 struct MapCheckRow<Label: View>: View {
     let isOn: Bool
     let identifier: String
@@ -720,9 +864,9 @@ struct MapCheckRow<Label: View>: View {
             HStack(spacing: SQSpace.sm2) {
                 label()
                 Spacer(minLength: SQSpace.sm)
-                MapCheckbox(isOn: isOn)
+                MapCheckmark(isOn: isOn)
             }
-            .frame(minHeight: 46)
+            .frame(minHeight: 50)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -731,22 +875,17 @@ struct MapCheckRow<Label: View>: View {
     }
 }
 
-/// Case Halo : contour pointillé au repos, carmin plein et coche une fois cochée.
-struct MapCheckbox: View {
+/// Coche à l'encre, sans case : rien quand ce n'est pas choisi, comme les listes de Réglages
+/// (maquette v2 du 16/12 ; l'encre, comme toute sélection des feuilles de la carte depuis le 21/11).
+struct MapCheckmark: View {
     let isOn: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-        shape.fill(isOn ? SQColor.brandRed : Color.clear)
-            .overlay { if !isOn { shape.strokeBorder(SQColor.dots, lineWidth: 1.5) } }
-            .overlay {
-                if isOn {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .heavy))
-                        .foregroundStyle(SQColor.onAccent)
-                }
-            }
-            .frame(width: 20, height: 20)
+        Image(systemName: "checkmark")
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(SQColor.label)
+            .opacity(isOn ? 1 : 0)
+            .frame(width: 22)
             .accessibilityHidden(true)
     }
 }
@@ -769,48 +908,34 @@ struct MapTechTag: View {
     }
 }
 
-/// Boutons d'un pied de feuille : côte à côte, empilés en très grand texte, où
-/// « Réinitialiser » et « Afficher les résultats » se coupaient en plein mot (DEV-01).
-struct MapFooterStack<Content: View>: View {
-    @ViewBuilder let content: Content
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: SQSpace.xs))
-            : AnyLayout(HStackLayout(spacing: SQSpace.sm2))
-        layout { content }
-            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-    }
-}
-
-/// Pied des sous-pages : « Effacer » et la validation, qui ramène aux filtres.
-struct MapSubpageFooter: View {
-    let clearDisabled: Bool
-    let confirmTitle: String
+/// Titre de section d'une sous-page de filtres, avec « Tout » pour effacer le choix.
+struct MapSubpageKicker: View {
+    let title: String
+    let clearLabel: LocalizedStringKey
     let identifier: String
+    let showsClear: Bool
     let onClear: () -> Void
-    let onConfirm: () -> Void
 
     var body: some View {
-        MapFooterStack {
-            Button(action: onClear) {
-                Text("Effacer")
-                    .font(SQType.button).foregroundStyle(SQColor.label)
-                    .padding(.horizontal, SQSpace.xs2)
-                    .frame(minHeight: 44).contentShape(Rectangle())
+        // « Tout » se pose par-dessus la ligne : son apparition ne décale pas la liste sous le doigt.
+        Text(title).sqKicker().accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, SQSpace.xs)
+            .overlay(alignment: .trailing) {
+                if showsClear {
+                    Button {
+                        Haptics.selection()
+                        onClear()
+                    } label: {
+                        Text("Tout").font(SQType.caption.weight(.semibold)).foregroundStyle(SQColor.ink2)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(clearLabel)
+                    .accessibilityIdentifier(identifier)
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(clearDisabled)
-            .accessibilityIdentifier("\(identifier).clear")
-            GradientButton(confirmTitle, action: onConfirm)
-                .accessibilityIdentifier("\(identifier).confirm")
-        }
-        .padding(.horizontal, SQSpace.lg)
-        .padding(.top, SQSpace.md)
-        .padding(.bottom, SQSpace.sm)
-        .background(SQColor.surface)
-        .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
     }
 }
 

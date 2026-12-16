@@ -2153,6 +2153,7 @@ struct MapExplorerView: View {
                 selection: filterSelection,
                 allMarkets: model.registryMarkets,
                 dromRegion: model.currentDromRegion,
+                contributionDataAvailable: model.antennaContributionDataAvailable,
                 onApply: applyFilterSelection
             )
             .presentationDetents([.medium, .large], selection: $filterSheetDetent)

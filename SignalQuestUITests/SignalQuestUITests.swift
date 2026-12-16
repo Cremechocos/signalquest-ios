@@ -123,7 +123,7 @@ enum SignalQuestUITestSupport {
         return element.isHittable
     }
 
-    /// Le Registre ANFR s'ouvre depuis la feuille Carte, par un menu qui
+    /// Le Registre ANFR s'ouvre depuis la feuille Carte, par une page qui
     /// propose la carte et les statistiques.
     static func openMapANFRMenu(in app: XCUIApplication) -> Bool {
         let layers = app.buttons["map.layers"].firstMatch

@@ -86,10 +86,11 @@ enum MapFilterCatalog {
 
     // MARK: - Partage / mutualisation d'antennes
 
-    /// Option de partage : valeur de filtre, libellé, symbole SF.
+    /// Option de partage : valeur de filtre, libellé en clair, une ligne d'explication, symbole SF.
     struct SharingOption: Hashable {
         let value: String
         let label: String
+        var detail: String? = nil
         let icon: String
     }
 
@@ -106,10 +107,19 @@ enum MapFilterCatalog {
         switch normalize(code) {
         case "FR":
             return [
-                SharingOption(value: "ZB", label: "ZB", icon: "antenna.radiowaves.left.and.right"),
-                SharingOption(value: "CROZON_LEADER_SFR", label: "Crozon SFR", icon: "arrow.triangle.branch"),
-                SharingOption(value: "CROZON_LEADER_BOUYGUES", label: "Crozon Bytel", icon: "arrow.triangle.branch"),
-                SharingOption(value: "ZTD", label: "ZTD", icon: "building.2.fill")
+                // Des sigles (ZB, ZTD, « Bytel ») que seul un initié lit : en clair (audit du 16/12).
+                SharingOption(value: "ZB", label: String(localized: "Zone blanche"),
+                              detail: String(localized: "Site partagé du programme zones blanches"),
+                              icon: "antenna.radiowaves.left.and.right"),
+                SharingOption(value: "CROZON_LEADER_SFR", label: "Crozon · SFR",
+                              detail: String(localized: "Réseau partagé avec Bouygues Telecom, site mené par SFR"),
+                              icon: "arrow.triangle.branch"),
+                SharingOption(value: "CROZON_LEADER_BOUYGUES", label: "Crozon · Bouygues Telecom",
+                              detail: String(localized: "Réseau partagé avec SFR, site mené par Bouygues Telecom"),
+                              icon: "arrow.triangle.branch"),
+                SharingOption(value: "ZTD", label: String(localized: "Zones très denses"),
+                              detail: String(localized: "Communes classées très denses par l’Arcep"),
+                              icon: "building.2.fill")
             ]
         default:
             return []

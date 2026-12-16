@@ -98,10 +98,6 @@ struct MapLayersSheet: View {
     @AppStorage(MapBackdrop.storageKey) private var backdropRaw = MapBackdrop.applePlan.rawValue
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// Icône des tuiles et son cadre, à l'échelle du libellé : le cadre de hauteur
-    /// fixe aligne les libellés, quelle que soit la hauteur du symbole.
-    @ScaledMetric(relativeTo: .footnote) private var layerIconSize: CGFloat = 18
-    @ScaledMetric(relativeTo: .footnote) private var layerIconFrame: CGFloat = 22
 
     init(market: String, operatorName: String,
          layers: Binding<Set<MapDisplayItem.Kind>>,
@@ -235,39 +231,29 @@ struct MapLayersSheet: View {
         Self.isUnavailable(kind, in: selectedEntry, operatorKey: operatorName)
     }
 
-    private var subtitle: String {
-        let shown = layerOptions.filter { layers.contains($0.0) && !isUnavailable($0.0) }.map(\.1)
-        let layersText = shown.isEmpty ? String(localized: "Aucune couche")
-            : (ListFormatter.localizedString(byJoining: shown))
-        let operatorText = operatorSet.count >= 2 ? operatorSummary : operatorLabel(operatorName)
-        return "\(operatorText) · \(layersText)"
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: SQSpace.lg) {
-                    Text(subtitle).font(SQType.subhead).foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: SQSpace.xl) {
                     if let sessionSection { sessionSection }
-                    operatorSection
+                    contextSection
                     layerSection
                     if layers.contains(.coverage) && !allOperators { coverageSection }
                     if layers.contains(.speedtest) { speedtestSection }
                     if layers.contains(.antenna) { antennaSection }
                     backdropSection
-                    moreRows
+                    toolsSection
                 }
                 .padding(.horizontal, SQSpace.lg)
-                .padding(.top, SQSpace.lg)
+                .padding(.top, SQSpace.sm)
                 .padding(.bottom, SQSpace.xl)
             }
-            .background(SQColor.surface)
+            .background(SQColor.bg)
             // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant de la croix.
             .accessibilityIdentifier("map.layers.content")
             // En-tête fixe : titre compact à gauche, croix à droite.
             .sqSheetBar(Text(verbatim: String(localized: "Carte")), closeIdentifier: "map.layers.close",
-                        background: SQColor.surface)
+                        background: SQColor.bg)
         }
         .sheet(item: $exportedSites, onDismiss: {
             // Partagé ou non, le fichier ne reste pas sur le téléphone.
@@ -278,24 +264,93 @@ struct MapLayersSheet: View {
         }
     }
 
-    private var operatorSection: some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm) {
-            Text("Opérateur").sqKicker().accessibilityAddTraits(.isHeader)
-            // Plusieurs opérateurs choisis : aucun segment n'est le bon, la ligne dessous les nomme.
-            MapOperatorPicker(options: operatorOptions, selection: operatorSet.count >= 2 ? "" : operatorName,
-                              label: operatorLabel, accent: operatorAccent, onChoose: onChooseOperator)
-            if selectableOperators.count > 2 {
-                NavigationLink {
-                    MapOperatorsPage(options: selectableOperators, selected: initialMultiSelection,
-                                     label: operatorLabel, accent: operatorAccent, onConfirm: onChooseOperators)
-                } label: {
-                    MapSheetRow(title: String(localized: "Plusieurs réseaux"),
-                                value: operatorSet.count >= 2 ? operatorSummary : nil) {
-                        Image(systemName: "checklist").font(.system(size: 17, weight: .medium))
-                    }
+    // MARK: Sections (listes groupées, maquette v2 validée le 16/12 : pas de pilule, des coches)
+
+    private var networkText: String {
+        if operatorSet.count >= 2 { return operatorSummary }
+        let label = operatorLabel(operatorName)
+        return SQBrand.operatorName(label) ?? label
+    }
+
+    /// Pays et réseau en tête : le pays décide des réseaux proposés. Le changement rapide
+    /// d'opérateur reste dans la pastille du bas de la carte.
+    private var contextSection: some View {
+        MapRowsTile {
+            NavigationLink { countryPage } label: {
+                MapValueRow(title: String(localized: "Pays"), value: selectedEntry.map(MapMarketNaming.name) ?? market) {
+                    Text(selectedEntry.map { MapMarketNaming.flag($0.countryCode) } ?? "🌐")
+                        .frame(width: 30, height: 30)
+                        .background(SQColor.chip, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .accessibilityHidden(true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("map.layers.operators.several")
+            }
+            .buttonStyle(.plain)
+            .disabled(allMarkets.isEmpty)
+            .accessibilityIdentifier("map.filters.market")
+            NavigationLink { networkPage } label: {
+                MapValueRow(title: String(localized: "Réseau"), value: networkText, active: !allOperators,
+                            valueAccent: !allOperators && operatorSet.count < 2 ? operatorAccent(operatorName) : nil) {
+                    MapRowIcon(systemName: "antenna.radiowaves.left.and.right")
+                }
+            }
+            .buttonStyle(.plain)
+            .mapRowDivider(true)
+            .accessibilityIdentifier("map.layers.network")
+        }
+    }
+
+    private var countryPage: some View {
+        MapSheetSubpage(title: "Pays", backIdentifier: "map.layers.country.back") {
+            MapRowsTile {
+                ForEach(Array(allMarkets.enumerated()), id: \.element.id) { index, entry in
+                    let chosen = entry.code.caseInsensitiveCompare(market) == .orderedSame
+                        || entry.marketCode.caseInsensitiveCompare(market) == .orderedSame
+                    MapCheckRow(isOn: chosen, identifier: "map.filters.country.\(entry.code)") {
+                        onChooseMarket(entry)
+                    } label: {
+                        Text(MapMarketNaming.flag(entry.countryCode)).accessibilityHidden(true)
+                        Text(MapMarketNaming.name(entry)).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
+                    }
+                    .mapRowDivider(index > 0)
+                }
+            }
+        }
+    }
+
+    private var networkPage: some View {
+        MapSheetSubpage(title: "Réseau", backIdentifier: "map.layers.network.back") {
+            MapRowsTile {
+                ForEach(Array(operatorOptions.enumerated()), id: \.element) { index, key in
+                    let chosen = operatorSet.count < 2 && key.caseInsensitiveCompare(operatorName) == .orderedSame
+                    MapCheckRow(isOn: chosen, identifier: "map.operator.option.\(key)") {
+                        onChooseOperator(key)
+                    } label: {
+                        if key.uppercased() == "ALL" {
+                            Color.clear.frame(width: 3, height: 16).accessibilityHidden(true)
+                        } else {
+                            Capsule().fill(operatorAccent(key)).frame(width: 3, height: 16).accessibilityHidden(true)
+                        }
+                        // La place permet le nom complet (« Bouygues Telecom », choix du 01/11).
+                        Text(verbatim: SQBrand.operatorName(operatorLabel(key)) ?? operatorLabel(key))
+                            .font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
+                    }
+                    .mapRowDivider(index > 0)
+                }
+            }
+            if selectableOperators.count > 2 {
+                MapRowsTile {
+                    NavigationLink {
+                        MapOperatorsPage(options: selectableOperators, selected: initialMultiSelection,
+                                         label: operatorLabel, accent: operatorAccent, onConfirm: onChooseOperators)
+                    } label: {
+                        MapValueRow(title: String(localized: "Plusieurs réseaux"),
+                                    value: operatorSet.count >= 2 ? operatorSummary : "", active: operatorSet.count >= 2) {
+                            MapRowIcon(systemName: "checklist")
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("map.layers.operators.several")
+                }
             }
         }
     }
@@ -308,35 +363,59 @@ struct MapLayersSheet: View {
         return allOperators ? [] : [operatorName.uppercased()]
     }
 
-    /// Rendu des azimuts, appliqué tout de suite et gardé sur l'appareil, comme
-    /// la section « Antennes » des calques web et Android : un interrupteur, puis
-    /// le dessin, proposé seulement quand il est allumé.
-    private var antennaSection: some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm) {
-            Text("Antennes").sqKicker().accessibilityAddTraits(.isHeader)
-            Toggle("Azimuts", isOn: azimuthsShown)
-                .font(SQType.callout(.semibold))
-                .foregroundStyle(SQColor.label)
-                .tint(SQColor.accent)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("map.layers.azimuth.toggle")
-            if azimuthStyle != .hidden {
-                MapSegmented(selection: $azimuthStyle,
-                             options: [AzimuthStyle.lobes, .lines].map { ($0, $0.label) },
-                             identifier: "map.layers.azimuth")
+    /// Les couches en une liste : la ligne entière se touche, une coche dit qu'elle est affichée.
+    private var layerSection: some View {
+        let footer: LocalizedStringKey? = communityOnly
+            ? "Dans ce pays, les sites proviennent de la communauté."
+            : (allOperators ? "Choisis un opérateur pour afficher la couverture." : nil)
+        return MapListSection("Afficher sur la carte", footer: footer) {
+            ForEach(Array(layerOptions.enumerated()), id: \.element.0.rawValue) { index, option in
+                layerRow(option.0, title: option.1, icon: option.2)
+                    .mapRowDivider(index > 0)
+                if option.0 == .photo && showsFriendsLayer && layers.contains(.photo) {
+                    MapCheckRow(isOn: photosFriendsOnly, identifier: "map.filters.photosFriendsOnly") {
+                        photosFriendsOnly.toggle()
+                    } label: {
+                        Color.clear.frame(width: 30).accessibilityHidden(true)
+                        Text("Photos de mes amis seulement").font(SQType.callout).foregroundStyle(SQColor.label)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .mapRowDivider(true)
+                }
             }
         }
     }
 
-    /// Ce que colore la couverture, à côté des couches plutôt qu'au fond de la
-    /// légende (retour d'Alexandre du 21/11), comme les azimuts juste dessous.
-    /// L'échelle tient en une ligne ; les bornes exactes restent dans la légende.
+    private func layerRow(_ kind: MapDisplayItem.Kind, title: String, icon: String) -> some View {
+        let isOn = layers.contains(kind)
+        let disabled = isUnavailable(kind) && !isOn
+        return MapCheckRow(isOn: isOn, identifier: "map.layer.\(kind.rawValue)") {
+            if isOn { layers.remove(kind) } else { layers.insert(kind) }
+        } label: {
+            MapRowIcon(systemName: icon)
+            Text(LocalizedStringKey(title)).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
+    }
+
+    /// Ce que colore la couverture, à côté des couches (retour d'Alexandre du 21/11) ; l'échelle
+    /// tient en une ligne sous la carte de réglages, les bornes exactes restent dans la légende.
     private var coverageSection: some View {
         let coloring = CoverageColoring.binding(byGeneration: $byGeneration, measure: $coverageMeasure)
         return VStack(alignment: .leading, spacing: SQSpace.sm) {
-            Text("Couverture").sqKicker().accessibilityAddTraits(.isHeader)
-            MapSegmented(selection: coloring, options: CoverageColoring.allCases.map { ($0, $0.title) },
-                         identifier: "map.layers.coverage.mode")
+            MapListSection("Couverture") {
+                NavigationLink {
+                    MapChoicePage(title: "Couverture", selection: coloring,
+                                  options: CoverageColoring.allCases.map { ($0, $0.title) },
+                                  identifier: "map.layers.coverage.mode")
+                } label: {
+                    MapValueRow(title: String(localized: "Couleurs"), value: coloring.wrappedValue.title)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("map.layers.coverage")
+            }
             CoverageScaleStrip(coloring: coloring.wrappedValue, marketCode: market)
         }
     }
@@ -344,111 +423,56 @@ struct MapLayersSheet: View {
     /// Couche Débits (IOS-037, comme Android) : la métrique qui colore les points et son échelle.
     private var speedtestSection: some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
-            Text("Débits").sqKicker().accessibilityAddTraits(.isHeader)
-            MapSegmented(selection: $speedtestMetric, options: SpeedtestMapMetric.allCases.map { ($0, $0.title) },
-                         identifier: "map.layers.speedtest.metric")
+            MapListSection("Débits") {
+                NavigationLink {
+                    MapChoicePage(title: "Débits", selection: $speedtestMetric,
+                                  options: SpeedtestMapMetric.allCases.map { ($0, $0.title) },
+                                  identifier: "map.layers.speedtest.metric")
+                } label: {
+                    MapValueRow(title: String(localized: "Couleurs"), value: speedtestMetric.title)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("map.layers.speedtest")
+            }
             SpeedtestMetricScale(metric: speedtestMetric)
         }
     }
 
-    private var azimuthsShown: Binding<Bool> {
-        Binding(get: { azimuthStyle != .hidden },
-                set: { azimuthStyle = $0 ? MapAzimuthStyleStore.lastDrawing() : .hidden })
-    }
-
-    /// Trois tuiles par rangée ; aux tailles d'accessibilité, une rangée par couche,
-    /// pour qu'aucun mot ne se coupe en son milieu (« Couvertu / re »).
-    private var layerColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: SQSpace.sm),
-              count: dynamicTypeSize.isAccessibilitySize ? 1 : 3)
-    }
-
-    private var layerSection: some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm) {
-            Text("Couches").sqKicker().accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: layerColumns, spacing: SQSpace.sm) {
-                ForEach(layerOptions, id: \.0.rawValue) { kind, title, icon in
-                    layerTile(kind, title: title, icon: icon)
+    /// Rendu des azimuts, appliqué tout de suite et gardé sur l'appareil : une ligne « Azimuts »
+    /// qui ouvre Aucun / Secteurs / Directions (plus d'interrupteur carmin, choix du 16/12).
+    private var antennaSection: some View {
+        MapListSection("Antennes") {
+            NavigationLink {
+                MapChoicePage(title: "Azimuts", selection: $azimuthStyle,
+                              options: [AzimuthStyle.hidden, .lobes, .lines].map { ($0, $0.label) },
+                              identifier: "map.layers.azimuth")
+            } label: {
+                MapValueRow(title: String(localized: "Azimuts"), value: azimuthStyle.label) {
+                    MapRowIcon(systemName: "chart.pie")
                 }
             }
-            if showsFriendsLayer && layers.contains(.photo) {
-                Toggle("Photos de mes amis seulement", isOn: $photosFriendsOnly)
-                    .font(SQType.callout(.semibold))
-                    .foregroundStyle(SQColor.label)
-                    .tint(SQColor.accent)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("map.filters.photosFriendsOnly")
-            }
-            if allOperators {
-                hint("Choisis un opérateur pour afficher la couverture.")
-            }
-            if communityOnly { hint("Dans ce pays, les sites proviennent de la communauté.") }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("map.layers.azimuth.toggle")
         }
-    }
-
-    private func layerTile(_ kind: MapDisplayItem.Kind, title: String, icon: String) -> some View {
-        let isOn = layers.contains(kind)
-        let disabled = isUnavailable(kind) && !isOn
-        return Button {
-            Haptics.selection()
-            if isOn { layers.remove(kind) } else { layers.insert(kind) }
-        } label: {
-            let frameSide = min(layerIconFrame, 36)
-            // En rangée, une largeur commune (les antennes sont larges) aligne les libellés.
-            let symbol = Image(systemName: icon)
-                .font(.system(size: min(layerIconSize, 30), weight: .medium))
-                .frame(width: dynamicTypeSize.isAccessibilitySize ? frameSide * 1.5 : nil, height: frameSide)
-                .accessibilityHidden(true)
-            let label = Text(LocalizedStringKey(title))
-                .font(SQType.chip)
-                .fixedSize(horizontal: false, vertical: true)
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    HStack(spacing: SQSpace.md) {
-                        symbol
-                        label.multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.horizontal, SQSpace.md)
-                    .padding(.vertical, SQSpace.sm)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                } else {
-                    // Contenu calé en haut : les libellés d'une rangée partagent leur ligne de base.
-                    VStack(spacing: SQSpace.xs) {
-                        symbol
-                        label.multilineTextAlignment(.center)
-                    }
-                    .padding(.horizontal, SQSpace.xs)
-                    .padding(.vertical, SQSpace.md)
-                    .frame(maxWidth: .infinity, minHeight: 66, maxHeight: .infinity, alignment: .top)
-                }
-            }
-            .foregroundStyle(isOn ? SQColor.bg : (disabled ? SQColor.labelTertiary : SQColor.ink2))
-            .sqSurface(isOn ? SQColor.label : SQColor.surfaceMuted,
-                       in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .disabled(disabled)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-        .accessibilityIdentifier("map.layer.\(kind.rawValue)")
     }
 
     private var backdrop: MapBackdrop { MapBackdrop.resolve(backdropRaw) }
 
     private var backdropSection: some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
-            Text("Fond").sqKicker().accessibilityAddTraits(.isHeader)
+            Text("Fond de carte").sqKicker().accessibilityAddTraits(.isHeader).padding(.horizontal, SQSpace.xs)
             // Calées en haut : un libellé sur deux lignes ne décale plus les vignettes ;
             // aux tailles d'accessibilité, une rangée par fond.
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: SQSpace.sm))
-                : AnyLayout(HStackLayout(alignment: .top, spacing: SQSpace.sm))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: SQSpace.md))
             layout {
                 backdropTile(.applePlan, title: "Plan")
                 backdropTile(.satellite, title: "Satellite")
                 backdropTile(.topo, title: "Relief")
             }
+            .padding(SQSpace.md)
+            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
         }
     }
 
@@ -459,13 +483,12 @@ struct MapLayersSheet: View {
             Haptics.selection()
             backdropRaw = value.rawValue
         } label: {
-            // Un seul style de sélection dans la feuille : l'encre, comme l'aplat des tuiles.
-            // L'anneau est décollé de la vignette : lisible sur Satellite comme sur Plan,
-            // et le libellé garde sa graisse.
+            // Un seul style de sélection dans la feuille : l'encre. L'anneau est décollé de la
+            // vignette : lisible sur Satellite comme sur Plan.
             let preview = backdropPreview(value)
                 .clipShape(shape)
                 .overlay { shape.strokeBorder(SQColor.separator, lineWidth: 1) }
-                .frame(height: 44)
+                .aspectRatio(4 / 3, contentMode: .fit)
                 .padding(3)
                 .overlay {
                     RoundedRectangle(cornerRadius: SQRadius.iconTile + 3, style: .continuous)
@@ -473,13 +496,13 @@ struct MapLayersSheet: View {
                 }
                 .accessibilityHidden(true)
             let label = Text(LocalizedStringKey(title))
-                .font(SQFont.body(12, .semibold, relativeTo: .footnote))
-                .foregroundStyle(SQColor.label)
+                .font(SQFont.body(13, selected ? .bold : .semibold, relativeTo: .footnote))
+                .foregroundStyle(selected ? SQColor.label : SQColor.labelSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Group {
                 if dynamicTypeSize.isAccessibilitySize {
                     HStack(spacing: SQSpace.md) {
-                        preview.frame(width: 72)
+                        preview.frame(width: 80)
                         label.frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(minHeight: 56)
@@ -502,125 +525,103 @@ struct MapLayersSheet: View {
     @ViewBuilder
     private func backdropPreview(_ value: MapBackdrop) -> some View {
         switch value {
-        case .satellite:
-            LinearGradient(colors: [Color(hex: 0x4F5D4A), Color(hex: 0x7A8460), Color(hex: 0x3D4A3E)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-        case .topo:
-            LinearGradient(colors: [Color(hex: 0xDCD7C4), Color(hex: 0xB9B29A), Color(hex: 0xE6E1CF)],
-                           startPoint: .top, endPoint: .bottom)
-        default:
-            MapPlanThumbnail()
+        case .satellite: MapSatelliteThumbnail()
+        case .topo: MapReliefThumbnail()
+        default: MapPlanThumbnail()
         }
     }
 
-    private var moreRows: some View {
-        VStack(spacing: 0) {
-            Menu {
-                ForEach(allMarkets) { entry in
+    /// Légende, registre et export, en bas : des outils, pas des réglages.
+    private var toolsSection: some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm) {
+            MapRowsTile {
+                NavigationLink {
+                    MapLegendPage(byGeneration: $byGeneration, measure: $coverageMeasure, marketCode: market,
+                                  operators: antennaOperators, showsCoverage: layers.contains(.coverage),
+                                  speedtestMetric: layers.contains(.speedtest) ? speedtestMetric : nil)
+                } label: {
+                    MapValueRow(title: String(localized: "Légende"), value: "") { MapRowIcon(systemName: "info.circle") }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("map.legend")
+                if let onOpenANFR {
+                    // La carte et les statistiques ANFR ne couvrent que la France et les DROM ;
+                    // le comparatif de zone sert dans tous les pays.
+                    if ["FR", "DROM"].contains(market.uppercased()) {
+                        NavigationLink {
+                            MapSheetSubpage(title: "Registre ANFR", backIdentifier: "map.anfr.back") {
+                                MapRowsTile {
+                                    anfrRow("Carte ANFR", icon: "map", destination: .map, identifier: "map.filters.anfr.map",
+                                            open: onOpenANFR, divider: false)
+                                    anfrRow("Statistiques ANFR", icon: "chart.bar.xaxis", destination: .stats,
+                                            identifier: "map.filters.anfr.stats", open: onOpenANFR, divider: true)
+                                    anfrRow("Comparer les opérateurs ici", icon: "chart.bar.doc.horizontal",
+                                            destination: .zoneCompare, identifier: "map.filters.anfr.zoneCompare",
+                                            open: onOpenANFR, divider: true)
+                                }
+                            }
+                        } label: {
+                            MapValueRow(title: String(localized: "Registre ANFR"),
+                                        value: String(localized: "Carte et statistiques")) {
+                                MapRowIcon(systemName: "chart.bar")
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .mapRowDivider(true)
+                        .accessibilityIdentifier("map.anfr")
+                    } else {
+                        anfrRow("Comparer les opérateurs ici", icon: "chart.bar.doc.horizontal", destination: .zoneCompare,
+                                identifier: "map.filters.anfr.zoneCompare", open: onOpenANFR, divider: true)
+                    }
+                }
+                if let onExportVisibleSites {
                     Button {
-                        onChooseMarket(entry)
+                        switch onExportVisibleSites() {
+                        case .file(let url):
+                            exportFoundNothing = false
+                            exportedSitesURL = url
+                            exportedSites = ExportedDataFile(url: url)
+                            Haptics.success()
+                        case .nothingDrawn:
+                            exportFoundNothing = true
+                            Haptics.error()
+                        case .failed:
+                            Haptics.error()
+                        }
                     } label: {
-                        if entry.code.caseInsensitiveCompare(market) == .orderedSame
-                            || entry.marketCode.caseInsensitiveCompare(market) == .orderedSame {
-                            Label(MapMarketNaming.title(entry), systemImage: "checkmark")
-                        } else { Text(MapMarketNaming.title(entry)) }
+                        MapValueRow(title: String(localized: "Exporter les supports de la vue (CSV)"), value: "",
+                                    showsChevron: false) {
+                            MapRowIcon(systemName: "square.and.arrow.up")
+                        }
                     }
-                    .accessibilityIdentifier("map.filters.country.\(entry.code)")
-                }
-            } label: {
-                MapSheetRow(title: String(localized: "Pays"),
-                            value: selectedEntry.map(MapMarketNaming.name) ?? market) {
-                    Text(selectedEntry.map { MapMarketNaming.flag($0.countryCode) } ?? "🌐")
+                    .buttonStyle(.plain)
+                    .mapRowDivider(true)
+                    .accessibilityIdentifier("map.exportVisibleSites")
                 }
             }
-            .accessibilityIdentifier("map.filters.market")
-            .disabled(allMarkets.isEmpty)
-            Divider().overlay(SQColor.separator)
-            NavigationLink {
-                MapLegendPage(byGeneration: $byGeneration, measure: $coverageMeasure, marketCode: market,
-                              operators: antennaOperators, showsCoverage: layers.contains(.coverage),
-                              speedtestMetric: layers.contains(.speedtest) ? speedtestMetric : nil)
-            } label: {
-                MapSheetRow(title: String(localized: "Légende")) {
-                    Image(systemName: "info.circle").font(.system(size: 17, weight: .medium))
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("map.legend")
-            // La carte et les statistiques ANFR ne couvrent que la France et les DROM ;
-            // le comparatif de zone sert dans tous les pays.
-            if let onOpenANFR, !["FR", "DROM"].contains(market.uppercased()) {
-                Divider().overlay(SQColor.separator)
-                Button {
-                    onOpenANFR(.zoneCompare)
-                    dismiss()
-                } label: {
-                    MapSheetRow(title: String(localized: "Comparer les opérateurs ici")) {
-                        Image(systemName: "chart.bar.doc.horizontal").font(.system(size: 16, weight: .medium))
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("map.filters.anfr.zoneCompare")
-            } else if let onOpenANFR {
-                Divider().overlay(SQColor.separator)
-                Menu {
-                    Button {
-                        onOpenANFR(.map)
-                        dismiss()
-                    } label: { Label("Carte ANFR", systemImage: "map") }
-                        .accessibilityIdentifier("map.filters.anfr.map")
-                    Button {
-                        onOpenANFR(.stats)
-                        dismiss()
-                    } label: { Label("Statistiques ANFR", systemImage: "chart.bar.xaxis") }
-                        .accessibilityIdentifier("map.filters.anfr.stats")
-                    Button {
-                        onOpenANFR(.zoneCompare)
-                        dismiss()
-                    } label: { Label("Comparer les opérateurs ici", systemImage: "chart.bar.doc.horizontal") }
-                        .accessibilityIdentifier("map.filters.anfr.zoneCompare")
-                } label: {
-                    MapSheetRow(title: String(localized: "Registre ANFR"),
-                                subtitle: String(localized: "Carte et statistiques")) {
-                        Image(systemName: "chart.bar").font(.system(size: 16, weight: .medium))
-                    }
-                }
-                .accessibilityIdentifier("map.anfr")
-            }
-            if let onExportVisibleSites {
-                Divider().overlay(SQColor.separator)
-                Button {
-                    switch onExportVisibleSites() {
-                    case .file(let url):
-                        exportFoundNothing = false
-                        exportedSitesURL = url
-                        exportedSites = ExportedDataFile(url: url)
-                        Haptics.success()
-                    case .nothingDrawn:
-                        exportFoundNothing = true
-                        Haptics.error()
-                    case .failed:
-                        Haptics.error()
-                    }
-                } label: {
-                    MapSheetRow(title: String(localized: "Exporter les supports de la vue (CSV)"),
-                                subtitle: exportFoundNothing
-                                    ? String(localized: "Aucun support dessiné un par un dans la vue : zoome pour les voir.")
-                                    : String(localized: "Ceux dessinés un par un, sans les pastilles regroupées")) {
-                        Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .medium))
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("map.exportVisibleSites")
-            }
+            Text(exportFoundNothing
+                 ? "Aucun support dessiné un par un dans la vue : zoome pour les voir."
+                 : "Ceux dessinés un par un, sans les pastilles regroupées")
+                .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, SQSpace.xs)
+                .opacity(onExportVisibleSites == nil ? 0 : 1)
         }
     }
 
-    private func hint(_ text: LocalizedStringKey) -> some View {
-        Text(text).font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private func anfrRow(_ title: String, icon: String, destination: MapANFRDestination, identifier: String,
+                         open: @escaping (MapANFRDestination) -> Void, divider: Bool) -> some View {
+        Button {
+            open(destination)
+            dismiss()
+        } label: {
+            MapValueRow(title: title, value: "", showsChevron: false) { MapRowIcon(systemName: icon) }
+        }
+        .buttonStyle(.plain)
+        .mapRowDivider(divider)
+        .accessibilityIdentifier(identifier)
     }
+
 }
 
 /// Noms et drapeaux des pays du registre, partagés par la feuille Carte.
@@ -636,44 +637,6 @@ enum MapMarketNaming {
         let scalars = code.uppercased().unicodeScalars
         guard scalars.count == 2, scalars.allSatisfy({ (65...90).contains($0.value) }) else { return "🌐" }
         return String(String.UnicodeScalarView(scalars.compactMap { UnicodeScalar(127397 + $0.value) }))
-    }
-}
-
-/// Ligne de navigation Halo : tuile d'icône, titre, valeur grise et chevron.
-struct MapSheetRow<Icon: View>: View {
-    let title: String
-    var subtitle: String? = nil
-    var value: String? = nil
-    @ViewBuilder var icon: () -> Icon
-
-    var body: some View {
-        HStack(spacing: SQSpace.md) {
-            icon()
-                .foregroundStyle(SQColor.ink2)
-                .frame(width: 38, height: 38)
-                .background(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.iconTile, style: .continuous))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(LocalizedStringKey(title)).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
-                if let subtitle {
-                    Text(LocalizedStringKey(subtitle)).font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
-                }
-            }
-            // Étiquette d'un `Menu`, la ligne centrerait sinon ses textes sur plusieurs lignes.
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: SQSpace.sm)
-            if let value {
-                Text(value).font(SQType.caption.weight(.semibold)).foregroundStyle(SQColor.labelSecondary)
-                    .multilineTextAlignment(.trailing)
-            }
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(SQColor.labelTertiary)
-                .accessibilityHidden(true)
-        }
-        .frame(minHeight: 52)
-        .contentShape(Rectangle())
     }
 }
 
@@ -706,118 +669,55 @@ struct MapPlanThumbnail: View {
     }
 }
 
-/// Choix de l'opérateur : une piste segmentée comme « Lobes / Traits », avec la
-/// couleur de chaque opérateur sur la carte. Les segments gardent leur largeur
-/// naturelle et se partagent le reste de la ligne ; quand ils ne tiennent pas
-/// (beaucoup d'opérateurs, grand texte), la piste passe sur deux colonnes, puis
-/// sur une seule aux tailles d'accessibilité.
-struct MapOperatorPicker: View {
-    let options: [String]
-    let selection: String
-    let label: (String) -> String
-    let accent: (String) -> Color
-    let onChoose: (String) -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Choix montré dès le toucher, le temps que la carte prenne le relais.
-    @State private var pending: String?
-
-    private var current: String { pending ?? selection }
-
+/// Vignette du fond Satellite : parcelles, rivière et route vues d'avion, au lieu d'un dégradé
+/// qu'on ne reconnaissait pas (audit du 16/12).
+struct MapSatelliteThumbnail: View {
     var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                grid(columns: 1)
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    track(MapSegmentRowLayout(spacing: 3) { segments })
-                    grid(columns: 2)
-                }
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(hex: 0x4E6340)))
+            let parcels: [(CGRect, UInt32)] = [
+                (CGRect(x: 0, y: 0, width: 0.38, height: 0.48), 0x6E7E4C),
+                (CGRect(x: 0.38, y: 0.46, width: 0.34, height: 0.54), 0x5B6E3E),
+                (CGRect(x: 0.66, y: 0.04, width: 0.32, height: 0.36), 0x8A8A63),
+                (CGRect(x: 0.04, y: 0.6, width: 0.26, height: 0.4), 0x75704C)
+            ]
+            for (rect, color) in parcels {
+                context.fill(Path(CGRect(x: rect.minX * w, y: rect.minY * h, width: rect.width * w, height: rect.height * h)),
+                             with: .color(Color(hex: color)))
             }
+            var river = Path()
+            river.move(to: CGPoint(x: 0, y: h * 0.82))
+            river.addCurve(to: CGPoint(x: w, y: h * 0.62),
+                           control1: CGPoint(x: w * 0.3, y: h * 0.6), control2: CGPoint(x: w * 0.6, y: h * 0.95))
+            context.stroke(river, with: .color(Color(hex: 0x2F4C5A)), lineWidth: h * 0.12)
+            var road = Path()
+            road.move(to: CGPoint(x: w * 0.46, y: 0))
+            road.addLine(to: CGPoint(x: w * 0.56, y: h))
+            context.stroke(road, with: .color(Color(hex: 0xB9B29A)), lineWidth: 2)
         }
-        .onChangeCompat(of: selection) { _, _ in pending = nil }
-    }
-
-    private func grid(columns: Int) -> some View {
-        track(LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: columns), spacing: 3) {
-            segments
-        })
-    }
-
-    private func track(_ content: some View) -> some View {
-        content
-            .padding(SQSpace.xs)
-            .background(SQColor.segTrack, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
-    }
-
-    private var segments: some View {
-        ForEach(options, id: \.self) { key in segment(key) }
-    }
-
-    private func segment(_ key: String) -> some View {
-        let isSelected = key.caseInsensitiveCompare(current) == .orderedSame
-        return Button {
-            Haptics.selection()
-            withAnimation(reduceMotion ? nil : SQMotion.snappy) { pending = key }
-            onChoose(key)
-        } label: {
-            HStack(spacing: SQSpace.xs2) {
-                if key.uppercased() != "ALL" {
-                    Circle().fill(accent(key)).frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
-                }
-                Text(label(key))
-                    .font(SQType.chip)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .foregroundStyle(isSelected ? SQColor.label : SQColor.labelSecondary)
-            .padding(.horizontal, SQSpace.xs)
-            .frame(maxWidth: .infinity, minHeight: 36)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(SQColor.segThumb)
-                        .shadow(color: SQColor.shadowSoft, radius: 2, y: 1)
-                }
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier("map.operator.option.\(key)")
     }
 }
 
-/// Segments sur une ligne à leur largeur naturelle, le reste partagé à parts
-/// égales : « Bouygues » garde son nom entier à côté de « SFR ». La largeur idéale
-/// (somme des segments) permet à `ViewThatFits` de choisir une autre forme.
-struct MapSegmentRowLayout: Layout {
-    var spacing: CGFloat = 3
+/// Vignette du fond Relief : courbes de niveau sur un fond clair.
+struct MapReliefThumbnail: View {
+    @Environment(\.colorScheme) private var colorScheme
 
-    private func natural(_ subviews: Subviews) -> (sizes: [CGSize], width: CGFloat) {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
-        let width = sizes.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(subviews.count - 1, 0))
-        return (sizes, width)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let (sizes, width) = natural(subviews)
-        let height = sizes.map(\.height).max() ?? 0
-        guard let proposed = proposal.width, proposed.isFinite else { return CGSize(width: width, height: height) }
-        return CGSize(width: max(proposed, width), height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (sizes, width) = natural(subviews)
-        let extra = max(0, bounds.width - width) / CGFloat(max(subviews.count, 1))
-        var x = bounds.minX
-        for (subview, size) in zip(subviews, sizes) {
-            let segmentWidth = size.width + extra
-            subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
-                          proposal: ProposedViewSize(width: segmentWidth, height: bounds.height))
-            x += segmentWidth + spacing
+    var body: some View {
+        let dark = colorScheme == .dark
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(hex: dark ? 0x2E2B24 : 0xEFE9DA)))
+            for step in 0..<5 {
+                let offset = CGFloat(step) * h * 0.18
+                var line = Path()
+                line.move(to: CGPoint(x: -w * 0.05, y: h * 0.42 + offset))
+                line.addCurve(to: CGPoint(x: w * 1.05, y: h * 0.12 + offset),
+                              control1: CGPoint(x: w * 0.3, y: h * 0.05 + offset),
+                              control2: CGPoint(x: w * 0.55, y: h * 0.55 + offset))
+                context.stroke(line, with: .color(Color(hex: dark ? 0x7A6B4C : (step == 2 ? 0xB09C6E : 0xC9B88F))),
+                               lineWidth: step == 2 ? 1.6 : 1)
+            }
         }
     }
 }
@@ -1248,40 +1148,49 @@ struct MapOperatorsPage: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: SQSpace.xl) {
-                    VStack(alignment: .leading, spacing: SQSpace.sm) {
-                        MapRowsTile {
-                            ForEach(Array(options.enumerated()), id: \.element) { index, key in
-                                MapCheckRow(isOn: selected.contains(key.uppercased()),
-                                            identifier: "map.operators.\(key.lowercased())") {
-                                    if selected.contains(key.uppercased()) { selected.remove(key.uppercased()) }
-                                    else { selected.insert(key.uppercased()) }
-                                } label: {
-                                    Circle().fill(accent(key)).frame(width: 10, height: 10).accessibilityHidden(true)
-                                    // La place permet le nom complet (« Bouygues Telecom », choix du 01/11).
-                                    Text(verbatim: SQBrand.operatorName(label(key)) ?? label(key))
-                                        .font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
-                                }
-                                .mapRowDivider(index > 0)
-                            }
-                        }
-                        Text("Coche au moins deux réseaux : la carte montre leurs antennes et leurs mesures ensemble. La couverture reste à afficher un opérateur à la fois.")
-                            .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: SQSpace.sm) {
+                    MapSubpageKicker(title: String(localized: "Réseaux"), clearLabel: "Effacer",
+                                     identifier: "map.operators.clear", showsClear: !selected.isEmpty) {
+                        selected = []
                     }
+                    MapRowsTile {
+                        ForEach(Array(options.enumerated()), id: \.element) { index, key in
+                            MapCheckRow(isOn: selected.contains(key.uppercased()),
+                                        identifier: "map.operators.\(key.lowercased())") {
+                                if selected.contains(key.uppercased()) { selected.remove(key.uppercased()) }
+                                else { selected.insert(key.uppercased()) }
+                            } label: {
+                                Capsule().fill(accent(key)).frame(width: 3, height: 16).accessibilityHidden(true)
+                                // La place permet le nom complet (« Bouygues Telecom », choix du 01/11).
+                                Text(verbatim: SQBrand.operatorName(label(key)) ?? label(key))
+                                    .font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
+                            }
+                            .mapRowDivider(index > 0)
+                        }
+                    }
+                    Text("Coche au moins deux réseaux : la carte montre leurs antennes et leurs mesures ensemble. La couverture reste à afficher un opérateur à la fois.")
+                        .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, SQSpace.xs)
                 }
                 .padding(.horizontal, SQSpace.lg)
-                .padding(.top, SQSpace.lg)
+                .padding(.top, SQSpace.md)
                 .padding(.bottom, SQSpace.xl)
             }
-            .sqSheetSubpageBar("Plusieurs réseaux", backIdentifier: "map.operators.back") { dismiss() }
-            MapSubpageFooter(clearDisabled: selected.isEmpty, confirmTitle: String(localized: "Appliquer"),
-                             identifier: "map.operators", onClear: { selected = [] }) {
+            .sqSheetSubpageBar("Plusieurs réseaux", backIdentifier: "map.operators.back", background: SQColor.bg) { dismiss() }
+            // Un seul bouton plein, comme la feuille Filtres (maquette v2 du 16/12) : plusieurs
+            // réseaux rechargent la carte, le choix se confirme.
+            MapPrimaryButton(title: "Appliquer", identifier: "map.operators.confirm") {
                 onConfirm(selected)
                 dismiss()
             }
+            .padding(.horizontal, SQSpace.lg)
+            .padding(.top, SQSpace.md)
+            .padding(.bottom, SQSpace.sm)
+            .background(SQColor.bg)
+            .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
         }
-        .background(SQColor.surface)
+        .background(SQColor.bg)
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
     }
