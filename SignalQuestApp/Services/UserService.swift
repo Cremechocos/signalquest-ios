@@ -220,12 +220,58 @@ protocol UserServicing: Sendable {
     /// ACTIVE_PAID_SUBSCRIPTION` avant de vérifier la preuve, qui reste donc valable.
     func deleteAccount(using proof: AccountDeletionProof, expectedSession: LocalAccountSession,
                        acknowledgingActiveSubscriptions: Bool) async throws -> AccountDeletionResult
-    /// Archive RGPD complète (profil, mesures, contributions, messages…) au format
-    /// JSON, telle que renvoyée par le backend `GET /api/export/my-data`.
-    func exportPersonalData() async throws -> Data
+    /// Un fichier de « Mes données » (RGPD, art. 15 et 20), écrit au fil de l'eau dans
+    /// `destination` : l'archive JSON complète, ou les points de couverture en CSV.
+    func downloadPersonalData(_ file: PersonalDataFile, to destination: URL,
+                              progress: (@Sendable (Int64) -> Void)?) async throws
+    /// Le nombre de points de couverture du compte (`summary=1`), pour annoncer la taille du
+    /// CSV ; `nil` quand le serveur ne le donne pas.
+    func personalDataPointCount() async throws -> Int?
+}
+
+/// L34-2 : les deux fichiers de « Mes données ». Les points partent dans un CSV à part (jusqu'à
+/// environ 620 Mo, décision d'Alexandre du 15/12) ; chacun se télécharge 6 fois par heure.
+enum PersonalDataFile: String, CaseIterable, Sendable {
+    case archive
+    case coveragePoints
+
+    var path: String {
+        switch self {
+        case .archive: return "/api/export/my-data"
+        case .coveragePoints: return "/api/export/my-data/coverage-points.csv"
+        }
+    }
+
+    /// Le type attendu d'une réponse 200 : une page HTML (proxy, refus lisible) n'est jamais
+    /// enregistrée comme si elle était le fichier.
+    var expectedMimeTypes: Set<String> {
+        switch self {
+        case .archive: return ["application/json"]
+        case .coveragePoints: return ["text/csv"]
+        }
+    }
+
+    func fileName(date: Date) -> String {
+        switch self {
+        case .archive: return "signalquest-mes-donnees-\(SQExportCSV.exportDay(date)).json"
+        case .coveragePoints: return "signalquest-points-de-couverture-\(SQExportCSV.exportDay(date)).csv"
+        }
+    }
+
+    /// Octets par point du CSV, mesurés par Backend en prod sur 5 000 lignes (15/12) : un ordre
+    /// de grandeur, comme sur le site.
+    static let coverageBytesPerPoint = 350
 }
 
 extension UserServicing {
+    /// Les doubles de test qui n'exportent rien n'ont pas à les écrire.
+    func downloadPersonalData(_ file: PersonalDataFile, to destination: URL,
+                              progress: (@Sendable (Int64) -> Void)?) async throws {
+        throw APIError.transport("personal-data-unsupported")
+    }
+
+    func personalDataPointCount() async throws -> Int? { nil }
+
     func deleteAccount(using proof: AccountDeletionProof, expectedSession: LocalAccountSession) async throws -> AccountDeletionResult {
         try await deleteAccount(using: proof, expectedSession: expectedSession, acknowledgingActiveSubscriptions: false)
     }
@@ -395,9 +441,25 @@ final class UserService: UserServicing {
         return try JSONDecoder.signalQuest.decode(AccountDeletionResult.self, from: data)
     }
 
-    func exportPersonalData() async throws -> Data {
-        // Renvoie l'archive JSON brute pour que l'UI puisse l'écrire dans un fichier
-        // et la partager (droit d'accès RGPD, art. 15).
-        try await api.requestData(APIEndpoint(path: "/api/export/my-data"))
+    func downloadPersonalData(_ file: PersonalDataFile, to destination: URL,
+                              progress: (@Sendable (Int64) -> Void)?) async throws {
+        // Sur le disque au fil de l'eau : l'archive n'a plus de plafond depuis #2035, et les
+        // points d'un gros compte pèsent des centaines de Mo, que la mémoire ne tiendrait pas.
+        let response = try await api.download(APIEndpoint(path: file.path), to: destination, progress: progress)
+        guard let mime = response.mimeType?.lowercased(), file.expectedMimeTypes.contains(mime) else {
+            try? FileManager.default.removeItem(at: destination)
+            throw APIError.decoding("unexpected-content-type")
+        }
+    }
+
+    func personalDataPointCount() async throws -> Int? {
+        struct Summary: Decodable {
+            struct Statistics: Decodable { let totalCoveragePoints: Int? }
+            let statistics: Statistics?
+        }
+        let summary = try await api.request(
+            APIEndpoint(path: "/api/export/my-data", query: [URLQueryItem(name: "summary", value: "1")]),
+            as: Summary.self)
+        return summary.statistics?.totalCoveragePoints.flatMap { $0 >= 0 ? $0 : nil }
     }
 }

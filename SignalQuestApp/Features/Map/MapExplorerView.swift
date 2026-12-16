@@ -2190,7 +2190,10 @@ struct MapExplorerView: View {
                         coloring: $sessionTraceColoring,
                         points: focus.points
                     )
-                }
+                },
+                // L34 : seulement quand une couche de supports est affichée.
+                onExportVisibleSites: filters.isDisjoint(with: [.antenna, .customSite, .communitySite])
+                    ? nil : { exportVisibleSites() }
             )
             .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
             .sqSheet()
@@ -4395,6 +4398,70 @@ struct MapExplorerView: View {
                 mapZoom = max(mapZoom, 14)
             }
         }
+    }
+
+    /// L34 (I-08) : « Exporter les supports de la vue (CSV) ». Les supports que la carte dessine UN
+    /// PAR UN dans la vue, relus dans ce qu'elle affiche, du plus proche au plus loin du centre : aucune
+    /// requête, ni tuile, ni page, ni dézoom (SCRAPE-2). Les pastilles regroupées restent dehors, et
+    /// l'en-tête du fichier les compte. Un site de la communauté ne sort qu'avec sa mesure.
+    private func exportVisibleSites() -> VisibleSitesExport.Outcome {
+        let region = lastRegion
+        let center = region.center
+        let inView = { (point: CLLocationCoordinate2D) -> Bool in
+            abs(point.latitude - center.latitude) <= region.span.latitudeDelta / 2
+                && abs(remainder(point.longitude - center.longitude, 360)) <= region.span.longitudeDelta / 2
+        }
+        let antennas = Dictionary(model.antennas.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let customSites = Dictionary(model.visibleCustomSites.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let communitySites = Dictionary(model.communitySiteTiles.flatMap(\.markers).map { ($0.id, $0) },
+                                        uniquingKeysWith: { first, _ in first })
+        let official = VisibleSitesExport.officialSource(market: model.marketFilter,
+                                                         authority: model.currentMarketEntry?.source.authority)
+        let vocabulary = mapVocabulary
+        var sites: [VisibleSitesExport.Site] = []
+        var grouped = 0
+        for payload in annotationPayloads where [.antenna, .customSite, .communitySite].contains(payload.kind) {
+            let point = payload.coordinate
+            guard inView(point) else { continue }
+            if let count = payload.clusterCount {
+                grouped += count
+                continue
+            }
+            let meters = CoveragePointQuality.haversineMeters(center.latitude, center.longitude, point.latitude, point.longitude)
+            var site = VisibleSitesExport.Site(latitude: point.latitude, longitude: point.longitude, meters: meters,
+                                               address: nil, operators: [], technology: nil, height: nil,
+                                               source: .community, id: nil)
+            switch payload.kind {
+            case .antenna:
+                guard let id = payload.antennaId, let antenna = antennas[id], let official else { continue }
+                site.address = antenna.address
+                site.operators = antenna.operators.map { model.operatorLabel($0) }
+                site.technology = antenna.technologies.first.map(vocabulary.label)
+                site.height = antenna.height
+                site.source = official
+                site.id = antenna.siteId ?? antenna.anfrCode ?? antenna.id
+            case .customSite:
+                guard let marker = customSites[String(payload.id.dropFirst("custom-site-".count))] else { continue }
+                site.operators = marker.operatorKey.map { [model.operatorLabel($0)] } ?? []
+                site.technology = marker.technologies.first.map(vocabulary.label)
+            default:
+                guard let marker = communitySites[String(payload.id.dropFirst("community-site-".count))] else { continue }
+                site.operators = marker.operatorKey.map { [model.operatorLabel($0)] } ?? []
+                site.technology = marker.gnb != nil ? "5G" : (marker.enb != nil ? vocabulary.label("4G") : nil)
+            }
+            sites.append(site)
+        }
+        guard !sites.isEmpty else { return .nothingDrawn }
+        let exportedAt = Date()
+        let ordered = VisibleSitesExport.ordered(sites)
+        let csv = VisibleSitesExport.csv(ordered,
+                                         notes: VisibleSitesExport.localizedNotes(count: ordered.count, exportedAt: exportedAt,
+                                                                                  sources: Set(ordered.map(\.source)), grouped: grouped),
+                                         header: VisibleSitesExport.localizedHeader,
+                                         sourceLabel: VisibleSitesExport.localizedSourceLabel)
+        let file = SessionExportFile(fileName: SQExportCSV.visibleSitesFileName(date: exportedAt), contents: csv)
+        guard let url = try? file.write() else { return .failed }
+        return .file(url)
     }
 
     private var annotationPayloads: [MapAnnotationPayload] {

@@ -7,7 +7,12 @@ private final class ExportUserService: UserServicing, @unchecked Sendable {
 
     init(fetch: @escaping @Sendable () async throws -> Data) { self.fetch = fetch }
 
-    func exportPersonalData() async throws -> Data { try await fetch() }
+    func downloadPersonalData(_ file: PersonalDataFile, to destination: URL,
+                              progress: (@Sendable (Int64) -> Void)?) async throws {
+        let data = try await fetch()
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: destination)
+    }
     func profile() async throws -> AuthUser { throw Unused.notImplemented }
     func updateProfile(_ patch: UserProfilePatch) async throws -> AuthUser { throw Unused.notImplemented }
     func checkHandleAvailability(_ handle: String) async throws -> HandleAvailability { throw Unused.notImplemented }
@@ -91,6 +96,8 @@ final class SettingsExportTests: XCTestCase {
         XCTAssertNil(model.exportedFile)
         XCTAssertNil(model.errorMessage)
         XCTAssertFalse(model.isExporting)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        // Le fichier arrive au fil de l'eau (L34-2) : celui de A est retiré, rien ne reste.
+        let left = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        XCTAssertEqual(left, [])
     }
 }

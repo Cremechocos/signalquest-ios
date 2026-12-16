@@ -126765,6 +126765,941 @@
           }
         }
       }
+    },
+    "Exporter la session" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export the session"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter la session"
+          }
+        }
+      }
+    },
+    "Tableur (CSV)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spreadsheet (CSV)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tableur (CSV)"
+          }
+        }
+      }
+    },
+    "Trace GPS (GPX)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPS track (GPX)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trace GPS (GPX)"
+          }
+        }
+      }
+    },
+    "Un point par ligne : heure, position, RSRP en dBm, RSRQ et SINR en dB, cellule, bande." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One point per row: time, position, RSRP in dBm, RSRQ and SINR in dB, cell, band."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un point par ligne : heure, position, RSRP en dBm, RSRQ et SINR en dB, cellule, bande."
+          }
+        }
+      }
+    },
+    "Le parcours, pour une app de carte ou de randonnée, avec le signal de chaque point." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The route, for a map or hiking app, with the signal of each point."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le parcours, pour une app de carte ou de randonnée, avec le signal de chaque point."
+          }
+        }
+      }
+    },
+    "Le fichier reprend ce que la page te montre. Si tu caches le début et la fin de tes trajets, il les retire aussi, comme pour les autres. Tous tes points bruts : Réglages, « Mes points (CSV) »." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file holds what the page shows you. If you hide the start and end of your trips, it removes them too, as for everyone else. All your raw points: Settings, “My points (CSV)”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier reprend ce que la page te montre. Si tu caches le début et la fin de tes trajets, il les retire aussi, comme pour les autres. Tous tes points bruts : Réglages, « Mes points (CSV) »."
+          }
+        }
+      }
+    },
+    "SQFormal|Le fichier reprend ce que la page te montre. Si tu caches le début et la fin de tes trajets, il les retire aussi, comme pour les autres. Tous tes points bruts : Réglages, « Mes points (CSV) »." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier reprend ce que la page vous montre. Si vous cachez le début et la fin de vos trajets, il les retire aussi, comme pour les autres. Tous vos points bruts : Réglages, « Mes points (CSV) »."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Export impossible" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export failed"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export impossible"
+          }
+        }
+      }
+    },
+    "Les points n’ont pas tous pu être chargés. Réessaie dans un instant." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not all points could be loaded. Try again in a moment."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les points n’ont pas tous pu être chargés. Réessaie dans un instant."
+          }
+        }
+      }
+    },
+    "SQFormal|Les points n’ont pas tous pu être chargés. Réessaie dans un instant." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les points n’ont pas tous pu être chargés. Réessayez dans un instant."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton réglage de confidentialité n’a pas pu être lu : rien n’est exporté. Réessaie dans un instant." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your privacy setting could not be read: nothing was exported. Try again in a moment."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton réglage de confidentialité n’a pas pu être lu : rien n’est exporté. Réessaie dans un instant."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton réglage de confidentialité n’a pas pu être lu : rien n’est exporté. Réessaie dans un instant." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre réglage de confidentialité n’a pas pu être lu : rien n’est exporté. Réessayez dans un instant."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Préparation : %@ points sur %@…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing: %1$@ of %2$@ points…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préparation : %1$@ points sur %2$@…"
+          }
+        }
+      }
+    },
+    "SIM %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SIM %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SIM %lld"
+          }
+        }
+      }
+    },
+    "SignalQuest · session « %@ » · exportée le %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SignalQuest · session “%1$@” · exported %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SignalQuest · session « %1$@ » · exportée le %2$@"
+          }
+        }
+      }
+    },
+    "Mesures de ton téléphone, enregistrées avec SignalQuest." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Measurements from your phone, recorded with SignalQuest."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesures de ton téléphone, enregistrées avec SignalQuest."
+          }
+        }
+      }
+    },
+    "SQFormal|Mesures de ton téléphone, enregistrées avec SignalQuest." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesures de votre téléphone, enregistrées avec SignalQuest."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Heures en UTC, positions WGS 84 ; RSRP et RSSI en dBm, RSRQ et SINR en dB ; une cellule vide est une mesure absente." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Times in UTC, WGS 84 positions; RSRP and RSSI in dBm, RSRQ and SINR in dB; an empty cell is a missing measurement."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heures en UTC, positions WGS 84 ; RSRP et RSSI en dBm, RSRQ et SINR en dB ; une cellule vide est une mesure absente."
+          }
+        }
+      }
+    },
+    "Début et fin du trajet retirés (500 m), selon ton réglage de confidentialité." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start and end of the trip removed (500 m), per your privacy setting."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Début et fin du trajet retirés (500 m), selon ton réglage de confidentialité."
+          }
+        }
+      }
+    },
+    "SQFormal|Début et fin du trajet retirés (500 m), selon ton réglage de confidentialité." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Début et fin du trajet retirés (500 m), selon votre réglage de confidentialité."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Heure (UTC)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time (UTC)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heure (UTC)"
+          }
+        }
+      }
+    },
+    "Précision (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accuracy (m)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Précision (m)"
+          }
+        }
+      }
+    },
+    "RSRP (dBm)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RSRP (dBm)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RSRP (dBm)"
+          }
+        }
+      }
+    },
+    "RSRQ (dB)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RSRQ (dB)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RSRQ (dB)"
+          }
+        }
+      }
+    },
+    "SINR (dB)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SINR (dB)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SINR (dB)"
+          }
+        }
+      }
+    },
+    "RSSI (dBm)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RSSI (dBm)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RSSI (dBm)"
+          }
+        }
+      }
+    },
+    "Exporter les supports de la vue (CSV)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export the sites in view (CSV)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter les supports de la vue (CSV)"
+          }
+        }
+      }
+    },
+    "Ceux dessinés un par un, sans les pastilles regroupées" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Those drawn one by one, without grouped clusters"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceux dessinés un par un, sans les pastilles regroupées"
+          }
+        }
+      }
+    },
+    "Aucun support dessiné un par un dans la vue : zoome pour les voir." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No site drawn one by one in view: zoom in to see them."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun support dessiné un par un dans la vue : zoome pour les voir."
+          }
+        }
+      }
+    },
+    "SQFormal|Aucun support dessiné un par un dans la vue : zoome pour les voir." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun support dessiné un par un dans la vue : zoomez pour les voir."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SignalQuest · %lld supports de la vue · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "SignalQuest · %lld site in view · %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "SignalQuest · %lld sites in view · %@"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "SignalQuest · %lld support de la vue · %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "SignalQuest · %lld supports de la vue · %@"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Positions WGS 84 ; distance en mètres depuis le centre de la vue." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WGS 84 positions; distance in meters from the center of the view."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Positions WGS 84 ; distance en mètres depuis le centre de la vue."
+          }
+        }
+      }
+    },
+    "SQEnGB|Positions WGS 84 ; distance en mètres depuis le centre de la vue." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WGS 84 positions; distance in metres from the centre of the view."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQEnCA|Positions WGS 84 ; distance en mètres depuis le centre de la vue." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WGS 84 positions; distance in metres from the centre of the view."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Supports officiels : ANFR, %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Official sites: ANFR, %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supports officiels : ANFR, %@."
+          }
+        }
+      }
+    },
+    "Supports du Canada : ISED. %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canadian sites: ISED. %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supports du Canada : ISED. %@"
+          }
+        }
+      }
+    },
+    "Supports officiels : %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Official sites: %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supports officiels : %@."
+          }
+        }
+      }
+    },
+    "Contributions des membres de Signal Quest, partagées dans l’intérêt général selon les CGU ; toute tentative de ré-identification est interdite." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contributions from Signal Quest members, shared in the public interest under the Terms; any attempt at re-identification is prohibited."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contributions des membres de Signal Quest, partagées dans l’intérêt général selon les CGU ; toute tentative de ré-identification est interdite."
+          }
+        }
+      }
+    },
+    "%lld supports regroupés en pastilles ne sont pas dans le fichier : zoome pour les inclure." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld site grouped in a cluster is not in the file: zoom in to include it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sites grouped in clusters are not in the file: zoom in to include them."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld support regroupé en pastille n’est pas dans le fichier : zoome pour l’inclure."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld supports regroupés en pastilles ne sont pas dans le fichier : zoome pour les inclure."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "SQFormal|%lld supports regroupés en pastilles ne sont pas dans le fichier : zoome pour les inclure." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld support regroupé en pastille n’est pas dans le fichier : zoomez pour l’inclure."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld supports regroupés en pastilles ne sont pas dans le fichier : zoomez pour les inclure."
+                }
+              }
+            }
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Adresse du support" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site address"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse du support"
+          }
+        }
+      }
+    },
+    "Hauteur (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Height (m)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hauteur (m)"
+          }
+        }
+      }
+    },
+    "Distance au centre (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance from center (m)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance au centre (m)"
+          }
+        }
+      }
+    },
+    "SQEnGB|Distance au centre (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance from centre (m)"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQEnCA|Distance au centre (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance from centre (m)"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Communauté SignalQuest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SignalQuest community"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Communauté SignalQuest"
+          }
+        }
+      }
+    },
+    "Mes points (CSV)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My points (CSV)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mes points (CSV)"
+          }
+        }
+      }
+    },
+    "Fichier JSON (RGPD), 6 téléchargements par heure" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JSON file (GDPR), 6 downloads per hour"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fichier JSON (RGPD), 6 téléchargements par heure"
+          }
+        }
+      }
+    },
+    "%@ points, environ %@, 6 téléchargements par heure" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ points, about %2$@, 6 downloads per hour"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ points, environ %2$@, 6 téléchargements par heure"
+          }
+        }
+      }
+    },
+    "Points de couverture, 6 téléchargements par heure" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coverage points, 6 downloads per hour"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Points de couverture, 6 téléchargements par heure"
+          }
+        }
+      }
+    },
+    "Téléchargement : %@ reçus" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading: %@ received"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargement : %@ reçus"
+          }
+        }
+      }
+    },
+    "moins de 1 Mo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "under 1 MB"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "moins de 1 Mo"
+          }
+        }
+      }
+    },
+    "Tu peux télécharger chaque fichier de tes données 6 fois par heure. Réessaie dans %lld min." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can download each file of your data 6 times per hour. Try again in %lld min."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu peux télécharger chaque fichier de tes données 6 fois par heure. Réessaie dans %lld min."
+          }
+        }
+      }
+    },
+    "SQFormal|Tu peux télécharger chaque fichier de tes données 6 fois par heure. Réessaie dans %lld min." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous pouvez télécharger chaque fichier de vos données 6 fois par heure. Réessayez dans %lld min."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Exporter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

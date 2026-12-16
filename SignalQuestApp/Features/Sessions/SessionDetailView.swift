@@ -32,11 +32,18 @@ final class SessionDetailViewModel: ObservableObject {
     nonisolated static let nextPageLimit = 5_000
     nonisolated static let antennaRefreshPageLimit = 100
 
-    init(session: CoverageSession) { self.session = session }
+    /// Session ouverte depuis « Mes sessions » : seul son propriétaire l'exporte (L34).
+    let isOwnSession: Bool
+
+    init(session: CoverageSession) {
+        self.session = session
+        isOwnSession = true
+    }
 
     /// `complete` : la session entière, gardée en mémoire, ne relance aucune requête.
     init(preloaded detail: CoverageSessionDetail, complete: Bool) {
         session = detail.session
+        isOwnSession = false
         if complete {
             self.detail = detail
             hasAllPoints = true
@@ -108,6 +115,12 @@ final class SessionDetailViewModel: ObservableObject {
         let pings = sts.compactMap(\.pingMs).filter { $0 > 0 }
         return (sts.count, mean(downs), downs.max(), mean(ups), mean(pings))
     }
+
+    /// L34 : tous les points sont là ; l'export ne part jamais sur un trajet tronqué.
+    var hasLoadedAllPoints: Bool { hasAllPoints && detail != nil }
+
+    /// Le chargement des points s'est arrêté avant la fin.
+    var pointsLoadFailed: Bool { !hasAllPoints && !isLoading && !isLoadingMorePoints && errorMessage != nil }
 
     /// Part des points déjà chargés, tant que des pages restent à venir.
     var pointsProgress: Double? {
@@ -374,6 +387,7 @@ struct SessionDetailView: View {
     @State private var chosenColoring: SessionPointColoring?
     @State private var showsFullMap = false
     @State private var signalSelection: SessionDetailViewModel.SignalSample?
+    @State private var showsExport = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
 
@@ -456,6 +470,11 @@ struct SessionDetailView: View {
         .sheet(item: $validationTarget) { target in
             ValidationsSheet(siteId: target.siteId, operatorName: target.operatorName, service: services.validations)
         }
+        .sheet(isPresented: $showsExport) {
+            SessionExportSheet(model: model, name: title,
+                               privacy: SessionExportPrivacyReader(api: services.api),
+                               onRetryPoints: { Task { await model.load(service: services.sessions) } })
+        }
         .fullScreenCover(isPresented: $showsFullMap) {
             SessionTraceFullScreen(
                 model: model,
@@ -491,7 +510,15 @@ struct SessionDetailView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            SQIconButton("chevron.left", label: "Retour", identifier: "sessionDetail.back") { dismiss() }
+            HStack {
+                SQIconButton("chevron.left", label: "Retour", identifier: "sessionDetail.back") { dismiss() }
+                Spacer(minLength: 0)
+                // L34 : l'export, pour le propriétaire seulement ; un trajet sans tracé n'a rien à exporter.
+                if model.isOwnSession && !model.session.isSummaryOnly {
+                    SQIconButton("square.and.arrow.up", label: "Exporter la session",
+                                 identifier: "sessionDetail.export") { showsExport = true }
+                }
+            }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 Text(verbatim: title)
                     .font(SQFont.display(28, .bold, relativeTo: .largeTitle))

@@ -72,6 +72,38 @@ private final class SingleAttemptTaskDelegate: ConnectivityTaskDelegate, @unchec
     }
 }
 
+/// L34 : suit les octets reçus d'un téléchargement sur disque, et l'arrête dès qu'il se met à
+/// attendre le réseau (`waitsForConnectivity` le ferait patienter des jours hors couverture).
+private final class DownloadTaskDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private struct State {
+        var observation: NSKeyValueObservation?
+        var waitedForConnectivity = false
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let progress: (@Sendable (Int64) -> Void)?
+
+    init(progress: (@Sendable (Int64) -> Void)?) { self.progress = progress }
+
+    var waitedForConnectivity: Bool { state.withLock { $0.waitedForConnectivity } }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        guard let progress else { return }
+        let observation = task.observe(\.countOfBytesReceived, options: [.new]) { task, _ in
+            progress(task.countOfBytesReceived)
+        }
+        state.withLock { $0.observation = observation }
+    }
+
+    func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
+        state.withLock { $0.waitedForConnectivity = true }
+        task.cancel()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        state.withLock { $0.observation?.invalidate(); $0.observation = nil }
+    }
+}
+
 final class APIClient: APIClientProtocol, @unchecked Sendable {
     let config: AppConfig
     let credentials: CredentialStore
@@ -213,6 +245,67 @@ final class APIClient: APIClientProtocol, @unchecked Sendable {
         let result = try await performWithRefresh(endpoint, context: context)
         guard credentials.isCurrent(result.context) else { throw APIError.cancelled }
         return (result.data, result.etag)
+    }
+
+    /// L34 : un export lourd (« Mes données » : l'archive JSON en flux, jusqu'à environ 620 Mo de
+    /// points en CSV) écrit directement dans `destination`, sans passer par la mémoire. Une seule
+    /// relance après un 401, une fois la session renouvelée ; jamais de rejeu sur 429 (la limite
+    /// des exports se compte en heures). Un statut hors 2xx devient l'`APIError.http` habituel, lu
+    /// dans les premiers kilo-octets reçus. `progress` reçoit le nombre d'octets reçus.
+    func download(_ endpoint: APIEndpoint, to destination: URL, expectedSessionID: UUID? = nil,
+                  progress: (@Sendable (Int64) -> Void)? = nil) async throws -> HTTPURLResponse {
+        let context = credentials.snapshot()
+        guard expectedSessionID == nil || context.sessionID == expectedSessionID else { throw APIError.cancelled }
+        do {
+            return try await downloadOnce(endpoint, to: destination, context: context, progress: progress)
+        } catch APIError.http(let status, _, _, _, _) where status == 401 && endpoint.authenticated && !endpoint.skipsAutoRefresh {
+            try await ensureRefreshed(after: context)
+            let retry = try credentials.snapshot(forSession: context)
+            return try await downloadOnce(endpoint, to: destination, context: retry, progress: progress)
+        }
+    }
+
+    private func downloadOnce(_ endpoint: APIEndpoint, to destination: URL, context: CredentialStore.Snapshot,
+                              progress: (@Sendable (Int64) -> Void)?) async throws -> HTTPURLResponse {
+        let sent = try credentials.snapshot(forSession: context)
+        if endpoint.authenticated, sent.accessToken == nil, AppEnvironment.usesDemoData { throw Self.demoUnauthorized }
+        try await validateTransmissionAdmission(endpoint, context: sent)
+        var request = try makeURLRequest(endpoint, credentials: sent)
+        // Le serveur prépare l'archive avant le premier octet : quelques minutes pour un gros compte.
+        request.timeoutInterval = 300
+        let delegate = DownloadTaskDelegate(progress: progress)
+        let temporary: URL
+        let response: URLResponse
+        do {
+            (temporary, response) = try await session.download(for: request, delegate: delegate)
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            if delegate.waitedForConnectivity { throw APIError.transport(from: URLError(.notConnectedToInternet)) }
+            throw APIError.cancelled
+        } catch is CancellationError {
+            throw APIError.cancelled
+        } catch {
+            throw APIError.transport(from: error)
+        }
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        guard !Task.isCancelled, credentials.isCurrent(sent) else { throw APIError.cancelled }
+        guard let http = response as? HTTPURLResponse else { throw APIError.transport("non-http-response") }
+        guard (200..<300).contains(http.statusCode) else {
+            let head = (try? FileHandle(forReadingFrom: temporary)).flatMap { handle -> Data? in
+                defer { try? handle.close() }
+                return try? handle.read(upToCount: 64 * 1024)
+            } ?? Data()
+            endpoint.onErrorResponse?(http.statusCode, head)
+            throw decodeHTTPError(data: head, response: http)
+        }
+        do {
+            try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
+            try FileManager.default.moveItem(at: temporary, to: destination)
+            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
+        } catch {
+            throw APIError.transport(error.localizedDescription)
+        }
+        return http
     }
 
     /// Tentative réseau brute et unique. Contrairement à `request`, cette voie

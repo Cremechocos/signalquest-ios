@@ -41,46 +41,90 @@ final class SettingsViewModel: ObservableObject {
         self.exportDirectory = exportDirectory
     }
 
-    func exportData() async {
+    /// Le fichier de « Mes données » en cours de téléchargement, et les octets déjà reçus.
+    @Published var exportingFile: PersonalDataFile?
+    @Published var exportedBytes: Int64 = 0
+    /// Nombre de points de couverture du compte (`summary=1`) ; `nil` tant qu'il n'est pas connu.
+    @Published var coveragePointCount: Int?
+
+    func exportData() async { await export(.archive) }
+
+    /// L34-2 : un fichier de « Mes données », téléchargé sur le disque au fil de l'eau puis
+    /// proposé au partage. Une limite atteinte (429) dit la règle et le délai, rien n'est partagé.
+    func export(_ file: PersonalDataFile) async {
         guard !isExporting, let expectedSession = LocalAccountScope.sessionSnapshot() else { return }
         clearExport()
         isExporting = true
+        exportingFile = file
+        exportedBytes = 0
         errorMessage = nil
-        defer { isExporting = false }
-        var pendingURL: URL?
+        defer {
+            isExporting = false
+            exportingFile = nil
+        }
+        // Un dossier par export : le nom du fichier reste lisible dans la feuille de partage.
+        let url = exportDirectory
+            .appendingPathComponent("signalquest-export-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent(file.fileName(date: Date()))
         do {
-            let data = try await userService.exportPersonalData()
-            guard !Task.isCancelled, expectedSession.isCurrent else { return }
-            let url = exportDirectory
-                .appendingPathComponent("signalquest-mes-donnees-\(UUID().uuidString).json")
-            pendingURL = url
-            // Un export volumineux ne doit pas figer le thread de l'interface.
-            try await Task.detached(priority: .utility) {
-                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                        withIntermediateDirectories: true)
-                try data.write(to: url, options: [.atomic, .completeFileProtection])
-            }.value
+            try await userService.downloadPersonalData(file, to: url) { [weak self] bytes in
+                Task { @MainActor in
+                    guard let self, self.exportingFile == file else { return }
+                    self.exportedBytes = bytes
+                }
+            }
             guard !Task.isCancelled, expectedSession.isCurrent else {
-                try? FileManager.default.removeItem(at: url)
+                Self.removeExport(at: url)
                 return
             }
             exportSession = expectedSession
             exportURL = url
             exportedFile = ExportedDataFile(url: url)
-            pendingURL = nil
             Haptics.success()
         } catch {
-            if let pendingURL { try? FileManager.default.removeItem(at: pendingURL) }
+            Self.removeExport(at: url)
             if error.isCancellation || !expectedSession.isCurrent { return }
-            errorMessage = error.userFacingMessage
+            errorMessage = Self.exportFailureMessage(error)
             Haptics.error()
         }
+    }
+
+    /// Le nombre de points, lu une fois par visite de Réglages ; un échec n'affiche rien de plus.
+    func loadCoveragePointCount() async {
+        guard coveragePointCount == nil else { return }
+        coveragePointCount = try? await userService.personalDataPointCount()
+    }
+
+    /// 429 : la règle des exports (6 par heure pour chaque fichier) et le délai annoncé.
+    nonisolated static func exportFailureMessage(_ error: Error) -> String {
+        if case APIError.http(429, _, _, _, let retryAfter) = error {
+            let minutes = retryAfter.map { max(1, Int((Double($0) / 60).rounded(.up))) } ?? 60
+            return String(localized: "Tu peux télécharger chaque fichier de tes données 6 fois par heure. Réessaie dans \(minutes) min.")
+        }
+        return error.userFacingMessage
+    }
+
+    /// La taille annoncée du fichier des points, en ordre de grandeur (un chiffre significatif,
+    /// comme sur le site) ; `nil` sans nombre de points ou sans point.
+    nonisolated static func estimatedPointsSize(points: Int?) -> String? {
+        guard let points, points > 0 else { return nil }
+        let bytes = Double(points * PersonalDataFile.coverageBytesPerPoint)
+        guard bytes >= 1_000_000 else { return String(localized: "moins de 1 Mo") }
+        let (value, unit): (Double, UnitInformationStorage) = bytes >= 1e9 ? (bytes / 1e9, .gigabytes) : (bytes / 1e6, .megabytes)
+        let magnitude = pow(10, floor(log10(value)))
+        let rounded = (value / magnitude).rounded() * magnitude
+        return Measurement(value: rounded, unit: unit)
+            .formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.significantDigits(1...3))))
+    }
+
+    private static func removeExport(at url: URL) {
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
 
     func clearExport() {
         exportedFile = nil
         exportSession = nil
-        if let exportURL { try? FileManager.default.removeItem(at: exportURL) }
+        if let exportURL { Self.removeExport(at: exportURL) }
         exportURL = nil
     }
 
@@ -479,20 +523,7 @@ struct SettingsView: View {
                                            showsChevron: true)
                     }
                 }
-                Button {
-                    Task { await model.exportData() }
-                } label: {
-                    HStack {
-                        SQSettingsRowLabel("Télécharger mes données", systemImage: "square.and.arrow.down",
-                                           subtitle: String(localized: "Fichier JSON (RGPD)"))
-                        if model.isExporting {
-                            SQSpinner().tint(SQColor.brandRed)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(model.isExporting)
-                .accessibilityIdentifier("settings.export")
+                PersonalDataExportRows(model: model)
             } header: {
                 Text("Aide").sqKicker()
                     .accessibilityIdentifier("settings.header.help")
@@ -928,6 +959,60 @@ struct SQPushRowLabel<Content: View>: View {
 /// Libellé d'une ligne de réglage Halo : petite icône, titre, sous-titre court,
 /// valeur à droite et chevron facultatifs. Sert de `label` aux Toggle, Picker
 /// et NavigationLink natifs, qui ajoutent leur propre commande.
+/// L34-2 : « Mes données », dans Aide : l'archive JSON et, à part, les points de couverture en CSV
+/// (jusqu'à environ 620 Mo), avec leur nombre et la taille annoncée. Chaque fichier se télécharge
+/// 6 fois par heure ; le téléchargement va sur le disque, les octets reçus s'affichent.
+private struct PersonalDataExportRows: View {
+    @ObservedObject var model: SettingsViewModel
+
+    var body: some View {
+        row(.archive, title: "Télécharger mes données", systemImage: "square.and.arrow.down",
+            subtitle: String(localized: "Fichier JSON (RGPD), 6 téléchargements par heure"),
+            identifier: "settings.export")
+        // Aucun point : pas de fichier vide à proposer.
+        if model.coveragePointCount != 0 {
+            row(.coveragePoints, title: "Mes points (CSV)", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
+                subtitle: pointsSubtitle, identifier: "settings.exportPoints")
+                .task { await model.loadCoveragePointCount() }
+        }
+    }
+
+    /// « 12 345 points, environ 4 Mo » ; sans nombre connu, ni nombre ni taille.
+    private var pointsSubtitle: String {
+        guard let count = model.coveragePointCount,
+              let size = SettingsViewModel.estimatedPointsSize(points: count) else {
+            return String(localized: "Points de couverture, 6 téléchargements par heure")
+        }
+        return String(localized: "\(count.formatted()) points, environ \(size), 6 téléchargements par heure")
+    }
+
+    private func row(_ file: PersonalDataFile, title: String, systemImage: String, subtitle: String,
+                     identifier: String) -> some View {
+        let downloading = model.exportingFile == file
+        return Button {
+            Task { await model.export(file) }
+        } label: {
+            HStack {
+                SQSettingsRowLabel(title, systemImage: systemImage,
+                                   subtitle: downloading ? receivedText : subtitle)
+                if downloading {
+                    SQSpinner().tint(SQColor.brandRed)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isExporting)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private var receivedText: String {
+        guard model.exportedBytes > 0 else { return String(localized: "Préparation…") }
+        let received = Measurement(value: Double(model.exportedBytes) / 1e6, unit: UnitInformationStorage.megabytes)
+            .formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0))))
+        return String(localized: "Téléchargement : \(received) reçus")
+    }
+}
+
 struct SQSettingsRowLabel: View {
     enum Tone { case neutral, danger }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize

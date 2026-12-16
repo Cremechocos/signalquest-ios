@@ -311,10 +311,20 @@ struct CoverageSessionPoint: Decodable, Identifiable, Equatable {
     /// Bande 3GPP de la cellule primaire (`cellMeasurements`), et si elle est NR.
     let primaryBand: Int?
     let primaryBandIsNR: Bool
+    /// L34 : ce que seul l'export lit, tel que le détail le sert (RSSI, CI de la cellule
+    /// primaire, canal, bandes en texte, MCC et MNC bruts).
+    let rssi: Double?
+    let ci: String?
+    let earfcn: Int?
+    let nrarfcn: Int?
+    let arfcn: Int?
+    let bandsText: String?
+    let mobileCountryCode: Int?
+    let mobileNetworkCode: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, latitude, lat, longitude, lng
-        case signalStrength, rsrp, enb, gnb, pci, cellId
+        case signalStrength, rsrp, enb, gnb, pci, cellId, rssi, ci, earfcn, nrarfcn, arfcn
         case rsrq, snr, timingAdvance, accuracy, cellMeasurements, pointGroupId, bands
         case technology, networkType, operatorKey, seriesKey, mobileOperator, mvnoKey, mvnoName, timestamp
         case observedPlmn, observedMcc, observedMnc, mobileCountryCode, mobileNetworkCode
@@ -365,6 +375,17 @@ struct CoverageSessionPoint: Decodable, Identifiable, Equatable {
         let ownBand = ((try? c.decodeIfPresent([Int].self, forKey: .bands)) ?? nil)?.first
         primaryBand = (primary?.band ?? ownBand).flatMap { $0 > 0 ? $0 : nil }
         primaryBandIsNR = primary?.cellType?.uppercased().contains("NR") == true
+        rssi = (try? c.decodeIfPresent(Double.self, forKey: .rssi)) ?? nil
+        ci = c.decodeFlexibleString(forKey: .ci)
+        earfcn = (try? c.decodeIfPresent(Int.self, forKey: .earfcn)) ?? nil
+        nrarfcn = (try? c.decodeIfPresent(Int.self, forKey: .nrarfcn)) ?? nil
+        arfcn = (try? c.decodeIfPresent(Int.self, forKey: .arfcn)) ?? nil
+        // Le détail sert `bands` en texte (« [3, 7, 20] ») ; un tableau reste lu plus haut.
+        bandsText = ((try? c.decodeIfPresent(String.self, forKey: .bands)) ?? nil)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : $0 }
+        mobileCountryCode = (try? c.decodeIfPresent(Int.self, forKey: .mobileCountryCode)) ?? nil
+        mobileNetworkCode = (try? c.decodeIfPresent(Int.self, forKey: .mobileNetworkCode)) ?? nil
     }
 
     /// Ce qu'on lit de `cellMeasurements` : la bande de la cellule primaire.

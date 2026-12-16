@@ -90,6 +90,11 @@ struct MapLayersSheet: View {
     let onOpenANFR: ((MapANFRDestination) -> Void)?
     /// Session vue seule : ses réglages passent en tête de la feuille.
     var sessionSection: MapSessionTraceSection? = nil
+    /// L34 : « Exporter les supports de la vue (CSV) » ; `nil` masque la ligne.
+    var onExportVisibleSites: (() -> VisibleSitesExport.Outcome)? = nil
+    @State private var exportedSites: ExportedDataFile?
+    @State private var exportedSitesURL: URL?
+    @State private var exportFoundNothing = false
     @AppStorage(MapBackdrop.storageKey) private var backdropRaw = MapBackdrop.applePlan.rawValue
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -116,7 +121,9 @@ struct MapLayersSheet: View {
          onChooseOperators: @escaping (Set<String>) -> Void = { _ in },
          onChooseMarket: @escaping (MarketRegistryEntry) -> Void = { _ in },
          onOpenANFR: ((MapANFRDestination) -> Void)? = nil,
-         sessionSection: MapSessionTraceSection? = nil) {
+         sessionSection: MapSessionTraceSection? = nil,
+         onExportVisibleSites: (() -> VisibleSitesExport.Outcome)? = nil) {
+        self.onExportVisibleSites = onExportVisibleSites
         self.market = market
         self.operatorName = operatorName
         _layers = layers
@@ -261,6 +268,13 @@ struct MapLayersSheet: View {
             // En-tête fixe : titre compact à gauche, croix à droite.
             .sqSheetBar(Text(verbatim: String(localized: "Carte")), closeIdentifier: "map.layers.close",
                         background: SQColor.surface)
+        }
+        .sheet(item: $exportedSites, onDismiss: {
+            // Partagé ou non, le fichier ne reste pas sur le téléphone.
+            if let exportedSitesURL { SessionExportFile.remove(exportedSitesURL) }
+            exportedSitesURL = nil
+        }) { file in
+            ShareSheet(items: [file.url])
         }
     }
 
@@ -572,6 +586,32 @@ struct MapLayersSheet: View {
                     }
                 }
                 .accessibilityIdentifier("map.anfr")
+            }
+            if let onExportVisibleSites {
+                Divider().overlay(SQColor.separator)
+                Button {
+                    switch onExportVisibleSites() {
+                    case .file(let url):
+                        exportFoundNothing = false
+                        exportedSitesURL = url
+                        exportedSites = ExportedDataFile(url: url)
+                        Haptics.success()
+                    case .nothingDrawn:
+                        exportFoundNothing = true
+                        Haptics.error()
+                    case .failed:
+                        Haptics.error()
+                    }
+                } label: {
+                    MapSheetRow(title: String(localized: "Exporter les supports de la vue (CSV)"),
+                                subtitle: exportFoundNothing
+                                    ? String(localized: "Aucun support dessiné un par un dans la vue : zoome pour les voir.")
+                                    : String(localized: "Ceux dessinés un par un, sans les pastilles regroupées")) {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .medium))
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("map.exportVisibleSites")
             }
         }
     }
