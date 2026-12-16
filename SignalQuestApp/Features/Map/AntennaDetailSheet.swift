@@ -180,6 +180,9 @@ struct AntennaDetailSheet: View {
     }
     @State private var showPhotoOperatorPicker = false
     @State private var tab: AntennaDetailTab = .essential
+    /// Position du titre sous la barre épinglée (lot 1e). Gardé en `@State` et observé par la
+    /// barre seule : la fiche entière ne se redessine pas quand la barre se condense.
+    @State private var headerBarState = SQPageBarState()
     /// Bandes des AUTRES opérateurs d'un support partagé, lues dans leur propre fiche :
     /// la tuile de la carte ne les attribue pas toujours (« Bandes non publiées » alors
     /// que la fiche de l'opérateur les a, retour d'Alexandre du 11/11).
@@ -283,35 +286,19 @@ struct AntennaDetailSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-            ScrollView {
-                // Cinq onglets, comme sur le web : ce qui sert sur le terrain
-                // d'abord (Essentiel), le registre, les mesures, les photos et la
-                // discussion ensuite, chacun à un appui au lieu de sections repliées.
-                VStack(alignment: .leading, spacing: SQSpace.md) {
-                    header
-                    MapSegmented(selection: $tab,
-                                 options: visibleTabs.map { ($0, tabLabel($0)) },
-                                 identifier: "antenna.detail.tab")
-                        .id(Self.tabsAnchor)
-                    switch tab {
-                    case .essential: essentialTab(proxy)
-                    case .identifiers: detailsTab { identifiersTab($0) }
-                    case .measures: detailsTab { measuresTab($0) }
-                    case .photos: detailsTab { photosContent($0) }
-                    case .discussion: discussionTab(proxy)
-                    }
-                }
-                .padding(.horizontal, SQSpace.lg)
-                .padding(.top, SQSpace.lg)
-                .padding(.bottom, SQSpace.xl)
-            }
+            // Barre épinglée par-dessus le défilement (lot 1e) : suivre, partager et fermer restent
+            // à portée quand on fait défiler la fiche en grand. Étage AnyView : la profondeur de
+            // type de la fiche est surveillée (plantage iPhone de la 174), le corps ne s'allonge pas.
+            ZStack(alignment: .top) {
+                // Déclarée d'abord : VoiceOver lit suivre, partager et fermer avant le contenu.
+                AntennaPinnedBar(title: shownTitle, state: headerBarState) { headerActions }
+                    .zIndex(1)
+                AnyView(scrollContent)
             }
             .onChangeCompat(of: selectedOperator) { _, op in
                 // « ALL » n'a pas de fil : l'onglet disparaît, on revient à l'Essentiel.
                 if op.uppercased() == "ALL", tab == .discussion { tab = .essential }
             }
-            .accessibilityIdentifier("antenna.detail.scroll")
             .background(SQColor.bg.ignoresSafeArea())
             .navigationTitle(headerTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -757,6 +744,36 @@ struct AntennaDetailSheet: View {
 
     /// En-tête Halo : n° du support en petites capitales, le nom du site, son
     /// adresse et sa distance, puis Suivre, Partager et Fermer en boutons ronds.
+    /// Le défilement de la fiche : en-tête, onglets et contenu. Les boutons de l'en-tête sont
+    /// épinglés à part (`AntennaPinnedBar`) ; l'identifiant reste sur le défilement lui-même.
+    private var scrollContent: some View {
+        ScrollViewReader { proxy in
+        ScrollView {
+            // Cinq onglets, comme sur le web : ce qui sert sur le terrain
+            // d'abord (Essentiel), le registre, les mesures, les photos et la
+            // discussion ensuite, chacun à un appui au lieu de sections repliées.
+            VStack(alignment: .leading, spacing: SQSpace.md) {
+                header
+                MapSegmented(selection: $tab,
+                             options: visibleTabs.map { ($0, tabLabel($0)) },
+                             identifier: "antenna.detail.tab")
+                    .id(Self.tabsAnchor)
+                switch tab {
+                case .essential: essentialTab(proxy)
+                case .identifiers: detailsTab { identifiersTab($0) }
+                case .measures: detailsTab { measuresTab($0) }
+                case .photos: detailsTab { photosContent($0) }
+                case .discussion: discussionTab(proxy)
+                }
+            }
+            .padding(.horizontal, SQSpace.lg)
+            .padding(.top, SQSpace.lg)
+            .padding(.bottom, SQSpace.xl)
+        }
+        }
+        .accessibilityIdentifier("antenna.detail.scroll")
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.sm2) {
             HStack(alignment: .top, spacing: SQSpace.sm) {
@@ -778,36 +795,17 @@ struct AntennaDetailSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
-                HStack(spacing: SQSpace.xs2) {
-                    FavoriteAntennaButton(
-                        favorites: services.favoriteAntennas,
-                        siteId: site.writeSiteId,
-                        market: market,
-                        operatorName: selectedOperator,
-                        operatorLabel: MarketRegistryEntry.operatorLabel(selectedOperator, in: marketEntry),
-                        name: site.address,
-                        address: site.address,
-                        latitude: site.latitude,
-                        longitude: site.longitude
-                    )
-                    .sqSurface(SQColor.chip, in: Circle())
-                    if let shareURL {
-                        ShareLink(item: shareURL, subject: Text(headerTitle)) {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(SQColor.label)
-                                .frame(width: 44, height: 44)
-                                .sqSurface(SQColor.chip, in: Circle())
-                                .contentShape(Circle())
+                // Dit à la barre épinglée quand le titre passe dessous.
+                .background(GeometryReader { geo in
+                    Color.clear
+                        .onAppear { headerBarState.update(titleBottom: geo.frame(in: .global).maxY) }
+                        .onChangeCompat(of: geo.frame(in: .global).maxY) { _, bottom in
+                            headerBarState.update(titleBottom: bottom)
                         }
-                        .buttonStyle(SQPressButtonStyle())
-                        .accessibilityLabel("Partager ce site")
-                        .accessibilityIdentifier("antenna.detail.share")
-                    }
-                    SQIconButton("xmark", label: "Fermer", identifier: "antenna.detail.close") {
-                        close()
-                    }
-                }
+                })
+                // La place des boutons épinglés (`AntennaPinnedBar`), pour que le titre ne passe pas
+                // dessous : leur copie masquée, ni visible, ni touchable, ni lue par VoiceOver.
+                headerActions.hidden()
             }
             if hasStatusTags {
                 HStack(spacing: SQSpace.xs2) {
@@ -822,6 +820,40 @@ struct AntennaDetailSheet: View {
                 }
             }
             contributionBanner
+        }
+    }
+
+    /// Suivre, partager, fermer : épinglés en haut de la feuille (`AntennaPinnedBar`).
+    private var headerActions: some View {
+        HStack(spacing: SQSpace.xs2) {
+            FavoriteAntennaButton(
+                favorites: services.favoriteAntennas,
+                siteId: site.writeSiteId,
+                market: market,
+                operatorName: selectedOperator,
+                operatorLabel: MarketRegistryEntry.operatorLabel(selectedOperator, in: marketEntry),
+                name: site.address,
+                address: site.address,
+                latitude: site.latitude,
+                longitude: site.longitude
+            )
+            .sqSurface(SQColor.chip, in: Circle())
+            if let shareURL {
+                ShareLink(item: shareURL, subject: Text(headerTitle)) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(SQColor.label)
+                        .frame(width: 44, height: 44)
+                        .sqSurface(SQColor.chip, in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(SQPressButtonStyle())
+                .accessibilityLabel("Partager ce site")
+                .accessibilityIdentifier("antenna.detail.share")
+            }
+            SQIconButton("xmark", label: "Fermer", identifier: "antenna.detail.close") {
+                close()
+            }
         }
     }
 
@@ -2769,5 +2801,54 @@ private struct BandLeaderLine: Shape {
         path.move(to: CGPoint(x: rect.minX, y: rect.midY))
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
         return path
+    }
+}
+
+/// Barre épinglée de la fiche antenne (lot 1e). Au repos, transparente : ses boutons tombent
+/// à côté du titre, à la place qu'ils avaient dans l'en-tête. Quand le titre passe dessous,
+/// elle prend le fond de la feuille, un petit titre et un fondu, comme la barre Halo des pages
+/// (`SQTopBar`) ; la croix reste à droite, comme sur toutes les feuilles.
+private struct AntennaPinnedBar<Actions: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let title: String
+    @ObservedObject var state: SQPageBarState
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        HStack(spacing: SQSpace.sm) {
+            // Posé seulement quand il se voit : masqué, il resterait un nœud lu par l'audit.
+            if state.titleIsUnderBar {
+                Text(verbatim: title)
+                    .font(SQType.heading)
+                    .foregroundStyle(SQColor.label)
+                    .lineLimit(1)
+                    .transition(.opacity)
+                    // Le grand titre du contenu reste celui que lit VoiceOver.
+                    .accessibilityHidden(true)
+            }
+            Spacer(minLength: 0)
+            actions
+        }
+        .padding(.horizontal, SQSpace.lg)
+        .padding(.top, SQSpace.lg)
+        .padding(.bottom, SQSpace.sm)
+        .background {
+            if state.titleIsUnderBar { SQColor.bg }
+        }
+        .overlay(alignment: .bottom) {
+            if state.titleIsUnderBar {
+                LinearGradient(colors: [SQColor.bg, SQColor.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: SQTopBar<EmptyView>.fadeHeight)
+                    .offset(y: SQTopBar<EmptyView>.fadeHeight)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { state.update(barBottom: geo.frame(in: .global).maxY) }
+                .onChangeCompat(of: geo.frame(in: .global).maxY) { _, bottom in state.update(barBottom: bottom) }
+        })
+        .animation(reduceMotion ? nil : SQMotion.snappy, value: state.titleIsUnderBar)
     }
 }

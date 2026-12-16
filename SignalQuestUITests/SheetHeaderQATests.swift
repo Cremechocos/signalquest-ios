@@ -77,6 +77,59 @@ final class SheetHeaderQATests: XCTestCase {
         XCTAssertTrue(back.waitForNonExistence(timeout: 5), "Le retour ne quitte pas la page Réglages")
     }
 
+    /// Fiche antenne (lot 1e) : en grand, suivre, partager et fermer restent épinglés en haut
+    /// quand on fait défiler. Avant, l'en-tête partait avec le contenu et il ne restait que le
+    /// glissé pour fermer la feuille.
+    func testAntennaSheetCloseStaysPinnedWhenScrolled() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SQ_QA_PAN_TO"] = "48.857,2.352,14"
+        // En invité : la démo (`--mock-auth`) ne reçoit aucune antenne sur la carte.
+        SignalQuestUITestSupport.launch(app, arguments: ["--reset-auth", "--start-map", "--reset-map", "--qa-open-antenna"],
+                                        locale: "fr")
+        defer { app.terminate() }
+        let later = app.buttons["login.continueGuest"]
+        XCTAssertTrue(later.waitForExistence(timeout: 20), "Écran de connexion absent")
+        later.tap()
+        let map = SignalQuestUITestSupport.tab(named: "Carte", in: app)
+        XCTAssertTrue(map.waitForExistence(timeout: 20), "Dock absent")
+        map.tap()
+
+        let scroll = app.scrollViews["antenna.detail.scroll"]
+        XCTAssertTrue(scroll.waitForExistence(timeout: 40), "La fiche d'antenne ne s'est pas ouverte")
+        let close = app.buttons["antenna.detail.close"].firstMatch
+        let firstTab = app.buttons["antenna.detail.tab.essential"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10) && firstTab.waitForExistence(timeout: 10))
+        // Premier glissé : la feuille passe en grand. Puis le contenu défile.
+        drag(app)
+        Thread.sleep(forTimeInterval: 1)
+        let tabTop = firstTab.frame.minY
+        let closeTop = close.frame.minY
+        drag(app)
+        drag(app)
+        Thread.sleep(forTimeInterval: 1)
+        snap(app, "antenna-sheet-scrolled")
+        // Le contenu a bien défilé (les onglets sont montés), la croix n'a pas bougé.
+        XCTAssertLessThan(firstTab.exists ? firstTab.frame.minY : -.infinity, tabTop - 100, "Le contenu n'a pas défilé")
+        XCTAssertTrue(close.exists, "La croix part avec le défilement")
+        XCTAssertEqual(close.frame.minY, closeTop, accuracy: 4, "La croix a bougé avec le contenu")
+        XCTAssertTrue(close.isHittable, "La croix est recouverte")
+        close.tap()
+        XCTAssertTrue(scroll.waitForNonExistence(timeout: 5), "La croix ne ferme pas la fiche")
+    }
+
+    private func drag(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+    }
+
+    private func snap(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     private func run(locale: String, title: String, close: String) {
         continueAfterFailure = false
         let app = XCUIApplication()
