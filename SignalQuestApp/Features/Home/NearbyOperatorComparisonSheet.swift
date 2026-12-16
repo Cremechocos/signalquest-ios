@@ -221,7 +221,7 @@ private struct ZoneRadiusPicker: View {
                 .foregroundStyle(SQColor.labelSecondary)
                 .accessibilityHidden(true)
             // Le rayon part au relâchement : un glissé ne lance pas une requête par marche.
-            Slider(
+            SQSlider(
                 value: Binding(get: { sliderIndex ?? modelIndex }, set: { sliderIndex = $0 }),
                 in: 0...Double(steps.count - 1),
                 step: 1
@@ -229,8 +229,6 @@ private struct ZoneRadiusPicker: View {
                 isDraggingRadius = editing
                 if !editing { commitRadius() }
             }
-            .tint(SQColor.accent)
-            .frame(minHeight: 44)
             .accessibilityLabel(Text("Rayon"))
             .accessibilityValue(Text(verbatim: "\(shownKilometers)\u{00A0}km"))
             .accessibilityIdentifier("home.compare.radius.slider")

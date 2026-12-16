@@ -372,7 +372,8 @@ struct PrivacySettingsView: View {
                     get: { zone.isActive && zone.hideSpeedtestsOnMap },
                     set: { hidden in Task { await model.setZoneHidden(zone, hidden: hidden) } }
                 ))
-                .labelsHidden()
+                // Interrupteur seul : un style maison ne voit pas `.labelsHidden()`.
+                .toggleStyle(SQToggleStyle(showsLabel: false))
                 .accessibilityLabel(Text("Protection de \(zone.name)"))
             }
         }

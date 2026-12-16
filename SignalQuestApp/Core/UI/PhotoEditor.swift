@@ -435,8 +435,7 @@ struct PhotoEditorView: View {
                     .font(SQType.caption.monospacedDigit())
                     .foregroundStyle(SQColor.label)
             }
-            Slider(value: straightenBinding, in: -PhotoEdits.straightenLimit...PhotoEdits.straightenLimit, step: 0.5)
-                .tint(SQColor.brandRed)
+            SQSlider(value: straightenBinding, in: -PhotoEdits.straightenLimit...PhotoEdits.straightenLimit, step: 0.5)
                 .accessibilityLabel(Text("Redresser"))
                 .accessibilityValue(Text(Self.spokenAngle(edits.straighten)))
                 .accessibilityIdentifier("photoEditor.straighten")
@@ -620,8 +619,7 @@ struct PhotoEditorView: View {
                     .font(SQType.caption.monospacedDigit())
                     .foregroundStyle(SQColor.label)
             }
-            Slider(value: value, in: range, step: 1)
-                .tint(SQColor.brandRed)
+            SQSlider(value: value, in: range, step: 1)
                 .accessibilityLabel(Text(title))
                 .accessibilityValue(Text(verbatim: signed))
                 .accessibilityIdentifier(identifier)

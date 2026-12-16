@@ -76,7 +76,10 @@ final class BlurEditorQATests: XCTestCase {
         contrastChip.tap()
         let value = app.sliders["photoEditor.adjust.value"]
         XCTAssertEqual(value.label, contrast)
-        value.adjust(toNormalizedSliderPosition: 0.8)
+        // Curseur Halo (lot UI 3) : un glissé du doigt, `adjust(toNormalizedSliderPosition:)`
+        // ne sachant régler qu'un curseur système.
+        value.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: value.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
         XCTAssertTrue(app.buttons["photoEditor.adjust.reset"].waitForExistence(timeout: 5), "« Réinitialiser » après un réglage")
         let color = XCTAttachment(screenshot: app.screenshot())
         color.name = "adjust-tool-\(locale)"

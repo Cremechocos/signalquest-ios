@@ -66,6 +66,16 @@ final class DesignTokenContrastTests: XCTestCase {
         }
     }
 
+    /// Lot UI 3 (choix d'Alexandre du 16/12) : en sombre, la piste d'un interrupteur
+    /// éteint et le rail d'un curseur se détachent de la carte (#202623 n'y faisait
+    /// que 1,1:1), et le pouce reste net sur la piste.
+    func testControlTrackStandsOutFromTheCardInDark() {
+        let track = UIColor(SQColor.controlTrack)
+        let r = ratio(track, on: UIColor(SQColor.surface), .dark)
+        XCTAssertGreaterThanOrEqual(r, 1.7, "Piste éteinte en sombre : \(String(format: "%.2f", r)):1 sur la carte")
+        XCTAssertGreaterThanOrEqual(ratio(UIColor(SQColor.switchThumb), on: track, .dark), 3)
+    }
+
     func testBodyTextTokensMeetAA() {
         assertMinimum(UIColor(SQColor.label), named: "label", atLeast: 4.5)
         assertMinimum(UIColor(SQColor.labelSecondary), named: "labelSecondary", atLeast: 4.5)

@@ -196,6 +196,8 @@ struct AppRootView: View {
             .environment(\.signedInUser, signedInUser)
             .environment(\.legibilityWeight, fieldMode ? .bold : nil)
             .controlSize(fieldMode ? .large : .regular)
+            // Interrupteur Halo pour tous les `Toggle` de l'app (lot UI 3).
+            .toggleStyle(SQToggleStyle())
             .modifier(SQAppearanceRepaint(fieldMode: fieldMode, pureBlack: pureBlack))
             .background(PasswordResetPresentation(route: passwordResetRoute,
                 canPresent: canPresentPasswordReset, mustDismiss: mustDismissPasswordReset,

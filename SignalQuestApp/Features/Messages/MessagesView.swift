@@ -2186,6 +2186,8 @@ struct MessagesView: View {
                 )) {
                     Text(verbatim: folder.name)
                 }
+                // Dans un menu système, l'interrupteur reste une coche de menu.
+                .toggleStyle(.automatic)
             }
             Button {
                 folderSheet = FolderSheetRequest(fileConversationId: conversation.id)

@@ -1065,22 +1065,22 @@ struct SpeedtestView: View {
                                     .monospacedDigit()
                                     .foregroundStyle(SQColor.label)
                             }
-                            Slider(
-                                value: Binding(
-                                    get: { Double(durationSeconds) },
-                                    set: { durationSeconds = Int($0.rounded()).clamped(to: 5...30) }
-                                ),
-                                in: 5...30,
-                                step: 1
-                            ) {
-                                Text("Durée de chaque sens")
-                            } minimumValueLabel: {
+                            HStack(spacing: SQSpace.sm) {
                                 Text(verbatim: "5 s").font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
-                            } maximumValueLabel: {
+                                    .accessibilityHidden(true)
+                                SQSlider(
+                                    value: Binding(
+                                        get: { Double(durationSeconds) },
+                                        set: { durationSeconds = Int($0.rounded()).clamped(to: 5...30) }
+                                    ),
+                                    in: 5...30,
+                                    step: 1
+                                )
+                                .accessibilityLabel(Text("Durée de chaque sens"))
+                                .accessibilityValue(String(localized: "\(durationSeconds) seconde"))
                                 Text(verbatim: "30 s").font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
+                                    .accessibilityHidden(true)
                             }
-                            .tint(SQColor.brandRed)
-                            .accessibilityValue(String(localized: "\(durationSeconds) seconde"))
                             .padding(.leading, 34 + SQSpace.md)
                         }
                         .padding(.horizontal, SQSpace.cardPadding)

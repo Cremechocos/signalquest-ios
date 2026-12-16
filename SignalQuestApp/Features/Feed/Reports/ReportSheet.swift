@@ -1643,8 +1643,11 @@ struct AdminBugsView: View {
                     Text(verbatim: source.label).tag(source)
                 }
             }
+            // Dans un menu système, l'interrupteur reste une coche de menu.
             Toggle("Assignés à moi", isOn: $filters.onlyMine)
+                .toggleStyle(.automatic)
             Toggle("Bloquants seulement", isOn: $filters.onlyCritical)
+                .toggleStyle(.automatic)
             if filters.activeCount > 0 {
                 Button("Effacer les filtres", role: .destructive) {
                     filters.source = .all

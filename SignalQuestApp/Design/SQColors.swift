@@ -84,6 +84,18 @@ enum SQColor {
     static let segThumb = dynamicTint(
         light: (0xFF, 0xFF, 0xFF, 1.0), dark: (0x45, 0x4D, 0x49, 1.0)
     )
+    /// Piste d'un interrupteur éteint et rail d'un curseur. En clair, `--h-seg` ; en
+    /// sombre, #454D49 au lieu de #202623 (choix d'Alexandre du 16/12) : sur la
+    /// carte sombre, la piste éteinte ne se voyait presque plus, seul le pouce
+    /// disait l'état. En Noir intense, #3C4541, le même critère que `segThumb`.
+    static let controlTrack = dynamicTint(
+        light: (0xE6, 0xE3, 0xD9, 1.0), dark: (0x45, 0x4D, 0x49, 1.0),
+        oled: (0x3C, 0x45, 0x41, 1.0)
+    )
+    /// Pouce des interrupteurs et du curseur (`--h-switch-thumb`).
+    static let switchThumb = dynamicTint(
+        light: (0xFF, 0xFF, 0xFF, 1.0), dark: (0xF1, 0xF4, 0xF1, 1.0)
+    )
     /// Blocs de squelette (`--h-skel`).
     static let skeleton = dynamicTint(
         light: (0xE9, 0xE6, 0xDD, 1.0), dark: (0x23, 0x29, 0x27, 1.0),
@@ -253,6 +265,12 @@ enum SQColor {
     /// Ombre repos (chips, petites tuiles) : 5 % encre / 30 % noir.
     static let shadowSoft = dynamicTint(
         light: (0x1C, 0x20, 0x1E, 0.05), dark: (0x00, 0x00, 0x00, 0.30),
+        oled: (0x00, 0x00, 0x00, 0), clearedInFieldMode: true
+    )
+    /// Ombre du pouce d'un interrupteur ou d'un curseur : 14 % encre / 30 % noir
+    /// (`--h-shadow-thumb`).
+    static let shadowThumb = dynamicTint(
+        light: (0x1C, 0x20, 0x1E, 0.14), dark: (0x00, 0x00, 0x00, 0.30),
         oled: (0x00, 0x00, 0x00, 0), clearedInFieldMode: true
     )
     /// Ombre carte : 8 % encre / 35 % noir (`--h-shadow`).

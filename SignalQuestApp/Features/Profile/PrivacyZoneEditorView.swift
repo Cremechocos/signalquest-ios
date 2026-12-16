@@ -89,7 +89,7 @@ struct PrivacyZoneEditorView: View {
                         Spacer()
                         Text(SQUnits.radius(meters: draft.radius)).monospacedDigit()
                     }
-                    Slider(value: Binding(
+                    SQSlider(value: Binding(
                         get: { draft.radius.isFinite ? min(PrivacyZoneDraft.maximumRadius, max(PrivacyZoneDraft.minimumRadius, draft.radius)) : PrivacyZoneDraft.minimumRadius },
                         set: { value in
                             invalidateLocationRequest()

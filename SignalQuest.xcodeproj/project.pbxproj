@@ -212,6 +212,7 @@
 		309AA7F7D0C860BD375B8FC1 /* MessageDraftsQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD67A7B51B7000BB42264042 /* MessageDraftsQATests.swift */; };
 		30D67A276CDDCEECAFF039C0 /* E2EEV2MembershipEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECBBEE8B56400DBF41B9BB01 /* E2EEV2MembershipEvents.swift */; };
 		30E4F90E285454B66713BC38 /* PrivacyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EC5960ABF8C24952322E392 /* PrivacyService.swift */; };
+		30F21BD2A9A1C1A04B92CEF1 /* SQControlsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29863D331274E9FE212EE56A /* SQControlsTests.swift */; };
 		313528091E9FF2F128D30168 /* LivePresenceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29DFF718DF6D58771CA26060 /* LivePresenceService.swift */; };
 		313AF3680CBD826DAAD3BE09 /* E2EEAutoContentR17.swift in Sources */ = {isa = PBXBuildFile; fileRef = 447B6AD17E6782DF0E37319D /* E2EEAutoContentR17.swift */; };
 		31FE6BC4EA3921349E7C0909 /* radio-world-scenarios-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = 2B232040433517E5FB6B7A30 /* radio-world-scenarios-v1.json */; };
@@ -458,6 +459,7 @@
 		6CD73C75FD424AD31DA0E3A5 /* StoriesService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 852D72B0FCA155AD0410D50F /* StoriesService.swift */; };
 		6CF9467F46E13CAEEEDE4FBF /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3B11B2DAF5DED109A1CA2CE /* SettingsView.swift */; };
 		6D0D0E949DA23EDC762B820C /* MapTileAdmission.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECEC827F41E87C4A32738BC4 /* MapTileAdmission.swift */; };
+		6D66C1EED31BEB839605F71F /* SQControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15CB3E71DE0A4FEC36F7C8CC /* SQControls.swift */; };
 		6DDDD0E45B7180393C7F72F9 /* frequency-blocks-fr-shared-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = 74805AC2738ADF784CF297EF /* frequency-blocks-fr-shared-v1.json */; };
 		6EB38F1A471075B0275F0A53 /* SpeedtestService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A7E285B40002E79EA8CC1BB /* SpeedtestService.swift */; };
 		6EC78D1C71A760B6A239524F /* OledTourQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBEB88B2CA9EC99EE88C5146 /* OledTourQATests.swift */; };
@@ -1194,6 +1196,7 @@
 		14E75516A87ED197A5BB4AB1 /* SQFriendMarkerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQFriendMarkerView.swift; sourceTree = "<group>"; };
 		1553C9B42EA4111509838F86 /* ANFRBandsQATests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ANFRBandsQATests.swift; sourceTree = "<group>"; };
 		158822816D8087F434DEF215 /* UsernameConfirmationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsernameConfirmationTests.swift; sourceTree = "<group>"; };
+		15CB3E71DE0A4FEC36F7C8CC /* SQControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQControls.swift; sourceTree = "<group>"; };
 		1613623BA44BAF57928D049E /* DirectionsRequestHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectionsRequestHandler.swift; sourceTree = "<group>"; };
 		16374DCA26753933414E679A /* MapFeedAvailabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapFeedAvailabilityTests.swift; sourceTree = "<group>"; };
 		16C9E5FDD182F8B718FA3F0A /* JSONDateParsingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONDateParsingTests.swift; sourceTree = "<group>"; };
@@ -1275,6 +1278,7 @@
 		28DC9230E443BCF2CA73F788 /* E2EEV2DeviceLockedSigningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEV2DeviceLockedSigningTests.swift; sourceTree = "<group>"; };
 		28F2DBBABBFB0872A2649F64 /* E2EEAutoHistoryImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoHistoryImport.swift; sourceTree = "<group>"; };
 		29545835569FD2D703C23E6A /* TerritoriesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerritoriesView.swift; sourceTree = "<group>"; };
+		29863D331274E9FE212EE56A /* SQControlsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQControlsTests.swift; sourceTree = "<group>"; };
 		29DFF718DF6D58771CA26060 /* LivePresenceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePresenceService.swift; sourceTree = "<group>"; };
 		29EE972444BAA5B3D1AD0211 /* SocialSearchHits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialSearchHits.swift; sourceTree = "<group>"; };
 		2A5251F96893CB76BAAC1239 /* SignalQuestWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SignalQuestWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -3578,6 +3582,7 @@
 				CCD6222075659C3A25BB5CAA /* SpeedtestVerdictTests.swift */,
 				D176E1FFD2421988F0706243 /* SpeedtestVisibilityServiceTests.swift */,
 				7DAB8EA7B350B181429EE0A5 /* SpeedtestVisibilityViewModelTests.swift */,
+				29863D331274E9FE212EE56A /* SQControlsTests.swift */,
 				448839810358BDC4F83EF75A /* SQDateTimeFormatTests.swift */,
 				16FB03432A8CF4D394EF41F9 /* SQKeyboardActionTests.swift */,
 				48A662EA587B96D3323FA643 /* SQMapProjectionTests.swift */,
@@ -3733,6 +3738,7 @@
 				0CE1FA9C0AE5C296806B4C08 /* SQCompat.swift */,
 				BAD900A2339E497AAAE14BF6 /* SQCompatMap.swift */,
 				B0078226636E735A7665D8A3 /* SQComponents.swift */,
+				15CB3E71DE0A4FEC36F7C8CC /* SQControls.swift */,
 				1AA0F72C82A77725FACCD301 /* SQDock.swift */,
 				C6B3B3E33665A0D12EB2183E /* SQEffects.swift */,
 				D8D3B65E51125990DBFD9F5D /* SQFieldMode.swift */,
@@ -4569,6 +4575,7 @@
 				00F5008A3845ECDCF0D226DD /* SQCompat.swift in Sources */,
 				5955D80A5D353C3E3A5D63D9 /* SQCompatMap.swift in Sources */,
 				FC56E7C3FFDFBDBD65E65037 /* SQComponents.swift in Sources */,
+				6D66C1EED31BEB839605F71F /* SQControls.swift in Sources */,
 				A4EB1763313209E92A2BE6FE /* SQDiagnostics.swift in Sources */,
 				B658108BD0F52263964FCAEB /* SQDock.swift in Sources */,
 				E996989B13437E3678AA43BA /* SQEffects.swift in Sources */,
@@ -5068,6 +5075,7 @@
 				DFBBB03368E73DD9FE23DBCC /* RecipeBackendPersistenceTests.swift in Sources */,
 				FA1FA3B1FB3F9621CC897800 /* ReportsRoutingTests.swift in Sources */,
 				F6D67331865930ACE1437E4E /* ReputationTests.swift in Sources */,
+				30F21BD2A9A1C1A04B92CEF1 /* SQControlsTests.swift in Sources */,
 				14FB9CCCEEB399573EFD6BD6 /* SQDateTimeFormatTests.swift in Sources */,
 				DE04D7D25EBEBC995ACB8720 /* SQKeyboardActionTests.swift in Sources */,
 				344470ECA06CC46F3AC68D8E /* SQMapProjectionTests.swift in Sources */,
