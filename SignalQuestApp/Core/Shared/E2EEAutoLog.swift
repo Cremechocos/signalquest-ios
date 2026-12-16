@@ -31,6 +31,9 @@ enum E2EEAutoLog {
         case historyKey = "HISTORY_KEY"
         case mode = "MODE"
         case logKey = "LOG_KEY"
+        /// Clé passkey publiée ou retirée (révision 24, §5.5 bis point 3).
+        case passkeyKey = "PASSKEY_KEY"
+        case passkeyKeyRevoke = "PASSKEY_KEY_REVOKE"
     }
 
     enum Mode: String, Sendable, Equatable {
@@ -104,6 +107,23 @@ enum E2EEAutoLog {
         return E2EEV2LowS.verify(derSignature: signature, message: Data(payload.utf8), publicKey: key)
     }
 
+    /// Clé passkey `pkK` (révision 24) : X25519 brute, `b64url` sans bourrage, canonique, 32 octets ;
+    /// nil sinon (bourrage, longueur, bits de queue, alphabet `b64`).
+    static func passkeyPublicKey(_ value: String) -> Data? {
+        guard value.utf8.count == 43, value.utf8.allSatisfy(isBase64URLByte) else { return nil }
+        let standard = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/") + "="
+        guard let bytes = Data(base64Encoded: standard), bytes.count == 32,
+              bytes.base64URLEncodedNoPadding() == value else { return nil }
+        return bytes
+    }
+
+    /// `credentialIdHash` (révision 24) : SHA-256 de l'identifiant brut, hex minuscule de 64 caractères.
+    static func isCredentialIdHash(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy {
+            (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains($0)
+        }
+    }
+
     private static func isBase64URLByte(_ byte: UInt8) -> Bool {
         switch byte {
         case UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "a")...UInt8(ascii: "z"),
@@ -146,6 +166,17 @@ enum E2EEAutoLog {
             ["SQ-E2EE-AUTO-MODE", "1", userId, prevUserEntryHash, signerDeviceId, mode.rawValue].joined(separator: "\n")
         }
 
+        static func passkeyKey(
+            userId: String, prevUserEntryHash: String, signerDeviceId: String, pkKB64Url: String, credentialIdHash: String
+        ) -> String {
+            ["SQ-E2EE-AUTO-PASSKEY-KEY", "1", userId, prevUserEntryHash, signerDeviceId, pkKB64Url, credentialIdHash]
+                .joined(separator: "\n")
+        }
+
+        static func passkeyKeyRevoke(userId: String, prevUserEntryHash: String, signerDeviceId: String, pkKB64Url: String) -> String {
+            ["SQ-E2EE-AUTO-PASSKEY-KEY-REVOKE", "1", userId, prevUserEntryHash, signerDeviceId, pkKB64Url].joined(separator: "\n")
+        }
+
         static func logKey(seq: Int64, oldLogKeyId: String, newLogKeyB64: String) -> String {
             ["SQ-E2EE-AUTO-LOG-KEY", "1", String(seq), oldLogKeyId, newLogKeyB64].joined(separator: "\n")
         }
@@ -182,6 +213,8 @@ enum E2EEAutoLog {
         case historyKey(signerDeviceId: String, hkPubB64: String, signatureB64: String)
         case mode(signerDeviceId: String, mode: Mode, signatureB64: String)
         case logKey(newLogKeyB64: String, signatureB64: String)
+        case passkeyKey(signerDeviceId: String, pkKB64Url: String, credentialIdHash: String, signatureB64: String)
+        case passkeyKeyRevoke(signerDeviceId: String, pkKB64Url: String, signatureB64: String)
     }
 
     /// Champs portés par chaque `op` ; les autres valent `-`.
@@ -201,7 +234,7 @@ enum E2EEAutoLog {
             Fields(deviceId: true, platform: false, identityKey: true, signingKey: false, keyVersion: true)
         case .revoke:
             Fields(deviceId: true, platform: false, identityKey: false, signingKey: false, keyVersion: false)
-        case .historyKey, .mode, .logKey:
+        case .historyKey, .mode, .logKey, .passkeyKey, .passkeyKeyRevoke:
             Fields(deviceId: false, platform: false, identityKey: false, signingKey: false, keyVersion: false)
         }
     }
@@ -237,7 +270,25 @@ enum E2EEAutoLog {
         case .logKey:
             guard parts.count == 2, isPublicKey(parts[0]), isSignature(parts[1]) else { return nil }
             return .logKey(newLogKeyB64: parts[0], signatureB64: parts[1])
+        case .passkeyKey:
+            guard parts.count == 4, E2EEV2Canonical.isOpaque(parts[0]), passkeyPublicKey(parts[1]) != nil,
+                  isCredentialIdHash(parts[2]), isSignature(parts[3]) else { return nil }
+            return .passkeyKey(signerDeviceId: parts[0], pkKB64Url: parts[1], credentialIdHash: parts[2], signatureB64: parts[3])
+        case .passkeyKeyRevoke:
+            guard parts.count == 3, E2EEV2Canonical.isOpaque(parts[0]), passkeyPublicKey(parts[1]) != nil,
+                  isSignature(parts[2]) else { return nil }
+            return .passkeyKeyRevoke(signerDeviceId: parts[0], pkKB64Url: parts[1], signatureB64: parts[2])
         }
+    }
+
+    /// En-tête d'entrée valide mais `op` hors de cette version : une révision plus récente du journal.
+    static func hasUnknownOp(_ text: String) -> Bool {
+        let lines = text.components(separatedBy: "\n")
+        guard lines.count == 13, lines[0] == "SQ-E2EE-AUTO-LOG-ENTRY", lines[1] == entryVersion, Op(rawValue: lines[5]) == nil else {
+            return false
+        }
+        let op = lines[5].utf8
+        return !op.isEmpty && op.count <= 64 && op.allSatisfy { (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) || $0 == UInt8(ascii: "_") }
     }
 
     /// Lecture stricte d'une entrée : exactement 13 lignes, champs au format, `-`
@@ -555,6 +606,15 @@ enum E2EEAutoLog {
         let afterRevokeSeq: Int64?
     }
 
+    /// Une `PASSKEY_KEY` qui compte : signature vérifiée sur la charge rebâtie à sa position,
+    /// signataire actif à cette position (révision 24).
+    struct PasskeyKeyRecord: Equatable, Sendable {
+        let seq: Int64
+        let pkKB64Url: String
+        let credentialIdHash: String
+        let signerDeviceId: String
+    }
+
     struct AccountState: Equatable, Sendable {
         let userId: String
         let accountTag: String
@@ -569,6 +629,12 @@ enum E2EEAutoLog {
         var lastSeq: Int64
         /// `seq` de chaque entrée du compte, croissants : `memberLogSeqs` n'en cite qu'un (§7.1).
         var entrySeqs: [Int64]
+        /// `PASSKEY_KEY` qui comptent, dans l'ordre (révision 24, §5.5 bis point 4).
+        var passkeyKeys: [PasskeyKeyRecord]
+        /// `pkK` retirées par un `PASSKEY_KEY_REVOKE` qui compte : retrait définitif.
+        var revokedPasskeyKeys: Set<String>
+        /// Toutes les `pkK` nommées au journal, comptées ou non, dans l'ordre d'apparition.
+        var namedPasskeyKeys: [String]
 
         init(userId: String, accountSaltB64: String) {
             self.userId = userId
@@ -582,6 +648,27 @@ enum E2EEAutoLog {
             lastEntryHash = nil
             lastSeq = 0
             entrySeqs = []
+            passkeyKeys = []
+            revokedPasskeyKeys = []
+            namedPasskeyKeys = []
+        }
+
+        /// Clés passkey vers lesquelles sceller la HK (§5.5 bis point 4) : une publication qui compte,
+        /// signataire ENCORE actif, aucun retrait qui compte. Dans l'ordre de publication.
+        var validPasskeyKeys: [String] {
+            var seen = Set<String>()
+            return passkeyKeys.compactMap { record in
+                guard !revokedPasskeyKeys.contains(record.pkKB64Url), devices[record.signerDeviceId]?.status == .active,
+                      seen.insert(record.pkKB64Url).inserted else { return nil }
+                return record.pkKB64Url
+            }
+        }
+
+        /// `pkK` nommées au journal mais pas valides : le client refuse d'y sceller.
+        var sealRefusedPasskeyKeys: [String] {
+            let valid = Set(validPasskeyKeys)
+            var seen = Set<String>()
+            return namedPasskeyKeys.filter { !valid.contains($0) && seen.insert($0).inserted }
         }
 
         /// Appareils à qui envelopper une époque (§4.2, §6) : actifs seulement, jamais `PENDING`.
@@ -597,6 +684,9 @@ enum E2EEAutoLog {
         case accountWithheld = "ACCOUNT_WITHHELD"
         case accountSalt = "ACCOUNT_SALT"
         case entryFormat = "ENTRY_FORMAT"
+        /// Entrée bien formée dont l'`op` est inconnue de cette version (révision 24, point 8) : le compte
+        /// reste illisible, mais l'app peut proposer une mise à jour plutôt qu'une alerte de journal.
+        case entryOpUnknown = "ENTRY_OP_UNKNOWN"
         case entryNotInChain = "ENTRY_NOT_IN_CHAIN"
         case entryMissing = "ENTRY_MISSING"
         case entryBeforeAccount = "ENTRY_BEFORE_ACCOUNT"
@@ -664,7 +754,9 @@ enum E2EEAutoLog {
             guard index < taggedSeqs.count else { return fail(.entryNotInChain, parsed?.entry.seq) }
             let expectedSeq = taggedSeqs[index]
             guard let text else { return fail(.entryMissing, expectedSeq) }
-            guard let (entry, detail) = parsed else { return fail(.entryFormat, expectedSeq) }
+            guard let (entry, detail) = parsed else {
+                return fail(hasUnknownOp(text) ? .entryOpUnknown : .entryFormat, expectedSeq)
+            }
             guard entry.seq == expectedSeq else {
                 return entry.seq < expectedSeq ? fail(.entryNotInChain, entry.seq) : fail(.entryMissing, expectedSeq)
             }
@@ -814,7 +906,61 @@ enum E2EEAutoLog {
 
         case .logKey:
             return .entryUser
+
+        // Révision 24 : une entrée passkey qui ne compte pas est IGNORÉE, jamais une erreur de journal.
+        // Elle compte si son signataire est actif à sa position et si sa signature vérifie la charge
+        // rebâtie avec le userId du compte et le prevUserEntryHash de sa position.
+        case let .passkeyKey(signerDeviceId, pkKB64Url, credentialIdHash, signatureB64):
+            state.namedPasskeyKeys.append(pkKB64Url)
+            guard !state.revokedPasskeyKeys.contains(pkKB64Url),
+                  let signer = state.devices[signerDeviceId], signer.status == .active else { return nil }
+            let payload = Payload.passkeyKey(
+                userId: state.userId, prevUserEntryHash: prev, signerDeviceId: signerDeviceId,
+                pkKB64Url: pkKB64Url, credentialIdHash: credentialIdHash
+            )
+            guard verify(publicKeyB64: signer.signingKeyB64, payload: payload, signatureB64: signatureB64) else { return nil }
+            state.passkeyKeys.append(PasskeyKeyRecord(
+                seq: entry.seq, pkKB64Url: pkKB64Url, credentialIdHash: credentialIdHash, signerDeviceId: signerDeviceId
+            ))
+            return nil
+
+        case let .passkeyKeyRevoke(signerDeviceId, pkKB64Url, signatureB64):
+            state.namedPasskeyKeys.append(pkKB64Url)
+            guard let signer = state.devices[signerDeviceId], signer.status == .active else { return nil }
+            let payload = Payload.passkeyKeyRevoke(
+                userId: state.userId, prevUserEntryHash: prev, signerDeviceId: signerDeviceId, pkKB64Url: pkKB64Url
+            )
+            guard verify(publicKeyB64: signer.signingKeyB64, payload: payload, signatureB64: signatureB64) else { return nil }
+            state.revokedPasskeyKeys.insert(pkKB64Url)
+            return nil
         }
+    }
+
+    /// Rejoue des entrées de compte dans l'ordre, sans la chaîne publique : chaînage
+    /// `prevUserEntryHash`, heures, puis chaque entrée. Sert aux vecteurs dont le journal n'a pas de
+    /// maillons (`passkey-asym-v1`) ; un journal servi passe toujours par `verifyAccount`.
+    static func replay(userId: String, accountSaltB64: String, entries: [String]) -> Result<AccountState, AccountFailure> {
+        var state = AccountState(userId: userId, accountSaltB64: accountSaltB64)
+        var lastNonGenesisMs: Int64 = -1
+        for text in entries {
+            guard let (entry, detail) = parseEntry(text) else { return .failure(AccountFailure(error: .entryFormat, seq: nil)) }
+            guard entry.userId == userId, entry.op != .logKey else { return .failure(AccountFailure(error: .entryUser, seq: entry.seq)) }
+            guard entry.prevUserEntryHash == (state.lastEntryHash ?? none) else {
+                return .failure(AccountFailure(error: .entryChain, seq: entry.seq))
+            }
+            if detail != .add(genesis: true) {
+                guard entry.createdAtMs >= lastNonGenesisMs else { return .failure(AccountFailure(error: .entryTime, seq: entry.seq)) }
+                lastNonGenesisMs = entry.createdAtMs
+            }
+            let entryHash = digest(text)
+            if let error = apply(entry, detail: detail, entryHash: entryHash, to: &state) {
+                return .failure(AccountFailure(error: error, seq: entry.seq))
+            }
+            state.lastEntryHash = entryHash
+            state.lastSeq = entry.seq
+            state.entrySeqs.append(entry.seq)
+        }
+        return .success(state)
     }
 }
 

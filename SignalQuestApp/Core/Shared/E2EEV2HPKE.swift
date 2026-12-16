@@ -59,9 +59,10 @@ enum E2EEV2HPKE {
         return id
     }
 
-    static func hpkeSuiteId(aead: AEAD) -> Data {
+    /// `kem`: DHKEM(P-256) par défaut ; DHKEM(X25519) = 0x0020 pour la clé passkey (révision 24).
+    static func hpkeSuiteId(aead: AEAD, kem: UInt16 = E2EEV2HPKE.kemId) -> Data {
         var id = Data("HPKE".utf8)
-        id.append(i2osp(Int(kemId), 2))
+        id.append(i2osp(Int(kem), 2))
         id.append(i2osp(Int(kdfId), 2))
         id.append(i2osp(Int(aead.rawValue), 2))
         return id
@@ -123,8 +124,8 @@ enum E2EEV2HPKE {
         let secret: Data
     }
 
-    static func keySchedule(sharedSecret: Data, info: Data, aead: AEAD) -> Context {
-        let suiteId = hpkeSuiteId(aead: aead)
+    static func keySchedule(sharedSecret: Data, info: Data, aead: AEAD, kem: UInt16 = E2EEV2HPKE.kemId) -> Context {
+        let suiteId = hpkeSuiteId(aead: aead, kem: kem)
         let pskIdHash = labeledExtract(salt: Data(), label: "psk_id_hash", ikm: Data(), suiteId: suiteId)
         let infoHash = labeledExtract(salt: Data(), label: "info_hash", ikm: info, suiteId: suiteId)
         var keyScheduleContext = Data([0x00])

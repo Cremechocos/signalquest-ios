@@ -1,0 +1,593 @@
+{
+  "fixtureVersion": 1,
+  "note": "Contrat E2EE-AUTO, révision 24, §5.5 bis : clé passkey asymétrique. Généré par scripts/e2ee-auto/generate-passkey-asym-vectors.ts avec la référence TS.",
+  "suite": {
+    "mode": "base (0x00)",
+    "kemId": 32,
+    "kdfId": 1,
+    "aeadId": 2,
+    "sequence": 0,
+    "encBytes": 32,
+    "ctBytes": 48
+  },
+  "prfSalt": {
+    "utf8": "SignalQuest e2ee-auto passkey-asym-v1",
+    "sha256B64": "uLl2BqUtdfUJOqdlFfL9jYdMSvu6/XcliyXWIPcKHso=",
+    "sha256Hex": "b8b97606a52d75f5093aa76515f2fd8d874c4afbbafd77258b25d620f70a1eca",
+    "nativeHmacSecretInput": {
+      "note": "Entrée hmac-secret que l’app iOS passe elle-même (ASAuthorization transmet tel quel) : SHA-256(\"WebAuthn PRF\" ‖ 0x00 ‖ salt1). Le navigateur et le Credential Manager d’Android la calculent seuls à partir de salt1 (mesuré le 16/12).",
+      "b64": "XGDL+OTr8EGBtQGcape0er6vwlRWJtcXQ5TaroMmoHM=",
+      "hex": "5c60cbf8e4ebf04181b5019c6a97b47abeafc2545626d7174394daae8326a073"
+    },
+    "example": {
+      "note": "Même calcul sur un sel quelconque (octets 0x00 à 0x1f) : sert aux enveloppes r23 dont le prfSaltB64 est aléatoire.",
+      "saltHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "nativeHmacSecretInputHex": "dc1f4f3b3d759586245d5de7e2e115d2a056a2df27109db7cef9b4b3a89bb106"
+    }
+  },
+  "deriveKeyPair": [
+    {
+      "name": "ikm-1",
+      "ikmB64": "LEKveCnK+78k/83ei3eiWEKGvsDYQmG1Ohxytpr9LBM=",
+      "skKB64": "wOZZ44OZUAMgk4dzK5YxqDXLHXfzu4TxdZK81GxmKlQ=",
+      "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+    },
+    {
+      "name": "ikm-2",
+      "ikmB64": "74n0+tI/8Qnzz6iMpvNY93Vma08xN3HqQzRVOFBPdm4=",
+      "skKB64": "1EMXEA4/+wpfCw/2H+ol3r6tyeIiCB2vbjJSNcltytE=",
+      "pkKB64Url": "sY2ULzQVVbHC32IPsMvoiv_u-JJmRvJp6jOCMeyEb1Q"
+    },
+    {
+      "name": "ikm-3",
+      "ikmB64": "KVlBGZoGEM+9ua0tjx33eEsEzwphY1Tyj+bvdY5pMP0=",
+      "skKB64": "eYM5NvLm7KZtFEc9DC3kf0KO9cXwQ98OXFCL144BA0k=",
+      "pkKB64Url": "cPYxu0aaaCPxFBIiC5F80zj94fhzWhkZByiuYR007U4"
+    }
+  ],
+  "seal": {
+    "note": "skEm = DeriveKeyPair(ikmE). Le clair est le scalaire de la HK (32 octets). open(skK) doit rendre ce scalaire, puis passer les contrôles a, b et c.",
+    "skKB64": "wOZZ44OZUAMgk4dzK5YxqDXLHXfzu4TxdZK81GxmKlQ=",
+    "plaintextB64": "yYhVLyzE+dj1eS4x9wb6mHPY0FmCMq1gY5Qg2jMm4Yg=",
+    "journalHkPubB64s": [
+      "BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=",
+      "BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY="
+    ],
+    "userId": "user_alice_00000000001",
+    "infoUtf8": "SQ-E2EE-AUTO-PASSKEY-HK\n1\nuser_alice_00000000001\n4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+    "aadUtf8": "BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY=",
+    "ikmEB64": "nC8rfXA9XkuaMMo7swrnwwaVmpb0Qv4eiVE0IubjVpw=",
+    "envelope": {
+      "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+      "hkPubB64": "BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY=",
+      "encB64": "C924IKYmvEAQKeg7m2u+H9rXWh7TozFZAxHOIm/I/Wo=",
+      "ctB64": "D3phOOY7i2n8GpwDTa8aDRcSyZw8PjO55JFPN1NbCRVTaSzXyMfCNL/MVaz4cfyC"
+    }
+  },
+  "openRefusals": {
+    "journalHkPubB64s": [
+      "BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=",
+      "BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY="
+    ],
+    "skKB64": "wOZZ44OZUAMgk4dzK5YxqDXLHXfzu4TxdZK81GxmKlQ=",
+    "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+    "cases": [
+      {
+        "name": "ct altéré",
+        "why": "dernier octet de ct inversé : l’étiquette GCM échoue",
+        "envelope": {
+          "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+          "hkPubB64": "BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY=",
+          "encB64": "C924IKYmvEAQKeg7m2u+H9rXWh7TozFZAxHOIm/I/Wo=",
+          "ctB64": "D3phOOY7i2n8GpwDTa8aDRcSyZw8PjO55JFPN1NbCRVTaSzXyMfCNL/MVaz4cfyD"
+        },
+        "userId": "user_alice_00000000001",
+        "expected": "open-fails"
+      },
+      {
+        "name": "aad d’une autre HK",
+        "why": "hkPubB64 remplacé par HK1 : aad différent, l’ouverture échoue",
+        "envelope": {
+          "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+          "hkPubB64": "BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=",
+          "encB64": "C924IKYmvEAQKeg7m2u+H9rXWh7TozFZAxHOIm/I/Wo=",
+          "ctB64": "D3phOOY7i2n8GpwDTa8aDRcSyZw8PjO55JFPN1NbCRVTaSzXyMfCNL/MVaz4cfyC"
+        },
+        "userId": "user_alice_00000000001",
+        "expected": "open-fails"
+      },
+      {
+        "name": "info d’un autre compte",
+        "why": "ouvert avec info de bob : l’ouverture échoue",
+        "envelope": {
+          "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+          "hkPubB64": "BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY=",
+          "encB64": "C924IKYmvEAQKeg7m2u+H9rXWh7TozFZAxHOIm/I/Wo=",
+          "ctB64": "D3phOOY7i2n8GpwDTa8aDRcSyZw8PjO55JFPN1NbCRVTaSzXyMfCNL/MVaz4cfyC"
+        },
+        "userId": "user_bob_0000000000002",
+        "expected": "open-fails"
+      },
+      {
+        "name": "HK absente du journal (contrôle c)",
+        "why": "HPKE valide vers K, scalaire et clé publique cohérents, mais hkPubB64 n’est aucune HISTORY_KEY du journal vérifié",
+        "envelope": {
+          "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+          "hkPubB64": "BPSAQyNhOI+YFW1yzkLfxtgmOWz7h773Mgcwwp8ma7/KmSzG8TAP+xtAiIQjWu3AGPBHE/JzCStK/v7UQ9FDt7E=",
+          "encB64": "vbfzC8dpqm9COVHg/bcQAdaGU8PJACWWi+ny8ZzmcG0=",
+          "ctB64": "THgrAE6L2MmO/nKZYArdhLBr0PkCE86+2WusF5ClslZKDTuzak9icFyS1dHbpfRB"
+        },
+        "userId": "user_alice_00000000001",
+        "expected": "c"
+      },
+      {
+        "name": "clé publique ≠ hkPubB64 (contrôle b)",
+        "why": "le clair est le scalaire de HK2, hkPubB64 (et aad) celui de HK1",
+        "envelope": {
+          "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+          "hkPubB64": "BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=",
+          "encB64": "PO5q/Hmz/9MLf82tYtw7vesiDdZlU2IekYPu4zG/ZGQ=",
+          "ctB64": "z+sOSBQkPHeD394R7cBERfSoWPJkkT3Fp8STfMwkMtoZ7O8J/TYDvqeInJHtdcHh"
+        },
+        "userId": "user_alice_00000000001",
+        "expected": "b"
+      },
+      {
+        "name": "scalaire nul (contrôle a)",
+        "why": "clair = 32 octets à zéro",
+        "envelope": {
+          "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+          "hkPubB64": "BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY=",
+          "encB64": "+lO1NWpGjlOPC7Ifr1utSiMP1KNaCPNGV02nso6ZLAE=",
+          "ctB64": "Uz4+IS0nARRqL6sSxrZjDEe24dT9nLfEIJYNBEEVQ0jdWBkDgKNIVeSL7BStRqzh"
+        },
+        "userId": "user_alice_00000000001",
+        "expected": "a"
+      },
+      {
+        "name": "scalaire = n (contrôle a)",
+        "why": "clair = ordre de P-256, hors [1, n − 1]",
+        "envelope": {
+          "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+          "hkPubB64": "BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY=",
+          "encB64": "I6wPrRCtroIx2WG9w+AiBlm4SM+2v6ANvoQxpPIt0l0=",
+          "ctB64": "8ZS0O1WYUi/RXxVNLM982shKhDVLprdr+dHndjTsO43ek3W0TmmKXVzblK6JcPLf"
+        },
+        "userId": "user_alice_00000000001",
+        "expected": "a"
+      }
+    ]
+  },
+  "encodingRefusals": [
+    {
+      "name": "bourrage",
+      "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg="
+    },
+    {
+      "name": "31 octets",
+      "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418g"
+    },
+    {
+      "name": "33 octets",
+      "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hgA"
+    },
+    {
+      "name": "bits de queue non nuls",
+      "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hh"
+    },
+    {
+      "name": "alphabet b64 standard",
+      "pkKB64Url": "4HFSrmecNurmK4PRff+R/21I2KJLJfYw+0qAyb418hg"
+    }
+  ],
+  "lowOrder": {
+    "note": "Chaque point est refusé comme pkK au scellement (valeur DH nulle, §7.1.4), et comme enc à l’ouverture.",
+    "points": [
+      {
+        "name": "u = 0",
+        "b64url": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      {
+        "name": "u = 1",
+        "b64url": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      {
+        "name": "u = p − 1 (ordre 2)",
+        "b64url": "7P_______________________________________38"
+      },
+      {
+        "name": "ordre 8",
+        "b64url": "4Ot6fDtBuK4WVuP68Z_EatoJjeucMrH9hmIFFl9JuAA"
+      }
+    ]
+  },
+  "rotation": {
+    "note": "Journal HK1 puis HK2. Seule l’enveloppe de la HK courante (HK2) est acceptée au dépôt ; celle de HK1 reçoit 409 E2EE_HISTORY_KEY_STALE. Le lecteur ouvre HK2 avec skK, puis lit HK1 par le maillon du §5.6 (vecteurs history-base-v1).",
+    "journalHkPubB64s": [
+      "BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=",
+      "BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY="
+    ],
+    "currentHkPubB64": "BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY=",
+    "accepted": {
+      "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+      "hkPubB64": "BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY=",
+      "encB64": "aQgEVvJPToXKr6cMyWzBG1Vhg7d2SJtuZiVOy3FX7H0=",
+      "ctB64": "LYZkItFvLixmRtjP78mkj2djAew+azKN94fYoPQ89TKw/q2g+Ei8DX/wZJuzq0KX"
+    },
+    "stale": {
+      "pkKB64Url": "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+      "hkPubB64": "BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=",
+      "encB64": "4he9W37e9UC2huQIFpKq3WO8Qmu9QhsgighYdY0z0gY=",
+      "ctB64": "8PnKQLpJfUccl41AH3s1+oQjYkak+/QmQxdcsrkIUyILqbsqNhqwhl2UQU1w1r/1"
+    }
+  },
+  "credentialIdHash": [
+    {
+      "name": "identifiant de 16 octets",
+      "rawB64Url": "LRgodRSn7x-rSqhTVYoJ6w",
+      "credentialIdHash": "0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319"
+    },
+    {
+      "name": "identifiant de 64 octets",
+      "rawB64Url": "_E46zY6gSNTVu0ftZd3KFjlLItanE8F51vrxIElVnxd4DDhhBW1ikaC07FxVuRfbtjeNYcRWTkZRDLJLAYdJ0g",
+      "credentialIdHash": "b7dc23323266414d75f8933856eb0bb318d4efe574f3621cab89de284b029b99"
+    }
+  ],
+  "signedPayloads": {
+    "passkeyKey": {
+      "signerDeviceId": "device_alice_a1_000001",
+      "signingKeyB64": "BLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=",
+      "payloadUtf8": "SQ-E2EE-AUTO-PASSKEY-KEY\n1\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\ndevice_alice_a1_000001\n4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg\n0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319",
+      "signatureB64": "MEQCIB2QWlqvm1QY5VAdzjzQKNViaZ0zrWeuzofR3UYPoeV+AiA19QPwyQDrb9AjzwNroCT7ahsqA1Y/YeS6MkuZMDrXyQ=="
+    },
+    "passkeyKeyRevoke": {
+      "signerDeviceId": "device_alice_a2_000002",
+      "signingKeyB64": "BP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=",
+      "payloadUtf8": "SQ-E2EE-AUTO-PASSKEY-KEY-REVOKE\n1\nuser_alice_00000000001\n4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc\ndevice_alice_a2_000002\n4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg",
+      "signatureB64": "MEUCIQDTBbHaLTeWEuFz0FLoeX+jeycqD8n0IETysaN0FXDjWgIgUvp3OfA2cFoScBBvCvuHBVrbag+QvSSkLaDqbDzSA2s="
+    }
+  },
+  "journal": {
+    "note": "Règle du destinataire (§5.5 bis, 4). Une PASSKEY_KEY ou une PASSKEY_KEY_REVOKE ne compte que si sa signature vérifie, sous la clé de signature (champ signingKeyB64 de l’ADD ou de l’ACTIVATE) de signerDeviceId ACTIF À SA POSITION, la charge rebâtie avec le userId du compte et le prevUserEntryHash de sa position (anti-rejeu). K valide : une publication qui compte, signataire ENCORE actif, aucun retrait qui compte. sealRefusedPkKB64Urls : pkK nommées au journal mais non valides, vers lesquelles le client refuse de sceller. entries : textes canoniques du §3.1, dans l’ordre.",
+    "scenarios": [
+      {
+        "name": "PASSKEY_KEY valide",
+        "why": "A1, actif, publie K1",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIB2QWlqvm1QY5VAdzjzQKNViaZ0zrWeuzofR3UYPoeV+AiA19QPwyQDrb9AjzwNroCT7ahsqA1Y/YeS6MkuZMDrXyQ==\n1790014400000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc"
+        ],
+        "validPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ],
+        "sealRefusedPkKB64Urls": []
+      },
+      {
+        "name": "signataire révoqué USER → K inutilisable",
+        "why": "A1 publie K1 puis est révoqué USER",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIB2QWlqvm1QY5VAdzjzQKNViaZ0zrWeuzofR3UYPoeV+AiA19QPwyQDrb9AjzwNroCT7ahsqA1Y/YeS6MkuZMDrXyQ==\n1790014400000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n7\nuser_alice_00000000001\n4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc\nREVOKE\ndevice_alice_a1_000001\n-\n-\n-\n-\nUSER:device_alice_a1_000001:MEQCIEYjQ88+DDxbA290FgBbFKt9oqFSiUyu8zlaGZ1JHlnHAiApjLT/VPbKL75qWu9jW/yp8REyXhHwyccCaQNypgc+6g==\n1790018000000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc",
+          "f5GnOBzWpabN2INA83A46GX0W2eWBmlFId3NDlgXxS4"
+        ],
+        "validPkKB64Urls": [],
+        "sealRefusedPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ]
+      },
+      {
+        "name": "signataire révoqué NOT_ME → K inutilisable",
+        "why": "A1 publie K1 puis est révoqué NOT_ME",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIB2QWlqvm1QY5VAdzjzQKNViaZ0zrWeuzofR3UYPoeV+AiA19QPwyQDrb9AjzwNroCT7ahsqA1Y/YeS6MkuZMDrXyQ==\n1790014400000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n7\nuser_alice_00000000001\n4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc\nREVOKE\ndevice_alice_a1_000001\n-\n-\n-\n-\nNOT_ME:device_alice_a2_000002:MEMCHyYeBe614EtxfyE5kYK7VAEYo6WWDQEx9c+KXcvfxIECIByQvlC19Is+Y6HyRxh93U+mXc42S9sitaSR8NLMFCLO\n1790018000000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc",
+          "980sjrti117d8fzvLAXrQfT_7sCghVwlSschpF1_qv4"
+        ],
+        "validPkKB64Urls": [],
+        "sealRefusedPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ]
+      },
+      {
+        "name": "signataire révoqué par le serveur (INACTIVE) → K inutilisable",
+        "why": "raison posée par le serveur : les entrées du signataire tombent aussi",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIB2QWlqvm1QY5VAdzjzQKNViaZ0zrWeuzofR3UYPoeV+AiA19QPwyQDrb9AjzwNroCT7ahsqA1Y/YeS6MkuZMDrXyQ==\n1790014400000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n7\nuser_alice_00000000001\n4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc\nREVOKE\ndevice_alice_a1_000001\n-\n-\n-\n-\nINACTIVE\n1790018000000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc",
+          "saXvA0nXqOSQczDCCTAhUvpJxtfJlh4xRzLHv_QZNgY"
+        ],
+        "validPkKB64Urls": [],
+        "sealRefusedPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ]
+      },
+      {
+        "name": "republication par un autre appareil après la révocation du signataire → K valide",
+        "why": "A1 publie K1, A1 révoqué USER, A2 republie K1 à sa cérémonie passkey",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIB2QWlqvm1QY5VAdzjzQKNViaZ0zrWeuzofR3UYPoeV+AiA19QPwyQDrb9AjzwNroCT7ahsqA1Y/YeS6MkuZMDrXyQ==\n1790014400000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n7\nuser_alice_00000000001\n4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc\nREVOKE\ndevice_alice_a1_000001\n-\n-\n-\n-\nUSER:device_alice_a1_000001:MEQCIEYjQ88+DDxbA290FgBbFKt9oqFSiUyu8zlaGZ1JHlnHAiApjLT/VPbKL75qWu9jW/yp8REyXhHwyccCaQNypgc+6g==\n1790018000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n8\nuser_alice_00000000001\nf5GnOBzWpabN2INA83A46GX0W2eWBmlFId3NDlgXxS4\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a2_000002:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIEyeKDFVIEa83YD/VuLYnp2fy5Lm6wpI0pLuJx3hezBSAiAV8SHxXYCKF3DxOrji5eriwv9XaiAUVD7plXZGTPu8jw==\n1790021600000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc",
+          "f5GnOBzWpabN2INA83A46GX0W2eWBmlFId3NDlgXxS4",
+          "gnw2WxW6TDsn6TJ1YL1zmBo-wuJyo7UUkLJ2t1IJq2o"
+        ],
+        "validPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ],
+        "sealRefusedPkKB64Urls": []
+      },
+      {
+        "name": "PASSKEY_KEY après PASSKEY_KEY_REVOKE de la même pkK → ignoré (retrait définitif)",
+        "why": "A1 publie K1, A2 la retire, A3 la republie : K1 reste retirée",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIB2QWlqvm1QY5VAdzjzQKNViaZ0zrWeuzofR3UYPoeV+AiA19QPwyQDrb9AjzwNroCT7ahsqA1Y/YeS6MkuZMDrXyQ==\n1790014400000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n7\nuser_alice_00000000001\n4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc\nPASSKEY_KEY_REVOKE\n-\n-\n-\n-\n-\ndevice_alice_a2_000002:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:MEUCIQDTBbHaLTeWEuFz0FLoeX+jeycqD8n0IETysaN0FXDjWgIgUvp3OfA2cFoScBBvCvuHBVrbag+QvSSkLaDqbDzSA2s=\n1790018000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n8\nuser_alice_00000000001\nCHOXduDVsR4VrxcogknPoUoorQhb4T6gJkcLWB-RKUg\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a3_000003:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIAV/qCujTdB0ijFY9O0IgwCoh3THBF4PqgDblAwHnT+sAiBoLrTzpUDPqRSMQaw+klA93C4fTJmuhLQCGK9qNOMajw==\n1790021600000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc",
+          "CHOXduDVsR4VrxcogknPoUoorQhb4T6gJkcLWB-RKUg",
+          "Z46SpZpBq_Ex5AT0-u2sHLGXtlsRCkxGpmYFdimOg90"
+        ],
+        "validPkKB64Urls": [],
+        "sealRefusedPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ]
+      },
+      {
+        "name": "retrait d’une K, l’autre reste valide",
+        "why": "K1 et K2 publiées, K1 retirée",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIB2QWlqvm1QY5VAdzjzQKNViaZ0zrWeuzofR3UYPoeV+AiA19QPwyQDrb9AjzwNroCT7ahsqA1Y/YeS6MkuZMDrXyQ==\n1790014400000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n7\nuser_alice_00000000001\n4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a2_000002:sY2ULzQVVbHC32IPsMvoiv_u-JJmRvJp6jOCMeyEb1Q:b7dc23323266414d75f8933856eb0bb318d4efe574f3621cab89de284b029b99:MEUCIQChm18clbtQcXudhmJZLy8LTNmmyzbfTdrXW+sYnba/vQIgGH4vsf33RiPdjrdw4g/MoVy/JWdlZjbEj0KDVhHzVlw=\n1790018000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n8\nuser_alice_00000000001\nyHmb4SWMQx9zJc-9kQvocyJZ8ly1JNkndv2fZCaZLA0\nPASSKEY_KEY_REVOKE\n-\n-\n-\n-\n-\ndevice_alice_a3_000003:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:MEUCIQChr/7xQ3by8cFJk+mUExkcmlax45oLsb6vxqlFIvjEigIgHcvifKQheaWZa7+f4sHHy8kGSNBTlCzdFt3oNiNB6Gs=\n1790021600000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "4ne_4y-7tTm7YHhBYJD6hoo5f92ruBDmD6-8tAkQ1tc",
+          "yHmb4SWMQx9zJc-9kQvocyJZ8ly1JNkndv2fZCaZLA0",
+          "D8HUb5ZZMzVypnyDwU5BaZFmiLSnfXJCKfc7VnOkbBU"
+        ],
+        "validPkKB64Urls": [
+          "sY2ULzQVVbHC32IPsMvoiv_u-JJmRvJp6jOCMeyEb1Q"
+        ],
+        "sealRefusedPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ]
+      },
+      {
+        "name": "signataire PENDING à sa position, approuvé ensuite → K inutilisable",
+        "why": "A3 en attente publie K1, puis A1 approuve A3 : l’entrée ne compte pas (actif à SA position exigé)",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD_PENDING\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\nNf9LwaKiDJETIEohyZvcGsWoRcdcqOB615TeiA8BYsE\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEUCIQDxy3V9G6+tHlL3wELTNqqu7SjR/Q8qCfKUie4TSlAt8QIgJ5sZPGyGvyaOOfRHqNOR6BNjWqkaCdnjqE80nEKK4Hs=\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\nnWzfiH8ujKLnZocZlayUUSsG5TN9YB3Y9bSH9veczfc\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a3_000003:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEUCIQC1+wuRgEvGUDiNCybIKoY/fBqkW+g/D4wOErOEOVcJBAIgXoEO3TRExmGxUSzkpOxqfJOlXKu//O2CFJDEO9rD5WY=\n1790014400000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n7\nuser_alice_00000000001\nK1WcI3R41cwPUkvjp5NN_LmA3r2Qg8FWspmV_gLZ2Ko\nACTIVATE\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\ndevice_alice_a1_000001:MEQCIG5Fyh12LTCERgk2TuTN18A/TQwkkgieULYhnd0aYfsPAiB2BNggz4T/eeJ2iJ3iOaxAc/2cjKf7OG/8H6kzkHOPnQ==\n1790018000000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "Nf9LwaKiDJETIEohyZvcGsWoRcdcqOB615TeiA8BYsE",
+          "nWzfiH8ujKLnZocZlayUUSsG5TN9YB3Y9bSH9veczfc",
+          "K1WcI3R41cwPUkvjp5NN_LmA3r2Qg8FWspmV_gLZ2Ko",
+          "4JnE6t5TjgZz3P8-mLn7bhpxvzMjjJEmtQdbsavUT9Y"
+        ],
+        "validPkKB64Urls": [],
+        "sealRefusedPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ]
+      },
+      {
+        "name": "PASSKEY_KEY publiée après la révocation de son signataire → K inutilisable",
+        "why": "A1 révoqué USER, puis une PASSKEY_KEY signée par A1",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nREVOKE\ndevice_alice_a1_000001\n-\n-\n-\n-\nUSER:device_alice_a1_000001:MEUCIQCRemzoyrT1cTStk8PqYXpSAaGZRqm+2KyBLZyejk74VQIgCxdG1IUocx5GzryTj1utnHsVvfrHeZ3SLGdXhCRpqNA=\n1790014400000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n7\nuser_alice_00000000001\nZzCTXohQEtTnB06lNeolF87YXZJ_cBhFPRjZIdbveBM\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEUCIQDCEBoGPTc1T4wtGk6K9HJx6/VaIbk3aCFANUcT4oD62gIgO0RxNv3jXUaqmfNvwdZqDxlSwVr6Ug53Rmml8TkNpUI=\n1790018000000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "ZzCTXohQEtTnB06lNeolF87YXZJ_cBhFPRjZIdbveBM",
+          "nwXGvYxRyttd0we62sIx1l81aQYSwKwEXbEcSiCjluk"
+        ],
+        "validPkKB64Urls": [],
+        "sealRefusedPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ]
+      },
+      {
+        "name": "signature d’un autre appareil que signerDeviceId → ignorée",
+        "why": "signerDeviceId = A1, signature faite avec la clé de A2",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIBpvEej1LE80kgFn5jYyjDU46EL+LvZEoU/GVSLF1TsWAiA5bkbhb/pdfJ7lYLYGQK3ey3DeqSQr49GHzqyHCbz1rw==\n1790014400000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "elntofcD7-cBLh_eAGLbvIcVqovVFovxCDjRmgvaKyE"
+        ],
+        "validPkKB64Urls": [],
+        "sealRefusedPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ]
+      },
+      {
+        "name": "signature invalide → ignorée",
+        "why": "signature valide d’une autre charge (celle d’une autre credentialIdHash)",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIC+xP0PrH1YYok5qP+dRLgDuKlIYPmMnI3MeKtEc/nA6AiBSsFzt8Br73jXTnaPGd2lhVqC0vhh1kWINYunBE9LY6A==\n1790014400000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "AZsgb-P4Qi9p8a4xAj9n0QpBv609DKLDdOBgyXMsVDQ"
+        ],
+        "validPkKB64Urls": [],
+        "sealRefusedPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ]
+      },
+      {
+        "name": "charge signée pour un autre compte → ignorée",
+        "why": "la charge porte le userId de bob (copie d’un autre journal) ; le lecteur rebâtit la charge avec le userId du compte",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEUCIQDuTwwtxqhqUsSGyeuMgZjaISqF7zgNLPMLYdU7OVcO5AIgQWcX2KqXzmHMbhFvZOL8pseyRIT0eq7Xjm3d2quLCCk=\n1790014400000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "2B13DKF1Z9spnpjeAMkgM0yjUkFToJ8frLAfPrWMdL0"
+        ],
+        "validPkKB64Urls": [],
+        "sealRefusedPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ]
+      },
+      {
+        "name": "entrée rejouée à une autre position → ignorée",
+        "why": "detail copié d’une PASSKEY_KEY valide publiée juste après HK1, réinséré après une autre entrée : le prevUserEntryHash de la charge ne correspond plus",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BFyoPC6RfAiXzsUfPLkVqn+5UTVdSOZF18JkjQpXEAPFLa2oetN6pJFaGAIkOXcGl3yKwlgyEWdtKzLGY+NiUMY=:MEUCIQCeaFlQUdNexrFCW+51p9g6TyQVraiZSMCL0cRaAigGCwIgbuhxKEhS4F4220D2Ohh0qvfCgLPW9O3oz6uLLH8WRrM=\n1790014400000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n7\nuser_alice_00000000001\noMiM1A4HrUfkl_q7r7n_lAGHvSm5VmN61eDX0riC1SY\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEQCIB2QWlqvm1QY5VAdzjzQKNViaZ0zrWeuzofR3UYPoeV+AiA19QPwyQDrb9AjzwNroCT7ahsqA1Y/YeS6MkuZMDrXyQ==\n1790018000000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "oMiM1A4HrUfkl_q7r7n_lAGHvSm5VmN61eDX0riC1SY",
+          "hE2FZM1oMmEMCJcdmB5owHl1H-wkMq52LmMH7qdoj5E"
+        ],
+        "validPkKB64Urls": [],
+        "sealRefusedPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ]
+      },
+      {
+        "name": "PASSKEY_KEY_REVOKE d’un appareil non actif à sa position → ignorée",
+        "why": "A2 publie K1 ; A1 révoqué USER signe ensuite un retrait de K1 : le retrait ne compte pas, K1 reste valide (même règle que les publications)",
+        "entries": [
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n2\nuser_alice_00000000001\n-\nADD\ndevice_alice_a1_000001\nios\nBJ1E/TNbxTHr+Bj3zhT7mcR+fj8LYenKUfHlipSGsFBbdUbn6TCcnnEdKP1kTzDgeQI34eQ8Bka8fPEgoYuyhf0=\nBLPm4T23SvmU0YbzgjuCmcMO8FkM/jrIM8p+bkPakYhNgYvGaeb1/3BDne2x0bGXWPpG8AXziXmf8znMHz/zBDg=\n1\nGENESIS\n1789136000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n3\nuser_alice_00000000001\nT3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA\nADD\ndevice_alice_a2_000002\nandroid\nBLwANv4Y8Zy918xI5WXkWGJc78A+SMht7b/pdKw5bkMRKSMFTf1746WT+Xy2b3hgejQe7YHa9CjCF01Yp3weqEw=\nBP9WnYXmP9nTVX4nSAugUhSZzkPKLodyvvO42ItRsANb33+e+RSFzymTO2viF2koSaATD1AjQi6xkUF1BrWNnhU=\n1\n-\n1790003600000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n4\nuser_alice_00000000001\nRk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno\nADD\ndevice_alice_a3_000003\nweb\nBJ/3CpjAtwHYghD9dCgwkFw2r4hpdlwStJjJVMkOWmxw2wigSC7Ij0dYO/VbNMHUycI9+6Y2gILxgSYQf/eFr0I=\nBJDutRnOtaHOVMluYIKu3wUNg9v7vRPoeFUKySXgnSFgMhOA0+ShIrIsetYjkqCfTQF4jTmTVuDxAKvaLh+rRsU=\n1\n-\n1790007200000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n5\nuser_alice_00000000001\ni_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA\nHISTORY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:BLjhhp33T4TM8vknGo4EPmPggJfCKAmfVQ3ztNN+pEryCbksoxviIun7xz6AfZCJb7d3CFI0F3GYxfZBlEFXEbY=:MEQCIEV8eD9TvPbIxb2z3Nu12Sl4pBpIbslXyReqEJbUO0tgAiAkJYsdYpU1dIphcQzEZhbDBoOE00potjH4YSPWx+GRCw==\n1790010800000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n6\nuser_alice_00000000001\naEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w\nPASSKEY_KEY\n-\n-\n-\n-\n-\ndevice_alice_a2_000002:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:0c0bd4c1f940d4f974d35ee319040c6e26f7d8f5be560e0d734fab9255a4f319:MEUCIQCc63RIRhMD74ztZEmQI5OZtPL8f0Ltf0Zl+Y2ZMAWg/gIgfJ69KIq7SYcYaMX51XnNuJUK9AvnJDsS1MQ5oF7BihA=\n1790014400000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n7\nuser_alice_00000000001\nKRNeTZE98egOQ-V5M2ilJmtsCihoIg6IaDcgarfgA8I\nREVOKE\ndevice_alice_a1_000001\n-\n-\n-\n-\nUSER:device_alice_a1_000001:MEQCIGzNiPvKGmWquKDoUn0UzMosKwc6h7nhjEochwDxivzhAiAx9sj4gHJXenWVHuktIwTysFrdVSERm9DY/3RhgT3cxw==\n1790018000000",
+          "SQ-E2EE-AUTO-LOG-ENTRY\n2\n8\nuser_alice_00000000001\nx1J5grJDVsj16Hg_47iUUvt0BuiZOHoQCPXlGWXmGdU\nPASSKEY_KEY_REVOKE\n-\n-\n-\n-\n-\ndevice_alice_a1_000001:4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg:MEUCIQC1t4+WRizfxE1FJc4stt0rr7xqTdRqrEE9NNT+afKEBQIgB1ZcyUxJlmL/Z2WYYqJaoOSwBHKfFpNB+w63w0gfwk4=\n1790021600000"
+        ],
+        "entryHashes": [
+          "T3RxHn7DO7a8mtCKBHBxRDlucZwhgkz-ytrDM_U1JDA",
+          "Rk55zwBuYlKt5maIbj29iy_UeunEZTQA5kmb7_EUYno",
+          "i_94oKVE8h_LhyeorI8j-V7c-930HbD_3Uq6U57q5ZA",
+          "aEEerBrAtl9RIzVB_O0l-0ZfbApQ889uG_Gw2w2266w",
+          "KRNeTZE98egOQ-V5M2ilJmtsCihoIg6IaDcgarfgA8I",
+          "x1J5grJDVsj16Hg_47iUUvt0BuiZOHoQCPXlGWXmGdU",
+          "yQZw6ttKvwbeJQUovkMnMWT9sVKeMiI1o4ldmtVNYsk"
+        ],
+        "validPkKB64Urls": [
+          "4HFSrmecNurmK4PRff-R_21I2KJLJfYw-0qAyb418hg"
+        ],
+        "sealRefusedPkKB64Urls": []
+      }
+    ]
+  }
+}
