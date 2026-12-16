@@ -230,6 +230,30 @@ final class AppServices: ObservableObject {
 
     /// Nombre de conversations non lues — alimente le badge de l'onglet Messages.
     @Published var unreadConversations = 0
+    /// Les quatre conversations les plus récentes, pour l'appui long sur Messages dans la barre
+    /// (lot 2 de la refonte). En mémoire seulement, jamais publiées : la barre les lit à l'appui,
+    /// et chaque relecture du badge ne recalcule rien.
+    private(set) var recentConversations: [RecentConversation] = []
+
+    struct RecentConversation: Equatable, Sendable {
+        let id: String
+        let title: String
+        let isGroup: Bool
+    }
+
+    /// Les plus récentes d'abord, par dernier message puis par mise à jour ; sans titre, écartées.
+    nonisolated static func recentConversations(from conversations: [MessageConversation], currentUserId: String?,
+                                                limit: Int = 4) -> [RecentConversation] {
+        conversations
+            .sorted { ($0.lastMessageAt ?? $0.updatedAt ?? .distantPast) > ($1.lastMessageAt ?? $1.updatedAt ?? .distantPast) }
+            .compactMap { conversation -> RecentConversation? in
+                let title = conversation.displayTitle(excluding: currentUserId)
+                guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                return RecentConversation(id: conversation.id, title: title, isGroup: conversation.isGroup)
+            }
+            .prefix(limit)
+            .map { $0 }
+    }
     private let inboxBadgeState = InboxBadgePresentationState()
     private let inboxBadgeJoiner = RecentRefreshJoiner()
     @Published private(set) var unreadNotifications = 0
@@ -397,6 +421,8 @@ final class AppServices: ObservableObject {
         // Messages reçus : l'expéditeur les voit « Distribués » sans attendre l'ouverture de la conversation.
         Task { await deliveryAcks.acknowledgeLatest(of: conversations, currentUserId: userId, using: messages) }
         guard inboxBadgeState.publish(unreadCount: unread, for: ticket) else { return }
+        // Après la garde du ticket : la réponse tardive d'un ancien compte ne s'y glisse pas.
+        recentConversations = Self.recentConversations(from: conversations, currentUserId: userId)
         // Un @Published prévient ses observateurs même à valeur égale : chaque relecture
         // invalidait toutes les vues qui observent AppServices (audit perf, D2).
         if unreadConversations != inboxBadgeState.unreadCount { unreadConversations = inboxBadgeState.unreadCount }
@@ -623,6 +649,7 @@ final class AppServices: ObservableObject {
         inboxBadgeState.reset()
         Task { await deliveryAcks.reset() }
         unreadConversations = 0
+        recentConversations = []
         notificationBadgeState.reset()
         unreadNotifications = 0
         favoriteRefreshTask?.cancel()

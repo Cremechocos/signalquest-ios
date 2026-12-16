@@ -198,6 +198,33 @@ final class DockMinimizeQATests: XCTestCase {
         return condition(element.frame.minY)
     }
 
+    /// Lot 2 de la refonte (16/12) : un appui long sur Messages dans la barre ouvre ses actions
+    /// rapides, les conversations récentes puis « Nouveau message », qui ouvre l'onglet.
+    func testLongPressOnMessagesOpensItsQuickActions() throws {
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: "fr")
+        defer { app.terminate() }
+        let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+        XCTAssertTrue(dock.waitForExistence(timeout: 20), "Barre absente")
+        // Les récents viennent de la lecture du badge de Messages, faite au lancement.
+        Thread.sleep(forTimeInterval: 3)
+        let messages = dock.buttons["Messages"].firstMatch
+        XCTAssertTrue(messages.exists, "Messages absent de la barre")
+        messages.press(forDuration: 0.8)
+        let newMessage = app.buttons["dock.quick.newMessage"].firstMatch
+        XCTAssertTrue(newMessage.waitForExistence(timeout: 5), "« Nouveau message » absent des actions rapides")
+        let recents = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'dock.quick.conversation.'")).count
+        print("SQ_DOCK actions rapides de Messages : \(recents) conversation(s) récente(s)")
+        snap(app, "dock-quick-actions-messages")
+        XCTAssertTrue(app.descendants(matching: .any)["home.greeting"].firstMatch.exists,
+                      "l'appui long ne change pas d'onglet")
+        newMessage.tap()
+        XCTAssertTrue(newMessage.waitForNonExistence(timeout: 5), "La feuille ne se ferme pas")
+        XCTAssertTrue(app.descendants(matching: .any)["messages.title"].firstMatch.waitForExistence(timeout: 10)
+                      || app.navigationBars.firstMatch.waitForExistence(timeout: 2),
+                      "« Nouveau message » n'ouvre pas Messages")
+    }
+
     private func snap(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

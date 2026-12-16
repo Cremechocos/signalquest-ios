@@ -110,29 +110,46 @@ struct SQTabActionButton: View {
             Haptics.light()
             action()
         } label: {
-            HStack(spacing: SQSpace.sm) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(SQColor.onInk)
-                    .frame(width: 26, height: 26)
-                    .background(SQColor.label, in: Circle())
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(SQFont.body(15, .semibold, relativeTo: .body))
-                    .foregroundStyle(SQColor.label)
-                    // Passe à la ligne en très grand texte plutôt que d'être coupée.
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.leading, SQSpace.sm + 2)
-            .padding(.trailing, SQSpace.lg)
-            .frame(minHeight: 48)
-            .sqSurface(SQColor.surface, in: Capsule())
-            .sqShadowSoft()
-            .contentShape(Capsule())
+            SQTabActionLabel(title: title, systemImage: systemImage)
+                .contentShape(Capsule())
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityIdentifier(identifier)
     }
+}
+
+/// Le dessin de la pilule d'action : pastille d'encre et libellé sur une capsule de surface.
+/// Partagé par la pilule de l'onglet et par son aperçu pendant un glissé sur la barre.
+struct SQTabActionLabel: View {
+    let title: LocalizedStringKey
+    var systemImage = "plus"
+
+    var body: some View {
+        HStack(spacing: SQSpace.sm) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(SQColor.onInk)
+                .frame(width: 26, height: 26)
+                .background(SQColor.label, in: Circle())
+                .accessibilityHidden(true)
+            Text(title)
+                .font(SQFont.body(15, .semibold, relativeTo: .body))
+                .foregroundStyle(SQColor.label)
+                // Passe à la ligne en très grand texte plutôt que d'être coupée.
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.leading, SQSpace.sm + 2)
+        .padding(.trailing, SQSpace.lg)
+        .frame(minHeight: 48)
+        .sqSurface(SQColor.surface, in: Capsule())
+        .sqShadowSoft()
+    }
+}
+
+/// L'action d'un onglet telle que la montrent sa pilule et l'aperçu du glissé.
+struct SQTabQuickAction: Equatable {
+    let title: LocalizedStringKey
+    let systemImage: String
 }
 
 extension View {

@@ -1450,8 +1450,9 @@ struct MainTabView: View {
                 .tag(AppRouter.AppTab.messages)
         }
         .tint(SQColor.brandRed)
-        // Glissé sur le dock : la page s'efface sous le dock (voir `SQDockScrubVeil`).
-        .overlay { SQDockScrubVeil(scroll: router.dockScroll) }
+        // Glissé sur le dock : la page s'efface sous le dock (voir `SQDockScrubVeil`), et la
+        // pilule d'action de l'onglet survolé s'y pose (lot 2 de la refonte).
+        .overlay { SQDockScrubVeil(scroll: router.dockScroll, actions: tabQuickActions) }
         .overlay(alignment: .bottom) {
             // Onglets posés DANS la safe area, jamais sur l'indicateur home ;
             // seul le fond papier de la barre descend jusqu'au bord.
@@ -1459,7 +1460,8 @@ struct MainTabView: View {
                 SQDock(
                     selection: $router.tabBarSelection,
                     messagesBadge: user == nil ? 0 : services.unreadConversations,
-                    scroll: router.dockScroll
+                    scroll: router.dockScroll,
+                    quickActions: { dockQuickActions(for: $0) }
                 )
                 .padding(.bottom, SQDock.bottomGap)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -1467,6 +1469,99 @@ struct MainTabView: View {
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .sqAnimation(SQMotion.standard, value: router.isDockHidden)
+    }
+
+    /// Les pilules d'action des onglets, pour l'aperçu du glissé : les mêmes que celles que
+    /// posent l'Accueil, Communauté et Messages (Tester n'en a qu'en mode Drive Test, la Carte
+    /// aucune). Un invité n'a ni « Publier » ni « Nouveau message ».
+    private var tabQuickActions: [AppRouter.AppTab: SQTabQuickAction] {
+        Self.tabQuickActions(signedIn: user != nil)
+    }
+
+    static func tabQuickActions(signedIn: Bool) -> [AppRouter.AppTab: SQTabQuickAction] {
+        var actions: [AppRouter.AppTab: SQTabQuickAction] = [
+            .home: SQTabQuickAction(title: "Lancer un test", systemImage: "speedometer")
+        ]
+        if signedIn {
+            actions[.community] = SQTabQuickAction(title: "Publier", systemImage: "square.and.pencil")
+            actions[.messages] = SQTabQuickAction(title: "Nouveau message", systemImage: "square.and.pencil")
+        }
+        return actions
+    }
+
+    /// Appui long sur une icône de la barre : les récents de l'onglet, puis ses actions.
+    private func dockQuickActions(for tab: AppRouter.AppTab) -> SQDockQuickActions {
+        Self.dockQuickActions(
+            for: tab,
+            signedIn: user != nil,
+            conversations: services.recentConversations,
+            recentlyViewed: RecentlyViewedStore.items(),
+            router: router
+        )
+    }
+
+    static func dockQuickActions(
+        for tab: AppRouter.AppTab,
+        signedIn: Bool,
+        conversations: [AppServices.RecentConversation],
+        recentlyViewed: [RecentlyViewedStore.Item],
+        router: AppRouter
+    ) -> SQDockQuickActions {
+        typealias Item = SQDockQuickActions.Item
+        let runTest = Item(id: "runTest", title: String(localized: "Lancer un test"), systemImage: "speedometer") {
+            router.requestSpeedtestStartInApp()
+        }
+        let driveTest = Item(id: "driveTest", title: String(localized: "Drive Test"),
+                             systemImage: "location.north.line.fill") { router.requestDriveTest() }
+        switch tab {
+        case .home, .speed:
+            return SQDockQuickActions(actions: [runTest, driveTest])
+        case .map:
+            // Sites et lieux consultés sur cet appareil, les plus récents d'abord.
+            let recents = recentlyViewed.compactMap { item -> Item? in
+                switch item.kind {
+                case .site:
+                    let title = item.title.isEmpty ? (item.siteNumber ?? "") : item.title
+                    guard !title.isEmpty else { return nil }
+                    return Item(id: "site.\(item.targetId)", title: title, subtitle: item.subtitle,
+                                systemImage: "antenna.radiowaves.left.and.right") {
+                        router.route(toSite: item.targetId, market: item.market)
+                    }
+                case .place:
+                    guard !item.title.isEmpty, let latitude = item.latitude, let longitude = item.longitude else { return nil }
+                    return Item(id: "place.\(item.targetId)", title: item.title, subtitle: item.subtitle,
+                                systemImage: "mappin") {
+                        router.selectedTab = .map
+                        router.pendingMapFocus = Coordinates(latitude: latitude, longitude: longitude)
+                    }
+                case .profile:
+                    return nil
+                }
+            }
+            let search = Item(id: "searchMap", title: String(localized: "Rechercher sur la carte"),
+                              systemImage: "magnifyingglass") { SQKeyboardAction.searchMap.perform(on: router) }
+            return SQDockQuickActions(recents: Array(recents.prefix(4)), actions: [search])
+        case .community:
+            guard signedIn else { return SQDockQuickActions() }
+            return SQDockQuickActions(actions: [
+                Item(id: "newPost", title: String(localized: "Publier"), systemImage: "square.and.pencil") {
+                    SQKeyboardAction.newPost.perform(on: router)
+                }
+            ])
+        case .messages:
+            guard signedIn else { return SQDockQuickActions() }
+            let recents = conversations.map { conversation in
+                Item(id: "conversation.\(conversation.id)", title: conversation.title,
+                     systemImage: conversation.isGroup ? "person.2" : "person") {
+                    router.route(toConversation: conversation.id)
+                }
+            }
+            return SQDockQuickActions(recents: recents, actions: [
+                Item(id: "newMessage", title: String(localized: "Nouveau message"), systemImage: "square.and.pencil") {
+                    SQKeyboardAction.newMessage.perform(on: router)
+                }
+            ])
+        }
     }
 
     /// Applique une route demandée par un App Intent / raccourci Siri (onglet Speed/Carte).

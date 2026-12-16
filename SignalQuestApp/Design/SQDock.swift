@@ -16,6 +16,13 @@ struct SQDock: View {
     var messagesBadge: Int = 0
     /// Position de masquage, observée par le dock SEUL (voir `SQDockScroll`).
     @ObservedObject var scroll: SQDockScroll
+    /// Appui long sur une icône (lot 2 de la refonte, façon Claude) : les récents de l'onglet,
+    /// puis ses actions « Nouveau… ». Lu au moment de l'appui, jamais au rendu.
+    var quickActions: ((AppRouter.AppTab) -> SQDockQuickActions)?
+    /// Onglet dont la feuille d'actions rapides est ouverte.
+    @State private var quickActionsTab: AppRouter.AppTab?
+    @State private var shownQuickActions = SQDockQuickActions()
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var pillSpace
     /// Onglet sous le doigt pendant un glissé ; nil hors glissé.
@@ -112,6 +119,51 @@ struct SQDock: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Navigation principale")
         .accessibilityIdentifier("main.navigation")
+        .sqActionSheet(Text(verbatim: quickActionsTitle), isPresented: Binding(
+            get: { quickActionsTab != nil },
+            set: { if !$0 { quickActionsTab = nil } }
+        )) {
+            quickActionsSheet
+        }
+    }
+
+    private var quickActionsTitle: String {
+        Self.items.first { $0.tab == quickActionsTab }?.label ?? ""
+    }
+
+    /// Les récents de l'onglet, puis ses actions « Nouveau… ».
+    @ViewBuilder
+    private var quickActionsSheet: some View {
+        if !shownQuickActions.recents.isEmpty {
+            SQActionSection("Récents") {
+                ForEach(shownQuickActions.recents) { item in
+                    SQAction(item.title, subtitle: item.subtitle.map { Text(verbatim: $0) },
+                             systemImage: item.systemImage, action: item.perform)
+                        .accessibilityIdentifier("dock.quick.\(item.id)")
+                }
+            }
+        }
+        if !shownQuickActions.actions.isEmpty {
+            SQActionSection {
+                ForEach(shownQuickActions.actions) { item in
+                    SQAction(item.title, systemImage: item.systemImage, action: item.perform)
+                        .accessibilityIdentifier("dock.quick.\(item.id)")
+                }
+            }
+        }
+    }
+
+    /// Appui long sur une icône, ou action VoiceOver « Actions rapides » : la feuille ne s'ouvre
+    /// que si l'onglet a quelque chose à proposer.
+    private func openQuickActions(for tab: AppRouter.AppTab) {
+        guard let quickActions, scrubbedTab == nil else { return }
+        let content = quickActions(tab)
+        guard !content.isEmpty else { return }
+        Haptics.medium()
+        // Le relâché de l'appui long ne doit pas choisir l'onglet en plus.
+        tapsSuppressedUntil = Date().addingTimeInterval(0.6)
+        shownQuickActions = content
+        quickActionsTab = tab
     }
 
     private func dockItem(_ item: Item) -> some View {
@@ -144,6 +196,16 @@ struct SQDock: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SQDockPressStyle())
+        // Appui long : les actions rapides de l'onglet (lot 2). Aux tailles d'accessibilité,
+        // l'appui long reste au Large Content Viewer ; l'action VoiceOver ci-dessous demeure.
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.45)
+                .onEnded { _ in
+                    guard !dynamicTypeSize.isAccessibilitySize else { return }
+                    openQuickActions(for: item.tab)
+                }
+        )
+        .accessibilityAction(named: Text("Actions rapides")) { openQuickActions(for: item.tab) }
         // Large Content Viewer : appui long = HUD agrandi de l'onglet, seul moyen
         // de lire le nom des onglets aux grandes tailles Dynamic Type pour les
         // malvoyants non-VoiceOver (A11Y-09) — d'autant que le dock n'a plus de libellé.
@@ -181,12 +243,12 @@ struct SQDock: View {
                     // La page s'efface aussitôt : jamais l'étiquette d'un onglet
                     // posée sur la page d'un autre.
                     withAnimation(SQMotion.resolve(.easeOut(duration: 0.12), reduceMotion)) {
-                        scroll.setScrubbing(true, icon: item.icon)
+                        scroll.setScrubbing(true, icon: item.icon, tab: item.tab)
                     }
                 }
                 withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
                     scrubbedTab = item.tab
-                    scroll.setScrubbing(true, icon: item.icon)
+                    scroll.setScrubbing(true, icon: item.icon, tab: item.tab)
                 }
             }
             .onEnded { value in finishScrub(at: value.location.x) }
@@ -254,6 +316,8 @@ final class SQDockScroll: ObservableObject {
     @Published private(set) var isScrubbing = false
     /// Symbole de l'onglet survolé, montré en grand et pâle sur la page effacée.
     @Published private(set) var scrubIcon: String?
+    /// L'onglet survolé : le voile montre sa pilule d'action (lot 2 de la refonte).
+    @Published private(set) var scrubTab: AppRouter.AppTab?
 
     /// 0 = déployé, 1 = masqué.
     var progress: CGFloat { offset / Self.hideDistance }
@@ -272,10 +336,11 @@ final class SQDockScroll: ObservableObject {
         withAnimation(animation) { offset = target }
     }
 
-    func setScrubbing(_ scrubbing: Bool, icon: String? = nil) {
+    func setScrubbing(_ scrubbing: Bool, icon: String? = nil, tab: AppRouter.AppTab? = nil) {
         if isScrubbing != scrubbing { isScrubbing = scrubbing }
         // L'icône reste le temps du fondu de sortie, puis change au glissé suivant.
         if scrubbing, let icon, scrubIcon != icon { scrubIcon = icon }
+        if scrubbing, let tab, scrubTab != tab { scrubTab = tab }
     }
 
     /// Redéploie le dock (haut du contenu, changement d'onglet, écran poussé).
@@ -292,6 +357,9 @@ final class SQDockScroll: ObservableObject {
 /// N'observe que `SQDockScroll` : rien d'autre ne se recalcule.
 struct SQDockScrubVeil: View {
     @ObservedObject var scroll: SQDockScroll
+    /// Pilule d'action de chaque onglet qui en a une : montrée pour l'onglet survolé, à la
+    /// place exacte de sa pilule, comme dans l'app Claude (lot 2 de la refonte, 16/12).
+    var actions: [AppRouter.AppTab: SQTabQuickAction] = [:]
 
     var body: some View {
         // Présent pendant le glissé seulement. Posé en permanence avec une opacité nulle, ce
@@ -301,19 +369,33 @@ struct SQDockScrubVeil: View {
         // Les fondus d'entrée et de sortie viennent des withAnimation du geste.
         if scroll.isScrubbing {
             ZStack {
-                SQColor.bg
-                if let icon = scroll.scrubIcon {
-                    Image(systemName: icon)
-                        .symbolVariant(.fill)
-                        .font(.system(size: 44, weight: .regular))
-                        .foregroundStyle(SQColor.label.opacity(0.14))
-                        .id(icon)
-                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                        // Un peu au-dessus du centre, comme la page qu'elle annonce.
-                        .padding(.bottom, SQDock.clearance)
+                // Le papier et l'icône couvrent tout l'écran, barre d'état comprise.
+                ZStack {
+                    SQColor.bg
+                    if let icon = scroll.scrubIcon {
+                        Image(systemName: icon)
+                            .symbolVariant(.fill)
+                            .font(.system(size: 44, weight: .regular))
+                            .foregroundStyle(SQColor.label.opacity(0.14))
+                            .id(icon)
+                            .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                            // Un peu au-dessus du centre, comme la page qu'elle annonce.
+                            .padding(.bottom, SQDock.clearance)
+                    }
                 }
+                .ignoresSafeArea()
+                // La pilule reste dans la zone sûre, à la place exacte de celle de la page.
+                Color.clear
+                    .overlay(alignment: .bottomLeading) {
+                        if let tab = scroll.scrubTab, let action = actions[tab] {
+                            SQTabActionLabel(title: action.title, systemImage: action.systemImage)
+                                .id(tab)
+                                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
+                                .padding(.leading, SQSpace.lg)
+                                .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.sm))
+                        }
+                    }
             }
-            .ignoresSafeArea()
             .transition(.opacity)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -521,4 +603,27 @@ private struct SQDockScrim: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+}
+
+/// Ce que propose l'appui long sur une icône de la barre : les récents de l'onglet (conversations,
+/// sites consultés), puis ses actions « Nouveau… ». Construit au moment de l'appui.
+struct SQDockQuickActions: Equatable {
+    struct Item: Identifiable, Equatable {
+        /// Suffixe de l'identifiant de test (`dock.quick.<id>`).
+        let id: String
+        /// Libellé déjà traduit, ou nom propre (une conversation, un site).
+        let title: String
+        var subtitle: String?
+        let systemImage: String
+        let perform: @MainActor () -> Void
+
+        static func == (lhs: Item, rhs: Item) -> Bool {
+            lhs.id == rhs.id && lhs.title == rhs.title && lhs.subtitle == rhs.subtitle && lhs.systemImage == rhs.systemImage
+        }
+    }
+
+    var recents: [Item] = []
+    var actions: [Item] = []
+
+    var isEmpty: Bool { recents.isEmpty && actions.isEmpty }
 }
