@@ -2335,8 +2335,7 @@ struct FeedView: View {
     /// et Speedtest ouvrent la même feuille, la pièce jointe déjà choisie.
     /// Crayon flottant : ouvre le composer, où photo et speedtest se joignent. Remplace la rangée
     /// « Quoi de neuf ? » (choix d'Alexandre du 25/11). La réserve du dock n'atteint pas ce
-    /// calque : on ajoute la hauteur du dock et celle de son fondu, comme le fait
-    /// `SQDock.floatingContentInset` pour les contrôles flottants, sinon le dock le recouvre.
+    /// calque : `SQDock.floatingOverlayInset` ajoute le dock et son fondu, sinon il le recouvre.
     private var composeButton: some View {
         Button {
             Haptics.light()
@@ -2352,7 +2351,7 @@ struct FeedView: View {
         }
         .buttonStyle(SQPressButtonStyle())
         .padding(.trailing, SQSpace.lg)
-        .padding(.bottom, SQDock.isInUse ? SQDock.clearance + SQDock.fadeHeight + SQSpace.sm : SQSpace.md)
+        .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.md))
         .accessibilityLabel("Créer une publication")
         .accessibilityIdentifier("community.header.action.publish")
     }

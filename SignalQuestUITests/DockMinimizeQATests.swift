@@ -89,6 +89,68 @@ final class DockMinimizeQATests: XCTestCase {
         close.tap()
     }
 
+    /// Les messages passagers de Mes identifications et de Logs antennes se posent au-dessus
+    /// du dock et de son fondu (relevé du 16/12) : accrochés après le fond de page, comme
+    /// l'était le crayon, ils se calaient derrière le dock. `--qa-bottom-notices` les affiche
+    /// sans retirer ni identifier quoi que ce soit.
+    func testProfileToastsSitAboveTheDock() throws {
+        for (entry, toastID) in [("Mes identifications", "identifications.toast"), ("Logs antennes", "radioLogs.toast")] {
+            let app = XCUIApplication()
+            SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-legacy-dock", "--qa-tab-profile",
+                                                             "--qa-bottom-notices"], locale: "fr")
+            let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+            XCTAssertTrue(dock.waitForExistence(timeout: 20), "Dock absent")
+            // Haut du dock déployé, mesuré avant tout défilement : le message doit rester
+            // lisible quand le dock revient.
+            let dockTop = dock.frame.minY
+            let row = app.staticTexts[entry].firstMatch
+            XCTAssertTrue(dragUntilHittable(row, in: app), "Entrée « \(entry) » introuvable dans le Profil")
+            row.tap()
+            let toast = app.descendants(matching: .any)[toastID].firstMatch
+            XCTAssertTrue(toast.waitForExistence(timeout: 15), "Message passager absent : \(toastID)")
+            Thread.sleep(forTimeInterval: 1)
+            snap(app, "dock-\(toastID)")
+            XCTAssertLessThanOrEqual(toast.frame.maxY, dockTop + 1,
+                                     "\(toastID) sous le dock : \(toast.frame) / haut du dock \(dockTop)")
+            app.terminate()
+        }
+    }
+
+    /// La barre d'erreur d'action (Appels, Rappels, Messages enregistrés et programmés) se
+    /// pose au-dessus du dock et de son fondu. Vérifiée sur Appels, ouverte depuis le fil.
+    func testActionErrorBarSitsAboveTheDock() throws {
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-legacy-dock", "--qa-tab-community",
+                                                         "--qa-bottom-notices"], locale: "fr")
+        defer { app.terminate() }
+        let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+        XCTAssertTrue(dock.waitForExistence(timeout: 20), "Dock absent")
+        let dockTop = dock.frame.minY
+        let overflow = app.buttons["Options du fil"].firstMatch
+        XCTAssertTrue(overflow.waitForExistence(timeout: 20), "Menu « Options du fil » absent")
+        overflow.tap()
+        let calls = app.buttons["Appels"].firstMatch
+        XCTAssertTrue(calls.waitForExistence(timeout: 5), "« Appels » absent du menu")
+        calls.tap()
+        let bar = app.staticTexts["Le retrait n’a pas abouti. Réessaie."].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 15), "Barre d'erreur absente de la page Appels")
+        Thread.sleep(forTimeInterval: 1)
+        snap(app, "dock-action-error-bar")
+        XCTAssertLessThanOrEqual(bar.frame.maxY, dockTop + 1,
+                                 "Barre d'erreur sous le dock : \(bar.frame) / haut du dock \(dockTop)")
+    }
+
+    /// Défile par coordonnées, au milieu de l'écran : un `swipeUp` peut partir du dock, qui
+    /// suit le doigt, et changer d'onglet.
+    private func dragUntilHittable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<8 {
+            if element.exists && element.isHittable { return true }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+        }
+        return element.exists && element.isHittable
+    }
+
     /// Glissé d'un onglet à son VOISIN puis relâché (vidéo d'Alexandre du 15/12) :
     /// l'onglet sous le doigt est choisi. Le bouton du premier toucher validait
     /// aussi son tap, ce qui ramenait l'onglet de départ.

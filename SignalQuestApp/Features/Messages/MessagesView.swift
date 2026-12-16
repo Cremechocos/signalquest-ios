@@ -3189,12 +3189,16 @@ extension View {
     /// bandeau collé en bas, annoncé à VoiceOver. Sans lui, l'erreur n'apparaissait
     /// que sur une liste vide et la rangée revenait sans explication.
     func actionErrorBar(_ message: String?) -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
+        // Banc : la barre sans provoquer d'échec.
+        let message = message ?? (AppEnvironment.showsBottomNoticesQA ? String(localized: "Le retrait n’a pas abouti. Réessaie.") : nil)
+        return safeAreaInset(edge: .bottom, spacing: 0) {
             if let message {
                 SQInlineError(message: message)
                     .padding(SQSpace.md)
                     .background(SQColor.dangerSoft)
                     .background(SQColor.surface)
+                    // Posée sur le bas de la zone sûre, elle tombait derrière le dock.
+                    .padding(.bottom, SQDock.floatingOverlayInset(0))
             }
         }
     }

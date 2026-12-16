@@ -492,7 +492,11 @@ struct MyIdentificationsView: View {
         .overlay {
             if model.isLoading && model.items.isEmpty { SQSpinner().tint(SQColor.brandRed) }
         }
-        .task { if model.items.isEmpty { await model.load() } }
+        .task {
+            // Banc : le message passager sans retirer d'identification.
+            if AppEnvironment.showsBottomNoticesQA { model.toast = String(localized: "Identification retirée") }
+            if model.items.isEmpty { await model.load() }
+        }
         .task { await model.loadDeclarations() }
         .alert(
             Text(verbatim: pendingDeclarationWithdraw.map {
@@ -553,11 +557,13 @@ struct MyIdentificationsView: View {
                     .padding(.horizontal, SQSpace.md).padding(.vertical, SQSpace.sm)
                     .background(SQColor.label, in: Capsule(style: .continuous))
                     .sqShadowCard()
-                    .padding(.bottom, SQSpace.lg)
+                    // Posé après le fond de page, il se calait derrière le dock.
+                    .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.lg))
                     .accessibilityIdentifier("identifications.toast")
                     // Un message qui en remplace un autre relance la minuterie.
                     .task(id: toast) {
-                        guard (try? await Task.sleep(nanoseconds: 2_200_000_000)) != nil else { return }
+                        guard !AppEnvironment.showsBottomNoticesQA,
+                              (try? await Task.sleep(nanoseconds: 2_200_000_000)) != nil else { return }
                         model.toast = nil
                     }
             }

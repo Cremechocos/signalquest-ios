@@ -339,4 +339,7 @@ enum AppEnvironment {
     /// Éditeur « Flouter » sur une image générée : le sélecteur de photos du
     /// système ne se pilote pas de façon fiable en test d'interface.
     static var showsBlurEditorQA: Bool { hasArgument("--qa-blur-editor") }
+    /// Messages passagers de Mes identifications et de Logs antennes, et barre d'erreur
+    /// d'action, affichés sans écrire : sinon il faudrait retirer ou identifier pour de vrai.
+    static var showsBottomNoticesQA: Bool { hasArgument("--qa-bottom-notices") }
 }

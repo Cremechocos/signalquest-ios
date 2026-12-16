@@ -40,6 +40,13 @@ struct SQDock: View {
     /// un bouton flottant se pose au-dessus, sinon le fondu l'efface en partie.
     static var fadeHeight: CGFloat { SQDockScrim.fadeHeight }
 
+    /// Marge basse d'un élément flottant (bouton, message passager) posé en calque sur une
+    /// page d'onglet : la réserve du dock n'atteint pas ces calques, qui se calent sur le bas
+    /// de la zone sûre. On ajoute le dock et son fondu ; avec la barre native, `spacing` seul.
+    static func floatingOverlayInset(_ spacing: CGFloat) -> CGFloat {
+        isInUse ? clearance + fadeHeight + SQSpace.sm : spacing
+    }
+
     /// Hauteur de la rangée d'icônes.
     static let rowHeight: CGFloat = 52
 

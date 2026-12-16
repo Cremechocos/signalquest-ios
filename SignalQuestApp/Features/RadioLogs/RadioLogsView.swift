@@ -158,6 +158,8 @@ struct RadioLogsView: View {
             await mine
         }
         .task {
+            // Banc : le message passager sans identifier de site.
+            if AppEnvironment.showsBottomNoticesQA { model.toast = String(localized: "Site identifié.") }
             async let mine: Void = model.loadMine(identify: services.identify)
             await model.onAppear()
             await mine
@@ -784,12 +786,14 @@ struct RadioLogsView: View {
                 .padding(.horizontal, SQSpace.lg)
                 .padding(.vertical, SQSpace.md)
                 .background(SQColor.label, in: Capsule(style: .continuous))
-                .padding(.bottom, SQSpace.xxl)
+                // Posé après le fond de page, il se calait derrière le dock.
+                .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.xxl))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .accessibilityIdentifier("radioLogs.toast")
                 // Un message qui en remplace un autre relance la minuterie.
                 .task(id: toast) {
-                    guard (try? await Task.sleep(nanoseconds: 2_400_000_000)) != nil else { return }
+                    guard !AppEnvironment.showsBottomNoticesQA,
+                          (try? await Task.sleep(nanoseconds: 2_400_000_000)) != nil else { return }
                     model.toast = nil
                 }
         }
