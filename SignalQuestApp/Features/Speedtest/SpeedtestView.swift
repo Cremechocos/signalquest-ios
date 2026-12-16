@@ -133,9 +133,13 @@ struct SpeedtestView: View {
     // système ne sont créés qu'après confirmation des métadonnées publiées.
     @State private var sharePreviewResult: SpeedtestRunResult?
 
-    init(guestMode: Bool = false, user: AuthUser? = nil) {
+    /// Invité : ouvre « Mes tests partagés » (feuille tenue par la racine de l'app).
+    private let showGuestReceipts: (() -> Void)?
+
+    init(guestMode: Bool = false, user: AuthUser? = nil, showGuestReceipts: (() -> Void)? = nil) {
         self.guestMode = guestMode
         self.user = user
+        self.showGuestReceipts = showGuestReceipts
     }
 
     /// Fournisseur affiché dans le bandeau, lié au chemin réellement mesuré.
@@ -177,9 +181,9 @@ struct SpeedtestView: View {
             // Directement sur le ScrollView (avant tout wrap) : rétraction du dock.
             .sqDockAutoMinimize()
         }
-        // En mode invité, la barre de navigation du conteneur (« Fermer »,
-        // « Mes tests partagés ») doit rester visible ; sinon l'en-tête custom suffit.
-        .toolbar(guestMode ? .automatic : .hidden, for: .navigationBar)
+        // L'en-tête custom suffit, invité compris : « Mes tests partagés » est une
+        // ligne de l'historique et non plus un bouton en verre de la barre système (lot UI).
+        .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showDriveTest) {
             DriveTestView(services: services)
         }
@@ -411,11 +415,39 @@ struct SpeedtestView: View {
             .transition(.opacity)
         }
 
-        historySection
-            .id(Self.historyAnchor)
-            // La refonte a supprimé le titre « Historique » : l'ancre
-            // remplace ce libellé pour les tests UI.
-            .accessibilityIdentifier("speedtest.history")
+        VStack(spacing: SQSpace.md) {
+            guestReceiptsRow
+            historySection
+                // La refonte a supprimé le titre « Historique » : l'ancre
+                // remplace ce libellé pour les tests UI. Posée sur la section
+                // seule : sur la pile, elle écraserait l'identifiant de la ligne
+                // invitée.
+                .accessibilityIdentifier("speedtest.history")
+        }
+        .id(Self.historyAnchor)
+    }
+
+    /// Invité : ses tests envoyés sans compte, et le droit de les supprimer.
+    /// En tête de l'historique, à la place du bouton en verre de la barre système.
+    @ViewBuilder
+    private var guestReceiptsRow: some View {
+        if guestMode, let showGuestReceipts {
+            Button(action: showGuestReceipts) {
+                SQListRow("Mes tests partagés",
+                          subtitle: "Tu peux supprimer ceux que tu as envoyés sans compte.",
+                          systemImage: "doc.text.magnifyingglass") {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(SQColor.labelTertiary)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, SQSpace.cardPadding)
+                .padding(.vertical, SQSpace.sm2)
+                .sqCardBackground()
+            }
+            .buttonStyle(SQPressButtonStyle())
+            .accessibilityIdentifier("speedtest.guestReceipts")
+        }
     }
 
     private static let historyAnchor = "speedtest.history.anchor"

@@ -127981,6 +127981,34 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "Tu peux supprimer ceux que tu as envoyés sans compte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can delete the ones you sent without an account."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu peux supprimer ceux que tu as envoyés sans compte."
+          }
+        }
+      }
+    },
+    "SQFormal|Tu peux supprimer ceux que tu as envoyés sans compte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous pouvez supprimer ceux que vous avez envoyés sans compte."
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

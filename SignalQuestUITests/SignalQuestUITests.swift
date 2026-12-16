@@ -312,8 +312,14 @@ final class SignalQuestUITests: XCTestCase {
         SignalQuestUITestSupport.launch(app, arguments: ["--reset-auth"])
         SignalQuestUITestSupport.enterGuestApplication(app, tab: "speed")
         XCTAssertTrue(app.buttons["speedtest.start"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Mes tests partagés"].exists)
-        app.buttons["Mes tests partagés"].tap()
+        // Lot UI : plus de barre système ni de bouton en verre au-dessus de l'en-tête
+        // invité ; « Mes tests partagés » est une ligne en tête de l'historique.
+        XCTAssertFalse(app.navigationBars.firstMatch.exists)
+        let receipts = app.buttons["speedtest.guestReceipts"]
+        XCTAssertTrue(receipts.waitForExistence(timeout: 10))
+        XCTAssertTrue(receipts.label.hasPrefix("Mes tests partagés"), receipts.label)
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(receipts, in: app))
+        receipts.tap()
         // En-tête Halo de la feuille (lot UI 1d) : le titre n'est plus dans une barre système.
         XCTAssertTrue(app.staticTexts["Tests partagés"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["guestReceipts.close"].exists)

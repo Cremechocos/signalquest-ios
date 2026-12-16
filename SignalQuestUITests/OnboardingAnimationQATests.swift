@@ -81,7 +81,9 @@ final class OnboardingAnimationQATests: XCTestCase {
             XCTAssertTrue(app.buttons[identifier].waitForExistence(timeout: 20))
             XCTAssertFalse(app.buttons["guest.close"].exists)
         }
-        XCTAssertTrue(app.buttons[locale == "fr" ? "Mes tests partagés" : "My shared tests"].exists)
+        let receipts = app.buttons["speedtest.guestReceipts"]
+        XCTAssertTrue(receipts.exists)
+        XCTAssertTrue(receipts.label.hasPrefix(locale == "fr" ? "Mes tests partagés" : "My shared tests"), receipts.label)
         for title in [locale == "fr" ? "Profil" : "Profile", locale == "fr" ? "Communauté" : "Community"] {
             SignalQuestUITestSupport.tab(named: title, in: app).tap()
             XCTAssertTrue(app.buttons["login.submit"].waitForExistence(timeout: 15))
