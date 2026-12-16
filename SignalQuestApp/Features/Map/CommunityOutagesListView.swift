@@ -832,25 +832,25 @@ struct CommunityOutagesListView: View {
     private var filterRow: some View {
         VStack(alignment: .leading, spacing: SQSpace.xs) {
             HStack(spacing: SQSpace.sm) {
-                Menu {
-                    Picker(selection: $model.placeFilter) {
+                SQMenu("Où") {
+                    SQActionSection {
                         ForEach([OutagePlaceFilter.everywhere, .nearMe], id: \.self) { place in
-                            Label(place.label, systemImage: place.systemImage).tag(place)
+                            SQActionCheck(place.label, systemImage: place.systemImage, isOn: model.placeFilter == place) {
+                                model.placeFilter = place
+                            }
                         }
-                    } label: { EmptyView() }
-                    .pickerStyle(.inline)
+                    }
                     if !model.alertPlaces.isEmpty {
-                        Section {
-                            Picker(selection: $model.placeFilter) {
-                                Label(OutagePlaceFilter.allMyPlaces.label, systemImage: OutagePlaceFilter.allMyPlaces.systemImage)
-                                    .tag(OutagePlaceFilter.allMyPlaces)
-                                ForEach(model.alertPlaces, id: \.self) { place in
-                                    Label(place.name, systemImage: "mappin").tag(OutagePlaceFilter.place(place))
+                        SQActionSection("Autour de mes lieux") {
+                            SQActionCheck(OutagePlaceFilter.allMyPlaces.label, systemImage: OutagePlaceFilter.allMyPlaces.systemImage,
+                                          isOn: model.placeFilter == .allMyPlaces) {
+                                model.placeFilter = .allMyPlaces
+                            }
+                            ForEach(model.alertPlaces, id: \.self) { place in
+                                SQActionCheck(place.name, systemImage: "mappin", isOn: model.placeFilter == .place(place)) {
+                                    model.placeFilter = .place(place)
                                 }
-                            } label: { EmptyView() }
-                            .pickerStyle(.inline)
-                        } header: {
-                            Text("Autour de mes lieux")
+                            }
                         }
                     }
                 } label: {
@@ -862,14 +862,13 @@ struct CommunityOutagesListView: View {
                 .accessibilityIdentifier("outages.filter.place")
 
                 if !model.operatorOptions.isEmpty {
-                    Menu {
-                        Picker(selection: $model.operatorFilter) {
-                            Text("Tous les opérateurs").tag(String?.none)
+                    SQMenu("Opérateur") {
+                        SQActionSection {
+                            SQActionCheck("Tous les opérateurs", isOn: model.operatorFilter == nil) { model.operatorFilter = nil }
                             ForEach(model.operatorOptions) { item in
-                                Text(verbatim: item.label).tag(String?.some(item.key))
+                                SQActionCheck(item.label, isOn: model.operatorFilter == item.key) { model.operatorFilter = item.key }
                             }
-                        } label: { EmptyView() }
-                        .pickerStyle(.inline)
+                        }
                     } label: {
                         filterMenuLabel(
                             model.operatorFilter.map(model.operatorFilterLabel) ?? String(localized: "Opérateur"),

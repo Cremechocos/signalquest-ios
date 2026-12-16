@@ -219,13 +219,11 @@ struct IdentificationStatsView: View {
 
     /// « France métropolitaine ▾ » : les neuf marchés du contrat, dans son ordre.
     private var marketMenu: some View {
-        Menu {
-            Picker(selection: Binding(get: { model.market }, set: { next in Task { await model.select(next) } })) {
+        SQMenu("Marché") {
+            SQActionSection {
                 ForEach(IdentificationStatsMarket.allCases) { market in
-                    Text(verbatim: market.title).tag(market)
+                    SQActionCheck(market.title, isOn: model.market == market) { Task { await model.select(market) } }
                 }
-            } label: {
-                Text("Marché")
             }
         } label: {
             HStack(spacing: SQSpace.xs2) {

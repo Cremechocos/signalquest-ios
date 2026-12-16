@@ -1904,10 +1904,10 @@ struct DriveTestView: View {
         options: [(Int, LocalizedStringKey)],
         identifier: String
     ) -> some View {
-        Menu {
-            Picker(title, selection: selection) {
+        SQMenu(title) {
+            SQActionSection {
                 ForEach(options, id: \.0) { option in
-                    Text(option.1).tag(option.0)
+                    SQActionCheck(option.1, isOn: selection.wrappedValue == option.0) { selection.wrappedValue = option.0 }
                 }
             }
         } label: {

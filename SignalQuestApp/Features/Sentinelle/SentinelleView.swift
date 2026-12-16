@@ -504,30 +504,21 @@ struct SentinelleView: View {
     /// Regrouper et trier : des réglages de lecture, rangés dans un menu plutôt
     /// qu'en deux rangées de segments au-dessus de la liste.
     private var orderMenu: some View {
-        Menu {
-            Section("Regrouper") {
-                Picker("Regrouper", selection: $group) {
-                    ForEach(SentinelleListOrder.Group.allCases) { Text($0.label).tag($0) }
+        SQMenu("Regrouper et trier") {
+            SQActionSection("Regrouper") {
+                ForEach(SentinelleListOrder.Group.allCases) { option in
+                    SQActionCheck(option.label, isOn: group == option) { group = option }
                 }
-                .pickerStyle(.inline)
             }
-            Section("Trier") {
-                Picker("Trier", selection: $sort) {
-                    // La disponibilité n'est connue que des connexions suivies :
-                    // sans elles, l'option ne trierait rien.
-                    ForEach(SentinelleListOrder.Sort.allCases.filter { $0 != .uptime || !model.following.isEmpty }) {
-                        Text($0.label).tag($0)
-                    }
+            SQActionSection("Trier") {
+                // La disponibilité n'est connue que des connexions suivies :
+                // sans elles, l'option ne trierait rien.
+                ForEach(SentinelleListOrder.Sort.allCases.filter { $0 != .uptime || !model.following.isEmpty }) { option in
+                    SQActionCheck(option.label, isOn: sort == option) { sort = option }
                 }
-                .pickerStyle(.inline)
             }
         } label: {
-            Image(systemName: "arrow.up.arrow.down")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(SQColor.label)
-                .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
+            SQIconButtonLabel(systemImage: "arrow.up.arrow.down")
         }
         .accessibilityLabel("Regrouper et trier")
         .accessibilityValue(Text("\(group.label), \(sort.label)"))

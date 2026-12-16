@@ -1386,15 +1386,13 @@ struct UserProfileView: View {
     /// Cloche du profil (SOCIAL-BELL-1, maquette web validée le 24/11) : au trait coupée,
     /// pleine avec ses ondes allumée ; coche devant le choix retenu, filet avant « Désactivées ».
     private func postNotificationsBell(_ profile: SocialUserProfile, level: PostNotificationLevel) -> some View {
-        Menu {
-            Section {
+        SQMenu(Text(verbatim: SQElision.apply(String(localized: "Notifications des posts de \(profile.displayName)"), name: profile.displayName))) {
+            SQActionSection {
                 ForEach([PostNotificationLevel.all, .postsReposts, .posts], id: \.self) { option in
                     postNotificationsOption(option, current: level)
                 }
-            } header: {
-                Text(SQElision.apply(String(localized: "Notifications des posts de \(profile.displayName)"), name: profile.displayName))
             }
-            Section {
+            SQActionSection {
                 postNotificationsOption(.off, current: level)
             }
         } label: {
@@ -1415,12 +1413,8 @@ struct UserProfileView: View {
 
     /// Un choix du menu : la coche native d'un interrupteur, et le sous-titre de « Tous ses posts ».
     private func postNotificationsOption(_ option: PostNotificationLevel, current: PostNotificationLevel) -> some View {
-        Toggle(isOn: Binding(
-            get: { option == current },
-            set: { isOn in if isOn { model.setPostNotifications(option) } }
-        )) {
-            Text(option.label)
-            if let subtitle = option.subtitle { Text(subtitle) }
+        SQActionCheck(option.label, subtitle: option.subtitle.map { Text($0) }, isOn: option == current) {
+            if option != current { model.setPostNotifications(option) }
         }
     }
 

@@ -333,18 +333,16 @@ struct MonthlyRecapView: View {
         if model.months.isEmpty {
             label
         } else {
-            Menu {
-                ForEach(model.months, id: \.month) { item in
-                    Button {
-                        Task { await model.select(item.month) }
-                    } label: {
-                        if item.available {
-                            Text(verbatim: MonthlyRecapPresentation.monthYear(item.month))
-                        } else {
-                            Text(verbatim: MonthlyRecapPresentation.monthYear(item.month) + " · " + String(localized: "Sans activité"))
+            SQMenu("Mois") {
+                SQActionSection {
+                    ForEach(model.months, id: \.month) { item in
+                        SQActionCheck(MonthlyRecapPresentation.monthYear(item.month),
+                                      subtitle: item.available ? nil : Text("Sans activité"),
+                                      isOn: item.month == month) {
+                            Task { await model.select(item.month) }
                         }
+                        .disabled(!item.available)
                     }
-                    .disabled(!item.available)
                 }
             } label: {
                 label

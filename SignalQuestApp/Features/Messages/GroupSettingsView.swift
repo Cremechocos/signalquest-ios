@@ -809,23 +809,26 @@ struct ProtectedConversationSheet: View {
                 .font(SQType.body(.semibold))
                 .foregroundStyle(SQColor.label)
             Spacer(minLength: SQSpace.sm)
-            Menu {
-                Button { Task { await setAutoDelete(nil) } } label: {
-                    Label("Désactivée", systemImage: policy.outgoingTTLSeconds == 0 ? "checkmark" : "")
-                }
-                ForEach(Self.autoDeleteOptions, id: \.self) { seconds in
-                    Button { Task { await setAutoDelete(seconds) } } label: {
-                        Label(Self.durationLabel(seconds), systemImage: policy.outgoingTTLSeconds == seconds ? "checkmark" : "")
+            SQMenu("Suppression automatique") {
+                SQActionSection {
+                    SQActionCheck("Désactivée", isOn: policy.outgoingTTLSeconds == 0) { Task { await setAutoDelete(nil) } }
+                    ForEach(Self.autoDeleteOptions, id: \.self) { seconds in
+                        SQActionCheck(Self.durationLabel(seconds), isOn: policy.outgoingTTLSeconds == seconds) {
+                            Task { await setAutoDelete(seconds) }
+                        }
                     }
                 }
             } label: {
-                Text(verbatim: policy.outgoingTTLSeconds > 0
-                     ? Self.durationLabel(policy.outgoingTTLSeconds)
-                     : String(localized: "Désactivée"))
-                    .font(SQType.body)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                HStack(spacing: SQSpace.xs) {
+                    Text(verbatim: policy.outgoingTTLSeconds > 0
+                         ? Self.durationLabel(policy.outgoingTTLSeconds)
+                         : String(localized: "Désactivée"))
+                    SQChoiceChevron()
+                }
+                .font(SQType.body)
+                .foregroundStyle(SQColor.labelSecondary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .disabled(isBusy)
             .accessibilityIdentifier("protection.autoDelete")

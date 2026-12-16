@@ -726,12 +726,10 @@ struct SessionDetailView: View {
 
     /// « Couleur des points : signal ▾ » : signal ou génération.
     private var coloringMenu: some View {
-        Menu {
-            Picker(selection: coloring) {
-                Text("Signal").tag(SessionPointColoring.rsrp)
-                Text("Génération").tag(SessionPointColoring.generation)
-            } label: {
-                Text("Couleur des points")
+        SQMenu("Couleur des points") {
+            SQActionSection {
+                SQActionCheck("Signal", isOn: coloring.wrappedValue == .rsrp) { coloring.wrappedValue = .rsrp }
+                SQActionCheck("Génération", isOn: coloring.wrappedValue == .generation) { coloring.wrappedValue = .generation }
             }
         } label: {
             HStack(spacing: SQSpace.xs) {

@@ -1637,22 +1637,23 @@ struct AdminBugsView: View {
 
     /// Source, « à moi » et « bloquants » : dans un menu, pour garder la page aux seuls segments.
     private var filterMenu: some View {
-        Menu {
-            Picker("Source", selection: $filters.source) {
+        SQMenu("Filtres") {
+            SQActionSection("Source") {
                 ForEach(AdminBugSource.allCases) { source in
-                    Text(verbatim: source.label).tag(source)
+                    SQActionCheck(source.label, isOn: filters.source == source) { filters.source = source }
                 }
             }
-            // Dans un menu système, l'interrupteur reste une coche de menu.
-            Toggle("Assignés à moi", isOn: $filters.onlyMine)
-                .toggleStyle(.automatic)
-            Toggle("Bloquants seulement", isOn: $filters.onlyCritical)
-                .toggleStyle(.automatic)
+            SQActionSection {
+                SQActionToggle("Assignés à moi", isOn: $filters.onlyMine)
+                SQActionToggle("Bloquants seulement", isOn: $filters.onlyCritical)
+            }
             if filters.activeCount > 0 {
-                Button("Effacer les filtres", role: .destructive) {
-                    filters.source = .all
-                    filters.onlyMine = false
-                    filters.onlyCritical = false
+                SQActionSection {
+                    SQAction("Effacer les filtres", systemImage: "xmark.circle", role: .destructive) {
+                        filters.source = .all
+                        filters.onlyMine = false
+                        filters.onlyCritical = false
+                    }
                 }
             }
         } label: {
@@ -2072,24 +2073,26 @@ struct AdminBugDetailView: View {
         let report = bug.report
         return section("Tri") {
             VStack(spacing: 0) {
-                Menu {
-                    Picker("Statut", selection: Binding(
-                        get: { report.status },
-                        set: { value in Task { await model.apply(AdminBugPatch(status: value)) } }
-                    )) {
-                        ForEach(Self.statuses, id: \.self) { Text(verbatim: $0.label).tag($0) }
+                SQMenu("Statut") {
+                    SQActionSection {
+                        ForEach(Self.statuses, id: \.self) { status in
+                            SQActionCheck(status.label, isOn: report.status == status) {
+                                Task { await model.apply(AdminBugPatch(status: status)) }
+                            }
+                        }
                     }
                 } label: {
                     triageRow("Statut", value: report.status.label, icon: "flag")
                 }
                 .accessibilityIdentifier("admin.detail.status")
                 Divider()
-                Menu {
-                    Picker("Gêne", selection: Binding(
-                        get: { report.severity },
-                        set: { value in Task { await model.apply(AdminBugPatch(severity: value)) } }
-                    )) {
-                        ForEach(BugSeverity.allCases) { Text(verbatim: $0.label).tag($0) }
+                SQMenu("Gêne") {
+                    SQActionSection {
+                        ForEach(BugSeverity.allCases) { severity in
+                            SQActionCheck(severity.label, isOn: report.severity == severity) {
+                                Task { await model.apply(AdminBugPatch(severity: severity)) }
+                            }
+                        }
                     }
                 } label: {
                     triageRow("Gêne", value: report.severity.label, icon: "gauge.with.dots.needle.33percent")

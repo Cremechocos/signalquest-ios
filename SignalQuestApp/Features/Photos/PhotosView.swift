@@ -932,33 +932,24 @@ struct PhotoDetailView: View {
         HStack {
             SQIconButton("xmark", label: "Fermer", identifier: "photo.close") { dismiss() }
             Spacer()
-            Menu {
-                Button { showShareSheet = true } label: {
-                    Label("Partager sur SignalQuest", systemImage: "bubble.left.and.bubble.right")
-                }
-                Button { showNativeShare = true } label: {
-                    Label("Partager ailleurs…", systemImage: "square.and.arrow.up")
+            SQMenu("Photo") {
+                SQActionSection {
+                    SQAction("Partager sur SignalQuest", systemImage: "bubble.left.and.bubble.right") { showShareSheet = true }
+                    SQAction("Partager ailleurs…", systemImage: "square.and.arrow.up") { showNativeShare = true }
                 }
                 // On ne signale pas sa propre photo.
                 if ownsPhoto, operatorChoices.count > 1 {
-                    Divider()
-                    Button { showOperatorPicker = true } label: {
-                        Label("Modifier le réseau", systemImage: "antenna.radiowaves.left.and.right")
+                    SQActionSection {
+                        SQAction("Modifier le réseau", systemImage: "antenna.radiowaves.left.and.right") { showOperatorPicker = true }
                     }
                 }
                 if !ownsPhoto {
-                    Divider()
-                    Button(role: .destructive) { showReport = true } label: {
-                        Label("Signaler la photo", systemImage: "flag")
+                    SQActionSection {
+                        SQAction("Signaler la photo", systemImage: "flag", role: .destructive) { showReport = true }
                     }
                 }
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(SQColor.label)
-                    .frame(width: 44, height: 44)
-                    .sqSurface(SQColor.chip, in: Circle())
-                    .contentShape(Circle())
+                SQIconButtonLabel(systemImage: "ellipsis")
             }
             .accessibilityLabel("Plus d'options")
             .accessibilityIdentifier("photo.more")

@@ -1193,21 +1193,20 @@ struct ComposerSheet: View {
                     .font(SQType.subhead(.bold))
                     .foregroundStyle(SQColor.label)
                     .lineLimit(1)
-                Menu {
-                    Picker("Visibilité", selection: Binding(get: { model.visibility }, set: { model.chooseVisibility($0) })) {
+                SQMenu("Visibilité") {
+                    SQActionSection {
                         ForEach(SocialVisibility.allCases) { value in
-                            Label(value.label, systemImage: value.icon).tag(value)
+                            SQActionCheck(value.label, systemImage: value.icon, isOn: model.visibility == value) {
+                                model.chooseVisibility(value)
+                            }
                         }
                     }
                     // Le réglage n'est proposé que si le serveur le sert (§6).
                     if !model.isEditing, let state = services.defaultPostVisibility.state() {
-                        Divider()
-                        Button {
-                            editingDefaultAudience = state.value
-                        } label: {
-                            Label("Audience par défaut…", systemImage: "gearshape")
+                        SQActionSection {
+                            SQAction("Audience par défaut…", systemImage: "gearshape") { editingDefaultAudience = state.value }
+                                .accessibilityIdentifier("composer.defaultAudience")
                         }
-                        .accessibilityIdentifier("composer.defaultAudience")
                     }
                 } label: {
                     HStack(spacing: SQSpace.xs) {

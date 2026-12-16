@@ -183,22 +183,43 @@ struct SQChoiceSheet<Value: Hashable, Options: View>: View {
     let identifier: String
     @ViewBuilder let options: Options
     @Environment(\.dismiss) private var dismiss
+    @State private var headerHeight: CGFloat = 0
+    @State private var listHeight: CGFloat?
 
     var body: some View {
-        List {
-            Picker(selection: $selection) { options } label: { Text(title) }
-                .pickerStyle(.inline)
-                .labelsHidden()
-                .font(SQType.callout(.semibold))
-                .foregroundStyle(SQColor.label)
-                .listRowBackground(SQColor.surface)
+        VStack(spacing: 0) {
+            SQSheetHeader(title, closeIdentifier: "\(identifier).close")
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: SQActionSheetHeightKey.self, value: proxy.size.height)
+                })
+            List {
+                Picker(selection: $selection) { options } label: { Text(title) }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                    .font(SQType.callout(.semibold))
+                    .foregroundStyle(SQColor.label)
+                    .listRowBackground(SQColor.surface)
+            }
+            .tint(SQColor.label)
+            .scrollContentBackground(.hidden)
+            .sqListContentHeight($listHeight)
         }
-        .tint(SQColor.label)
-        .scrollContentBackground(.hidden)
         .signalQuestBackground()
-        .sqSheetBar(title, closeIdentifier: "\(identifier).close")
-        .presentationDetents([.medium, .large])
+        .onPreferenceChange(SQActionSheetHeightKey.self) { value in
+            if value > 0, headerHeight != value { headerHeight = value }
+        }
+        // Hauteur des options (remarque d'Alexandre du 16/12, « trop grande ou vide ») :
+        // trois choix ne prennent plus une demi-page. Avant iOS 18, demi-page et grande.
+        .presentationDetents(fittedDetents)
+        // Une seule hauteur : iOS masquerait la poignée ; la feuille Halo la garde, avec ses coins.
+        .sqSheet(background: SQColor.bg)
+        .sqFittedSizingCompat()
         .onChangeCompat(of: selection) { _, _ in dismiss() }
+    }
+
+    private var fittedDetents: Set<PresentationDetent> {
+        guard let listHeight, headerHeight > 0 else { return [.medium, .large] }
+        return [.height(headerHeight + listHeight)]
     }
 }
 
@@ -383,7 +404,7 @@ struct SQAction: View {
             }
         }
         .buttonStyle(SQPressButtonStyle())
-        .opacity(isEnabled ? 1 : 0.46)
+        .opacity(layout == .button && !isEnabled ? 0.46 : 1)
     }
 }
 
@@ -394,6 +415,7 @@ struct SQActionRowLabel<Trailing: View>: View {
     var systemImage: String?
     var isDestructive = false
     @ViewBuilder var trailing: Trailing
+    @Environment(\.isEnabled) private var isEnabled
 
     init(title: Text, subtitle: Text? = nil, systemImage: String?, isDestructive: Bool = false,
          @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
@@ -429,6 +451,8 @@ struct SQActionRowLabel<Trailing: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
         }
+        // Grisé sur le contenu seul : le filet au-dessus de la ligne reste entier.
+        .opacity(isEnabled ? 1 : 0.46)
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.sm)
         .frame(minHeight: 52)
@@ -499,20 +523,31 @@ struct SQActionToggle: View {
 /// choisir referme la feuille, comme le faisait le menu.
 struct SQActionCheck: View {
     let title: Text
+    var subtitle: Text?
     var systemImage: String?
     let isOn: Bool
     let action: @MainActor () -> Void
     @Environment(\.sqActionCommit) private var commit
 
-    init(_ title: Text, systemImage: String? = nil, isOn: Bool, action: @escaping @MainActor () -> Void) {
+    init(_ title: Text, subtitle: Text? = nil, systemImage: String? = nil, isOn: Bool,
+         action: @escaping @MainActor () -> Void) {
         self.title = title
+        self.subtitle = subtitle
         self.systemImage = systemImage
         self.isOn = isOn
         self.action = action
     }
 
-    init(_ title: LocalizedStringKey, systemImage: String? = nil, isOn: Bool, action: @escaping @MainActor () -> Void) {
-        self.init(Text(title), systemImage: systemImage, isOn: isOn, action: action)
+    init(_ title: LocalizedStringKey, subtitle: Text? = nil, systemImage: String? = nil, isOn: Bool,
+         action: @escaping @MainActor () -> Void) {
+        self.init(Text(title), subtitle: subtitle, systemImage: systemImage, isOn: isOn, action: action)
+    }
+
+    /// Libellé déjà localisé ou nom propre (marché, opérateur, lieu), lu tel quel.
+    @_disfavoredOverload
+    init<S: StringProtocol>(_ title: S, subtitle: Text? = nil, systemImage: String? = nil, isOn: Bool,
+                            action: @escaping @MainActor () -> Void) {
+        self.init(Text(String(title)), subtitle: subtitle, systemImage: systemImage, isOn: isOn, action: action)
     }
 
     var body: some View {
@@ -520,7 +555,7 @@ struct SQActionCheck: View {
             Haptics.selection()
             if let commit { commit.run(action) } else { action() }
         } label: {
-            SQActionRowLabel(title: title, systemImage: systemImage) {
+            SQActionRowLabel(title: title, subtitle: subtitle, systemImage: systemImage) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(SQColor.label)
@@ -923,6 +958,21 @@ private struct SQActionSheetHeightKey: PreferenceKey {
 }
 
 private extension View {
+    /// Hauteur utile d'une liste (contenu et marges, la zone du bas comprise), pour ajuster
+    /// une feuille à ses options. iOS 18 et plus ; avant, la liste ne dit rien.
+    @ViewBuilder
+    func sqListContentHeight(_ height: Binding<CGFloat?>) -> some View {
+        if #available(iOS 18.0, *) {
+            onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+            } action: { _, value in
+                if value > 0, height.wrappedValue != value { height.wrappedValue = value }
+            }
+        } else {
+            self
+        }
+    }
+
     @ViewBuilder
     func scrollBounceBehaviorBasedOnSizeCompat() -> some View {
         if #available(iOS 16.4, *) { scrollBounceBehavior(.basedOnSize) } else { self }

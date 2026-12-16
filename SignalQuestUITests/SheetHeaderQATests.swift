@@ -107,6 +107,11 @@ final class SheetHeaderQATests: XCTestCase {
         let close = app.buttons["choice.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5), "La rangée n'ouvre pas la feuille de choix")
         XCTAssertTrue(app.staticTexts["Fond de carte"].firstMatch.exists, "Titre de la feuille absent")
+        // Lot UI 4c : la feuille prend la hauteur de ses quatre options (iOS 18 et plus), au
+        // lieu d'une demi-page dont le bas restait vide.
+        if #available(iOS 18.0, *) {
+            XCTAssertGreaterThan(close.frame.minY, app.frame.height * 0.55, "La feuille de choix reste à une demi-page")
+        }
         XCTAssertTrue(app.buttons["OpenStreetMap"].firstMatch.waitForExistence(timeout: 5), "Options absentes")
         let originalLabel = start.contains("OpenStreetMap") ? "OpenStreetMap" : "Plan Apple"
         let other = start.contains("OpenStreetMap") ? "Plan Apple" : "OpenStreetMap"
@@ -188,6 +193,41 @@ final class SheetHeaderQATests: XCTestCase {
         XCTAssertFalse(close.exists, "La feuille d'actions est restée ouverte")
         focusClose.tap()
         XCTAssertTrue(focusClose.waitForNonExistence(timeout: 5), "La feuille du mode focus ne se ferme pas")
+    }
+
+    /// Menus de choix Halo (lot UI 4c) : le mois du bilan mensuel s'ouvre en feuille d'actions,
+    /// une coche sur le mois affiché, les mois sans activité grisés et précisés ; choisir un
+    /// autre mois referme la feuille et l'affiche. Banc `--qa-monthly-recap-full`, sans réseau.
+    func testRecapMonthMenuIsAHaloChecklist() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--qa-monthly-recap-full"], locale: "fr")
+        defer { app.terminate() }
+
+        let menu = app.buttons["recap.month.menu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 20), "Menu du mois introuvable")
+        let before = menu.label
+        menu.tap()
+
+        let close = app.buttons["actionSheet.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "Le mois ne s'ouvre pas en feuille d'actions")
+        let month = NSPredicate(format: "label MATCHES %@", "^\\p{Lu}\\p{Ll}+ 20[0-9]{2}.*")
+        let rows = app.buttons.matching(month)
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "Aucun mois dans la feuille")
+        XCTAssertTrue(rows.matching(NSPredicate(format: "selected == true")).firstMatch.exists, "Aucun mois coché")
+        let empty = rows.matching(NSPredicate(format: "label CONTAINS %@", "Sans activité")).firstMatch
+        XCTAssertTrue(empty.exists, "Mois sans activité non précisé")
+        XCTAssertFalse(empty.isEnabled, "Un mois sans activité reste choisissable")
+
+        let other = rows.matching(NSPredicate(format: "selected == false AND enabled == true")).firstMatch
+        XCTAssertTrue(other.exists, "Aucun autre mois disponible")
+        let chosen = String(other.label.prefix { $0 != "," })
+        other.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "Choisir ne referme pas la feuille")
+        let after = app.buttons["recap.month.menu"].firstMatch
+        XCTAssertTrue(after.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(after.label, before, "Le mois affiché n'a pas changé")
+        XCTAssertTrue(after.label.contains(chosen), "Le mois affiché n'est pas celui choisi : \(after.label)")
     }
 
     /// Fiche antenne (lot 1e) : en grand, suivre, partager et fermer restent épinglés en haut

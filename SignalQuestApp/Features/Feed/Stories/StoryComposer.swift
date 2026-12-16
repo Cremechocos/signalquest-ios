@@ -748,17 +748,13 @@ struct StoryComposer: View {
 
     /// 24 h pour tous ; toute autre durée est réservée à Premium.
     private var ttlMenu: some View {
-        Menu {
-            ForEach([24, 12, 6, 1, 48, 72], id: \.self) { hours in
-                Button {
-                    selectTTL(hours)
-                } label: {
-                    if model.ttlHours == hours {
-                        Label(ttlLabel(hours), systemImage: "checkmark")
-                    } else if hours != 24 && !isPremium {
-                        Label(ttlLabel(hours), systemImage: "lock.fill")
-                    } else {
-                        Text(verbatim: ttlLabel(hours))
+        SQMenu("Disparaît après") {
+            SQActionSection {
+                ForEach([24, 12, 6, 1, 48, 72], id: \.self) { hours in
+                    // 24 h pour tous ; un cadenas devant les durées réservées à Premium.
+                    SQActionCheck(ttlLabel(hours), systemImage: hours != 24 && !isPremium ? "lock.fill" : nil,
+                                  isOn: model.ttlHours == hours) {
+                        selectTTL(hours)
                     }
                 }
             }
@@ -769,16 +765,11 @@ struct StoryComposer: View {
     }
 
     private var durationMenu: some View {
-        Menu {
-            ForEach([5, 10, 15], id: \.self) { seconds in
-                Button {
-                    Haptics.selection()
-                    model.displayDuration = seconds
-                } label: {
-                    if model.displayDuration == seconds {
-                        Label(String(localized: "\(seconds) s"), systemImage: "checkmark")
-                    } else {
-                        Text(String(localized: "\(seconds) s"))
+        SQMenu("Durée à l’écran") {
+            SQActionSection {
+                ForEach([5, 10, 15], id: \.self) { seconds in
+                    SQActionCheck(Text("\(seconds) s"), isOn: model.displayDuration == seconds) {
+                        model.displayDuration = seconds
                     }
                 }
             }
