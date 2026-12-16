@@ -468,7 +468,7 @@ struct BugReportsListView: View {
                 .font(SQType.callout)
                 .foregroundStyle(SQColor.labelSecondary)
                 .multilineTextAlignment(.center)
-            GradientButton("Se connecter") { router.selectedTab = .profile }
+            GradientButton("Se connecter") { router.openAccountSpace() }
                 .accessibilityIdentifier("bugs.guest.login")
             GradientButton("Créer un compte", style: .secondary) { showSignup = true }
                 .accessibilityIdentifier("bugs.guest.signup")

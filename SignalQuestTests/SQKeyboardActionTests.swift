@@ -18,7 +18,7 @@ final class SQKeyboardActionTests: XCTestCase {
 
         let message = AppRouter()
         SQKeyboardAction.newMessage.perform(on: message)
-        XCTAssertEqual(message.selectedTab, .community)
+        XCTAssertEqual(message.selectedTab, .messages)
         XCTAssertTrue(message.openMessagesInbox)
         XCTAssertTrue(message.openNewConversation)
 
@@ -35,14 +35,21 @@ final class SQKeyboardActionTests: XCTestCase {
 
     func testTabActionsOnlySwitchTabs() {
         let expected: [(SQKeyboardAction, AppRouter.AppTab)] = [
-            (.home, .home), (.map, .map), (.speed, .speed), (.community, .community), (.profile, .profile)
+            (.home, .home), (.map, .map), (.speed, .speed), (.community, .community), (.messages, .messages)
         ]
         for (action, tab) in expected {
             let router = AppRouter()
             action.perform(on: router)
             XCTAssertEqual(router.selectedTab, tab)
             XCTAssertFalse(router.hasPendingContentRoute, "\(action) ne doit rien ouvrir d'autre")
+            XCTAssertFalse(router.showsAccountSpace)
         }
+        // Le Profil n'est plus un onglet (16/12) : ⌘6 ouvre « ton espace » sans changer d'onglet.
+        let profile = AppRouter()
+        profile.selectedTab = .map
+        SQKeyboardAction.profile.perform(on: profile)
+        XCTAssertEqual(profile.selectedTab, .map)
+        XCTAssertTrue(profile.showsAccountSpace)
     }
 
     func testShortcutsAreUniqueAndTheMenuLeavesTabsToTheirOwnMenu() {

@@ -256,7 +256,7 @@ final class SQDockScrollTests: XCTestCase {
 
     /// Le glissé choisit l'onglet sous le doigt, borné aux deux bouts.
     func testScrubPicksTheTabUnderTheFinger() {
-        XCTAssertEqual(SQDock.items.map(\.tab), [.home, .map, .speed, .community, .profile])
+        XCTAssertEqual(SQDock.items.map(\.tab), [.home, .map, .speed, .community, .messages])
         XCTAssertEqual(SQDock.itemIndex(at: 0, width: 350, count: 5), 0)
         XCTAssertEqual(SQDock.itemIndex(at: 69.9, width: 350, count: 5), 0)
         XCTAssertEqual(SQDock.itemIndex(at: 70, width: 350, count: 5), 1)

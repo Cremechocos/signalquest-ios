@@ -117,20 +117,18 @@ final class DockMinimizeQATests: XCTestCase {
     }
 
     /// La barre d'erreur d'action (Appels, Rappels, Messages enregistrés et programmés) se
-    /// pose au-dessus du dock et de son fondu. Vérifiée sur Appels, ouverte depuis le fil.
+    /// pose au-dessus du dock et de son fondu. Vérifiée sur Appels, ouverte depuis l'onglet Messages.
     func testActionErrorBarSitsAboveTheDock() throws {
         let app = XCUIApplication()
-        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-legacy-dock", "--qa-tab-community",
+        // Appels est dans l'onglet Messages depuis la refonte de la navigation (16/12).
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-legacy-dock", "--qa-tab-messages",
                                                          "--qa-bottom-notices"], locale: "fr")
         defer { app.terminate() }
         let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
         XCTAssertTrue(dock.waitForExistence(timeout: 20), "Dock absent")
         let dockTop = dock.frame.minY
-        let overflow = app.buttons["Options du fil"].firstMatch
-        XCTAssertTrue(overflow.waitForExistence(timeout: 20), "Menu « Options du fil » absent")
-        overflow.tap()
-        let calls = app.buttons["Appels"].firstMatch
-        XCTAssertTrue(calls.waitForExistence(timeout: 5), "« Appels » absent du menu")
+        let calls = app.buttons["messages.calls"].firstMatch
+        XCTAssertTrue(calls.waitForExistence(timeout: 20), "« Appels » absent de l'onglet Messages")
         calls.tap()
         let bar = app.staticTexts["Le retrait n’a pas abouti. Réessaie."].firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 15), "Barre d'erreur absente de la page Appels")

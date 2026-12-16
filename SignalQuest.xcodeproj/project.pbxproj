@@ -26,6 +26,7 @@
 		0498F131894BFA67F39B4BB3 /* MessagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 469A66A89495AAE04EF039F3 /* MessagesView.swift */; };
 		04C40798186FDC0CA90ABD9C /* AndroidDataPresenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CAC30E3E67432914FD008BA /* AndroidDataPresenceTests.swift */; };
 		04CFFD016F738A3D61416036 /* PrivacyZoneDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 739902E9E40436CAC9CAFF28 /* PrivacyZoneDraft.swift */; };
+		04FA278A7B72A389F2E199A9 /* SQTabHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE4F2DDD04CDE62F2F7C86F1 /* SQTabHeader.swift */; };
 		0518F95E1550265272CBBCD4 /* VoiceNotePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01369D5FB0B0C64E298726B8 /* VoiceNotePlayer.swift */; };
 		05689A5F4B79762B10A54B29 /* E2EEAutoConversationMarkersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A80E425FE1268C53612C0FF2 /* E2EEAutoConversationMarkersTests.swift */; };
 		059BE1CD01ACD97E2AEB0368 /* IPerfLoadedProbePortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52C67F2C2D7A5F1251B5FFDD /* IPerfLoadedProbePortTests.swift */; };
@@ -819,6 +820,7 @@
 		C47BAA50DD2B3D902FBF08B0 /* SignupConsentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E309C5B2B935EA2E5944068 /* SignupConsentTests.swift */; };
 		C4BB0EF900E61BFF5D95B959 /* SharedSiteOperatorSheetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B145AC2EAF68345B76749E7 /* SharedSiteOperatorSheetTests.swift */; };
 		C4BBA38BBA0DEB83A1A3620F /* SentinelleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B9DCCD7740AD051F1829F43 /* SentinelleTests.swift */; };
+		C4FA5C288639A69C173990CE /* AccountSpaceDrawer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC7F8A20625A95F17C1861C6 /* AccountSpaceDrawer.swift */; };
 		C52926A5158E1DE58CD00449 /* CommunityOutageContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86C6E5D3F9D31B41B49C101D /* CommunityOutageContractTests.swift */; };
 		C544E61192ADAB400BC56B43 /* E2EEAutoHistoryImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28F2DBBABBFB0872A2649F64 /* E2EEAutoHistoryImport.swift */; };
 		C5558002EB0265CEC3C458F9 /* VoiceNoteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB51DC058DA958E716B621C2 /* VoiceNoteTests.swift */; };
@@ -2014,12 +2016,14 @@
 		DB373BAB1AE25FDBA6F8DF24 /* E2EEAutoDeviceLabelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoDeviceLabelsTests.swift; sourceTree = "<group>"; };
 		DB7D271F7EF3536DB6B7C1A1 /* SmokeTourQATests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmokeTourQATests.swift; sourceTree = "<group>"; };
 		DC0E2CCF988F937F07105764 /* SessionSignalTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionSignalTrace.swift; sourceTree = "<group>"; };
+		DC7F8A20625A95F17C1861C6 /* AccountSpaceDrawer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSpaceDrawer.swift; sourceTree = "<group>"; };
 		DCCEF2D66932C76B827ED058 /* SQShareCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQShareCard.swift; sourceTree = "<group>"; };
 		DCDE3C255B3CDE0E30DC180A /* RadioLogIdentifySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioLogIdentifySheet.swift; sourceTree = "<group>"; };
 		DD2BBB2FC1142CC65081EA76 /* MapContextControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapContextControls.swift; sourceTree = "<group>"; };
 		DD60066B1E713E61E7749EF1 /* E2EEV2Canonical.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEV2Canonical.swift; sourceTree = "<group>"; };
 		DD8719438632E5FEB5D0FBEE /* SocialSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialSearchTests.swift; sourceTree = "<group>"; };
 		DDECA1F69BA7396CC97F6083 /* TripEndpointMask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripEndpointMask.swift; sourceTree = "<group>"; };
+		DE4F2DDD04CDE62F2F7C86F1 /* SQTabHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQTabHeader.swift; sourceTree = "<group>"; };
 		DF0AF3C8A98DEFFFF90BA491 /* SQExportCSV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQExportCSV.swift; sourceTree = "<group>"; };
 		DF1F41B3B9C7134D4B1810A3 /* ThreadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadView.swift; sourceTree = "<group>"; };
 		DF81D11D7564FA4B5B73B21C /* ExperienceDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceDetailView.swift; sourceTree = "<group>"; };
@@ -2557,6 +2561,7 @@
 		3C6C0845A097E28771A42C47 /* Profile */ = {
 			isa = PBXGroup;
 			children = (
+				DC7F8A20625A95F17C1861C6 /* AccountSpaceDrawer.swift */,
 				EBBB5C2D774F714DC4786C85 /* ActiveSessionsView.swift */,
 				0A6F8CBC682F830C6285FAB7 /* AndroidDataPresence.swift */,
 				752CA575743D913E207E4A67 /* ChooseHandleSheet.swift */,
@@ -3750,6 +3755,7 @@
 				2FB22F5DE6B092A44B9F7A91 /* SQRadius.swift */,
 				87728CF52BF5ECDADDD60D2F /* SQShadow.swift */,
 				A073CAEDF99975C220519FB1 /* SQSpace.swift */,
+				DE4F2DDD04CDE62F2F7C86F1 /* SQTabHeader.swift */,
 				86CF3B083A9BF65407412BBF /* SQTheme.swift */,
 				83C9EF44824936928E504EF7 /* SQUnits.swift */,
 				EC5255F7439DB3A81B3C67F6 /* SQUserBadge.swift */,
@@ -4161,6 +4167,7 @@
 				BA3FFF639F273E45CBB1D64D /* APIEndpoint.swift in Sources */,
 				BEBAE07954EA046AB8BFA0F8 /* APIError.swift in Sources */,
 				8BC9781C3E4ABFE13EFF6E88 /* AccountLocaleSync.swift in Sources */,
+				C4FA5C288639A69C173990CE /* AccountSpaceDrawer.swift in Sources */,
 				EB44A3D8FD41548A92D24D29 /* AccountSpeedtestRow.swift in Sources */,
 				AF2CC1FA2B3D903E6D766E27 /* ActiveSessionsView.swift in Sources */,
 				2ACC1A07393B28E170732031 /* ActivityCardView.swift in Sources */,
@@ -4605,6 +4612,7 @@
 				7CA5E6F0A4A14654924684BB /* SQShareFonts.swift in Sources */,
 				F65CE0D7B751228A5B147A0A /* SQSpace.swift in Sources */,
 				75C095DBB43F66C37DF4A51F /* SQSpotlight.swift in Sources */,
+				04FA278A7B72A389F2E199A9 /* SQTabHeader.swift in Sources */,
 				7646C39F8B3F70170191AA50 /* SQTheme.swift in Sources */,
 				BA8A3EC30454B762CADD63FC /* SQUnits.swift in Sources */,
 				0ECBE473F9CE2213A93E7583 /* SQUserBadge.swift in Sources */,

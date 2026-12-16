@@ -99,9 +99,15 @@ struct ShareHandoff: Equatable, Identifiable {
 /// notification tap always lands somewhere sensible instead of nowhere.
 @MainActor
 final class AppRouter: ObservableObject {
-    enum AppTab: String, Hashable { case home, map, speed, community, profile }
+    /// Refonte de la navigation du 16/12 : Messages devient un onglet, le Profil passe dans
+    /// « ton espace », le tiroir ouvert par l'avatar de l'en-tête (`showsAccountSpace`).
+    enum AppTab: String, Hashable { case home, map, speed, community, messages }
 
-    @Published var selectedTab: AppTab
+    @Published var selectedTab: AppTab {
+        // Une route vers un onglet (notification, lien, raccourci) referme « ton espace » :
+        // sinon l'onglet choisi resterait caché derrière le tiroir.
+        didSet { if showsAccountSpace { showsAccountSpace = false } }
+    }
     /// Onglet retouché alors qu'il était déjà affiché : son écran racine remonte
     /// en tête et s'actualise. Un identifiant neuf à chaque toucher, pour que
     /// deux touchers de suite soient deux signaux.
@@ -123,8 +129,11 @@ final class AppRouter: ObservableObject {
     @Published var openConversationId: String?
     /// Message sur lequel s'ouvre `openConversationId` (messages enregistrés).
     @Published var openMessageId: String?
-    /// Ouvre la boîte Messages dans l'onglet Communauté, même sans conversation ciblée.
+    /// Ouvre la liste de l'onglet Messages, même sans conversation ciblée.
     @Published var openMessagesInbox = false
+    /// « Ton espace » (profil, relevés, réglages), le tiroir de l'avatar. Les routes qui
+    /// menaient à l'ancien onglet Profil l'ouvrent, sans changer d'onglet.
+    @Published var showsAccountSpace = false
     /// Set to request opening a specific post on the Feed tab.
     @Published var openPostId: String?
     /// Photo de la galerie ouverte par un lien `/gallery/<id>` ; la galerie du Profil la consomme.
@@ -310,7 +319,7 @@ final class AppRouter: ObservableObject {
                     || AppEnvironment.opensAntennaSheet {
             selectedTab = .map
         } else if AppEnvironment.opensMessagesTab {
-            selectedTab = .community
+            selectedTab = .messages
         } else if AppEnvironment.opensANFRMap ||
                     AppEnvironment.opensANFRStats {
             // Les écrans ANFR ont quitté le menu Profil pour l'onglet Carte,
@@ -319,12 +328,20 @@ final class AppRouter: ObservableObject {
         } else {
             selectedTab = .home
         }
+        if AppEnvironment.startsOnProfileQA { showsAccountSpace = true }
+    }
+
+    /// Ouvre « ton espace » (le bouton « Se connecter » d'un invité y mène aussi).
+    func openAccountSpace() {
+        showsAccountSpace = true
     }
 
     /// Sélection initiale réservée aux parcours UI Debug. Gardée pure pour que
     /// la priorité des deux arguments soit testable sans modifier ProcessInfo.
+    /// L'ancien onglet Profil est devenu « ton espace » : un départ sur le Profil se fait
+    /// sur l'Accueil, tiroir ouvert (`showsAccountSpace`, posé par `init`).
     static func qaInitialTab(profile: Bool, community: Bool) -> AppTab? {
-        if profile { return .profile }
+        if profile { return .home }
         if community { return .community }
         return nil
     }
@@ -384,7 +401,7 @@ final class AppRouter: ObservableObject {
         case "story":
             selectedTab = .community
         case "friend_request":
-            selectedTab = .community
+            selectedTab = .messages
             openFriendRequests = true
         case "follow", "friend", "profile", "social_follow", "friend_accepted":
             route(toUserProfile: userId)
@@ -482,7 +499,7 @@ final class AppRouter: ObservableObject {
     /// Une alerte de coupure doit mener à LA box concernée : quand on en
     /// surveille plusieurs, un écran d'accueil oblige à chercher laquelle.
     func route(toSentinelle id: String?) {
-        selectedTab = .profile
+        showsAccountSpace = true
         openSentinelleTargetId = id
         openSentinelle = true
     }
@@ -506,25 +523,25 @@ final class AppRouter: ObservableObject {
 
     /// Préférences de notifications de l'app, depuis les Réglages d'iOS (TRX-21).
     func routeToNotificationSettings() {
-        selectedTab = .profile
+        showsAccountSpace = true
         openNotificationSettings = true
     }
 
     /// Un lien de partage reçu par message ouvre la box, pas Safari.
     func route(toSentinelleShare slug: String) {
-        selectedTab = .profile
+        showsAccountSpace = true
         openSentinelleShareSlug = slug
     }
 
     /// Notification d'une demande de message : l'écran « Demandes de message ».
     func routeToMessageRequests() {
-        selectedTab = .community
+        selectedTab = .messages
         openMessagesInbox = true
         openMessageRequests = true
     }
 
     func route(toConversation id: String?) {
-        selectedTab = .community
+        selectedTab = .messages
         openMessagesInbox = true
         if let id { openConversationId = id }
     }
@@ -612,40 +629,40 @@ final class AppRouter: ObservableObject {
     }
 
     func route(toAntennaReport id: String?) {
-        selectedTab = .profile
+        showsAccountSpace = true
         if let id { openAntennaReportId = id }
     }
 
     func route(toProfileScreen screen: ProfileScreen) {
-        selectedTab = .profile
+        showsAccountSpace = true
         openProfileScreen = screen
     }
 
     /// Sans identifiant lisible, la liste des décisions.
     func route(toModerationDecision id: String?) {
-        selectedTab = .profile
+        showsAccountSpace = true
         openModerationDecisionId = id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
     /// Un mois mal formé ou absent ouvre le dernier mois clos.
     func route(toRecap month: String?) {
-        selectedTab = .profile
+        showsAccountSpace = true
         openRecapMonth = month.flatMap { MonthlyRecapLink.isMonth($0) ? $0 : nil } ?? ""
     }
 
     func route(toBug id: String?) {
-        selectedTab = .profile
+        showsAccountSpace = true
         if let id, !id.isEmpty { openBugId = id }
     }
 
     func route(toE2EEDeviceApproval id: String?) {
         guard let id, !id.isEmpty else { return }
-        selectedTab = .profile
+        showsAccountSpace = true
         openE2EEDeviceApprovalId = id
     }
 
     func route(toE2EEApprovalQR payload: String) {
-        selectedTab = .profile
+        showsAccountSpace = true
         openE2EEApprovalQR = payload
     }
 }

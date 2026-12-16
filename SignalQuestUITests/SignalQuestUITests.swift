@@ -31,7 +31,7 @@ extension XCUIApplication {
 
 @MainActor
 enum SignalQuestUITestSupport {
-    static let tabs = ["Accueil", "Carte", "Tester", "Communauté", "Profil"]
+    static let tabs = ["Accueil", "Carte", "Tester", "Communauté", "Messages"]
 
     /// Piste A de la carte : la recherche tient dans une loupe (`map.search.open`) ; son champ
     /// n'apparaît qu'au toucher. Rend le champ, ouvert et prêt à la saisie.
@@ -97,6 +97,28 @@ enum SignalQuestUITestSupport {
     /// latérale plutôt qu'un `XCUIElementTypeTabBar`. Le fallback conserve le
     /// même test fonctionnel dans les deux présentations.
     static func tab(named name: String, in app: XCUIApplication) -> XCUIElement {
+        // Le Profil n'est plus un onglet (refonte de la navigation du 16/12) : l'avatar des
+        // en-têtes ouvre « ton espace », qui le montre.
+        if name == "Profil" || name == "Profile" {
+            let account = app.buttons["header.account"].firstMatch
+            if account.waitForExistence(timeout: 2) { return account }
+            // Carte et Tester n'ont pas encore l'avatar (lots 1b, 1c) : on passe par l'Accueil.
+            let homeName = name == "Profil" ? "Accueil" : "Home"
+            let home = app.tabBars.buttons[homeName].exists
+                ? app.tabBars.buttons[homeName] : app.buttons[homeName].firstMatch
+            if home.exists {
+                home.tap()
+                if account.waitForExistence(timeout: 5) { return account }
+            }
+        } else {
+            // « Ton espace » ouvert pousse la page, et la barre avec elle : on le referme
+            // d'abord, comme on toucherait le bord de la page.
+            let close = app.descendants(matching: .any)["account.close"].firstMatch
+            if close.exists {
+                close.tap()
+                _ = app.descendants(matching: .any)["account.drawer"].firstMatch.waitForNonExistence(timeout: 3)
+            }
+        }
         let tabBarButton = app.tabBars.buttons[name]
         if tabBarButton.exists { return tabBarButton }
         let sidebarCell = app.cells
@@ -106,12 +128,13 @@ enum SignalQuestUITestSupport {
         return app.buttons[name].firstMatch
     }
 
+    /// Messages est un onglet depuis la refonte de la navigation (16/12).
     static func openMessages(in app: XCUIApplication) {
-        let community = tab(named: "Communauté", in: app)
-        XCTAssertTrue(community.waitForExistence(timeout: 10), "Onglet Communauté absent")
-        community.tap()
-        let messages = app.buttons["Messages"]
-        XCTAssertTrue(messages.waitForExistence(timeout: 10), "Accès Messages absent de Communauté")
+        // Le bouton de la barre d'abord : un autre « Messages » (raccourci de l'Accueil, gardé
+        // en vie derrière l'onglet affiché) peut venir avant lui dans l'arbre.
+        let dock = app.descendants(matching: .any)["main.navigation"].firstMatch.buttons["Messages"].firstMatch
+        let messages = dock.exists ? dock : tab(named: "Messages", in: app)
+        XCTAssertTrue(messages.waitForExistence(timeout: 10), "Onglet Messages absent")
         messages.tap()
     }
 
@@ -148,7 +171,7 @@ enum SignalQuestUITestSupport {
 @MainActor
 final class SignalQuestUITests: XCTestCase {
     func testFrenchEnglishAndUnsupportedLanguageNavigation() {
-        let englishTabs = ["Home", "Map", "Test", "Community", "Profile"]
+        let englishTabs = ["Home", "Map", "Test", "Community", "Messages"]
         for legacyDock in [false, true] {
             for (locale, expectedTabs) in [("fr", SignalQuestUITestSupport.tabs), ("en", englishTabs), ("ja", englishTabs)] {
                 let app = XCUIApplication()

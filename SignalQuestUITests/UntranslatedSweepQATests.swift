@@ -46,7 +46,7 @@ final class UntranslatedSweepQATests: XCTestCase {
 
         // Noms ANGLAIS : `SignalQuestUITestSupport.tabs` est en français et ne
         // retrouverait aucun onglet ici.
-        for name in ["Home", "Map", "Test", "Community", "Profile"] {
+        for name in ["Home", "Map", "Test", "Community", "Messages"] {
             let tab = SignalQuestUITestSupport.tab(named: name, in: app)
             guard tab.waitForExistence(timeout: 20) else { continue }
             tab.tap()

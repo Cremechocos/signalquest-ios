@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import SignalQuest
 
@@ -76,5 +77,44 @@ final class WindowRoutingTests: XCTestCase {
         router.selectedTab = .community
         router.selectedTab = .map
         XCTAssertEqual(router.tabReselection, second)
+    }
+
+    /// Refonte de la navigation (16/12) : le Profil n'est plus un onglet. Ses routes ouvrent
+    /// « ton espace » par-dessus l'onglet affiché ; les conversations ouvrent l'onglet Messages.
+    func testProfileRoutesOpenTheAccountSpaceAndConversationsTheMessagesTab() {
+        let profile = AppRouter()
+        profile.selectedTab = .map
+        profile.route(toProfileScreen: .settings)
+        XCTAssertEqual(profile.selectedTab, .map, "l'onglet affiché ne change pas")
+        XCTAssertTrue(profile.showsAccountSpace)
+        XCTAssertEqual(profile.openProfileScreen, .settings)
+
+        let guest = AppRouter()
+        guest.selectedTab = .speed
+        guest.openAccountSpace()
+        XCTAssertEqual(guest.selectedTab, .speed)
+        XCTAssertTrue(guest.showsAccountSpace)
+
+        let message = AppRouter()
+        message.openAccountSpace()
+        message.route(toConversation: "conv-synthetic")
+        XCTAssertEqual(message.selectedTab, .messages)
+        XCTAssertEqual(message.openConversationId, "conv-synthetic")
+        XCTAssertFalse(message.showsAccountSpace, "une route vers un onglet referme le tiroir")
+
+        XCTAssertEqual(SQDock.items.map(\.tab), [.home, .map, .speed, .community, .messages])
+    }
+
+    /// Le tiroir laisse voir 64 pt de la page (au plus 420 de large, sur iPad), et le doigt
+    /// qui le referme ne pousse jamais la page au-delà de sa place ni hors de l'écran à gauche.
+    func testAccountSpaceDrawerGeometry() {
+        XCTAssertEqual(AccountSpaceDrawer<EmptyView, EmptyView>.drawerWidth(for: 402), 338)
+        XCTAssertEqual(AccountSpaceDrawer<EmptyView, EmptyView>.drawerWidth(for: 1024), 420)
+        XCTAssertEqual(AccountSpaceDrawer<EmptyView, EmptyView>.drawerWidth(for: 40), 0)
+        XCTAssertEqual(AccountSpaceDrawer<EmptyView, EmptyView>.pageOffset(shown: 338, drag: 0), 338)
+        XCTAssertEqual(AccountSpaceDrawer<EmptyView, EmptyView>.pageOffset(shown: 338, drag: -100), 238)
+        XCTAssertEqual(AccountSpaceDrawer<EmptyView, EmptyView>.pageOffset(shown: 338, drag: 80), 338,
+                       "un glissé vers la droite n'ouvre pas plus")
+        XCTAssertEqual(AccountSpaceDrawer<EmptyView, EmptyView>.pageOffset(shown: 338, drag: -500), 0)
     }
 }

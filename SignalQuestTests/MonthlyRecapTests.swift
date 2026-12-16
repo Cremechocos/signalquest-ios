@@ -90,7 +90,7 @@ final class MonthlyRecapTests: XCTestCase {
     func testRecapReadyNotificationOpensTheMonthOnTheProfile() {
         let router = AppRouter()
         router.handle(type: "recap.ready", conversationId: nil, postId: nil, month: "2026-10")
-        XCTAssertEqual(router.selectedTab, .profile)
+        XCTAssertTrue(router.showsAccountSpace)
         XCTAssertEqual(router.openRecapMonth, "2026-10")
 
         let malformed = AppRouter()

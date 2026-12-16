@@ -547,7 +547,7 @@ final class E2EEV2NotificationProcessorTests: XCTestCase {
     func testOpaqueFallbackTapOpensInboxWithoutInventingAConversation() {
         let router = AppRouter()
         router.handle(type: "e2ee_v2_envelope", conversationId: nil, postId: nil)
-        XCTAssertEqual(router.selectedTab, .community)
+        XCTAssertEqual(router.selectedTab, .messages)
         XCTAssertTrue(router.openMessagesInbox)
         XCTAssertNil(router.openConversationId)
     }

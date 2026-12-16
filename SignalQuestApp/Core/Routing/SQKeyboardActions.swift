@@ -5,7 +5,7 @@ import SwiftUI
 /// les raccourcis ⌘1…⌘5 des onglets.
 enum SQKeyboardAction: String, CaseIterable, Identifiable {
     case runTest, driveTest, newMessage, newPost, searchMap
-    case home, map, speed, community, profile
+    case home, map, speed, community, messages, profile
 
     var id: String { rawValue }
 
@@ -23,6 +23,7 @@ enum SQKeyboardAction: String, CaseIterable, Identifiable {
         case .map: return String(localized: "Carte")
         case .speed: return String(localized: "Tester")
         case .community: return String(localized: "Communauté")
+        case .messages: return String(localized: "Messages")
         case .profile: return String(localized: "Profil")
         }
     }
@@ -38,6 +39,7 @@ enum SQKeyboardAction: String, CaseIterable, Identifiable {
         case .map: return "map"
         case .speed: return "gauge.with.dots.needle.67percent"
         case .community: return "person.2"
+        case .messages: return "bubble.left.and.bubble.right"
         case .profile: return "person.crop.circle"
         }
     }
@@ -53,7 +55,9 @@ enum SQKeyboardAction: String, CaseIterable, Identifiable {
         case .map: return KeyboardShortcut("2", modifiers: .command)
         case .speed: return KeyboardShortcut("3", modifiers: .command)
         case .community: return KeyboardShortcut("4", modifiers: .command)
-        case .profile: return KeyboardShortcut("5", modifiers: .command)
+        case .messages: return KeyboardShortcut("5", modifiers: .command)
+        // Le Profil n'est plus un onglet : ⌘6 ouvre « ton espace » par-dessus l'onglet affiché.
+        case .profile: return KeyboardShortcut("6", modifiers: .command)
         }
     }
 
@@ -75,7 +79,8 @@ enum SQKeyboardAction: String, CaseIterable, Identifiable {
         case .map: router.selectedTab = .map
         case .speed: router.selectedTab = .speed
         case .community: router.selectedTab = .community
-        case .profile: router.selectedTab = .profile
+        case .messages: router.selectedTab = .messages
+        case .profile: router.openAccountSpace()
         }
     }
 

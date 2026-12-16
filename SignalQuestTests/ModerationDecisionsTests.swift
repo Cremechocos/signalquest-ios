@@ -234,7 +234,7 @@ final class ModerationDecisionsTests: XCTestCase {
     func testTheDecisionPushOpensTheDecision() {
         let router = AppRouter()
         router.handle(type: "moderation_decision", conversationId: nil, postId: nil, decisionId: "dec-1")
-        XCTAssertEqual(router.selectedTab, .profile)
+        XCTAssertTrue(router.showsAccountSpace)
         XCTAssertEqual(router.openModerationDecisionId, "dec-1")
         XCTAssertTrue(router.hasPendingContentRoute)
 

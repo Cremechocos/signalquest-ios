@@ -63,7 +63,11 @@ struct SignalQuestCommands: Commands {
             shortcut("Carte", tab: .map, key: "2")
             shortcut("Tester", tab: .speed, key: "3")
             shortcut("Communauté", tab: .community, key: "4")
-            shortcut("Profil", tab: .profile, key: "5")
+            shortcut("Messages", tab: .messages, key: "5")
+            // Le Profil n'est plus un onglet (16/12) : « ton espace » s'ouvre par-dessus.
+            Button("Profil") { router?.openAccountSpace() }
+                .keyboardShortcut("6", modifiers: .command)
+                .disabled(router == nil)
         }
         // Plan 3, vague 1 : actions courantes, et la palette ⌘K pour tout le reste.
         CommandMenu("Actions") {

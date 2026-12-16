@@ -857,9 +857,9 @@ final class PushLogoutSessionBoundaryTests: XCTestCase {
 @MainActor
 final class AppRouterAccountSwitchQATests: XCTestCase {
     func testDebugAccountSwitchTabsHaveDeterministicPriority() {
-        XCTAssertEqual(AppRouter.qaInitialTab(profile: true, community: false), .profile)
+        XCTAssertEqual(AppRouter.qaInitialTab(profile: true, community: false), .home)
         XCTAssertEqual(AppRouter.qaInitialTab(profile: false, community: true), .community)
-        XCTAssertEqual(AppRouter.qaInitialTab(profile: true, community: true), .profile)
+        XCTAssertEqual(AppRouter.qaInitialTab(profile: true, community: true), .home)
         XCTAssertNil(AppRouter.qaInitialTab(profile: false, community: false))
     }
 }

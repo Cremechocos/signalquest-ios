@@ -128137,6 +128137,62 @@
           }
         }
       }
+    },
+    "Ouvre ton espace : profil, relevés et réglages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens your space: profile, readings and settings"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre ton espace : profil, relevés et réglages"
+          }
+        }
+      }
+    },
+    "SQFormal|Ouvre ton espace : profil, relevés et réglages" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre votre espace : profil, relevés et réglages"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Fermer ton espace" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close your space"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermer ton espace"
+          }
+        }
+      }
+    },
+    "SQFormal|Fermer ton espace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermer votre espace"
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

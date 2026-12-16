@@ -17,9 +17,9 @@ final class OnboardingRoutingTests: XCTestCase {
             XCTAssertEqual(router.selectedTab, destination == .map ? .map : .speed)
             XCTAssertNil(entry.pending)
             XCTAssertFalse(router.pendingDriveTest)
-            router.selectedTab = .profile
+            router.selectedTab = .messages
             XCTAssertFalse(router.acknowledgeOnboardingGuest(lease))
-            XCTAssertEqual(router.selectedTab, .profile, "Repeated appearance cannot overwrite later navigation")
+            XCTAssertEqual(router.selectedTab, .messages, "Repeated appearance cannot overwrite later navigation")
         }
     }
 
@@ -36,7 +36,7 @@ final class OnboardingRoutingTests: XCTestCase {
         XCTAssertFalse(router.acknowledgeOnboardingGuest(lease))
         XCTAssertFalse(lease.didPresent)
         XCTAssertEqual(entry.pending, request)
-        XCTAssertEqual(router.selectedTab, .community)
+        XCTAssertEqual(router.selectedTab, .messages)
         XCTAssertEqual(router.openConversationId, "conversation-synthetic-priority")
     }
 
@@ -63,7 +63,7 @@ final class OnboardingRoutingTests: XCTestCase {
         let router = AppRouter()
         router.route(toConversation: "conversation-synthetic")
         XCTAssertFalse(router.routeFromOnboarding(to: .measure))
-        XCTAssertEqual(router.selectedTab, .community)
+        XCTAssertEqual(router.selectedTab, .messages)
         XCTAssertEqual(router.openConversationId, "conversation-synthetic")
         XCTAssertTrue(router.openMessagesInbox)
     }
@@ -72,7 +72,7 @@ final class OnboardingRoutingTests: XCTestCase {
         let router = AppRouter()
         router.route(toE2EEDeviceApproval: "approval-synthetic")
         XCTAssertFalse(router.routeFromOnboarding(to: .map))
-        XCTAssertEqual(router.selectedTab, .profile)
+        XCTAssertTrue(router.showsAccountSpace)
         XCTAssertEqual(router.openE2EEDeviceApprovalId, "approval-synthetic")
     }
 

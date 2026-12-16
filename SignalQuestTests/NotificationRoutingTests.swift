@@ -28,7 +28,7 @@ final class NotificationRoutingTests: XCTestCase {
     func testFriendRequestOpensTheFriendsList() {
         let router = AppRouter()
         router.handle(type: "friend_request", conversationId: nil, postId: nil, userId: "user-1")
-        XCTAssertEqual(router.selectedTab, .community)
+        XCTAssertEqual(router.selectedTab, .messages)
         XCTAssertTrue(router.openFriendRequests)
         XCTAssertNil(router.openUserProfileId)
     }
@@ -50,7 +50,7 @@ final class NotificationRoutingTests: XCTestCase {
             router.handle(type: "message_request", conversationId: conversationId, postId: nil, userId: "sender-1")
             XCTAssertTrue(router.openMessageRequests)
             XCTAssertTrue(router.openMessagesInbox)
-            XCTAssertEqual(router.selectedTab, .community)
+            XCTAssertEqual(router.selectedTab, .messages)
             XCTAssertNil(router.openConversationId)
             XCTAssertNil(router.openUserProfileId)
             XCTAssertTrue(router.hasPendingContentRoute, "Une destination reçue prime sur le choix de fin d'introduction")
@@ -96,13 +96,13 @@ final class NotificationRoutingTests: XCTestCase {
             let router = AppRouter()
             router.selectedTab = .map
             router.handle(type: type, conversationId: nil, postId: nil, bugId: "bug-1")
-            XCTAssertEqual(router.selectedTab, .profile, type)
+            XCTAssertTrue(router.showsAccountSpace, type)
             XCTAssertEqual(router.openBugId, "bug-1", type)
             XCTAssertTrue(router.hasPendingContentRoute, type)
         }
         let router = AppRouter()
         router.handle(type: "bug_response", conversationId: nil, postId: nil)
-        XCTAssertEqual(router.selectedTab, .profile)
+        XCTAssertTrue(router.showsAccountSpace)
         XCTAssertNil(router.openBugId, "Sans identifiant, la liste reste à portée dans le Profil")
     }
 
@@ -110,7 +110,7 @@ final class NotificationRoutingTests: XCTestCase {
     func testNewBugOpensTheReport() {
         let router = AppRouter()
         router.handle(type: "new_bug", conversationId: nil, postId: nil, bugId: "bug-2")
-        XCTAssertEqual(router.selectedTab, .profile)
+        XCTAssertTrue(router.showsAccountSpace)
         XCTAssertEqual(router.openBugId, "bug-2")
     }
 
@@ -228,7 +228,7 @@ final class NotificationRoutingTests: XCTestCase {
     func testLiveShareRequestKeepsOpeningItsConversation() {
         let router = AppRouter()
         router.handle(type: "live_share_request", conversationId: "conv-2", postId: nil)
-        XCTAssertEqual(router.selectedTab, .community)
+        XCTAssertEqual(router.selectedTab, .messages)
         XCTAssertEqual(router.openConversationId, "conv-2")
 
         let withoutConversation = AppRouter()
@@ -250,7 +250,7 @@ final class NotificationRoutingTests: XCTestCase {
         router.handle(type: "friend_request", conversationId: nil, postId: nil)
         XCTAssertTrue(router.hasPendingContentRoute)
         XCTAssertFalse(router.routeFromOnboarding(to: .map))
-        XCTAssertEqual(router.selectedTab, .community)
+        XCTAssertEqual(router.selectedTab, .messages)
     }
 
     func testANFRUpdateOpensTheANFRScreen() {
@@ -373,7 +373,7 @@ final class NotificationRoutingTests: XCTestCase {
         for (type, screen) in cases {
             let router = AppRouter()
             router.handle(type: type, conversationId: nil, postId: nil)
-            XCTAssertEqual(router.selectedTab, .profile, type)
+            XCTAssertTrue(router.showsAccountSpace, type)
             XCTAssertEqual(router.openProfileScreen, screen, type)
         }
     }

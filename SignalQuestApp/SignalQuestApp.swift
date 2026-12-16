@@ -1221,7 +1221,14 @@ struct MainTabView: View {
 
     var body: some View {
         let _ = SQRenderProbe.hit("main_tab")
-        tabContainer
+        // « Ton espace » (l'ancien onglet Profil) s'ouvre par l'avatar des en-têtes : la page
+        // glisse à droite et laisse voir son bord (refonte de la navigation du 16/12).
+        AccountSpaceDrawer(isPresented: $router.showsAccountSpace) {
+            tabContainer
+        } drawer: {
+            accountSpace
+        }
+        .environment(\.sqSignedInUser, user)
         .focusedSceneObject(router)
         .task(id: user?.id) {
             SQQuickActions.install(signedIn: user != nil)
@@ -1289,7 +1296,8 @@ struct MainTabView: View {
             if user != nil {
                 Task {
                     await services.refreshInboxBadge(joiningRecent: true)
-                    if router.selectedTab == .home { await services.refreshNotificationBadge(joiningRecent: true) }
+                    // La cloche est dans l'en-tête de chaque onglet.
+                    await services.refreshNotificationBadge(joiningRecent: true)
                 }
             }
         }
@@ -1337,8 +1345,19 @@ struct MainTabView: View {
         }
     }
 
+    /// L'onglet Messages (16/12) : la messagerie, ses amis et ses appels.
     @ViewBuilder
-    private var profileTab: some View {
+    private var messagesTab: some View {
+        if user != nil {
+            NavigationStack { MessagesView(service: services.messages, e2ee: services.e2ee) }
+        } else {
+            LoginView(context: .community)
+        }
+    }
+
+    /// Contenu du tiroir de l'avatar : le Profil, ou la connexion pour un invité.
+    @ViewBuilder
+    private var accountSpace: some View {
         if let user {
             NavigationStack { ProfileView(user: user) }
         } else {
@@ -1374,16 +1393,17 @@ struct MainTabView: View {
                 .tag(AppRouter.AppTab.speed)
 
             communityTab
-                // La conversation pose isDockHidden : on masque aussi la barre
-                // système pour laisser le composer prendre le bas de l'écran.
                 .toolbar(router.isDockHidden ? .hidden : .automatic, for: .tabBar)
                 .tabItem { Label("Communauté", systemImage: "person.2") }
                 .tag(AppRouter.AppTab.community)
-                .badge(user == nil ? 0 : services.unreadConversations)
 
-            profileTab
-            .tabItem { Label("Profil", systemImage: "person.crop.circle") }
-            .tag(AppRouter.AppTab.profile)
+            messagesTab
+                // La conversation pose isDockHidden : on masque aussi la barre
+                // système pour laisser le composer prendre le bas de l'écran.
+                .toolbar(router.isDockHidden ? .hidden : .automatic, for: .tabBar)
+                .tabItem { Label("Messages", systemImage: "bubble.left.and.bubble.right") }
+                .tag(AppRouter.AppTab.messages)
+                .badge(user == nil ? 0 : services.unreadConversations)
         }
         // Rétraction au scroll (Liquid Glass) : la barre se réduit en pastille
         // quand on descend et se redéploie quand on remonte. Sur un écran
@@ -1425,9 +1445,9 @@ struct MainTabView: View {
                 .sqDockSafeArea(!router.isDockHidden)
                 .tag(AppRouter.AppTab.community)
 
-            profileTab.toolbar(.hidden, for: .tabBar)
-            .sqDockSafeArea()
-            .tag(AppRouter.AppTab.profile)
+            messagesTab.toolbar(.hidden, for: .tabBar)
+                .sqDockSafeArea(!router.isDockHidden)
+                .tag(AppRouter.AppTab.messages)
         }
         .tint(SQColor.brandRed)
         // Glissé sur le dock : la page s'efface sous le dock (voir `SQDockScrubVeil`).
@@ -1438,7 +1458,7 @@ struct MainTabView: View {
             if !router.isDockHidden {
                 SQDock(
                     selection: $router.tabBarSelection,
-                    communityBadge: user == nil ? 0 : services.unreadConversations,
+                    messagesBadge: user == nil ? 0 : services.unreadConversations,
                     scroll: router.dockScroll
                 )
                 .padding(.bottom, SQDock.bottomGap)

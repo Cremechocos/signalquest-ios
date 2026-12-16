@@ -221,6 +221,7 @@ struct SignalQuestHomeView: View {
             // largeur ; à côté d'elle, un prénom long se coupait au milieu du mot (IOS-075).
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 HStack {
+                    SQAccountButton()
                     Spacer(minLength: 0)
                     notificationsButton
                 }
@@ -234,15 +235,9 @@ struct SignalQuestHomeView: View {
 
     private var inlineHeader: some View {
         HStack(alignment: .bottom, spacing: SQSpace.md) {
-            if user == nil {
-                // Invité : le logo, pas un faux avatar « S ».
-                Image("SQLogoMark")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 48, height: 48)
-                    .clipShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
-                    .accessibilityHidden(true)
-            }
+            // L'avatar ouvre « ton espace » depuis la refonte de la navigation (16/12) ; un
+            // invité y lit « Se connecter », jamais un faux avatar « S ».
+            SQAccountButton()
             greetingBlock
             Spacer(minLength: 0)
             if user != nil { notificationsButton }
@@ -1513,7 +1508,7 @@ struct SignalQuestHomeView: View {
             buttonsLayout {
                 GradientButton("Créer un compte") { showSignup = true }
                     .accessibilityIdentifier("home.guest.signup")
-                GradientButton("Se connecter", style: .secondary) { router.selectedTab = .profile }
+                GradientButton("Se connecter", style: .secondary) { router.openAccountSpace() }
                     .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
                     .accessibilityIdentifier("home.guest.login")
             }

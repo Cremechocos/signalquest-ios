@@ -75,21 +75,39 @@ final class ProfileReorgQATests: XCTestCase {
         snap(app, "reorg-03-anfr-stats")
         back(app)
 
-        // ── Communauté : le menu de débordement ──────────────────────────────
+        // ── Communauté : les options du fil, au bout des onglets ─────────────
+        // Refonte de la navigation (16/12) : Amis et Appels sont dans l'onglet Messages, les
+        // notifications sous la cloche de l'en-tête ; le menu ne garde que ce qui vaut pour le fil.
         SignalQuestUITestSupport.tab(named: "Communauté", in: app).tap()
         Thread.sleep(forTimeInterval: 4)
+        XCTAssertTrue(app.buttons["header.notifications"].firstMatch.waitForExistence(timeout: 10),
+                      "La cloche manque à l'en-tête de Communauté")
         let overflow = app.buttons["Options du fil"].firstMatch
         XCTAssertTrue(overflow.waitForExistence(timeout: 10), "Le menu « Options du fil » manque dans Communauté")
         overflow.tap()
         Thread.sleep(forTimeInterval: 1)
         snap(app, "reorg-04-communaute-menu")
-        for entry in ["Amis", "Notifications", "Appels", "Ma semaine", "Préférences du fil"] {
+        for entry in ["Ma semaine", "Préférences du fil", "Enregistrées"] {
             XCTAssertTrue(
                 app.buttons[entry].firstMatch.waitForExistence(timeout: 4),
-                "« \(entry) » manque au menu de Communauté"
+                "« \(entry) » manque au menu du fil"
             )
         }
-        app.buttons["Amis"].firstMatch.tap()
+        for moved in ["Amis", "Appels"] {
+            XCTAssertFalse(app.buttons[moved].firstMatch.exists, "« \(moved) » est encore dans le menu du fil")
+        }
+        // Le menu se ferme d'un toucher hors de lui : sur le titre, loin de ses entrées (le centre
+        // peut tomber sur « Ordre chronologique », la barre d'état ne le ferme pas), puis on attend
+        // qu'il ait disparu.
+        app.descendants(matching: .any)["feed.header"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Ma semaine"].firstMatch.waitForNonExistence(timeout: 5), "Le menu du fil ne se ferme pas")
+
+        // ── Messages : Amis et Appels ───────────────────────────────────────
+        SignalQuestUITestSupport.openMessages(in: app)
+        let friends = app.buttons["messages.friends"].firstMatch
+        XCTAssertTrue(friends.waitForExistence(timeout: 10), "« Amis » manque à l'onglet Messages")
+        XCTAssertTrue(app.buttons["messages.calls"].firstMatch.exists, "« Appels » manque à l'onglet Messages")
+        friends.tap()
         Thread.sleep(forTimeInterval: 4)
         snap(app, "reorg-05-amis")
     }

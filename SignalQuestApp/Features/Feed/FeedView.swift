@@ -1119,12 +1119,9 @@ struct FeedView: View {
     /// tirer, rien d'autre ne montrerait que le fil se recharge.
     @State private var isTabRefreshing = false
     @State private var showExplore = false
-    @State private var showMessages = false
     // Destinations reprises du menu Profil : elles relèvent de la communauté,
     // c'est ici qu'on les cherche.
-    @State private var showFriends = false
     @State private var showNotifications = false
-    @State private var showCalls = false
     @State private var showFeedPreferences = false
     @State private var isPulseExpanded = false
     /// Auteur dont on pousse le profil public (cards, commentaires, stories…).
@@ -1378,14 +1375,8 @@ struct FeedView: View {
         // Destinations du menu `⋯`. En navigation (et non en feuille) : ce sont
         // des écrans à part entière, avec leur propre profondeur, exactement
         // comme quand ils vivaient dans le menu du Profil.
-        .navigationDestination(isPresented: $showFriends) {
-            FriendsListView(service: services.friends)
-        }
         .navigationDestination(isPresented: $showNotifications) {
             NotificationsCenterView(service: services.notifications, badge: services)
-        }
-        .navigationDestination(isPresented: $showCalls) {
-            CallHistoryView(service: services.calls)
         }
         .navigationDestination(isPresented: $showFeedPreferences) {
             FeedPreferencesView(service: services.feed) {
@@ -1396,8 +1387,10 @@ struct FeedView: View {
         // Publier, depuis n'importe où dans le fil (Fil Communauté, haut du fil du 25/11). Posé
         // ici et non sur le ScrollView : celui-ci s'étend jusqu'au bord de l'écran, sous la barre
         // d'accueil ; ici, le bas suit la marge de sécurité de l'appareil.
-        .overlay(alignment: .bottomTrailing) {
-            if !model.emptyStateOffersPublish { composeButton }
+        .sqTabAction("Publier", systemImage: "square.and.pencil",
+                     identifier: "community.header.action.publish",
+                     isShown: !model.emptyStateOffersPublish) {
+            composerRequest = ComposerRequest(start: nil)
         }
         // Sous la barre d'état, un fond opaque : le contenu défile jusque-là, et l'en-tête parti
         // transparaissait au-dessus des onglets épinglés. Encart de hauteur nulle posé sur la zone
@@ -1422,7 +1415,6 @@ struct FeedView: View {
             await model.refreshFeedSort()
             await model.loadPulse()
             await consumeFeedRoutesIfNeeded()
-            presentMessagesIfNeeded()
             await askDefaultPostVisibilityIfNeeded()
         }
         .onDisappear { isFeedVisible = false; model.stopStream() }
@@ -1436,9 +1428,6 @@ struct FeedView: View {
         .refreshable { await refreshFeed() }
         .navigationDestination(isPresented: $showExplore) {
             ExploreView(service: services.feed)
-        }
-        .navigationDestination(isPresented: $showMessages) {
-            MessagesView(service: services.messages, e2ee: services.e2ee)
         }
         .navigationDestinationItemCompat($profileAuthor) { author in
             UserProfileView(
@@ -1510,16 +1499,10 @@ struct FeedView: View {
         .onChangeCompat(of: router.openPostId) { _, _ in
             Task { await consumeFeedRoutesIfNeeded() }
         }
-        // Amis et Profil › Enregistrés (IOS-115) : le même observateur, pour ne pas en ajouter un
-        // sur un corps déjà très profond.
-        .onChangeCompat(of: [router.openFriendRequests, router.openSavedPosts]) { _, _ in
+        // Profil › Enregistrés (IOS-115). Les demandes d'ami et les conversations ont rejoint
+        // l'onglet Messages (refonte de la navigation du 16/12).
+        .onChangeCompat(of: router.openSavedPosts) { _, _ in
             Task { await consumeFeedRoutesIfNeeded() }
-        }
-        .onChangeCompat(of: router.openConversationId) { _, conversationId in
-            if conversationId != nil { showMessages = true }
-        }
-        .onChangeCompat(of: router.openMessagesInbox) { _, shouldOpen in
-            if shouldOpen { presentMessagesIfNeeded() }
         }
         // ⌘⇧N sur iPad : sans attendre le chargement du fil.
         .onAppear { openComposerIfRequested() }
@@ -1797,10 +1780,6 @@ struct FeedView: View {
     /// à froid (NAV-BUG-01).
     private func consumeFeedRoutesIfNeeded() async {
         await openSavedPostsIfRequested()
-        if router.openFriendRequests {
-            router.openFriendRequests = false
-            showFriends = true
-        }
         if let id = router.openUserProfileId {
             router.openUserProfileId = nil
             if routedProfileId != nil, await popRoutedDestination({ routedProfileId = nil }) == false { return }
@@ -1865,12 +1844,12 @@ struct FeedView: View {
     private func openSavedPostsIfRequested() async {
         guard router.openSavedPosts else { return }
         router.openSavedPosts = false
-        let pushed = showFriends || showNotifications || showCalls || showFeedPreferences || showExplore || showMessages
+        let pushed = showNotifications || showFeedPreferences || showExplore
             || profileAuthor != nil || routedProfileId != nil || routedPostItem != nil || routedPostMissing
         if pushed {
             guard await popRoutedDestination({
-                showFriends = false; showNotifications = false; showCalls = false; showFeedPreferences = false
-                showExplore = false; showMessages = false
+                showNotifications = false; showFeedPreferences = false
+                showExplore = false
                 profileAuthor = nil; routedProfileId = nil; routedPostItem = nil; routedPostMissing = false
             }) else { return }
         }
@@ -1904,12 +1883,6 @@ struct FeedView: View {
               !showStoryComposer, presentedStoryStart == nil, !isPulseExpanded else { return }
         services.defaultPostVisibility.markLaunchChecked(owner: owner.ownerScopeId)
         showsDefaultVisibilityChoice = true
-    }
-
-    private func presentMessagesIfNeeded() {
-        guard router.openMessagesInbox || router.openConversationId != nil else { return }
-        router.openMessagesInbox = false
-        showMessages = true
     }
 
     /// Pousse le profil après la fermeture d'un sheet / fullScreenCover :
@@ -2106,68 +2079,17 @@ struct FeedView: View {
         .accessibilityIdentifier("community.networkPulse.method")
     }
 
+    /// En-tête commun (refonte de la navigation du 16/12) : la loupe ouvre Explorer, la cloche
+    /// les notifications. Messages est devenu un onglet ; les options du fil sont au bout des onglets.
     private var header: some View {
-        HStack(spacing: SQSpace.sm) {
-            headerTitle(singleLine: true)
-            Spacer(minLength: SQSpace.xs)
-            headerRoundButton(identifier: "explore", systemImage: "magnifyingglass",
-                              label: "Explorer") {
-                showExplore = true
-            }
-            headerRoundButton(identifier: "messages", systemImage: "bubble.left.and.bubble.right",
-                              label: "Messages", badgeCount: services.unreadConversations) {
-                showMessages = true
-            }
-            .accessibilityValue(services.unreadConversations == 0
-                                ? "Aucun message non lu"
-                                : "\(services.unreadConversations) conversation non lue")
-            communityMenu
-        }
-        .padding(.top, SQSpace.xs)
-        .accessibilityElement(children: .contain)
-    }
-
-    /// Titre sur une ligne, qui se réduit plutôt que de sortir de l'écran en
-    /// très grand texte et de pousser les boutons (UI-15).
-    private func headerTitle(singleLine: Bool) -> some View {
-        Text("Communauté")
-            .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
-            .foregroundStyle(SQColor.label)
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("feed.header")
-    }
-
-    /// Bouton rond de l'en-tête, comme la cloche de l'Accueil.
-    private func headerRoundButton(
-        identifier: String,
-        systemImage: String,
-        label: String,
-        badgeCount: Int = 0,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            Haptics.light()
-            action()
-        } label: {
-            Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(SQColor.label)
-                .frame(width: 44, height: 44)
-                .sqSurface(SQColor.surface, in: Circle())
-                .sqShadowSoft()
-                .overlay(alignment: .topTrailing) {
-                    if badgeCount > 0 {
-                        SQCountBadge(count: badgeCount)
-                            .offset(x: 4, y: -4)
-                            .accessibilityHidden(true)
-                    }
-                }
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityLabel(LocalizedStringKey(label))
-        .accessibilityIdentifier("community.header.action.\(identifier)")
+        SQTabHeader(
+            title: "Communauté",
+            titleIdentifier: "feed.header",
+            searchLabel: "Explorer",
+            searchIdentifier: "community.header.action.explore",
+            onSearch: { showExplore = true },
+            onNotifications: { showNotifications = true }
+        )
     }
 
     /// État vide de l'onglet ouvert, ou du hashtag choisi.
@@ -2331,31 +2253,6 @@ struct FeedView: View {
         .accessibilityIdentifier("feed.empty.follow")
     }
 
-    /// « Quoi de neuf ? » : la publication commence ici, en une ligne. Photo
-    /// et Speedtest ouvrent la même feuille, la pièce jointe déjà choisie.
-    /// Crayon flottant : ouvre le composer, où photo et speedtest se joignent. Remplace la rangée
-    /// « Quoi de neuf ? » (choix d'Alexandre du 25/11). La réserve du dock n'atteint pas ce
-    /// calque : `SQDock.floatingOverlayInset` ajoute le dock et son fondu, sinon il le recouvre.
-    private var composeButton: some View {
-        Button {
-            Haptics.light()
-            composerRequest = ComposerRequest(start: nil)
-        } label: {
-            Image(systemName: "square.and.pencil")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(SQColor.onInk)
-                .frame(width: 56, height: 56)
-                .background(SQColor.label, in: Circle())
-                .sqShadowDock()
-                .contentShape(Circle())
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .padding(.trailing, SQSpace.lg)
-        .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.md))
-        .accessibilityLabel("Créer une publication")
-        .accessibilityIdentifier("community.header.action.publish")
-    }
-
     /// L'onglet « Photos », en galerie.
     ///
     /// Trois colonnes, vignettes carrées, sans chrome : ce qu'on regarde ici,
@@ -2428,18 +2325,10 @@ struct FeedView: View {
         )
     }
 
-    private var communityMenu: some View {
+    /// Options du fil, au bout de la rangée des onglets : elles ne valent que pour le fil.
+    /// Amis, Appels et Notifications ont quitté ce menu pour l'onglet Messages et la cloche.
+    private var feedOptionsMenu: some View {
         Menu {
-            Button { showFriends = true } label: {
-                Label("Amis", systemImage: "person.2.fill")
-            }
-            Button { showNotifications = true } label: {
-                Label("Notifications", systemImage: "bell.fill")
-            }
-            Button { showCalls = true } label: {
-                Label("Appels", systemImage: "phone.circle")
-            }
-            Divider()
             Button { showRecap = true } label: {
                 Label("Ma semaine", systemImage: "calendar")
             }
@@ -2458,17 +2347,18 @@ struct FeedView: View {
                 Toggle(isOn: chronologicalBinding) {
                     Label("Ordre chronologique", systemImage: "clock")
                 }
+                .toggleStyle(.automatic)
             }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 17, weight: .medium))
+            Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(SQColor.label)
                 .frame(width: 44, height: 44)
-                .sqSurface(SQColor.surface, in: Circle())
-                .sqShadowSoft()
+                .contentShape(Rectangle())
         }
         // Même libellé que le Web et Android (contrôle croisé Fil Communauté, 25/11).
         .accessibilityLabel("Options du fil")
+        .accessibilityIdentifier("feed.options")
     }
 
     // MARK: Hashtags — capsules pleines/douces
@@ -2677,6 +2567,7 @@ struct FeedView: View {
     /// Défilante horizontalement : à Dynamic Type élevé, quatre onglets ne tiennent
     /// pas sur une largeur d'iPhone, et une barre segmentée les tronquerait.
     private var feedTabs: some View {
+        HStack(spacing: 0) {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: SQSpace.lg) {
                 ForEach(visibleTabs) { tab in
@@ -2706,6 +2597,9 @@ struct FeedView: View {
                 }
             }
             .padding(.horizontal, SQSpace.lg)
+        }
+            feedOptionsMenu
+                .padding(.trailing, SQSpace.sm)
         }
         .overlay(alignment: .bottom) {
             Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true)

@@ -147,9 +147,9 @@ struct NearbyOperatorComparisonSheet: View {
             GradientButton("Créer un compte") { showSignup = true }
                 .accessibilityIdentifier("home.compare.guest.signup")
             GradientButton("Se connecter", style: .secondary) {
-                // La connexion vit dans l'onglet Profil : la feuille se ferme pour la laisser voir.
+                // La connexion vit dans ton espace (le tiroir de l'avatar) : la feuille se ferme pour le laisser voir.
                 dismiss()
-                router.selectedTab = .profile
+                router.openAccountSpace()
             }
             .accessibilityIdentifier("home.compare.guest.login")
         }

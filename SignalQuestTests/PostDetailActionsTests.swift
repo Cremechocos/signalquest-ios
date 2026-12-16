@@ -181,7 +181,7 @@ final class PostDeepLinkTests: XCTestCase {
     func testGalleryLinkOpensTheProfileGalleryAndWaitsForIt() {
         let router = AppRouter()
         router.route(toPhoto: "cm3photo42")
-        XCTAssertEqual(router.selectedTab, .profile)
+        XCTAssertTrue(router.showsAccountSpace)
         XCTAssertEqual(router.openProfileScreen, .photos)
         XCTAssertEqual(router.openPhotoId, "cm3photo42")
         router.openProfileScreen = nil

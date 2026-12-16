@@ -1760,7 +1760,7 @@ private struct ANFRMapContent: View {
             )
             GradientButton("Créer un compte") { showSignup = true }
                 .accessibilityIdentifier("anfr.map.guest.signup")
-            GradientButton("Se connecter", style: .secondary) { router.selectedTab = .profile }
+            GradientButton("Se connecter", style: .secondary) { router.openAccountSpace() }
                 .accessibilityIdentifier("anfr.map.guest.login")
         }
         .padding([.horizontal, .bottom], SQSpace.lg)

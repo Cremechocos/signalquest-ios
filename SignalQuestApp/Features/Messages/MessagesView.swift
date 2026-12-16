@@ -549,6 +549,10 @@ struct MessagesView: View {
     private let service: MessagesServicing
     private let e2ee: E2EEServicing?
     @State private var showNewConversation = false
+    /// Écrans venus du menu de Communauté avec la refonte de la navigation (16/12).
+    @State private var showFriends = false
+    @State private var showCalls = false
+    @State private var showNotifications = false
     @State private var showE2EEUnlock = false
     /// Conversations v1 encore verrouillées : bandeau en tête de liste.
     @State private var offersE2EEUnlock = false
@@ -951,6 +955,25 @@ struct MessagesView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
         .signalQuestBackground()
+        .sqTabAction("Nouveau message", systemImage: "square.and.pencil", identifier: "messages.new",
+                     isShown: !showingShelved && !showingRequests) {
+            showNewConversation = true
+        }
+        .navigationDestination(isPresented: $showFriends) {
+            FriendsListView(service: services.friends)
+        }
+        .navigationDestination(isPresented: $showCalls) {
+            CallHistoryView(service: services.calls)
+        }
+        .navigationDestination(isPresented: $showNotifications) {
+            NotificationsCenterView(service: services.notifications, badge: services)
+        }
+        // Une demande d'ami ouvre Amis, ici depuis que Messages est un onglet.
+        .onAppear { openFriendRequestsIfAsked() }
+        .onChangeCompat(of: router.openFriendRequests) { _, _ in openFriendRequestsIfAsked() }
+        .onChangeCompat(of: router.openMessagesInbox) { _, asked in
+            if asked { router.openMessagesInbox = false }
+        }
         .task {
             await reloadDrafts()
             if model.conversations.isEmpty { await model.load() }
@@ -1338,6 +1361,12 @@ struct MessagesView: View {
         }
     }
 
+    private func openFriendRequestsIfAsked() {
+        guard router.openFriendRequests else { return }
+        router.openFriendRequests = false
+        showFriends = true
+    }
+
     /// ⌘N sur iPad : la messagerie s'ouvre sur une nouvelle conversation, une
     /// fois l'éventuel déverrouillage du chiffrement passé.
     private func openNewConversationIfRequested() {
@@ -1346,52 +1375,79 @@ struct MessagesView: View {
         showNewConversation = true
     }
 
-    /// En-tête Halo : retour rond, « Nouvelle conversation » en rond encre, puis
-    /// le grand titre et le nombre de conversations non lues.
+    /// En-tête commun de l'onglet Messages (refonte de la navigation du 16/12) : avatar, titre,
+    /// loupe (la recherche de la liste) et cloche, puis Amis et Appels. Les demandes et les
+    /// archivées gardent leur retour et leur titre.
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            HStack(spacing: SQSpace.sm) {
-                SQIconButton("chevron.left", label: "Retour", identifier: "messages.back") {
-                    if showingShelved { showingShelved = false } else if showingRequests { showingRequests = false } else { dismiss() }
-                }
-                Spacer(minLength: SQSpace.sm)
-                if !usesSplitLayout { headerActions }
-            }
-            // iPad : la barre d'onglets flotte en haut, au centre, et la colonne de la liste
-            // ne s'écarte pas d'elle ; sur la rangée du retour, ces deux boutons passaient
-            // dessous (tour A3 du 24/11). Ils rejoignent la rangée du titre, sous la barre.
-            HStack(alignment: .top, spacing: SQSpace.sm) {
-                headerTitle
-                if usesSplitLayout {
+            if showingShelved || showingRequests {
+                HStack(spacing: SQSpace.sm) {
+                    SQIconButton("chevron.left", label: "Retour", identifier: "messages.back") {
+                        if showingShelved { showingShelved = false } else { showingRequests = false }
+                    }
                     Spacer(minLength: SQSpace.sm)
-                    headerActions
                 }
+                headerTitle
+            } else {
+                SQTabHeader(
+                    title: "Messages",
+                    titleIdentifier: "messages.title",
+                    // Le champ de recherche de la liste est juste dessous : pas de loupe en double,
+                    // jusqu'à la recherche unique de l'en-tête (lot 3).
+                    onNotifications: { showNotifications = true }
+                )
+                let unread = model.conversations.filter(isUnread).count
+                if unread > 0 {
+                    Text("\(unread) conversations non lues")
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .accessibilityIdentifier("messages.unreadCount")
+                }
+                messagesShortcuts
             }
         }
     }
 
-    /// Menu de la liste et « Nouvelle conversation », hors archivées et demandes.
-    @ViewBuilder
-    private var headerActions: some View {
-        if !showingShelved && !showingRequests {
-            HStack(spacing: SQSpace.sm) {
-                listMenu
-                Button {
-                    Haptics.light()
-                    showNewConversation = true
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(SQColor.onInk)
-                        .frame(width: 44, height: 44)
-                        .background(SQColor.label, in: Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(SQPressButtonStyle())
-                .accessibilityLabel("Nouvelle conversation")
-                .accessibilityIdentifier("messages.new")
-            }
+    /// Amis et Appels, venus du menu ⋯ de Communauté : deux tuiles sous l'en-tête.
+    private var messagesShortcuts: some View {
+        HStack(spacing: SQSpace.sm) {
+            shortcutTile("Amis", systemImage: "person.2", identifier: "messages.friends") { showFriends = true }
+            shortcutTile("Appels", systemImage: "phone", identifier: "messages.calls") { showCalls = true }
         }
+    }
+
+    private func shortcutTile(
+        _ title: LocalizedStringKey, systemImage: String, identifier: String, action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
+            HStack(spacing: SQSpace.sm) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(SQColor.label)
+                    .frame(width: 32, height: 32)
+                    .sqSurface(SQColor.chip, in: Circle())
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(SQFont.body(15, .semibold, relativeTo: .body))
+                    .foregroundStyle(SQColor.label)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(SQColor.labelTertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, SQSpace.md)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+        }
+        .buttonStyle(SQPressButtonStyle(scale: 0.97))
+        .accessibilityIdentifier(identifier)
     }
 
     private var headerTitle: some View {
@@ -1492,6 +1548,7 @@ struct MessagesView: View {
     /// Filtres de la liste en pastilles : la pastille active est pleine encre.
     /// Les dossiers suivent les filtres, dans le même style.
     private var filterChips: some View {
+        HStack(spacing: SQSpace.xs) {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: SQSpace.sm) {
                 ForEach(listChips, id: \.self) { chip in
@@ -1521,7 +1578,10 @@ struct MessagesView: View {
             }
             .padding(.horizontal, SQSpace.xl)
         }
-        .padding(.horizontal, -SQSpace.xl)
+        .padding(.leading, -SQSpace.xl)
+            // Dossiers et mode focus : au bout des filtres, qu'ils complètent (16/12).
+            listMenu
+        }
     }
 
     @ViewBuilder

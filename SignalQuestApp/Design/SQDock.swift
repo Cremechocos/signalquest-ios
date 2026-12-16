@@ -13,7 +13,7 @@ import SwiftUI
 struct SQDock: View {
     @Binding var selection: AppRouter.AppTab
     /// Conversations non lues — badge sur l'onglet Communauté.
-    var communityBadge: Int = 0
+    var messagesBadge: Int = 0
     /// Position de masquage, observée par le dock SEUL (voir `SQDockScroll`).
     @ObservedObject var scroll: SQDockScroll
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -63,7 +63,8 @@ struct SQDock: View {
         Item(tab: .map, label: String(localized: "Carte"), icon: "map"),
         Item(tab: .speed, label: String(localized: "Tester"), icon: "speedometer"),
         Item(tab: .community, label: String(localized: "Communauté"), icon: "person.2"),
-        Item(tab: .profile, label: String(localized: "Profil"), icon: "person.crop.circle")
+        // Refonte du 16/12 : Messages prend la place du Profil, passé dans le tiroir de l'avatar.
+        Item(tab: .messages, label: String(localized: "Messages"), icon: "bubble.left.and.bubble.right")
         ]
     }
 
@@ -116,7 +117,7 @@ struct SQDock: View {
     private func dockItem(_ item: Item) -> some View {
         let isActive = selection == item.tab
         let isHighlighted = highlighted == item.tab
-        let badge = item.tab == .community ? communityBadge : 0
+        let badge = item.tab == .messages ? messagesBadge : 0
         return Button {
             select(item.tab)
         } label: {

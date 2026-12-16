@@ -41,6 +41,8 @@ struct ProfileView: View {
     @State private var showEdit = false
     /// Écran poussé depuis le Profil (une ligne du menu, une tuile, « À faire »).
     @State private var pushed: ProfileDestination?
+    /// Dans « ton espace » : un écran poussé fait couvrir au tiroir toute la largeur.
+    @Environment(\.sqAccountSpaceExpanded) private var accountSpaceExpanded
 
     /// Note l'écran demandé pour la sonde de gel (iOS 16), avant tout rendu.
     private func push(_ destination: ProfileDestination) {
@@ -150,6 +152,9 @@ struct ProfileView: View {
             let _ = SQRenderProbe.hit("profile.destination")
             destination(for: shown)
                 .onAppear { MainThreadHangProbe.mark("profile.shown.\(shown)") }
+        }
+        .onChangeCompat(of: pushed != nil) { _, deep in
+            accountSpaceExpanded?.wrappedValue = deep
         }
         // Directement sur le ScrollView (avant le ZStack de signalQuestBackground).
         .sqDockAutoMinimize()
@@ -445,6 +450,12 @@ struct ProfileView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if accountSpaceExpanded != nil {
+                // Dans « ton espace », plus étroit : le crayon seul laisse la largeur au nom.
+                SQIconButton("pencil", label: "Modifier le profil", identifier: "profile.edit") {
+                    showEdit = true
+                }
+            } else {
             Button {
                 showEdit = true
             } label: {
@@ -461,6 +472,7 @@ struct ProfileView: View {
             .buttonStyle(SQPressButtonStyle())
             .accessibilityLabel("Modifier le profil")
             .accessibilityIdentifier("profile.edit")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, SQSpace.xs)
