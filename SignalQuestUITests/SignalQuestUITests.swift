@@ -328,7 +328,7 @@ final class SignalQuestUITests: XCTestCase {
         SignalQuestUITestSupport.tab(named: "Communauté", in: app).tap()
         XCTAssertTrue(app.descendants(matching: .any)["feed.header"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Messages"].exists)
-        XCTAssertTrue(app.buttons["Explorer"].exists)
+        XCTAssertTrue(app.buttons["Rechercher"].exists)
         XCTAssertTrue(app.buttons["Créer une publication"].exists)
         attachScreenshot(app, name: "updated-community")
     }

@@ -106,8 +106,16 @@ final class AppRouter: ObservableObject {
     @Published var selectedTab: AppTab {
         // Une route vers un onglet (notification, lien, raccourci) referme « ton espace » :
         // sinon l'onglet choisi resterait caché derrière le tiroir.
-        didSet { if showsAccountSpace { showsAccountSpace = false } }
+        didSet {
+            if showsAccountSpace { showsAccountSpace = false }
+            // Un résultat de la recherche qui mène à un onglet (carte, conversation) la referme.
+            if showsSearch { showsSearch = false }
+        }
     }
+    /// Recherche unique (lot 3 de la refonte, 16/12) : membres, publications, lieux, sites et
+    /// messages, dans une feuille ouverte par la loupe de l'Accueil, de Tester, de Communauté
+    /// et du tiroir. Messages garde sa loupe, qui filtre sa liste.
+    @Published var showsSearch = false
     /// Onglet retouché alors qu'il était déjà affiché : son écran racine remonte
     /// en tête et s'actualise. Un identifiant neuf à chaque toucher, pour que
     /// deux touchers de suite soient deux signaux.
@@ -338,6 +346,12 @@ final class AppRouter: ObservableObject {
     /// Ouvre « ton espace » (le bouton « Se connecter » d'un invité y mène aussi).
     func openAccountSpace() {
         showsAccountSpace = true
+    }
+
+    /// Ouvre la recherche unique, par-dessus l'onglet affiché ; referme le tiroir.
+    func openSearch() {
+        showsAccountSpace = false
+        showsSearch = true
     }
 
     /// Sélection initiale réservée aux parcours UI Debug. Gardée pure pour que

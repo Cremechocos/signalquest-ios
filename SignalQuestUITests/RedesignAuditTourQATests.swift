@@ -122,7 +122,7 @@ final class RedesignAuditTourQATests: XCTestCase {
 
         // Communauté : explore + composer.
         gotoTab("Communauté", in: app)
-        if tapIfExists(app.buttons["Explorer"], in: app) {
+        if tapIfExists(app.buttons["Rechercher"], in: app) {
             Thread.sleep(forTimeInterval: 3)
             snap(app, "c1-explore")
             back(app)

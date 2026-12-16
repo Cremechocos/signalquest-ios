@@ -220,6 +220,9 @@ struct SignalQuestHomeView: View {
             title: "Accueil",
             // Identifiant d'avant : les tests UI s'ancrent dessus pour savoir l'Accueil affiché.
             titleIdentifier: "home.greeting",
+            searchLabel: "Rechercher",
+            searchIdentifier: "home.search",
+            onSearch: user == nil ? nil : { router.openSearch() },
             onNotifications: user == nil ? nil : { showNotifications = true }
         )
     }

@@ -727,6 +727,9 @@ struct SpeedtestView: View {
         SQTabHeader(
             title: "Tester",
             titleIdentifier: "speedtest.title",
+            searchLabel: "Rechercher",
+            searchIdentifier: "speedtest.search",
+            onSearch: guestMode || user == nil ? nil : { router.openSearch() },
             onNotifications: guestMode || user == nil ? nil : { showNotifications = true },
             mode: AnyView(SpeedtestModeButton(mode: $mode, experience: services.experienceSession,
                                               speedtestRunning: isRunning))

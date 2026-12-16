@@ -1469,6 +1469,10 @@ struct MainTabView: View {
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .sqAnimation(SQMotion.standard, value: router.isDockHidden)
+        // Recherche unique (lot 3) : la même feuille depuis l'Accueil, Tester, Communauté et le tiroir.
+        .sheet(isPresented: $router.showsSearch) {
+            NavigationStack { ExploreView(service: services.feed) }
+        }
     }
 
     /// Les pilules d'action des onglets, pour l'aperçu du glissé : les mêmes que celles que

@@ -26,6 +26,16 @@ final class ExploreViewModel: ObservableObject {
     /// recherche mène aussi à la carte.
     @Published var searchPlaces: [PlaceResult] = []
     @Published var searchSites: [AntennaSite] = []
+    /// Recherche unique (lot 3, 16/12) : les conversations par leur nom, puis les messages qui
+    /// contiennent le mot (hors conversations chiffrées). Pour un membre connecté seulement.
+    @Published var searchConversations: [MessageConversation] = []
+    @Published var searchMessageHits: [MessageSearchResult] = []
+    /// Posé par la vue : la messagerie vit dans l'environnement.
+    var messages: MessagesServicing?
+    /// Posé par la vue : le compte connecté ; nil pour un invité, qui ne cherche pas dans les messages.
+    var memberId: String?
+    /// Conversations lues une fois par ouverture de la recherche, filtrées ensuite à chaque frappe.
+    private var conversationsCache: [MessageConversation]?
     @Published var isSearching = false
     /// Échec de LA recherche en cours, distinct de l'échec de la page : il
     /// s'efface à la recherche suivante (AF-FIL-08).
@@ -289,6 +299,8 @@ final class ExploreViewModel: ObservableObject {
             searchError = nil
             searchPlaces = []
             searchSites = []
+            searchConversations = []
+            searchMessageHits = []
             isSearching = false
             return
         }
@@ -310,6 +322,11 @@ final class ExploreViewModel: ObservableObject {
             }
             searchPlaces = Self.demoPlaces.filter { $0.name.localizedCaseInsensitiveContains(query) }
             searchSites = []
+            // Les mêmes conversations que la liste de démonstration de Messages.
+            searchConversations = memberId == nil ? [] : Self.matchingConversations(
+                [MessageConversation].demo + [MessageConversation].demoSenderRequests,
+                query: query, currentUserId: memberId)
+            searchMessageHits = []
             return
         }
         isSearching = true
@@ -322,6 +339,7 @@ final class ExploreViewModel: ObservableObject {
         let feedService = service
         let ranks = SocialSearchQuery.usesRankedSearch(query)
         async let ranked: [SocialSearchHit]? = ranks ? (try? await feedService.searchPosts(query: query, limit: 20)) : nil
+        async let inbox = messageResults(for: query)
         do {
             // UN appel au lieu de deux, et surtout : la recherche renvoie enfin
             // des PUBLICATIONS. `searchUsers` n'en rapportait aucune, si bien
@@ -343,10 +361,41 @@ final class ExploreViewModel: ObservableObject {
         }
         let found = await map
         let hits = await ranked
+        let messageFound = await inbox
         guard !Task.isCancelled else { return }
         searchHits = hits
+        searchConversations = messageFound.conversations
+        searchMessageHits = messageFound.hits
         searchPlaces = Self.placesToShow(found.places, query: query, members: searchResults, center: center)
         searchSites = found.sites
+    }
+
+    /// Conversations et messages pour la recherche unique ; rien pour un invité, et un échec
+    /// laisse la section vide (la messagerie a sa propre recherche).
+    private func messageResults(for query: String) async -> (conversations: [MessageConversation], hits: [MessageSearchResult]) {
+        guard let messages, let userId = memberId else { return ([], []) }
+        if conversationsCache == nil { conversationsCache = try? await messages.conversations() }
+        let named = Self.matchingConversations(conversationsCache ?? [], query: query, currentUserId: userId)
+        // Comme la recherche de Messages : trois caractères au moins, et jamais un message chiffré.
+        guard query.count >= 3 else { return (named, []) }
+        let found = (try? await messages.searchMessages(query: query, filters: .empty, take: 10)) ?? []
+        let hits = found.filter {
+            !$0.message.isEncrypted && $0.message.deletedAt == nil && $0.conversation?.id.isEmpty == false
+        }
+        return (named, Array(hits.prefix(5)))
+    }
+
+    /// Les conversations dont le nom contient le mot, sans tenir compte des accents ni de la casse ;
+    /// quatre au plus, jamais une demande reçue en attente (l'expéditeur n'en apprend rien).
+    nonisolated static func matchingConversations(
+        _ conversations: [MessageConversation], query: String, currentUserId: String?, limit: Int = 4
+    ) -> [MessageConversation] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return [] }
+        return Array(conversations.filter { conversation in
+            conversation.request?.isIncomingPending != true
+                && conversation.displayTitle(excluding: currentUserId).localizedStandardContains(needle)
+        }.prefix(limit))
     }
 
     /// Trois lieux et trois antennes au plus : la carte garde sa propre
@@ -542,6 +591,7 @@ struct ExploreView: View {
     @StateObject private var model: ExploreViewModel
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var inAppNotifications: SQInAppNotificationCenter
+    @EnvironmentObject private var session: AuthSessionViewModel
 
     private let service: SocialFeedServicing
 
@@ -584,8 +634,9 @@ struct ExploreView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                SQPageTitle(title: "Explorer")
-                SQSearchField(text: $model.searchText, placeholder: "Membre, publication, lieu ou antenne") {
+                // La recherche unique (lot 3, 16/12) : « Rechercher », messages compris pour un membre.
+                SQPageTitle(title: "Rechercher")
+                SQSearchField(text: $model.searchText, placeholder: searchPlaceholder) {
                     model.scheduleSearch()
                 }
                 .onChangeCompat(of: model.searchText) { _, _ in
@@ -634,8 +685,8 @@ struct ExploreView: View {
             .padding(.bottom, SQSpace.xxl)
             .sqReadableWidth()
         }
-        .navigationTitle("Explorer")
-        .sqPageBar(title: "Explorer", backIdentifier: "explore.back")
+        .navigationTitle("Rechercher")
+        .sqPageBar(title: "Rechercher", backIdentifier: "explore.back")
         .signalQuestBackground()
         .task {
             if model.trending.isEmpty && model.suggestions.isEmpty { await model.load() }
@@ -654,6 +705,8 @@ struct ExploreView: View {
             recentProfiles = Self.storedRecentProfiles()
             model.antennas = services.antennas
             model.location = services.location
+            model.messages = services.messages
+            model.memberId = memberId
         }
         .onReceive(NotificationCenter.default.publisher(for: RecentlyViewedStore.didChange)) { _ in
             recentProfiles = Self.storedRecentProfiles()
@@ -825,7 +878,7 @@ struct ExploreView: View {
                     model.scheduleSearch()
                 }
             } else if model.searchResults.isEmpty && !model.hasPostResults
-                        && model.searchPlaces.isEmpty && model.searchSites.isEmpty {
+                        && model.searchPlaces.isEmpty && model.searchSites.isEmpty && !hasMessageResults {
                 EmptyStateView(
                     title: "Aucun résultat",
                     // Le message parlait de nom et de @handle alors que la
@@ -899,11 +952,100 @@ struct ExploreView: View {
                 if !model.searchPlaces.isEmpty || !model.searchSites.isEmpty {
                     mapResultsSection
                 }
+                if hasMessageResults {
+                    messageResultsSection
+                }
         }
     }
 
     private var hasOtherSearchResults: Bool {
-        model.hasPostResults || !model.searchPlaces.isEmpty || !model.searchSites.isEmpty
+        model.hasPostResults || !model.searchPlaces.isEmpty || !model.searchSites.isEmpty || hasMessageResults
+    }
+
+    private var hasMessageResults: Bool {
+        !model.searchConversations.isEmpty || !model.searchMessageHits.isEmpty
+    }
+
+    /// Le compte connecté, lu comme les en-têtes : un invité n'a pas de messages.
+    private var memberId: String? {
+        if case .authenticated(let user) = session.state { return user.id }
+        return nil
+    }
+
+    private var searchPlaceholder: String {
+        memberId == nil
+            ? String(localized: "Membre, publication, lieu ou antenne")
+            // Court : la phrase longue était coupée sur iPhone ; les publications restent cherchées.
+            : String(localized: "Membre, lieu, antenne ou message")
+    }
+
+    /// Les conversations par leur nom, puis les messages qui contiennent le mot : ils s'ouvrent
+    /// dans l'onglet Messages, la recherche se referme.
+    private var messageResultsSection: some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm) {
+            sectionTitle("Messages")
+                .padding(.top, SQSpace.md)
+            ForEach(model.searchConversations) { conversation in
+                Button {
+                    Haptics.light()
+                    services.router.route(toConversation: conversation.id)
+                } label: {
+                    HStack(spacing: SQSpace.md) {
+                        ConversationAvatar(conversation: conversation, currentUserId: memberId, size: 36)
+                            .accessibilityHidden(true)
+                        Text(verbatim: conversation.displayTitle(excluding: memberId))
+                            .font(SQType.heading)
+                            .foregroundStyle(SQColor.label)
+                            .lineLimit(1)
+                        Spacer(minLength: SQSpace.sm)
+                        Image(systemName: "bubble.left.and.bubble.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(SQColor.labelTertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(SQSpace.md)
+                    .frame(minHeight: 44)
+                    .sqEditorialCard()
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Ouvre la conversation")
+                .accessibilityIdentifier("search.conversation")
+            }
+            ForEach(model.searchMessageHits) { hit in
+                Button {
+                    Haptics.light()
+                    guard let conversationId = hit.conversation?.id else { return }
+                    services.router.route(toConversation: conversationId, messageId: hit.message.id)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: hit.conversation?.title.flatMap { $0.isEmpty ? nil : $0 }
+                             ?? hit.message.sender?.displayName ?? String(localized: "Conversation"))
+                            .font(SQType.caption.weight(.bold))
+                            .foregroundStyle(SQColor.label)
+                            .lineLimit(1)
+                        Text(verbatim: hit.message.content ?? "")
+                            .font(SQType.callout)
+                            .foregroundStyle(SQColor.labelSecondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(SQSpace.md)
+                    .frame(minHeight: 44)
+                    .sqEditorialCard()
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Ouvre la conversation")
+                .accessibilityIdentifier("search.message")
+            }
+            if !model.searchMessageHits.isEmpty {
+                Text("Les conversations chiffrées ne sont pas incluses : leurs messages ne se lisent que sur ton téléphone.")
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     /// Une publication trouvée s'ouvre entière, avec ses actions, comme un post cité.

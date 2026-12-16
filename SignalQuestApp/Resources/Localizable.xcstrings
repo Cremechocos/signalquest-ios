@@ -128429,6 +128429,38 @@
           }
         }
       }
+    },
+    "Ouvre la conversation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the conversation"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre la conversation"
+          }
+        }
+      }
+    },
+    "Membre, lieu, antenne ou message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Member, place, antenna or message"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membre, lieu, antenne ou message"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

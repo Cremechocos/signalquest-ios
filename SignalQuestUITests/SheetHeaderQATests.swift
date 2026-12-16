@@ -236,6 +236,38 @@ final class SheetHeaderQATests: XCTestCase {
         XCTAssertEqual(app.buttons["messages.mode"].firstMatch.value as? String, "Non lues")
     }
 
+    /// Recherche unique (lot 3, 16/12) : la loupe de l'Accueil ouvre « Rechercher » ; un nom de
+    /// conversation la trouve, et la toucher ouvre Messages en refermant la recherche. La loupe du
+    /// tiroir ouvre la même feuille.
+    func testHomeSearchFindsAConversationAndOpensMessages() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data"], locale: "fr")
+        defer { app.terminate() }
+
+        let search = app.buttons["home.search"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 20), "Loupe de l'Accueil absente")
+        search.tap()
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "La loupe n'ouvre pas la recherche")
+        XCTAssertTrue(app.staticTexts["Rechercher"].firstMatch.exists, "Titre « Rechercher » absent")
+        field.tap()
+        field.typeText("Hugo")
+        let conversation = app.buttons["search.conversation"].firstMatch
+        XCTAssertTrue(conversation.waitForExistence(timeout: 10), "La conversation « Hugo Lemaire » n'est pas trouvée")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "unified-search-conversation"
+        shot.lifetime = .keepAlways
+        add(shot)
+        conversation.tap()
+        XCTAssertTrue(conversation.waitForNonExistence(timeout: 10), "La recherche reste ouverte")
+        // La conversation s'ouvre dans Messages : son en-tête porte le nom, la barre est masquée.
+        XCTAssertTrue(app.staticTexts["Hugo Lemaire"].firstMatch.waitForExistence(timeout: 10),
+                      "La conversation « Hugo Lemaire » ne s'ouvre pas")
+        XCTAssertFalse(app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH %@", "Membre")).firstMatch.exists,
+                       "La recherche reste ouverte")
+    }
+
     /// Menus de choix Halo (lot UI 4c) : le mois du bilan mensuel s'ouvre en feuille d'actions,
     /// une coche sur le mois affiché, les mois sans activité grisés et précisés ; choisir un
     /// autre mois referme la feuille et l'affiche. Banc `--qa-monthly-recap-full`, sans réseau.

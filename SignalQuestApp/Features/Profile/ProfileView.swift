@@ -668,6 +668,10 @@ struct ProfileView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("profile.settings")
             Spacer(minLength: SQSpace.sm)
+            // La recherche unique, comme la loupe des en-têtes (lot 3).
+            SQIconButton("magnifyingglass", label: "Rechercher", identifier: "profile.search") {
+                router.openSearch()
+            }
             SQIconButton("creditcard", label: "Abonnements", identifier: "profile.subscription") {
                 push(ProfileDestination.subscription)
             }

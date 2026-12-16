@@ -2087,9 +2087,10 @@ struct FeedView: View {
         SQTabHeader(
             title: "Communauté",
             titleIdentifier: "feed.header",
-            searchLabel: "Explorer",
+            // La recherche unique (lot 3) : la même que depuis l'Accueil, Tester et le tiroir.
+            searchLabel: "Rechercher",
             searchIdentifier: "community.header.action.explore",
-            onSearch: { showExplore = true },
+            onSearch: { services.router.openSearch() },
             onNotifications: { showNotifications = true },
             mode: AnyView(feedModeButton)
         )
