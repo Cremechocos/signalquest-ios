@@ -913,17 +913,14 @@ struct PhotoDetailView: View {
                     .presentationBackgroundCompat(SQColor.bg)
                 }
             }
-            .confirmationDialog(
-                "Réseau concerné",
-                isPresented: $showOperatorPicker,
-                titleVisibility: .visible
-            ) {
-                ForEach(operatorChoices, id: \.self) { networkOperator in
-                    Button(PhotosView.operatorLabel(networkOperator)) {
-                        Task { _ = await onChangeOperator(photo, networkOperator) }
+            .sqActionSheet("Réseau concerné", isPresented: $showOperatorPicker) {
+                SQActionSection {
+                    ForEach(operatorChoices, id: \.self) { networkOperator in
+                        SQAction(PhotosView.operatorLabel(networkOperator)) {
+                            Task { _ = await onChangeOperator(photo, networkOperator) }
+                        }
                     }
                 }
-                Button("Annuler", role: .cancel) {}
             } message: {
                 Text("Cette photo est rattachée à un support mutualisé. Choisis le réseau réellement concerné.")
             }

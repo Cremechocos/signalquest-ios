@@ -190,9 +190,8 @@ struct CallHistoryView: View {
         }
         .task { await model.load() }
         .sqRefreshable { await model.load() }
-        .confirmationDialog("Effacer tout l'historique d'appels ?", isPresented: $confirmingClear, titleVisibility: .visible) {
-            Button("Tout effacer", role: .destructive) { Task { await model.clearHistory() } }
-            Button("Annuler", role: .cancel) {}
+        .sqConfirmation("Effacer tout l'historique d'appels ?", isPresented: $confirmingClear) {
+            SQAction("Tout effacer", role: .destructive) { Task { await model.clearHistory() } }
         } message: {
             Text("Ton historique sera effacé pour toi. Tes correspondants gardent le leur.")
         }

@@ -284,31 +284,27 @@ struct FriendsListView: View {
             // bloqué : on resynchronise la liste.
             if newValue == nil { Task { await model.load() } }
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Débloquer cette personne ?",
             isPresented: isUnblockConfirmationPresented,
-            titleVisibility: .visible,
             presenting: unblockTarget
         ) { user in
-            Button("Débloquer") {
+            SQAction("Débloquer") {
                 unblockTarget = nil
                 Task { await model.unblock(user) }
             }
-            Button("Annuler", role: .cancel) { unblockTarget = nil }
         } message: { user in
             Text("\(user.displayName) pourra de nouveau voir ton profil et te contacter.")
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Retirer cette personne de tes amis ?",
             isPresented: Binding(get: { removalTarget != nil }, set: { if !$0 { removalTarget = nil } }),
-            titleVisibility: .visible,
             presenting: removalTarget
         ) { friend in
-            Button("Retirer", role: .destructive) {
+            SQAction("Retirer", role: .destructive) {
                 removalTarget = nil
                 Task { await model.remove(friend) }
             }
-            Button("Annuler", role: .cancel) { removalTarget = nil }
         } message: { friend in
             Text("\(friend.displayName) ne sera plus dans ta liste d’amis.")
         }

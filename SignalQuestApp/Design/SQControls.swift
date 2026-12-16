@@ -320,3 +320,518 @@ struct SQStepper<Label: View>: View {
         .accessibilityIdentifier(identifier)
     }
 }
+
+// MARK: - Feuille d'actions
+
+/// Une action d'une feuille d'actions Halo (lot UI 4, choix d'Alexandre du 15/12 :
+/// les menus « ⋯ » et les feuilles de confirmation système deviennent nos feuilles).
+/// Remplace un `Button` de `Menu` ou de `confirmationDialog`. Dans une feuille,
+/// l'action ne part qu'une fois la feuille refermée : elle peut en ouvrir une autre
+/// (signaler, confirmer) sans que SwiftUI refuse la seconde présentation.
+struct SQAction: View {
+    let title: Text
+    var systemImage: String?
+    var role: ButtonRole?
+    let action: @MainActor () -> Void
+    @Environment(\.sqActionCommit) private var commit
+    @Environment(\.sqActionLayout) private var layout
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(_ title: LocalizedStringKey, systemImage: String? = nil, role: ButtonRole? = nil,
+         action: @escaping @MainActor () -> Void) {
+        self.init(Text(title), systemImage: systemImage, role: role, action: action)
+    }
+
+    /// Libellé déjà localisé ou nom propre (opérateur, membre), lu tel quel.
+    @_disfavoredOverload
+    init<S: StringProtocol>(_ title: S, systemImage: String? = nil, role: ButtonRole? = nil,
+                            action: @escaping @MainActor () -> Void) {
+        self.init(Text(String(title)), systemImage: systemImage, role: role, action: action)
+    }
+
+    init(_ title: Text, systemImage: String? = nil, role: ButtonRole? = nil,
+         action: @escaping @MainActor () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.role = role
+        self.action = action
+    }
+
+    private var isDestructive: Bool { role == .destructive }
+
+    var body: some View {
+        Button(role: role) {
+            Haptics.light()
+            if let commit { commit.run(action) } else { action() }
+        } label: {
+            switch layout {
+            case .row:
+                SQActionRowLabel(title: title, systemImage: systemImage, isDestructive: isDestructive)
+            case .button:
+                // Destructif : le bouton destructif Halo (`dangerSoft`, encre `dangerInk`) ;
+                // sinon la capsule encre des actions de feuille.
+                title
+                    .font(SQType.callout(.semibold))
+                    .foregroundStyle(isDestructive ? SQColor.dangerInk : SQColor.onInk)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .padding(.horizontal, SQSpace.md)
+                    .background(isDestructive ? SQColor.dangerSoft : SQColor.label, in: Capsule())
+                    .contentShape(Capsule())
+            }
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .opacity(isEnabled ? 1 : 0.46)
+    }
+}
+
+/// Dessin d'une ligne de feuille d'actions : icône à gauche, libellé, rouge si destructif.
+struct SQActionRowLabel<Trailing: View>: View {
+    let title: Text
+    var systemImage: String?
+    var isDestructive = false
+    @ViewBuilder var trailing: Trailing
+
+    init(title: Text, systemImage: String?, isDestructive: Bool = false,
+         @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
+        self.title = title
+        self.systemImage = systemImage
+        self.isDestructive = isDestructive
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(spacing: SQSpace.md) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(isDestructive ? SQColor.danger : SQColor.ink2)
+                    .frame(width: 26)
+                    .accessibilityHidden(true)
+            }
+            title
+                .font(SQType.callout(.semibold))
+                .foregroundStyle(isDestructive ? SQColor.danger : SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+        }
+        .padding(.horizontal, SQSpace.lg)
+        .padding(.vertical, SQSpace.sm)
+        .frame(minHeight: 52)
+        .overlay(alignment: .top) {
+            // Filet au-dessus de chaque ligne ; celui de la première est rogné par la carte.
+            Rectangle().fill(SQColor.separator).frame(height: 0.5).padding(.leading, SQSpace.lg)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// Groupe de lignes d'une feuille d'actions, sur sa propre carte (remplace `Section`
+/// et `Divider` d'un `Menu`).
+struct SQActionSection<Content: View>: View {
+    var header: Text?
+    @ViewBuilder var content: Content
+
+    init(_ header: LocalizedStringKey? = nil, @ViewBuilder content: () -> Content) {
+        self.header = header.map { Text($0) }
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            if let header {
+                header
+                    .font(SQType.subhead(.semibold))
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .padding(.horizontal, SQSpace.lg)
+                    .sqHeader()
+            }
+            VStack(spacing: 0) { content }
+                .padding(.top, -0.5)
+                .background(SQColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        }
+    }
+}
+
+/// Bascule dans une feuille d'actions : la feuille reste ouverte.
+struct SQActionToggle: View {
+    let title: Text
+    var systemImage: String?
+    @Binding var isOn: Bool
+
+    init(_ title: LocalizedStringKey, systemImage: String? = nil, isOn: Binding<Bool>) {
+        self.title = Text(title)
+        self.systemImage = systemImage
+        _isOn = isOn
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            SQActionRowLabel(title: title, systemImage: systemImage)
+        }
+        .toggleStyle(SQToggleStyle(showsLabel: true))
+        .padding(.trailing, SQSpace.lg)
+    }
+}
+
+/// Option cochée d'une feuille d'actions (remplace un `Picker` logé dans un `Menu`) :
+/// choisir referme la feuille, comme le faisait le menu.
+struct SQActionCheck: View {
+    let title: Text
+    var systemImage: String?
+    let isOn: Bool
+    let action: @MainActor () -> Void
+    @Environment(\.sqActionCommit) private var commit
+
+    init(_ title: Text, systemImage: String? = nil, isOn: Bool, action: @escaping @MainActor () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.isOn = isOn
+        self.action = action
+    }
+
+    init(_ title: LocalizedStringKey, systemImage: String? = nil, isOn: Bool, action: @escaping @MainActor () -> Void) {
+        self.init(Text(title), systemImage: systemImage, isOn: isOn, action: action)
+    }
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            if let commit { commit.run(action) } else { action() }
+        } label: {
+            SQActionRowLabel(title: title, systemImage: systemImage) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(SQColor.label)
+                    .opacity(isOn ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Remplace `Menu { … } label: { … }` : le libellé ouvre une feuille d'actions Halo,
+/// titrée (le menu système n'en avait pas ; la croix de la feuille, si).
+struct SQMenu<Actions: View, Label: View>: View {
+    let title: Text
+    let actions: () -> Actions
+    @ViewBuilder let label: Label
+    @State private var isPresented = false
+
+    init(_ title: LocalizedStringKey, @ViewBuilder actions: @escaping () -> Actions, @ViewBuilder label: () -> Label) {
+        self.init(Text(title), actions: actions, label: label)
+    }
+
+    init(_ title: Text, @ViewBuilder actions: @escaping () -> Actions, @ViewBuilder label: () -> Label) {
+        self.title = title
+        self.actions = actions
+        self.label = label()
+    }
+
+    var body: some View {
+        Button { isPresented = true } label: { label }
+            .buttonStyle(.plain)
+            .sqActionSheet(title, isPresented: $isPresented, actions: actions)
+    }
+}
+
+/// Exécute l'action choisie : dans une confirmation, tout de suite puis la feuille se
+/// ferme (comme `confirmationDialog`, dont les écrans lisent leur état à ce moment) ;
+/// dans une feuille d'actions, une fois la feuille refermée (comme un `Menu`, qui
+/// n'était pas une présentation et laissait l'action en ouvrir une).
+struct SQActionCommit {
+    let run: @MainActor (@escaping @MainActor () -> Void) -> Void
+}
+
+enum SQActionLayout { case row, button }
+
+private struct SQActionCommitKey: EnvironmentKey {
+    static var defaultValue: SQActionCommit? { nil }
+}
+
+private struct SQActionLayoutKey: EnvironmentKey {
+    static var defaultValue: SQActionLayout { .row }
+}
+
+extension EnvironmentValues {
+    var sqActionCommit: SQActionCommit? {
+        get { self[SQActionCommitKey.self] }
+        set { self[SQActionCommitKey.self] = newValue }
+    }
+
+    var sqActionLayout: SQActionLayout {
+        get { self[SQActionLayoutKey.self] }
+        set { self[SQActionLayoutKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Feuille d'actions Halo (menu « ⋯ ») : titre et croix, lignes sur cartes, hauteur
+    /// ajustée au contenu.
+    func sqActionSheet<Actions: View>(_ title: Text, isPresented: Binding<Bool>,
+                                       onCancel: (@MainActor () -> Void)? = nil,
+                                       @ViewBuilder actions: @escaping () -> Actions) -> some View {
+        modifier(SQActionSheetPresenter(isPresented: isPresented, defersActions: true, onCancel: onCancel) {
+            SQActionSheetBody(kind: .menu(title), cancelTitle: "Annuler", message: EmptyView(), actions: actions())
+        })
+    }
+
+    func sqActionSheet<Actions: View>(_ title: LocalizedStringKey, isPresented: Binding<Bool>,
+                                       onCancel: (@MainActor () -> Void)? = nil,
+                                       @ViewBuilder actions: @escaping () -> Actions) -> some View {
+        sqActionSheet(Text(title), isPresented: isPresented, onCancel: onCancel, actions: actions)
+    }
+
+    /// Avec une phrase sous le titre (« Choisis le réseau réellement visible »).
+    func sqActionSheet<Actions: View, Message: View>(_ title: Text, isPresented: Binding<Bool>,
+                                                      onCancel: (@MainActor () -> Void)? = nil,
+                                                      @ViewBuilder actions: @escaping () -> Actions,
+                                                      @ViewBuilder message: @escaping () -> Message) -> some View {
+        modifier(SQActionSheetPresenter(isPresented: isPresented, defersActions: true, onCancel: onCancel) {
+            SQActionSheetBody(kind: .menu(title), cancelTitle: "Annuler", message: message(), actions: actions())
+        })
+    }
+
+    func sqActionSheet<Actions: View, Message: View>(_ title: LocalizedStringKey, isPresented: Binding<Bool>,
+                                                      onCancel: (@MainActor () -> Void)? = nil,
+                                                      @ViewBuilder actions: @escaping () -> Actions,
+                                                      @ViewBuilder message: @escaping () -> Message) -> some View {
+        sqActionSheet(Text(title), isPresented: isPresented, onCancel: onCancel, actions: actions, message: message)
+    }
+
+    /// Remplace `confirmationDialog` : titre, message, actions en capsules pleine largeur
+    /// et « Annuler », toujours visible (l'action sheet d'iOS le cache sur iPhone).
+    /// `onCancel` part quand la feuille se ferme sans action (« Annuler », glissé).
+    func sqConfirmation<Actions: View, Message: View>(_ title: Text, isPresented: Binding<Bool>,
+                                                       cancelTitle: LocalizedStringKey = "Annuler",
+                                                       onCancel: (@MainActor () -> Void)? = nil,
+                                                       @ViewBuilder actions: @escaping () -> Actions,
+                                                       @ViewBuilder message: @escaping () -> Message) -> some View {
+        modifier(SQActionSheetPresenter(isPresented: isPresented, defersActions: false, onCancel: onCancel) {
+            SQActionSheetBody(kind: .confirmation(title), cancelTitle: cancelTitle, message: message(), actions: actions())
+        })
+    }
+
+    func sqConfirmation<Actions: View, Message: View>(_ title: LocalizedStringKey, isPresented: Binding<Bool>,
+                                                       cancelTitle: LocalizedStringKey = "Annuler",
+                                                       onCancel: (@MainActor () -> Void)? = nil,
+                                                       @ViewBuilder actions: @escaping () -> Actions,
+                                                       @ViewBuilder message: @escaping () -> Message) -> some View {
+        sqConfirmation(Text(title), isPresented: isPresented, cancelTitle: cancelTitle, onCancel: onCancel,
+                       actions: actions, message: message)
+    }
+
+    /// Titre déjà localisé (`String(localized:)`), lu tel quel.
+    @_disfavoredOverload
+    func sqConfirmation<S: StringProtocol, Actions: View, Message: View>(
+        _ title: S, isPresented: Binding<Bool>, cancelTitle: LocalizedStringKey = "Annuler",
+        onCancel: (@MainActor () -> Void)? = nil,
+        @ViewBuilder actions: @escaping () -> Actions, @ViewBuilder message: @escaping () -> Message
+    ) -> some View {
+        sqConfirmation(Text(String(title)), isPresented: isPresented, cancelTitle: cancelTitle, onCancel: onCancel,
+                       actions: actions, message: message)
+    }
+
+    func sqConfirmation<Actions: View>(_ title: LocalizedStringKey, isPresented: Binding<Bool>,
+                                        cancelTitle: LocalizedStringKey = "Annuler",
+                                        onCancel: (@MainActor () -> Void)? = nil,
+                                        @ViewBuilder actions: @escaping () -> Actions) -> some View {
+        sqConfirmation(Text(title), isPresented: isPresented, cancelTitle: cancelTitle, onCancel: onCancel,
+                       actions: actions) { EmptyView() }
+    }
+
+    @_disfavoredOverload
+    func sqConfirmation<S: StringProtocol, Actions: View>(_ title: S, isPresented: Binding<Bool>,
+                                                           cancelTitle: LocalizedStringKey = "Annuler",
+                                                           onCancel: (@MainActor () -> Void)? = nil,
+                                                           @ViewBuilder actions: @escaping () -> Actions) -> some View {
+        sqConfirmation(Text(String(title)), isPresented: isPresented, cancelTitle: cancelTitle, onCancel: onCancel,
+                       actions: actions) { EmptyView() }
+    }
+
+    /// Variante `presenting:` : la donnée reste affichée pendant que la feuille se ferme,
+    /// même quand la liaison la remet à `nil`.
+    func sqConfirmation<T, Actions: View, Message: View>(_ title: Text, isPresented: Binding<Bool>,
+                                                          presenting data: T?,
+                                                          cancelTitle: LocalizedStringKey = "Annuler",
+                                                          onCancel: (@MainActor () -> Void)? = nil,
+                                                          @ViewBuilder actions: @escaping (T) -> Actions,
+                                                          @ViewBuilder message: @escaping (T) -> Message) -> some View {
+        modifier(SQActionSheetPresenter(isPresented: isPresented, defersActions: false, onCancel: onCancel) {
+            SQHeldData(data: data) { item in
+                SQActionSheetBody(kind: .confirmation(title), cancelTitle: cancelTitle, message: message(item),
+                                  actions: actions(item))
+            }
+        })
+    }
+
+    func sqConfirmation<T, Actions: View, Message: View>(_ title: LocalizedStringKey, isPresented: Binding<Bool>,
+                                                          presenting data: T?,
+                                                          cancelTitle: LocalizedStringKey = "Annuler",
+                                                          onCancel: (@MainActor () -> Void)? = nil,
+                                                          @ViewBuilder actions: @escaping (T) -> Actions,
+                                                          @ViewBuilder message: @escaping (T) -> Message) -> some View {
+        sqConfirmation(Text(title), isPresented: isPresented, presenting: data, cancelTitle: cancelTitle,
+                       onCancel: onCancel, actions: actions, message: message)
+    }
+
+    @_disfavoredOverload
+    func sqConfirmation<S: StringProtocol, T, Actions: View, Message: View>(
+        _ title: S, isPresented: Binding<Bool>, presenting data: T?, cancelTitle: LocalizedStringKey = "Annuler",
+        onCancel: (@MainActor () -> Void)? = nil,
+        @ViewBuilder actions: @escaping (T) -> Actions, @ViewBuilder message: @escaping (T) -> Message
+    ) -> some View {
+        sqConfirmation(Text(String(title)), isPresented: isPresented, presenting: data, cancelTitle: cancelTitle,
+                       onCancel: onCancel, actions: actions, message: message)
+    }
+}
+
+/// Garde la donnée présentée à l'ouverture : la liaison la remet à `nil` dès la
+/// fermeture, et la feuille ne doit pas se vider pendant qu'elle descend.
+private struct SQHeldData<T, Content: View>: View {
+    let data: T?
+    @ViewBuilder let content: (T) -> Content
+    @State private var held: T?
+
+    init(data: T?, @ViewBuilder content: @escaping (T) -> Content) {
+        self.data = data
+        self.content = content
+        _held = State(initialValue: data)
+    }
+
+    var body: some View {
+        if let item = data ?? held { content(item) }
+    }
+}
+
+private enum SQActionSheetKind {
+    case menu(Text)
+    case confirmation(Text)
+}
+
+private struct SQActionSheetPresenter<Sheet: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    let defersActions: Bool
+    let onCancel: (@MainActor () -> Void)?
+    @ViewBuilder let sheet: () -> Sheet
+    @State private var pending: (@MainActor () -> Void)?
+    @State private var acted = false
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $isPresented, onDismiss: {
+            let action = pending
+            let didAct = acted
+            pending = nil
+            acted = false
+            if let action { action() } else if !didAct { onCancel?() }
+        }) {
+            sheet()
+                .environment(\.sqActionCommit, SQActionCommit { action in
+                    acted = true
+                    if defersActions { pending = action } else { action() }
+                    isPresented = false
+                })
+        }
+    }
+}
+
+private struct SQActionSheetBody<Actions: View, Message: View>: View {
+    let kind: SQActionSheetKind
+    let cancelTitle: LocalizedStringKey
+    let message: Message
+    let actions: Actions
+    @Environment(\.dismiss) private var dismiss
+    @State private var height: CGFloat?
+
+    var body: some View {
+        ScrollView {
+            content
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: SQActionSheetHeightKey.self, value: proxy.size.height)
+                })
+        }
+        .scrollBounceBehaviorBasedOnSizeCompat()
+        .onPreferenceChange(SQActionSheetHeightKey.self) { value in
+            // Hauteur ajustée au contenu : un menu de deux lignes ne prend pas la moitié de l'écran.
+            if value > 0, height != value { height = value }
+        }
+        .presentationDetents(height.map { [.height($0)] } ?? [.medium])
+        .sqSheet(background: SQColor.bg)
+        .sqFittedSizingCompat()
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch kind {
+        case .menu(let title):
+            VStack(alignment: .leading, spacing: SQSpace.md) {
+                SQSheetHeader(title, closeIdentifier: "actionSheet.close") { EmptyView() }
+                message
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, SQSpace.lg)
+                VStack(spacing: SQSpace.md) { actions }
+                    .padding(.horizontal, SQSpace.lg)
+                    .environment(\.sqActionLayout, .row)
+            }
+            .padding(.bottom, SQSpace.lg)
+        case .confirmation(let title):
+            VStack(alignment: .leading, spacing: SQSpace.lg) {
+                VStack(alignment: .leading, spacing: SQSpace.xs) {
+                    title
+                        .font(SQType.title)
+                        .foregroundStyle(SQColor.label)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .sqHeader()
+                    message
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                VStack(spacing: SQSpace.sm) {
+                    actions
+                    Button { dismiss() } label: {
+                        Text(cancelTitle)
+                            .font(SQType.callout(.semibold))
+                            .foregroundStyle(SQColor.label)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(SQColor.chip, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(SQPressButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("confirmation.cancel")
+                }
+                .environment(\.sqActionLayout, .button)
+            }
+            .padding(.horizontal, SQSpace.lg)
+            // Sous la poignée de la feuille, comme le titre d'un en-tête Halo.
+            .padding(.top, SQSpace.xl + SQSpace.sm)
+            .padding(.bottom, SQSpace.lg)
+        }
+    }
+}
+
+private struct SQActionSheetHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat { 0 }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private extension View {
+    @ViewBuilder
+    func scrollBounceBehaviorBasedOnSizeCompat() -> some View {
+        if #available(iOS 16.4, *) { scrollBounceBehavior(.basedOnSize) } else { self }
+    }
+
+    /// iPad : la largeur d'une feuille de formulaire, la hauteur du contenu (`.fitted` seul
+    /// la rétrécissait à la ligne la plus courte, « Tout marquer comme lu » touchait le bord).
+    @ViewBuilder
+    func sqFittedSizingCompat() -> some View {
+        if #available(iOS 18.0, *) { presentationSizing(.form.fitted(horizontal: false, vertical: true)) } else { self }
+    }
+}

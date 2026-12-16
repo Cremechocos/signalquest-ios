@@ -165,8 +165,8 @@ struct GroupSettingsView: View {
             if isBusy { SQSpinner() }
         }
         .sqSheet(background: SQColor.bg)
-        .confirmationDialog("Quitter le groupe ?", isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Quitter", role: .destructive) { Task { await leave() } }
+        .sqConfirmation("Quitter le groupe ?", isPresented: $confirmLeave) {
+            SQAction("Quitter", role: .destructive) { Task { await leave() } }
         }
         .sheet(isPresented: $showsSuccessorPicker) {
             if case .mustName(let candidates) = successorNeed {
@@ -179,14 +179,13 @@ struct GroupSettingsView: View {
             }
         }
         .task { refreshChainRoles() }
-        .confirmationDialog(
+        .sqConfirmation(
             // `String(localized:)` : un titre calculé en `String` ne passe pas par le catalogue.
             participantToRemove.map { String(localized: "Retirer \($0.user.displayName) du groupe ?") }
                 ?? String(localized: "Retirer du groupe ?"),
-            isPresented: Binding(get: { participantToRemove != nil }, set: { if !$0 { participantToRemove = nil } }),
-            titleVisibility: .visible
+            isPresented: Binding(get: { participantToRemove != nil }, set: { if !$0 { participantToRemove = nil } })
         ) {
-            Button("Retirer", role: .destructive) {
+            SQAction("Retirer", role: .destructive) {
                 if let participant = participantToRemove {
                     participantToRemove = nil
                     Task { await remove(participant) }

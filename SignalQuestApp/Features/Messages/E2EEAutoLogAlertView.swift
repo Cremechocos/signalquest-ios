@@ -156,14 +156,13 @@ struct E2EEAutoLogAlertView: View {
             .sqReadableWidth()
         }
         .background(SQColor.bg.ignoresSafeArea())
-        .confirmationDialog(
+        .sqConfirmation(
             String(localized: "Refaire confiance au journal actuel ?"),
-            isPresented: $confirmsReset, titleVisibility: .visible
+            isPresented: $confirmsReset
         ) {
-            Button(String(localized: "Refaire confiance"), role: .destructive) {
+            SQAction(String(localized: "Refaire confiance"), role: .destructive) {
                 Task { await model.reset() }
             }
-            Button(String(localized: "Annuler"), role: .cancel) {}
         } message: {
             Text("Cet appareil oubliera le journal qu’il avait vérifié. Si un appareil a été glissé à ton insu, il recevra de nouveau tes messages.")
         }

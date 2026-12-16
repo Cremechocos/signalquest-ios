@@ -1029,16 +1029,15 @@ struct SpeedtestVisibilityControls: View {
                     .padding(.horizontal, SQSpace.xs)
             }
         }
-        .confirmationDialog("Publier ce test ?", isPresented: Binding(
+        .sqConfirmation("Publier ce test ?", isPresented: Binding(
             get: { publicationConfirmation != nil },
             set: { if !$0 { publicationConfirmation = nil } }
-        ), titleVisibility: .visible, presenting: publicationConfirmation) { confirmation in
-            Button("Publier ce test") {
+        ), presenting: publicationConfirmation, onCancel: {
+            model.cancelPublicationConfirmation()
+            publicationConfirmation = nil
+        }) { confirmation in
+            SQAction("Publier ce test") {
                 Task { await model.confirmPublication(confirmation) }
-            }
-            Button("Annuler", role: .cancel) {
-                model.cancelPublicationConfirmation()
-                publicationConfirmation = nil
             }
         } message: { _ in
             Text("Sa mesure et sa position enregistrée seront visibles sur la carte publique. Tes zones privées restent appliquées.")

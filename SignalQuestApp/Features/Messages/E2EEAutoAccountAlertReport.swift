@@ -140,14 +140,13 @@ struct E2EEAutoAccountAlertReportButton: View {
             .buttonStyle(.plain)
             .disabled(model.report == .sending)
             .accessibilityIdentifier("conversation.v2Notice.logMismatch.report")
-            .confirmationDialog(
+            .sqConfirmation(
                 String(localized: "Signaler cet écart à l’équipe ?"),
-                isPresented: $confirms, titleVisibility: .visible
+                isPresented: $confirms
             ) {
-                Button(String(localized: "Envoyer le signalement")) {
+                SQAction(String(localized: "Envoyer le signalement")) {
                     Task { await model.send() }
                 }
-                Button(String(localized: "Annuler"), role: .cancel) {}
             } message: {
                 Text(verbatim: model.contents)
             }

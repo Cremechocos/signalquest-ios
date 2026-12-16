@@ -65,26 +65,25 @@ struct ScheduledMessagesView: View {
         .sqPageBar(title: "Messages programmés", backIdentifier: "scheduled.back")
         .signalQuestBackground()
         // Un programmé en échec ne partira plus : on le retire de la liste, on n'« annule » rien.
-        .confirmationDialog(
+        .sqConfirmation(
             deletionTarget.map(Self.isFailed) == true
                 ? Text("Retirer ce message de la liste ?")
                 : Text("Annuler cet envoi programmé ?"),
             isPresented: Binding(get: { deletionTarget != nil }, set: { if !$0 { deletionTarget = nil } }),
-            titleVisibility: .visible,
-            presenting: deletionTarget
+            presenting: deletionTarget,
+            cancelTitle: "Garder"
         ) { item in
             if Self.isFailed(item) {
-                Button("Retirer", role: .destructive) {
+                SQAction("Retirer", role: .destructive) {
                     deletionTarget = nil
                     Task { await delete(item) }
                 }
             } else {
-                Button("Annuler l’envoi", role: .destructive) {
+                SQAction("Annuler l’envoi", role: .destructive) {
                     deletionTarget = nil
                     Task { await delete(item) }
                 }
             }
-            Button("Garder", role: .cancel) { deletionTarget = nil }
         } message: { item in
             Self.isFailed(item)
                 ? Text("Il n’a pas été envoyé et ne le sera plus.")

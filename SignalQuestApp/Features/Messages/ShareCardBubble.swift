@@ -577,14 +577,12 @@ private struct ExternalLinkConfirmation: ViewModifier {
     @Environment(\.openURL) private var openURL
 
     func body(content: Content) -> some View {
-        content.confirmationDialog(
+        content.sqConfirmation(
             "Ouvrir un lien externe ?",
             isPresented: Binding(get: { url != nil }, set: { if !$0 { url = nil } }),
-            titleVisibility: .visible,
             presenting: url
         ) { target in
-            Button("Ouvrir") { openURL(target) }
-            Button("Annuler", role: .cancel) {}
+            SQAction("Ouvrir") { openURL(target) }
         } message: { target in
             Text("Ce lien mène hors de SignalQuest, vers \(target.host ?? "").")
         }

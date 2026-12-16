@@ -1149,8 +1149,8 @@ struct BugReportDetailView: View {
         .fullScreenCover(item: $viewerImage) { image in
             AntennaReportImageViewer(image: image, cacheScope: BugCaptureImageScope.current)
         }
-        .confirmationDialog("Supprimer ce signalement ?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Supprimer", role: .destructive) {
+        .sqConfirmation("Supprimer ce signalement ?", isPresented: $confirmDelete) {
+            SQAction("Supprimer", role: .destructive) {
                 Task {
                     guard await model.delete() else { return }
                     onDeleted?(model.reportId)

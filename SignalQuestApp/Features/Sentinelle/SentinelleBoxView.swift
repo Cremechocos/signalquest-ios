@@ -93,19 +93,17 @@ struct SentinelleBoxView: View {
                 }
             }
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Supprimer cette connexion ?",
-            isPresented: $confirmDelete,
-            titleVisibility: .visible
+            isPresented: $confirmDelete
         ) {
-            Button("Supprimer et effacer l’historique", role: .destructive) {
+            SQAction("Supprimer et effacer l’historique", role: .destructive) {
                 Task {
                     // Sur une page poussée, la cible disparaît sous nos pieds :
                     // on referme plutôt que de laisser un écran vide.
                     if await model.delete(targetId: targetId), !isRoot { dismiss() }
                 }
             }
-            Button("Annuler", role: .cancel) {}
         } message: {
             Text("Les mesures, les coupures et les relevés de chemin partent avec elle. C’est sans retour.")
         }

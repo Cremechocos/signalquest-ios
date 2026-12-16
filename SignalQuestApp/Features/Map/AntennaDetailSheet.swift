@@ -438,20 +438,19 @@ struct AntennaDetailSheet: View {
                 submitPhotoUpload(newValue, operatorName: photoOperatorChoices.first ?? selectedOperator)
             }
         }
-        .confirmationDialog(
-            "Cette photo concerne quel réseau ?",
-            isPresented: $showPhotoOperatorPicker,
-            titleVisibility: .visible
-        ) {
-            ForEach(photoOperatorChoices, id: \.self) { networkOperator in
-                Button(photoOperatorLabel(networkOperator)) {
-                    guard let item = pendingPhotoUploadItem else { return }
-                    pendingPhotoUploadItem = nil
-                    submitPhotoUpload(item, operatorName: networkOperator)
+        // Feuille d'actions Halo (lot UI 4) : le choix part une fois la feuille fermée,
+        // la feuille de floutage peut donc s'ouvrir derrière.
+        .sqActionSheet("Cette photo concerne quel réseau ?", isPresented: $showPhotoOperatorPicker, onCancel: {
+            pendingPhotoUploadItem = nil
+        }) {
+            SQActionSection {
+                ForEach(photoOperatorChoices, id: \.self) { networkOperator in
+                    SQAction(photoOperatorLabel(networkOperator)) {
+                        guard let item = pendingPhotoUploadItem else { return }
+                        pendingPhotoUploadItem = nil
+                        submitPhotoUpload(item, operatorName: networkOperator)
+                    }
                 }
-            }
-            Button("Annuler", role: .cancel) {
-                pendingPhotoUploadItem = nil
             }
         } message: {
             Text("Le support est partagé. Choisis le réseau réellement visible sur la photo.")

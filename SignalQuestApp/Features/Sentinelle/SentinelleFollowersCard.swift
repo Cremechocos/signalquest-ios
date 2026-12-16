@@ -126,7 +126,7 @@ struct SentinelleFollowersCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(SQSpace.md)
         .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
-        .confirmationDialog(
+        .sqConfirmation(
             "Retirer cet abonné ?",
             isPresented: Binding(
                 get: { followerToRevoke != nil },
@@ -134,10 +134,9 @@ struct SentinelleFollowersCard: View {
             ),
             presenting: followerToRevoke
         ) { follower in
-            Button("Retirer", role: .destructive) {
+            SQAction("Retirer", role: .destructive) {
                 Task { await revoke(follower.userId) }
             }
-            Button("Annuler", role: .cancel) { followerToRevoke = nil }
         } message: { _ in
             Text("Il ne verra plus l’état de cette connexion.")
         }

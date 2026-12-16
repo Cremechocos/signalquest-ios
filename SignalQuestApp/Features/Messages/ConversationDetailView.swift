@@ -969,13 +969,12 @@ struct ConversationDetailView: View {
                        refreshToken: threadRefreshToken)
         }
         // SOC-22 : supprimer ou bloquer ne partent plus d'un seul toucher.
-        .confirmationDialog(
+        .sqConfirmation(
             pendingDeletion?.forEveryone == true ? "Supprimer ce message pour tout le monde ?" : "Supprimer ce message pour toi ?",
             isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }),
-            titleVisibility: .visible,
             presenting: pendingDeletion
         ) { pending in
-            Button(pending.forEveryone ? "Supprimer pour tous" : "Supprimer pour moi", role: .destructive) {
+            SQAction(pending.forEveryone ? "Supprimer pour tous" : "Supprimer pour moi", role: .destructive) {
                 Task { await delete(message: pending.message, forEveryone: pending.forEveryone) }
             }
         } message: { pending in
@@ -983,28 +982,25 @@ struct ConversationDetailView: View {
                  ? "Le message disparaîtra aussi chez les autres membres."
                  : "Le message disparaîtra de ton côté seulement.")
         }
-        .confirmationDialog("Bloquer \(conversationTitle) ?", isPresented: $confirmBlockOther, titleVisibility: .visible) {
-            Button("Bloquer", role: .destructive) { Task { await blockOther() } }
+        .sqConfirmation("Bloquer \(conversationTitle) ?", isPresented: $confirmBlockOther) {
+            SQAction("Bloquer", role: .destructive) { Task { await blockOther() } }
         } message: {
             Text("Tu ne recevras plus ses messages.")
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Bloquer cet expéditeur ?",
             isPresented: Binding(get: { pendingBlockSenderId != nil }, set: { if !$0 { pendingBlockSenderId = nil } }),
-            titleVisibility: .visible,
             presenting: pendingBlockSenderId
         ) { senderId in
-            Button("Bloquer", role: .destructive) { Task { await blockSender(userId: senderId) } }
+            SQAction("Bloquer", role: .destructive) { Task { await blockSender(userId: senderId) } }
         } message: { _ in
             Text("Tu ne recevras plus ses messages, dans ce groupe comme ailleurs.")
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Envoyer ta position ?",
-            isPresented: $confirmsLocationShare,
-            titleVisibility: .visible
+            isPresented: $confirmsLocationShare
         ) {
-            Button("Envoyer ma position") { Task { await sendCurrentLocation() } }
-            Button("Annuler", role: .cancel) {}
+            SQAction("Envoyer ma position") { Task { await sendCurrentLocation() } }
         } message: {
             Text("Ta position exacte et l’adresse la plus proche seront envoyées dans \(conversationTitle).")
         })
@@ -1500,77 +1496,52 @@ struct ConversationDetailView: View {
                 }
             }
 
-            Menu {
-                if otherParticipantId != nil {
-                    Button { showPeerProfile = true } label: {
-                        Label("Voir le profil", systemImage: "person.crop.circle")
+            SQMenu(Text(verbatim: conversationTitle)) {
+                SQActionSection {
+                    if otherParticipantId != nil {
+                        SQAction("Voir le profil", systemImage: "person.crop.circle") { showPeerProfile = true }
+                    }
+                    SQAction("Rechercher", systemImage: "magnifyingglass") { showSearch = true }
+                    if !conversationIsV2 {
+                        SQAction("Médias et fichiers", systemImage: "photo.on.rectangle") { showMedia = true }
+                    }
+                    if EncryptedConversationSurfaces.allowsScheduling(isV2: conversationIsV2) {
+                        SQAction("Messages programmés", systemImage: "clock") { showScheduled = true }
+                    }
+                    if !conversationIsV2 {
+                        SQAction("Rappels", systemImage: "bell") { showReminders = true }
+                        SQAction("Messages enregistrés", systemImage: "bookmark") { showSaved = true }
                     }
                 }
-                Button { showSearch = true } label: {
-                    Label("Rechercher", systemImage: "magnifyingglass")
-                }
-                // En v2, ces écrans passent par des routes qui ne connaissent pas les messages
-                // chiffrés : ils s'ouvriraient vides (U03).
-                if !conversationIsV2 {
-                    Button { showMedia = true } label: {
-                        Label("Médias et fichiers", systemImage: "photo.on.rectangle")
+                SQActionSection {
+                    if isE2EE {
+                        SQAction("Chiffrement", systemImage: "lock") { showEncryptionInfo = true }
+                            .accessibilityIdentifier("conversation.encryption.info")
                     }
-                }
-                // Les programmés v2 ont leurs routes signées (E2EE-AUTO point F).
-                if EncryptedConversationSurfaces.allowsScheduling(isV2: conversationIsV2) {
-                    Button { showScheduled = true } label: {
-                        Label("Messages programmés", systemImage: "clock")
+                    if SQFeatures.e2eeAutoLogEnabled, usesV2, let id = otherParticipantId {
+                        SQAction("Code de sécurité", systemImage: "checkmark.shield") {
+                            safetyCodePeer = SafetyNumberPeer(
+                                userId: id, name: conversation.participants.first { $0.userId == id }?.user.name
+                            )
+                        }
+                        .accessibilityIdentifier("conversation.safetyCode")
                     }
+                    SQAction("Conversation protégée", systemImage: "lock.shield") { showProtection = true }
+                        .accessibilityIdentifier("conversation.protection")
                 }
-                if !conversationIsV2 {
-                    Button { showReminders = true } label: {
-                        Label("Rappels", systemImage: "bell")
-                    }
-                    Button { showSaved = true } label: {
-                        Label("Messages enregistrés", systemImage: "bookmark")
-                    }
-                }
-                if isE2EE {
-                    Button { showEncryptionInfo = true } label: {
-                        Label("Chiffrement", systemImage: "lock")
-                    }
-                    .accessibilityIdentifier("conversation.encryption.info")
-                }
-                if SQFeatures.e2eeAutoLogEnabled, usesV2, let id = otherParticipantId {
-                    Button {
-                        safetyCodePeer = SafetyNumberPeer(
-                            userId: id, name: conversation.participants.first { $0.userId == id }?.user.name
-                        )
-                    } label: {
-                        Label("Code de sécurité", systemImage: "checkmark.shield")
-                    }
-                    .accessibilityIdentifier("conversation.safetyCode")
-                }
-                Button { showProtection = true } label: {
-                    Label("Conversation protégée", systemImage: "lock.shield")
-                }
-                .accessibilityIdentifier("conversation.protection")
-                Divider()
-                if conversation.isGroup {
-                    Button { showGroupSettings = true } label: {
-                        Label("Réglages du groupe", systemImage: "person.3")
-                    }
-                }
-                if otherParticipantId != nil {
-                    Button(role: .destructive) { showReportUser = true } label: {
-                        Label("Signaler le profil", systemImage: "flag")
-                    }
-                    Button(role: .destructive) { confirmBlockOther = true } label: {
-                        Label("Bloquer", systemImage: "hand.raised")
+                if conversation.isGroup || otherParticipantId != nil {
+                    SQActionSection {
+                        if conversation.isGroup {
+                            SQAction("Réglages du groupe", systemImage: "person.3") { showGroupSettings = true }
+                        }
+                        if otherParticipantId != nil {
+                            SQAction("Signaler le profil", systemImage: "flag", role: .destructive) { showReportUser = true }
+                            SQAction("Bloquer", systemImage: "hand.raised", role: .destructive) { confirmBlockOther = true }
+                        }
                     }
                 }
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(SQColor.label)
-                    .frame(width: 44, height: 44)
-                    .sqSurface(SQColor.chip, in: Circle())
-                    .contentShape(Circle())
+                SQIconButtonLabel(systemImage: "ellipsis")
             }
             .accessibilityLabel("Plus d’options")
         }

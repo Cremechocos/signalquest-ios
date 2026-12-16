@@ -59,17 +59,15 @@ struct RemindersView: View {
         .navigationTitle("Rappels")
         .sqPageBar(title: "Rappels", backIdentifier: "reminders.back")
         .signalQuestBackground()
-        .confirmationDialog(
+        .sqConfirmation(
             "Supprimer ce rappel ?",
             isPresented: Binding(get: { deletionTarget != nil }, set: { if !$0 { deletionTarget = nil } }),
-            titleVisibility: .visible,
             presenting: deletionTarget
         ) { item in
-            Button("Supprimer le rappel", role: .destructive) {
+            SQAction("Supprimer le rappel", role: .destructive) {
                 deletionTarget = nil
                 Task { await delete(item) }
             }
-            Button("Annuler", role: .cancel) { deletionTarget = nil }
         } message: { _ in
             Text("Tu ne seras plus rappelé de ce message.")
         }

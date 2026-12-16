@@ -165,8 +165,8 @@ struct PrivacyZoneEditorView: View {
                 .disabled(!canSave)
             }
             .interactiveDismissDisabled(isBusy)
-            .confirmationDialog("Supprimer cette zone privée ?", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
-                Button("Supprimer", role: .destructive) {
+            .sqConfirmation("Supprimer cette zone privée ?", isPresented: $showDeleteConfirmation) {
+                SQAction("Supprimer", role: .destructive) {
                     guard !isBusy, model.isSessionCurrent, let original else { return }
                     mutationRequest.start(
                         operation: { await model.deleteZone(original) },

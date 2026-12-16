@@ -268,22 +268,30 @@ struct StoryViewer: View {
                 }
                 .accessibilityLabel("Plus d’options")
                 .accessibilityIdentifier("story.more")
-                .confirmationDialog(SQElision.apply(String(localized: "Story de \(story.author.displayName)"), name: story.author.displayName), isPresented: $showStoryActions, titleVisibility: .hidden) {
+                // Feuille d'actions Halo (lot UI 4) : l'action part une fois la feuille
+                // fermée, le signalement peut donc s'ouvrir à sa place.
+                .sqActionSheet(Text(verbatim: SQElision.apply(String(localized: "Story de \(story.author.displayName)"), name: story.author.displayName)), isPresented: $showStoryActions) {
                     if story.isMine == true {
                         // La feuille d'actions vaut confirmation, comme dans Photos.
-                        Button("Supprimer la story", role: .destructive) {
-                            Haptics.medium()
-                            onDelete(story)
-                            dismiss()
+                        SQActionSection {
+                            SQAction("Supprimer la story", systemImage: "trash", role: .destructive) {
+                                Haptics.medium()
+                                onDelete(story)
+                                dismiss()
+                            }
+                        }
+                    } else {
+                        if let onHideAuthor {
+                            SQActionSection {
+                                SQAction(SQElision.apply(String(localized: "Masquer les stories de \(story.author.displayName)"), name: story.author.displayName), systemImage: "eye.slash") { onHideAuthor(story) }
+                            }
+                        }
+                        if reports != nil {
+                            SQActionSection {
+                                SQAction("Signaler la story", systemImage: "flag", role: .destructive) { reportedStory = story }
+                            }
                         }
                     }
-                    if story.isMine != true, let onHideAuthor {
-                        Button(SQElision.apply(String(localized: "Masquer les stories de \(story.author.displayName)"), name: story.author.displayName)) { onHideAuthor(story) }
-                    }
-                    if story.isMine != true, reports != nil {
-                        Button("Signaler la story", role: .destructive) { reportedStory = story }
-                    }
-                    Button("Annuler", role: .cancel) {}
                 }
             }
             Button { dismiss() } label: {

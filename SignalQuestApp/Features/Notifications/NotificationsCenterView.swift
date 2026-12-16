@@ -384,15 +384,19 @@ struct NotificationsCenterView: View {
         // (plus de boutons de verre ni de titre qui passe dessous, lot UI 1).
         .navigationTitle("Notifications")
         .sqPageBar(title: "Notifications", backIdentifier: "notifications.back") {
-            Menu {
-                Button("Tout marquer comme lu") { Task { await model.markAll() } }
-                Button("Tout supprimer", role: .destructive) { confirmDeleteAll = true }
+            SQMenu("Notifications") {
+                SQActionSection {
+                    SQAction("Tout marquer comme lu", systemImage: "checkmark.circle") { Task { await model.markAll() } }
+                }
+                SQActionSection {
+                    SQAction("Tout supprimer", systemImage: "trash", role: .destructive) { confirmDeleteAll = true }
+                }
             } label: { SQIconButtonLabel(systemImage: "ellipsis") }
             .accessibilityLabel("Options")
             .disabled(model.isMutating || !model.pendingReadIDs.isEmpty)
         }
-        .confirmationDialog("Supprimer toutes les notifications ?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
-            Button("Tout supprimer", role: .destructive) { Task { await model.deleteAll() } }
+        .sqConfirmation("Supprimer toutes les notifications ?", isPresented: $confirmDeleteAll) {
+            SQAction("Tout supprimer", role: .destructive) { Task { await model.deleteAll() } }
         } message: {
             Text("Cette action est définitive.")
         }

@@ -1098,12 +1098,11 @@ struct ComposerSheet: View {
         .onChangeCompat(of: model.selectedItem) { _, _ in
             Task { await model.loadPickerImage() }
         }
-        .confirmationDialog("Supprimer le brouillon ?", isPresented: $confirmsClearDraft, titleVisibility: .visible) {
-            Button("Supprimer", role: .destructive) {
+        .sqConfirmation("Supprimer le brouillon ?", isPresented: $confirmsClearDraft) {
+            SQAction("Supprimer", role: .destructive) {
                 model.clearDraft()
                 Haptics.medium()
             }
-            Button("Annuler", role: .cancel) {}
         } message: {
             Text("Le texte que tu as écrit sera effacé.")
         }

@@ -562,12 +562,11 @@ struct UserProfileView: View {
             inAppNotifications.showError(message)
             model.actionError = nil
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Bloquer \(model.profile?.displayName ?? String(localized: "cet utilisateur")) ?",
-            isPresented: $showBlockConfirm,
-            titleVisibility: .visible
+            isPresented: $showBlockConfirm
         ) {
-            Button("Bloquer", role: .destructive) { Task { await blockUser() } }
+            SQAction("Bloquer", role: .destructive) { Task { await blockUser() } }
         } message: {
             Text("Tu ne verras plus ses publications ni ses messages, et il ne pourra plus te contacter.")
         }
@@ -734,12 +733,11 @@ struct UserProfileView: View {
         .accessibilityIdentifier("profile.member.more")
         // Attaché au menu (et non au ScrollView) : un seul confirmationDialog
         // par nœud de hiérarchie, celui du blocage vit déjà sur le ScrollView.
-        .confirmationDialog(
+        .sqConfirmation(
             "Retirer \(profile.displayName) de tes amis ?",
-            isPresented: $showRemoveFriendConfirm,
-            titleVisibility: .visible
+            isPresented: $showRemoveFriendConfirm
         ) {
-            Button("Retirer des amis", role: .destructive) { Task { await removeFriend() } }
+            SQAction("Retirer des amis", role: .destructive) { Task { await removeFriend() } }
         } message: {
             Text("Vos positions et vos mesures ne seront plus partagées entre vous deux. Tu pourras lui renvoyer une demande plus tard.")
         }

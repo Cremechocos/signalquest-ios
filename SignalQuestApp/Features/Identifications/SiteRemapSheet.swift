@@ -345,15 +345,13 @@ struct SiteRemapSheet: View {
                 }
                 .disabled(model.selectedIsCurrentSite)
                 .accessibilityIdentifier("remap.move")
-                .confirmationDialog(
+                .sqConfirmation(
                     "Déplacer ce nœud ?",
-                    isPresented: $confirmsRemap,
-                    titleVisibility: .visible
+                    isPresented: $confirmsRemap
                 ) {
-                    Button("Déplacer vers \(selected.siteId ?? selected.id)") {
+                    SQAction("Déplacer vers \(selected.siteId ?? selected.id)") {
                         Task { await model.confirm() }
                     }
-                    Button("Annuler", role: .cancel) {}
                 } message: {
                     Text("Le nœud et toutes ses cellules quittent \(model.item.siteId) pour ce site. Ce choix est visible par tous.")
                 }

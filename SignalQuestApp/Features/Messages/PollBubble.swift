@@ -72,9 +72,8 @@ struct PollBubble: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .confirmationDialog("Clôturer ce sondage ?", isPresented: $confirmsClose, titleVisibility: .visible) {
-                    Button("Clôturer", role: .destructive) { onClose() }
-                    Button("Garder ouvert", role: .cancel) {}
+                .sqConfirmation("Clôturer ce sondage ?", isPresented: $confirmsClose, cancelTitle: "Garder ouvert") {
+                    SQAction("Clôturer", role: .destructive) { onClose() }
                 } message: {
                     Text("Plus aucun vote ne sera possible. Cette action est définitive.")
                 }

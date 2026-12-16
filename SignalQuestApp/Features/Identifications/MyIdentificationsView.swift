@@ -513,15 +513,14 @@ struct MyIdentificationsView: View {
         } message: { _ in
             Text("Il disparaît de la fiche. Tes identifications restent.")
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Retirer cette identification ?",
             isPresented: Binding(get: { pendingWithdraw != nil }, set: { if !$0 { pendingWithdraw = nil } }),
             presenting: pendingWithdraw
         ) { item in
-            Button("Retirer", role: .destructive) {
+            SQAction("Retirer", role: .destructive) {
                 Task { await model.withdraw(item); pendingWithdraw = nil }
             }
-            Button("Annuler", role: .cancel) { pendingWithdraw = nil }
         } message: { item in
             Text("« \(item.nodeLabel) » ne te sera plus attribuée. Tu pourras la ré-identifier.")
         }
@@ -1314,9 +1313,8 @@ private struct IdentificationDetailSheet: View {
                 confirmingWithdraw = true
             }
             .accessibilityIdentifier("identification.withdraw")
-            .confirmationDialog("Retirer cette identification ?", isPresented: $confirmingWithdraw) {
-                Button("Retirer", role: .destructive, action: onWithdraw)
-                Button("Annuler", role: .cancel) {}
+            .sqConfirmation("Retirer cette identification ?", isPresented: $confirmingWithdraw) {
+                SQAction("Retirer", role: .destructive, action: onWithdraw)
             } message: {
                 Text("« \(item.nodeLabel) » ne te sera plus attribuée. Tu pourras la ré-identifier.")
             }
@@ -1359,9 +1357,8 @@ private struct IdentificationDetailSheet: View {
             .buttonStyle(SQPressButtonStyle())
             .disabled(isWithdrawing)
             .accessibilityIdentifier("identification.delete")
-            .confirmationDialog("Supprimer définitivement ?", isPresented: $confirmingDelete) {
-                Button("Supprimer définitivement", role: .destructive, action: onDelete)
-                Button("Annuler", role: .cancel) {}
+            .sqConfirmation("Supprimer définitivement ?", isPresented: $confirmingDelete) {
+                SQAction("Supprimer définitivement", role: .destructive, action: onDelete)
             } message: {
                 Text("« \(item.nodeLabel) » sera effacée définitivement. Les cellules confirmées par d’autres seront seulement retirées.")
             }

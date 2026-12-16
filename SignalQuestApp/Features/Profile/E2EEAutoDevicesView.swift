@@ -556,28 +556,25 @@ struct E2EEAutoDevicesView: View {
             guard signedOut else { return }
             Task { await session.logout() }
         }
-        .confirmationDialog(
+        .sqConfirmation(
             rowToRevoke.map { String(localized: "Retirer \(Self.deviceName($0)) ?") } ?? "",
             isPresented: Binding(get: { rowToRevoke != nil }, set: { if !$0 { rowToRevoke = nil } }),
-            titleVisibility: .visible,
             presenting: rowToRevoke
         ) { row in
-            Button("Retirer cet appareil", role: .destructive) {
+            SQAction("Retirer cet appareil", role: .destructive) {
                 Task { await model.revoke(row, reason: .user) }
             }
-            Button("Ce n’est pas moi", role: .destructive) {
+            SQAction("Ce n’est pas moi", role: .destructive) {
                 Task { await model.revoke(row, reason: .notMe) }
             }
-            Button("Annuler", role: .cancel) {}
         } message: { _ in
             Text("Il ne recevra plus tes messages. « Ce n’est pas moi » ferme aussi toutes tes autres sessions.")
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Déconnecter cet appareil ?",
-            isPresented: $confirmsSignOut,
-            titleVisibility: .visible
+            isPresented: $confirmsSignOut
         ) {
-            Button("Déconnecter", role: .destructive) {
+            SQAction("Déconnecter", role: .destructive) {
                 guard let current = model.current else { return }
                 // En attente, l'appareil ne révoque rien, pas même lui (§4.4) : seule la session se ferme.
                 if current.status == .pending {
@@ -586,7 +583,6 @@ struct E2EEAutoDevicesView: View {
                     Task { await model.revoke(current, reason: .user) }
                 }
             }
-            Button("Annuler", role: .cancel) {}
         }
         .sheet(item: $detailRow) { row in
             detailSheet(row)

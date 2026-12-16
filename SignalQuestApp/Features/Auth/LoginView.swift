@@ -608,19 +608,17 @@ struct GuestSpeedtestReceiptsView: View {
             let history = await services.speedtest.history()
             localResults = Dictionary(history.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Supprimer définitivement cette mesure ?",
             isPresented: Binding(
                 get: { receiptToDelete != nil },
                 set: { if !$0 { receiptToDelete = nil } }
-            ),
-            titleVisibility: .visible
+            )
         ) {
-            Button("Supprimer la mesure", role: .destructive) {
+            SQAction("Supprimer la mesure", role: .destructive) {
                 guard let receipt = receiptToDelete else { return }
                 Task { await delete(receipt) }
             }
-            Button("Annuler", role: .cancel) { receiptToDelete = nil }
         } message: {
             Text("Elle sera effacée des serveurs de SignalQuest et de la carte.")
         }

@@ -420,14 +420,13 @@ private struct LocalCoverageArchivesView: View {
                 }
             }
         }
-        .confirmationDialog("Supprimer les archives locales ?", isPresented: $confirmErase, titleVisibility: .visible) {
-            Button("Supprimer", role: .destructive) {
+        .sqConfirmation("Supprimer les archives locales ?", isPresented: $confirmErase) {
+            SQAction("Supprimer", role: .destructive) {
                 Task {
                     await model.eraseAll()
                     dismiss()
                 }
             }
-            Button("Annuler", role: .cancel) {}
         } message: {
             Text("Les anciennes captures de couverture seront effacées de cet iPhone. Cette action est définitive.")
         }

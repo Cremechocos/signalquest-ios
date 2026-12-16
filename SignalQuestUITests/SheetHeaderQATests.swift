@@ -121,6 +121,43 @@ final class SheetHeaderQATests: XCTestCase {
         XCTAssertTrue(basemap.label.contains(originalLabel), "Valeur de départ non remise : \(basemap.label)")
     }
 
+    /// Feuilles d'actions et de confirmation Halo (lot UI 4a, choix d'Alexandre du 16/12) :
+    /// le « ⋯ » du centre de notifications ouvre une feuille titrée, avec sa croix, au lieu
+    /// d'un menu système en verre ; « Tout supprimer » ouvre ensuite la confirmation une fois
+    /// la première feuille fermée, et son « Annuler », toujours visible, ne supprime rien.
+    /// Démo locale : rien n'est écrit sur le serveur.
+    func testNotificationsMenuOpensHaloActionAndConfirmationSheets() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data"], locale: "fr")
+        defer { app.terminate() }
+
+        // La cloche de l'Accueil, ou celle de l'en-tête commun une fois l'Accueil passé dessus.
+        let bell = app.buttons.matching(NSPredicate(format: "identifier IN %@",
+                                                    ["home.notifications", "header.notifications"])).firstMatch
+        XCTAssertTrue(bell.waitForExistence(timeout: 20), "Cloche introuvable")
+        bell.tap()
+        XCTAssertTrue(app.buttons["notifications.back"].firstMatch.waitForExistence(timeout: 10), "Centre de notifications absent")
+        let firstItem = app.staticTexts["Nouveau message"].firstMatch
+        XCTAssertTrue(firstItem.waitForExistence(timeout: 10), "Notification de démo absente")
+
+        app.buttons["Options"].firstMatch.tap()
+        let close = app.buttons["actionSheet.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "Le « ⋯ » n'ouvre pas la feuille d'actions")
+        XCTAssertTrue(app.buttons["Tout marquer comme lu"].firstMatch.exists, "Action « Tout marquer comme lu » absente")
+        app.buttons["Tout supprimer"].firstMatch.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "La feuille d'actions ne se ferme pas")
+
+        let cancel = app.buttons["confirmation.cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "La confirmation ne s'ouvre pas après la feuille d'actions")
+        XCTAssertTrue(app.staticTexts["Supprimer toutes les notifications ?"].firstMatch.exists, "Titre de la confirmation absent")
+        XCTAssertTrue(cancel.isHittable, "« Annuler » n'est pas visible")
+        XCTAssertEqual(cancel.label, "Annuler")
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), "« Annuler » ne ferme pas la confirmation")
+        XCTAssertTrue(firstItem.exists, "« Annuler » a supprimé les notifications")
+    }
+
     /// Fiche antenne (lot 1e) : en grand, suivre, partager et fermer restent épinglés en haut
     /// quand on fait défiler. Avant, l'en-tête partait avec le contenu et il ne restait que le
     /// glissé pour fermer la feuille.

@@ -485,13 +485,12 @@ struct SessionDetailView: View {
             )
             .environmentObject(services)
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Confirmer cette antenne ?",
             isPresented: Binding(get: { pendingIdentify != nil }, set: { if !$0 { pendingIdentify = nil } }),
-            titleVisibility: .visible,
             presenting: pendingIdentify
         ) { antenna in
-            Button("Valider l’antenne", role: .none) {
+            SQAction("Valider l’antenne", role: .none) {
                 Task {
                     await model.identify(antenna, service: services.identify, location: services.location)
                     pendingIdentify = nil
@@ -499,7 +498,6 @@ struct SessionDetailView: View {
                     await model.refreshServingAntennas(service: services.sessions)
                 }
             }
-            Button("Annuler", role: .cancel) { pendingIdentify = nil }
         } message: { antenna in
             let place = [Self.antennaTitle(antenna), Self.antennaSubtitle(antenna)].filter { !$0.isEmpty }.joined(separator: " · ")
             Text("\(place). Confirme uniquement si tu l’as captée sur ce trajet : ton identification est publique et tu peux la retirer dans « Mes identifications ».")

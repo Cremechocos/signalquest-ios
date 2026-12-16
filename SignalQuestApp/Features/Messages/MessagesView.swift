@@ -1036,13 +1036,12 @@ struct MessagesView: View {
         .onReceive(NotificationCenter.default.publisher(for: MessageDraftStore.didChange)) { _ in
             Task { await reloadDrafts() }
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Quitter cette conversation ?",
             isPresented: Binding(get: { pendingLeave != nil }, set: { if !$0 { pendingLeave = nil } }),
-            titleVisibility: .visible,
             presenting: pendingLeave
         ) { conversation in
-            Button("Quitter", role: .destructive) {
+            SQAction("Quitter", role: .destructive) {
                 pendingLeave = nil
                 if conversation.isGroup,
                    case .mustName(let candidates) = services.e2eeV2Messaging.successorNeed(conversationId: conversation.id) {
@@ -1055,7 +1054,6 @@ struct MessagesView: View {
                     Task { await model.leave(conversation, v2: services.e2eeV2Messaging); await services.refreshInboxBadge(force: true) }
                 }
             }
-            Button("Annuler", role: .cancel) { pendingLeave = nil }
         } message: { _ in
             Text("Elle disparaîtra de ta liste et tu ne recevras plus ses messages.")
         }
@@ -2358,17 +2356,15 @@ private struct ConversationFoldersSheet: View {
             }
             Button("Annuler", role: .cancel) { renaming = nil }
         }
-        .confirmationDialog(
+        .sqConfirmation(
             "Supprimer ce dossier ?",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-            titleVisibility: .visible,
             presenting: pendingDelete
         ) { folder in
-            Button("Supprimer", role: .destructive) {
+            SQAction("Supprimer", role: .destructive) {
                 pendingDelete = nil
                 Task { await model.deleteFolder(folder) }
             }
-            Button("Annuler", role: .cancel) { pendingDelete = nil }
         } message: { _ in
             Text("Les conversations ne sont pas supprimées : elles quittent seulement le dossier.")
         }

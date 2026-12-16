@@ -365,20 +365,18 @@ struct CommentsSheet: View {
                     ReportSheet(target: .comment(comment.id), service: reports)
                 }
             }
-            .confirmationDialog(
+            .sqConfirmation(
                 "Supprimer ce commentaire ?",
                 isPresented: Binding(
                     get: { pendingCommentDeletion != nil },
                     set: { if !$0 { pendingCommentDeletion = nil } }
                 ),
-                titleVisibility: .visible,
                 presenting: pendingCommentDeletion
             ) { comment in
-                Button("Supprimer", role: .destructive) {
+                SQAction("Supprimer", role: .destructive) {
                     pendingCommentDeletion = nil
                     Task { await model.delete(comment) }
                 }
-                Button("Annuler", role: .cancel) { pendingCommentDeletion = nil }
             } message: { _ in
                 Text("Il disparaîtra pour tout le monde.")
             }
