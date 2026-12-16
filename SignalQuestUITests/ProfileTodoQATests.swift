@@ -1,18 +1,19 @@
 import XCTest
 
-/// « À faire » du Profil (plan 3, vague 2), sur l'aperçu de démonstration :
-/// deux missions à réclamer et une photo en cours de vérification.
+/// « À faire » du Profil (plan 3, vague 2), sur l'aperçu de démonstration : deux missions à
+/// réclamer et une photo en cours de vérification. Depuis « ton espace » allégé (16/12), chaque
+/// compte se lit sur sa rangée : Récompenses et Photos.
 @MainActor
 final class ProfileTodoQATests: XCTestCase {
     func testTodosLeadToWhereTheyAreSettled() {
-        run(locale: "fr", profile: "Profil", missions: "Missions à réclamer", rewards: "Récompenses")
+        run(locale: "fr", profile: "Profil", rewards: "Récompenses")
     }
 
     func testEnglishTodosLeadToWhereTheyAreSettled() {
-        run(locale: "en", profile: "Profile", missions: "Missions to claim", rewards: "Rewards")
+        run(locale: "en", profile: "Profile", rewards: "Rewards")
     }
 
-    private func run(locale: String, profile: String, missions: String, rewards: String) {
+    private func run(locale: String, profile: String, rewards: String) {
         continueAfterFailure = false
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: locale)
@@ -22,12 +23,13 @@ final class ProfileTodoQATests: XCTestCase {
         XCTAssertTrue(profileTab.waitForExistence(timeout: 20))
         profileTab.tap()
 
-        let missionsLink = app.buttons["profile.todo.missions"].firstMatch
-        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(missionsLink, in: app), "Ligne des missions absente")
-        XCTAssertTrue(app.staticTexts[missions].exists, "Libellé attendu : \(missions)")
-        XCTAssertTrue(app.staticTexts["+150 pts"].exists, "Gain attendu : +150 pts")
-        XCTAssertTrue(app.buttons["profile.todo.photos"].exists, "Photo en cours de vérification absente")
-        XCTAssertFalse(app.buttons["profile.todo.identifications"].exists, "Aucun conflit dans la démo")
+        let missionsLink = app.buttons["profile.progression.tile.Récompenses"].firstMatch
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(missionsLink, in: app), "Rangée Récompenses absente")
+        XCTAssertTrue(missionsLink.label.contains(rewards), "Libellé attendu : \(rewards), lu : \(missionsLink.label)")
+        XCTAssertTrue(missionsLink.label.contains("2"), "Deux missions à réclamer attendues : \(missionsLink.label)")
+        let photos = app.buttons["profile.menu.photos"].firstMatch
+        XCTAssertTrue(photos.exists, "Rangée Photos absente")
+        XCTAssertTrue(photos.label.contains("1"), "Une photo en vérification attendue : \(photos.label)")
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "profile-todo-\(locale)"
         screenshot.lifetime = .keepAlways

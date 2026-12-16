@@ -37,20 +37,25 @@ final class ProfileReorgQATests: XCTestCase {
         snap(app, "reorg-01-profil")
 
         // Territoires a quitté les tuiles pour « Mes contributions » (Lot 4g).
-        for tile in ["Récompenses", "Classements"] {
+        // « Ton espace » (16/12) : la progression en rangées, dans sa section.
+        for row in ["Récompenses", "Classements"] {
             XCTAssertTrue(
-                app.staticTexts[tile].firstMatch.waitForExistence(timeout: 5),
-                "La tuile « \(tile) » manque sous l'en-tête du profil"
+                app.staticTexts[row].firstMatch.waitForExistence(timeout: 5),
+                "« \(row) » manque à la Progression"
             )
         }
-        for section in ["Suivis", "Contributions", "Avec l’app Android", "Compte"] {
+        // Réglages au pied du tiroir ; « Compte » n'apparaît que pour une mise à jour ou l'admin.
+        XCTAssertTrue(app.buttons["profile.settings"].firstMatch.exists, "Réglages manque au pied du tiroir")
+        for section in ["Mes relevés", "Suivis", "Antennes", "Progression"] {
             // Intertitres en capitales : comparaison sans la casse.
             let header = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", section)).firstMatch
             XCTAssertTrue(header.exists, "L'intertitre « \(section) » manque")
         }
         // Ce qui est parti ne doit plus être là : une entrée laissée en double
         // serait pire que pas de refonte du tout.
-        for moved in ["Carte ANFR", "Statistiques ANFR", "Amis", "Appels", "Préférences du fil"] {
+        // Confidentialité et Aide et glossaire vivent dans Réglages depuis le 16/12.
+        for moved in ["Carte ANFR", "Statistiques ANFR", "Amis", "Appels", "Préférences du fil",
+                      "Confidentialité", "Aide et glossaire"] {
             XCTAssertFalse(
                 app.staticTexts[moved].firstMatch.exists,
                 "« \(moved) » est resté dans le menu Profil"

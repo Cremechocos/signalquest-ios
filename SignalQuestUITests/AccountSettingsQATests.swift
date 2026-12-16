@@ -77,7 +77,12 @@ final class AccountSettingsQATests: XCTestCase {
         XCTAssertTrue(profile.waitForExistence(timeout: 25))
         profile.tap()
         XCTAssertTrue(app.staticTexts["profile.displayName"].waitForExistence(timeout: 20))
-        let privacy = app.staticTexts["Confidentialité"].firstMatch
+        // Confidentialité vit dans Réglages depuis le 16/12 (« ton espace »).
+        let settings = app.staticTexts["Réglages"].firstMatch
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app))
+        settings.tap()
+        let privacy = app.descendants(matching: .any)["settings.privacy"].firstMatch
+        XCTAssertTrue(privacy.waitForExistence(timeout: 10))
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(privacy, in: app))
 
         try Data(#"{"path":"/api/user/zones","mode":"503"}"#.utf8).write(to: fault, options: .atomic)
@@ -307,7 +312,12 @@ final class AccountSettingsQATests: XCTestCase {
         SignalQuestUITestSupport.tab(named: "Profil", in: app).tap()
         Thread.sleep(forTimeInterval: 3)
 
-        let entry = app.staticTexts["Confidentialité"].firstMatch
+        // Confidentialité vit dans Réglages depuis le 16/12 (« ton espace »).
+        let settings = app.staticTexts["Réglages"].firstMatch
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app), "Réglages introuvables")
+        settings.tap()
+        let entry = app.descendants(matching: .any)["settings.privacy"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "L'entrée « Confidentialité » est introuvable")
         XCTAssertTrue(
             SignalQuestUITestSupport.scrollToHittable(entry, in: app),
             "L'entrée « Confidentialité » est introuvable"

@@ -281,9 +281,8 @@ final class Audit2TourQATests: XCTestCase {
             ("Pannes signalées", "Reported outages", "pannes"),
             ("Photos", "Photos", "photos"),
             ("Abonnements", "Subscriptions", "abonnements"),
-            ("Confidentialité", "Privacy", "confidentialite"),
-            ("Réglages", "Settings", "reglages"),
-            ("Aide et glossaire", "Help and glossary", "glossaire")
+            // Confidentialité et Aide et glossaire vivent dans Réglages depuis le 16/12.
+            ("Réglages", "Settings", "reglages")
         ]
         for (french, english, shot) in rows {
             goTab(t("Profil", "Profile"), in: app)

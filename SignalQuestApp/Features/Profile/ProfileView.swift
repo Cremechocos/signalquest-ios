@@ -104,11 +104,7 @@ struct ProfileView: View {
                 if user.isEmailVerificationPending {
                     EmailVerificationCard(userID: user.id, email: user.email)
                 }
-                if stats != nil || levelProgress != nil {
-                    // Points, tests, validations et niveau sur une seule carte.
-                    statsCard(stats, progress: levelProgress)
-                        .sqFadeUp()
-                } else if let statsError {
+                if stats == nil, levelProgress == nil, let statsError {
                     ErrorStateView(title: "Stats indisponibles", message: statsError) {
                         Task { await loadStats() }
                     }
@@ -119,12 +115,10 @@ struct ProfileView: View {
                     ReputationFirstDaysCard(limits: limits)
                 }
 
-                // Récompenses et Classements : juste sous le niveau et les
-                // points auxquels ils se rapportent.
-                progressionTiles
+                // Le bilan du mois, sous le niveau ; la progression a rejoint sa section (16/12).
+                recapEntryView
                     .background(MonthlyRecapEntryLoader(store: services.entitlements, service: services.monthlyRecap,
                                                         state: $recapEntry))
-                recapEntryView
 
                 // Pas de sqFadeUp sur le menu : plus haut que le viewport, la
                 // scrollTransition ne l'amène jamais à l'identité → il resterait
@@ -141,9 +135,11 @@ struct ProfileView: View {
             }
             .padding(.horizontal, SQSpace.lg)
             .padding(.top, SQSpace.sm)
-            .padding(.bottom, SQSpace.xxl)
+            .padding(.bottom, SQSpace.xl)
             .sqReadableWidth()
         }
+        // Réglages au pied du tiroir, comme dans Claude (refonte de « ton espace », 16/12).
+        .safeAreaInset(edge: .bottom, spacing: 0) { profileFooter }
         // Push par état, comme Accueil et Communauté : sous iOS 16.7, tout
         // NavigationLink du Profil (par valeur comme par closure) gelait l'app,
         // alors que les boutons à feuille et les pushes programmatiques des
@@ -392,33 +388,21 @@ struct ProfileView: View {
 
     // MARK: - En-tête
 
-    /// Photo, nom et @ sur une ligne, « Modifier » à droite. En très grand
-    /// texte, les trois s'empilent pour que le nom garde toute la largeur.
+    /// « Ton espace » allégé (choix d'Alexandre du 16/12, « liste nue ») : photo, nom, niveau et
+    /// points sur une ligne, une fine barre de progression, le crayon à droite. Plus de carte.
     private var profileHeader: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.md))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: SQSpace.md2))
-        return layout {
-            SQAvatar(url: user.avatarUrl, name: user.displayName, size: 64)
+        HStack(alignment: .center, spacing: SQSpace.md) {
+            SQAvatar(url: user.avatarUrl, name: user.displayName, size: 52)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: SQSpace.xxs) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(user.displayName)
-                    .font(SQFont.display(22, .bold, relativeTo: .title2))
+                    .font(SQFont.display(19, .bold, relativeTo: .title3))
                     .foregroundStyle(SQColor.label)
-                    .lineLimit(user.name == nil ? 1 : 2)
+                    .lineLimit(2)
                     .truncationMode(.middle)
                     .accessibilityIdentifier("profile.displayName")
                     .sqHeader()
-                if let handle = user.handle, !handle.isEmpty {
-                    // Sans nom affiché, le titre montre déjà « @nom d'utilisateur ».
-                    if MemberIdentity.name(user.name, handle: nil) != nil {
-                        Text("@\(handle)")
-                            .font(SQType.callout)
-                            .foregroundStyle(SQColor.labelSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                } else {
+                if user.handle?.isEmpty ?? true {
                     Button {
                         showHandleSheet = true
                     } label: {
@@ -426,56 +410,55 @@ struct ProfileView: View {
                             .font(SQType.callout(.semibold))
                             .foregroundStyle(SQColor.accentInk)
                             .multilineTextAlignment(.leading)
-                            .frame(minHeight: 44)
+                            .frame(minHeight: 32)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("profile.chooseHandle")
                 }
-                // Sans bio, l'invitation à en écrire une : elle s'affiche en tête du profil vu
-                // par les autres membres (refonte du profil membre, 25/11).
-                if (user.bio ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button {
-                        showEdit = true
-                    } label: {
-                        Text("Ajoute une bio")
-                            .font(SQType.callout(.semibold))
-                            .foregroundStyle(SQColor.accentInk)
-                            .multilineTextAlignment(.leading)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("profile.addBio")
+                if let line = levelLine {
+                    Text(verbatim: line)
+                        .font(SQType.callout)
+                        .monospacedDigit()
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("profile.progression.level")
+                }
+                if let progress = levelProgress {
+                    levelBar(progress.fraction)
+                        .accessibilityLabel(Text("Niveau \(progress.level)"))
+                        .accessibilityValue(Text("Encore \(progress.remaining.formatted()) pts"))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if accountSpaceExpanded != nil {
-                // Dans « ton espace », plus étroit : le crayon seul laisse la largeur au nom.
-                SQIconButton("pencil", label: "Modifier le profil", identifier: "profile.edit") {
-                    showEdit = true
-                }
-            } else {
-            Button {
+            SQIconButton("pencil", label: "Modifier le profil", identifier: "profile.edit") {
                 showEdit = true
-            } label: {
-                Label("Modifier", systemImage: "pencil")
-                    .font(SQType.callout(.bold))
-                    .foregroundStyle(SQColor.label)
-                    .padding(.horizontal, SQSpace.md2)
-                    .frame(minHeight: 36)
-                    .background(SQColor.surface, in: Capsule(style: .continuous))
-                    .overlay(Capsule(style: .continuous).stroke(SQColor.separator, lineWidth: 1))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(SQPressButtonStyle())
-            .accessibilityLabel("Modifier le profil")
-            .accessibilityIdentifier("profile.edit")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, SQSpace.xs)
+        .padding(.bottom, SQSpace.sm)
+    }
+
+    /// « Niveau 12 · 4 250 pts » : le niveau quand le serveur le donne, sinon les points seuls.
+    private var levelLine: String? {
+        let points = stats?.totalPoints.map { "\($0.formatted()) \(String(localized: "pts"))" }
+        guard let progress = levelProgress else { return points }
+        return [String(localized: "Niveau \(progress.level)"), points].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func levelBar(_ fraction: Double) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous).fill(SQColor.controlTrack)
+                if fraction > 0 {
+                    Capsule(style: .continuous)
+                        .fill(SQColor.brandRed)
+                        .frame(width: max(6, proxy.size.width * fraction))
+                }
+            }
+        }
+        .frame(height: 4)
+        .padding(.top, 2)
     }
 
     // MARK: - Stats et niveau
@@ -490,144 +473,53 @@ struct ProfileView: View {
         return (level, fraction, remaining)
     }
 
-    private func statsCard(_ stats: UserStats?, progress: (level: Int, fraction: Double, remaining: Int)?) -> some View {
-        VStack(spacing: SQSpace.md) {
-            if let stats {
-                Group {
-                    if dynamicTypeSize.isAccessibilitySize {
-                        VStack(spacing: SQSpace.sm) {
-                            statCell(label: "Points", value: stats.totalPoints.map { $0.formatted() } ?? "—", accent: true)
-                            Divider().overlay(SQColor.separator)
-                            statCell(label: "Tests", value: stats.totalSpeedtests.map { $0.formatted() } ?? "—")
-                            if let validations = stats.totalValidations {
-                                Divider().overlay(SQColor.separator)
-                                statCell(label: "Validations", value: validations.formatted())
-                            }
-                        }
-                    } else {
-                        HStack(spacing: 0) {
-                            statCell(label: "Points", value: stats.totalPoints.map { $0.formatted() } ?? "—", accent: true)
-                            statDivider
-                            statCell(label: "Tests", value: stats.totalSpeedtests.map { $0.formatted() } ?? "—")
-                            if let validations = stats.totalValidations {
-                                statDivider
-                                statCell(label: "Validations", value: validations.formatted())
-                            }
-                        }
-                    }
-                }
-            }
-            if let progress {
-                if stats != nil {
-                    Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true)
-                }
-                progressionRows(level: progress.level, fraction: progress.fraction, remaining: progress.remaining)
-            }
-            if let reputation, let tier = reputation.level {
-                if stats != nil || progress != nil {
-                    Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true)
-                }
-                Button { showReputation = true } label: {
-                    ReputationSummaryRow(reputation: reputation, tier: tier)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("profile.reputation")
-                // Sur la rangée plutôt qu'en bout du corps du Profil, déjà très long.
-                .sheet(isPresented: $showReputation) {
-                    ReputationSheet(reputation: reputation)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(SQSpace.lg)
-        .sqCardBackground()
-    }
-
-    private func statCell(label: String, value: String, accent: Bool = false) -> some View {
-        VStack(spacing: SQSpace.xxs) {
-            Text(value)
-                .font(SQFont.display(22, .bold))
-                .monospacedDigit()
-                .foregroundStyle(accent ? SQColor.brandRed : SQColor.label)
-                .contentTransition(.numericText())
-                .accessibilityIdentifier("profile.stat.value")
-            // Encre pleine : `labelSecondary` sous 13 pt perd environ 23 % de
-            // contraste au rendu (anti-crénelage) et passait sous 4,5:1 (TRX-12).
-            // La hiérarchie reste portée par la taille du chiffre.
-            Text(LocalizedStringKey(label))
-                .font(SQFont.body(12.5, relativeTo: .caption))
-                .foregroundStyle(SQColor.label)
-                .accessibilityIdentifier("profile.stat.label")
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var statDivider: some View {
-        Rectangle()
-            .fill(SQColor.separator)
-            .frame(width: 1, height: 34)
-    }
-
-    private func progressionRows(level: Int, fraction: Double, remaining: Int) -> some View {
-        let progress = fraction
-        let levelText = Text("Niveau \(level)")
-            .font(SQType.callout(.bold))
-            .foregroundStyle(SQColor.label)
-        let pointsText = Text("Encore \(remaining.formatted()) pts")
-            .font(SQType.callout)
-            .monospacedDigit()
-            .foregroundStyle(SQColor.label)
-        return VStack(alignment: .leading, spacing: SQSpace.sm) {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: SQSpace.xs) {
-                    levelText.accessibilityIdentifier("profile.progression.level")
-                    pointsText.accessibilityIdentifier("profile.progression.points")
-                }
-            } else {
-                HStack {
-                    levelText.accessibilityIdentifier("profile.progression.level")
-                    Spacer()
-                    pointsText.accessibilityIdentifier("profile.progression.points")
-                }
-            }
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule(style: .continuous)
-                        .fill(SQColor.surfaceMuted)
-                    if progress > 0 {
-                        Capsule(style: .continuous)
-                            .fill(SQColor.brandRed)
-                            .frame(width: max(8, proxy.size.width * progress))
-                    }
-                }
-            }
-            .frame(height: 8)
-            .accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Progression · Niveau \(level)")
-        .accessibilityValue("Encore \(remaining) points · \(Int(progress * 100)) %")
-    }
-
     // MARK: - Menu
     //
-    // Le menu ne garde QUE ce qui relève du profil : ce que l'utilisateur a
-    // produit, et son compte. Le reste a rejoint l'onglet où on le cherche —
-    // Carte ANFR et Statistiques ANFR dans Carte, Amis / Notifications /
-    // Appels / Préférences du fil dans Communauté — et la progression est
-    // remontée en tuiles sous l'en-tête, à côté du niveau qu'elle prolonge.
+    // « Ton espace » (refonte de la navigation du 16/12) : ce que tu as relevé, ce que tu
+    // suis, les antennes publiques, ta progression, puis ton compte. Une seule maison par
+    // fonction : Confidentialité, Aide et Bugs vivent dans Réglages ; la section Antennes
+    // reste ici (choix d'Alexandre : plus simple qu'en passant par Carte › Calques).
 
     private var menuCard: some View {
         VStack(spacing: SQSpace.lg) {
-            let todos = overview?.todos ?? []
-            if !todos.isEmpty {
-                menuSection("À faire") {
-                    ForEach(Array(todos.enumerated()), id: \.offset) { index, todo in
-                        if index > 0 { menuSeparator }
-                        todoLink(todo)
+            // Tout ce que tu as relevé, l'app Android comprise quand elle a envoyé des données.
+            // « À faire » n'a plus sa section (16/12) : chaque compte se lit sur sa rangée.
+            menuSection("Mes relevés") {
+                if androidPresence.showsAndroidScreens {
+                    Button { push(ProfileDestination.sessions) } label: {
+                        menuRow(title: "Trajets", icon: "point.topleft.down.curvedto.point.bottomright.up")
                     }
                 }
+                Button { push(ProfileDestination.measurements) } label: {
+                    menuRow(title: "Mes mesures", icon: "mappin.and.ellipse")
+                }
+                if androidPresence.showsAndroidScreens {
+                    Button { push(ProfileDestination.radioLogs) } label: {
+                        menuRow(title: "Logs antennes", icon: "antenna.radiowaves.left.and.right")
+                    }
+                    Button { push(ProfileDestination.identifications) } label: {
+                        menuRow(title: "Mes identifications", icon: "checkmark.seal",
+                                badge: todoCount(\.identificationConflicts))
+                    }
+                    .accessibilityIdentifier("profile.menu.identifications")
+                }
+                Button {
+                    push(todoCount(\.photosInReview) == nil ? ProfileDestination.photos : ProfileDestination.pendingPhotos)
+                } label: {
+                    menuRow(title: "Photos", icon: "photo.stack", badge: todoCount(\.photosInReview))
+                }
+                .accessibilityIdentifier("profile.menu.photos")
+                Button { push(ProfileDestination.antennaReports) } label: {
+                    menuRow(title: "Signalements d’antenne", icon: "exclamationmark.bubble")
+                }
+                Button { push(ProfileDestination.outages) } label: {
+                    menuRow(title: "Pannes signalées", icon: "exclamationmark.triangle")
+                }
+            }
+
+            // Sans données Android : ce que l'app Android ajoute, plutôt que trois écrans vides.
+            if !androidPresence.showsAndroidScreens {
+                menuSection("Avec l’app Android") { androidHint }
             }
 
             // Remontés des Réglages (MES-21, TRX-22) : Sentinelle, l'une des
@@ -636,7 +528,6 @@ struct ProfileView: View {
                 Button { push(ProfileDestination.favorites) } label: {
                     FavoriteCountMenuRow(favorites: services.favoriteAntennas)
                 }
-                menuSeparator
                 // Publications enregistrées (choix d'Alexandre du 01/12) : la liste de Communauté,
                 // avec toutes ses actions, triée par date d'enregistrement.
                 Button {
@@ -647,113 +538,145 @@ struct ProfileView: View {
                 }
                 .accessibilityHint(Text("Ouvre l’onglet Communauté"))
                 .accessibilityIdentifier("profile.menu.saved")
-                menuSeparator
                 Button { push(ProfileDestination.sentinelle) } label: {
                     menuRow(title: "Sentinelle", icon: "wifi.router")
                 }
             }
 
-            // Données publiques ANFR / ISED, jusque-là atteintes seulement par la carte.
+            // Données publiques ANFR / ISED : gardées dans « ton espace » (16/12), plus simple
+            // qu'en passant par Carte › Calques.
             menuSection("Antennes") {
                 Button { push(ProfileDestination.antennaStats) } label: {
                     menuRow(title: "Statistiques des antennes", icon: "chart.bar.xaxis")
                 }
                 .accessibilityIdentifier("profile.menu.antennaStats")
-                menuSeparator
                 Button { push(ProfileDestination.antennaChanges) } label: {
                     menuRow(title: "Carte des modifications", icon: "map")
                 }
                 .accessibilityIdentifier("profile.menu.antennaChanges")
             }
 
-            menuSection("Contributions") {
-                Button { push(ProfileDestination.measurements) } label: {
-                    menuRow(title: "Mes mesures", icon: "mappin.and.ellipse")
+            // Les écrans de jeu ; les missions à réclamer se comptent sur « Récompenses ».
+            menuSection("Progression") {
+                Button { push(ProfileDestination.rewards) } label: {
+                    menuRow(title: "Récompenses", icon: "rosette", badge: todoCount(\.missionsToClaim))
                 }
-                menuSeparator
-                Button { push(ProfileDestination.photos) } label: {
-                    menuRow(title: "Photos", icon: "photo.stack")
+                .accessibilityIdentifier("profile.progression.tile.Récompenses")
+                Button { push(ProfileDestination.leaderboards) } label: {
+                    menuRow(title: "Classements", icon: "trophy",
+                            value: weekRank.map { String(localized: "\($0)e de tes amis") })
                 }
-                menuSeparator
-                Button { push(ProfileDestination.antennaReports) } label: {
-                    menuRow(title: "Signalements d’antenne", icon: "exclamationmark.bubble")
-                }
-                menuSeparator
-                Button { push(ProfileDestination.outages) } label: {
-                    menuRow(title: "Pannes signalées", icon: "exclamationmark.triangle")
-                }
-                menuSeparator
-                // Territoires : plus en tuile sous le niveau (décision du 29/09).
+                .accessibilityIdentifier("profile.progression.tile.Classements")
                 Button { push(ProfileDestination.territories) } label: {
                     menuRow(title: "Carte de conquête", icon: "square.grid.3x3")
                 }
-            }
-
-            // Écrans nourris par l'app Android : affichés seulement si le compte
-            // a de telles données, sinon une ligne dit ce qu'ils apportent.
-            menuSection("Avec l’app Android") {
-                if androidPresence.showsAndroidScreens {
-                    Button { push(ProfileDestination.sessions) } label: {
-                        menuRow(title: "Trajets", icon: "point.topleft.down.curvedto.point.bottomright.up")
+                if let reputation, let tier = reputation.level {
+                    Button { showReputation = true } label: {
+                        menuRow(title: "Palier de confiance", icon: "checkmark.shield",
+                                value: ReputationText.tierLabel(tier))
                     }
-                    menuSeparator
-                    Button { push(ProfileDestination.radioLogs) } label: {
-                        menuRow(title: "Logs antennes", icon: "antenna.radiowaves.left.and.right")
+                    .accessibilityHint(Text("Ouvre le détail du palier"))
+                    .accessibilityIdentifier("profile.reputation")
+                    .sheet(isPresented: $showReputation) {
+                        ReputationSheet(reputation: reputation)
                     }
-                    menuSeparator
-                    Button { push(ProfileDestination.identifications) } label: {
-                        menuRow(title: "Mes identifications", icon: "checkmark.seal")
-                    }
-                } else {
-                    androidHint
                 }
             }
 
-            menuSection("Compte") {
-                // Mise à jour facultative : une rangée discrète, sans bloquer l'app.
-                if case .updateRecommended(_, let storeURL) = versionPolicy.state,
-                   let updateURL = ForcedUpdateView.resolvedUpdateURL(storeURL: storeURL) {
-                    Button { openURL(updateURL) } label: {
-                        menuRow(title: "Mise à jour recommandée", icon: "arrow.down.circle")
+            // Mise à jour et administration, quand elles s'appliquent. Confidentialité, Aide et
+            // glossaire, Bugs et idées sont dans Réglages, au pied du tiroir.
+            let hasUpdate: Bool = {
+                if case .updateRecommended = versionPolicy.state { return true }
+                return false
+            }()
+            let isAdmin: Bool = {
+                if case .authenticated(let user) = session.state { return user.role == "admin" }
+                return false
+            }()
+            if hasUpdate || isAdmin {
+                menuSection("Compte") {
+                    if case .updateRecommended(_, let storeURL) = versionPolicy.state,
+                       let updateURL = ForcedUpdateView.resolvedUpdateURL(storeURL: storeURL) {
+                        Button { openURL(updateURL) } label: {
+                            menuRow(title: "Mise à jour recommandée", icon: "arrow.down.circle")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(.isLink)
+                        .accessibilityIdentifier("profile.updateRecommended")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(.isLink)
-                    .accessibilityIdentifier("profile.updateRecommended")
-                    menuSeparator
-                }
-                Button { push(ProfileDestination.settings) } label: {
-                    menuRow(title: "Réglages", icon: "gearshape")
-                }
-                menuSeparator
-                Button { push(ProfileDestination.privacy) } label: {
-                    menuRow(title: "Confidentialité", icon: "hand.raised")
-                }
-                menuSeparator
-                Button { push(ProfileDestination.subscription) } label: {
-                    SubscriptionMenuRow(store: services.entitlements)
-                }
-                menuSeparator
-                Button { push(ProfileDestination.glossary) } label: {
-                    menuRow(title: "Aide et glossaire", icon: "questionmark.circle")
-                }
-                .accessibilityIdentifier("profile.glossary")
-                menuSeparator
-                Button { push(ProfileDestination.bugs) } label: {
-                    menuRow(title: "Bugs et idées", icon: "ladybug",
-                            subtitle: String(localized: "Signaler un problème, proposer une amélioration"),
-                            badge: unseenBugReplies > 0 ? unseenBugReplies.formatted() : nil)
-                }
-                .accessibilityIdentifier("profile.bugs")
-                // Réservé aux administrateurs ; le serveur refuse de toute façon les autres comptes.
-                if case .authenticated(let user) = session.state, user.role == "admin" {
-                    menuSeparator
-                    Button { push(ProfileDestination.adminBugs) } label: {
-                        menuRow(title: "Admin · bugs et retours", icon: "wrench.and.screwdriver",
-                                subtitle: String(localized: "Trier et répondre à tous les signalements"))
+                    // Réservé aux administrateurs ; le serveur refuse de toute façon les autres comptes.
+                    if isAdmin {
+                        Button { push(ProfileDestination.adminBugs) } label: {
+                            menuRow(title: "Admin · bugs et retours", icon: "wrench.and.screwdriver",
+                                    subtitle: String(localized: "Trier et répondre à tous les signalements"))
+                        }
+                        .accessibilityIdentifier("profile.admin")
                     }
-                    .accessibilityIdentifier("profile.admin")
                 }
             }
+        }
+    }
+
+    /// Le compte d'une ligne « À faire » du serveur, posé sur la rangée qu'elle concerne.
+    private func todoCount(_ kind: KeyPath<TodoCounts, Int>) -> String? {
+        let count = TodoCounts(overview?.todos ?? [])[keyPath: kind]
+        return count > 0 ? count.formatted() : nil
+    }
+
+    private struct TodoCounts {
+        var missionsToClaim = 0
+        var photosInReview = 0
+        var identificationConflicts = 0
+
+        init(_ todos: [UserOverview.Todo]) {
+            for todo in todos {
+                switch todo {
+                case .claimMissions(let count, _): missionsToClaim += count
+                case .photosInReview(let count): photosInReview += count
+                case .identificationConflicts(let count): identificationConflicts += count
+                }
+            }
+        }
+    }
+
+    /// Pied du tiroir : Réglages à gauche, avec les réponses de l'équipe à tes bugs en compteur,
+    /// l'abonnement à droite (refonte de « ton espace », 16/12).
+    private var profileFooter: some View {
+        HStack(spacing: SQSpace.sm) {
+            Button { push(ProfileDestination.settings) } label: {
+                HStack(spacing: SQSpace.md) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(SQColor.label)
+                        .frame(width: 26)
+                        .accessibilityHidden(true)
+                    Text("Réglages")
+                        .font(SQFont.body(16, .semibold, relativeTo: .body))
+                        .foregroundStyle(SQColor.label)
+                    if unseenBugReplies > 0 {
+                        Text(verbatim: unseenBugReplies.formatted())
+                            .font(SQType.callout(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(SQColor.accentInk)
+                            .accessibilityLabel(Text("Bugs et idées"))
+                            .accessibilityValue(Text(verbatim: unseenBugReplies.formatted()))
+                    }
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile.settings")
+            Spacer(minLength: SQSpace.sm)
+            SQIconButton("creditcard", label: "Abonnements", identifier: "profile.subscription") {
+                push(ProfileDestination.subscription)
+            }
+        }
+        .padding(.horizontal, SQSpace.lg)
+        .padding(.vertical, SQSpace.xs)
+        .background(SQColor.bg)
+        .overlay(alignment: .top) {
+            Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true)
         }
     }
 
@@ -767,8 +690,11 @@ struct ProfileView: View {
         } label: {
             HStack(spacing: SQSpace.md) {
                 if !dynamicTypeSize.isAccessibilitySize {
-                    ProfileMenuIcon(systemImage: "rectangle.portrait.and.arrow.right",
-                                    tint: SQColor.dangerInk, fill: SQColor.dangerSoft)
+                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(SQColor.dangerInk)
+                        .frame(width: 26)
+                        .accessibilityHidden(true)
                 }
                 Text("Se déconnecter")
                     .font(SQFont.body(16, .semibold, relativeTo: .body))
@@ -778,13 +704,12 @@ struct ProfileView: View {
                     ProgressView()
                 }
             }
-            .padding(.horizontal, SQSpace.lg)
-            .frame(minHeight: 52)
+            .padding(.horizontal, SQSpace.xs)
+            .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(isLoggingOut)
-        .sqCardBackground()
         .accessibilityIdentifier("profile.logout")
         .confirmationDialog("Te déconnecter ?", isPresented: $confirmLogout, titleVisibility: .visible) {
             Button("Se déconnecter", role: .destructive) {
@@ -863,22 +788,10 @@ struct ProfileView: View {
                 .sqKicker()
                 .padding(.leading, SQSpace.xs)
                 .accessibilityAddTraits(.isHeader)
+            // Plus de carte blanche (16/12) : les rangées reposent sur le fond du tiroir.
             VStack(spacing: 0) { content() }
-                .sqCardBackground()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// Progression : les écrans de jeu, en tuiles sous les points. Chaque
-    /// tuile dit ce qui t'attend, quand on le sait.
-    private var progressionTiles: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(spacing: SQSpace.md) { progressionTileContent }
-            } else {
-                HStack(spacing: SQSpace.md) { progressionTileContent }
-            }
-        }
     }
 
     @ViewBuilder
@@ -893,94 +806,11 @@ struct ProfileView: View {
         }
     }
 
-    @ViewBuilder
-    private var progressionTileContent: some View {
-        progressionTile("Récompenses", icon: "rosette", subtitle: missionsSubtitle, destination: .rewards)
-        progressionTile("Classements", icon: "trophy", subtitle: weekRank.map { String(localized: "\($0)e de tes amis") },
-                        destination: .leaderboards)
-    }
-
-    private var missionsSubtitle: String? {
-        for todo in overview?.todos ?? [] {
-            if case .claimMissions(let count, _) = todo, count > 0 {
-                return String(localized: "\(count) missions à réclamer")
-            }
-        }
-        return nil
-    }
-
-    private func progressionTile(
-        _ title: String,
-        icon: String,
-        subtitle: String?,
-        destination: ProfileDestination
-    ) -> some View {
-        Button { push(destination) } label: {
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                ProfileMenuIcon(systemImage: icon, tint: SQColor.accentInk, fill: SQColor.accentSoft)
-                    .padding(.bottom, SQSpace.xs)
-                Text(LocalizedStringKey(title))
-                    .font(SQFont.body(15, .bold, relativeTo: .subheadline))
-                    .foregroundStyle(SQColor.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("profile.progression.tile.label.\(title)")
-                if let subtitle {
-                    Text(verbatim: subtitle)
-                        .font(SQType.caption)
-                        .foregroundStyle(SQColor.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(SQSpace.md)
-            .sqCardBackground(cornerRadius: SQRadius.lg)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(LocalizedStringKey(title))
-        .accessibilityValue(subtitle.map { Text(verbatim: $0) } ?? Text(verbatim: ""))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("profile.progression.tile.\(title)")
-    }
-
-    private var menuSeparator: some View {
-        Rectangle()
-            .fill(SQColor.separator)
-            .frame(height: 1)
-            .padding(.leading, dynamicTypeSize.isAccessibilitySize ? SQSpace.lg : ProfileMenuRow.separatorInset)
-            .accessibilityHidden(true)
-    }
-
     /// `subtitle` : précision sous le titre ; `badge` : compteur en pastille à
     /// droite, pour que le titre ne porte jamais le chiffre sur une 2e ligne.
-    private func menuRow(title: String, icon: String, subtitle: String? = nil, badge: String? = nil) -> some View {
-        ProfileMenuRow(title: title, icon: icon, subtitle: subtitle, badge: badge)
-    }
-
-    /// Une ligne « À faire », vers l'écran où la régler.
-    @ViewBuilder
-    private func todoLink(_ todo: UserOverview.Todo) -> some View {
-        switch todo {
-        case .claimMissions(let count, let rewardXp):
-            Button { push(ProfileDestination.rewards) } label: {
-                ProfileMenuRow(title: "Missions à réclamer", icon: "gift", subtitle: String(localized: "+\(rewardXp) pts"),
-                               badge: count.formatted(), accentIcon: true)
-            }
-            .accessibilityIdentifier("profile.todo.missions")
-        case .photosInReview(let count):
-            Button { push(ProfileDestination.pendingPhotos) } label: {
-                ProfileMenuRow(title: "Photos en vérification", icon: "hourglass", badge: count.formatted(), accentIcon: true)
-            }
-            .accessibilityIdentifier("profile.todo.photos")
-        case .identificationConflicts(let count):
-            Button { push(ProfileDestination.identifications) } label: {
-                ProfileMenuRow(title: "Identifications en conflit", icon: "exclamationmark.triangle", badge: count.formatted(),
-                               accentIcon: true)
-            }
-            .accessibilityIdentifier("profile.todo.identifications")
-        }
+    private func menuRow(title: String, icon: String, subtitle: String? = nil, value: String? = nil,
+                         badge: String? = nil) -> some View {
+        ProfileMenuRow(title: title, icon: icon, subtitle: subtitle, value: value, badge: badge)
     }
 
     @ViewBuilder
@@ -1140,15 +970,18 @@ struct ProfileMenuRow: View {
     var body: some View {
         HStack(spacing: SQSpace.md) {
             // En très grand texte, l'icône cède sa place au titre : « Sentinelle »
-            // se coupait en « Senti-/nelle » (tour AX5, 30/09).
+            // se coupait en « Senti-/nelle » (tour AX5, 30/09). Icône nue, sans pastille :
+            // « ton espace » allégé, façon Claude (16/12).
             if !dynamicTypeSize.isAccessibilitySize {
-                ProfileMenuIcon(systemImage: icon,
-                                tint: accentIcon ? SQColor.accentInk : SQColor.labelSecondary,
-                                fill: accentIcon ? SQColor.accentSoft : SQColor.surfaceMuted)
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(accentIcon ? SQColor.accentInk : SQColor.label)
+                    .frame(width: 26)
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: SQSpace.xxs) {
                 Text(LocalizedStringKey(title))
-                    .font(SQFont.body(16, .semibold, relativeTo: .body))
+                    .font(SQFont.body(16, .medium, relativeTo: .body))
                     .foregroundStyle(SQColor.label)
                     .fixedSize(horizontal: false, vertical: true)
                     // Plafonné à AX3 : en AX5, « Identifications » est plus large que la rangée.
@@ -1172,14 +1005,10 @@ struct ProfileMenuRow: View {
             if !dynamicTypeSize.isAccessibilitySize {
                 trailingDetails
             }
-            Image(systemName: "chevron.right")
-                .font(SQFont.body(13, .semibold, relativeTo: .footnote))
-                .foregroundStyle(SQColor.labelSecondary)
-                .accessibilityHidden(true)
         }
-        .padding(.horizontal, SQSpace.lg)
-        .padding(.vertical, SQSpace.sm2)
-        .frame(minHeight: subtitle == nil ? 52 : 58)
+        .padding(.horizontal, SQSpace.xs)
+        .padding(.vertical, SQSpace.xs2)
+        .frame(minHeight: subtitle == nil ? 46 : 54)
         .contentShape(Rectangle())
     }
 
@@ -1192,14 +1021,13 @@ struct ProfileMenuRow: View {
                 .lineLimit(1)
                 .accessibilityIdentifier("profile.menu.value")
         }
+        // Un nombre à l'encre de l'accent, sans pastille (choix du 16/12).
         if let badge {
             Text(verbatim: badge)
-                .font(SQType.caption(.heavy))
+                .font(SQType.callout(.bold))
                 .monospacedDigit()
-                .foregroundStyle(SQColor.onAccent)
-                .padding(.horizontal, SQSpace.xs2)
-                .frame(minWidth: 22, minHeight: 22)
-                .background(SQColor.brandRed, in: Capsule(style: .continuous))
+                .foregroundStyle(SQColor.accentInk)
+                .lineLimit(1)
                 .accessibilityIdentifier("profile.menu.badge")
         }
     }
