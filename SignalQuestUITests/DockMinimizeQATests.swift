@@ -80,8 +80,14 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(dock.exists, "Dock absent")
         snap(app, "dock-crayon")
         // Le cadre du dock commence en haut de son fondu : le crayon doit rester au-dessus.
-        XCTAssertLessThanOrEqual(compose.frame.maxY, dock.frame.minY + 1,
-                                 "Crayon sous le dock : \(compose.frame) / dock \(dock.frame)")
+        // La pilule se pose juste au-dessus des icônes, sur le fondu de la barre (16/12) : le cadre
+        // du dock compte ce fondu, on compare donc au haut des icônes.
+        let icons = dock.buttons.allElementsBoundByIndex.map(\.frame.minY).filter { $0 > 0 }
+        let iconsTop = icons.min() ?? dock.frame.minY
+        XCTAssertLessThanOrEqual(compose.frame.maxY, iconsTop + 1,
+                                 "Pilule sur les icônes : \(compose.frame) / haut des icônes \(iconsTop)")
+        XCTAssertGreaterThan(compose.frame.maxY, iconsTop - 40,
+                             "Pilule trop haute au-dessus de la barre : \(compose.frame) / \(iconsTop)")
         XCTAssertTrue(compose.isHittable, "Crayon hors d'atteinte")
         compose.tap()
         let close = app.buttons["composer.close"].firstMatch

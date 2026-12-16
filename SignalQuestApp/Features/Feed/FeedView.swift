@@ -1390,7 +1390,7 @@ struct FeedView: View {
         // ici et non sur le ScrollView : celui-ci s'étend jusqu'au bord de l'écran, sous la barre
         // d'accueil ; ici, le bas suit la marge de sécurité de l'appareil.
         .sqTabAction("Publier", systemImage: "square.and.pencil",
-                     identifier: "community.header.action.publish",
+                     identifier: "community.header.action.publish", tab: .community,
                      isShown: !model.emptyStateOffersPublish) {
             composerRequest = ComposerRequest(start: nil)
         }

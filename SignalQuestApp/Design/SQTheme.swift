@@ -3,9 +3,13 @@ import SwiftUI
 /// Neutral, appearance-adaptive background. Replaces the previous always-dark
 /// gradient and lets the iOS system light/dark setting drive the colorScheme.
 struct SQBackground: ViewModifier {
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqInSheet) private var inSheet
+
     func body(content: Content) -> some View {
         ZStack {
-            SQColor.bg.ignoresSafeArea()
+            // Liquid Glass (lot 4) : dans une feuille, pas de papier sur le verre.
+            (usesGlass && inSheet ? Color.clear : SQColor.bg).ignoresSafeArea()
             content
         }
         .tint(SQColor.brandRed)

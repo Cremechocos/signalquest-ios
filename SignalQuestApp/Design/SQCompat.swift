@@ -142,10 +142,15 @@ private struct SQReadableWidthModifier: ViewModifier {
 /// où l'app présente une feuille, sans avoir à le rappeler sur chaque site.
 private struct SQSheetModifier: ViewModifier {
     let background: Color
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 16.4, *) {
+        if usesGlass {
+            // Liquid Glass (lot 4) : la feuille en verre d'iOS, ses coins et son fond.
+            content.presentationDragIndicator(.visible)
+                .environment(\.sqInSheet, true)
+        } else if #available(iOS 16.4, *) {
             content
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(SQRadius.xxl)
@@ -159,10 +164,14 @@ private struct SQSheetModifier: ViewModifier {
 private struct SQPresentationBackground<S: ShapeStyle>: ViewModifier {
     let style: S
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 16.4, *) {
+        if usesGlass {
+            // Liquid Glass (lot 4) : le fond de verre de la feuille système.
+            content
+        } else if #available(iOS 16.4, *) {
             if reduceTransparency {
                 content.presentationBackground(SQColor.surface)
             } else {

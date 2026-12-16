@@ -245,7 +245,8 @@ struct SpeedtestView: View {
         // L'action de l'onglet, au-dessus de la barre, en Drive Test seulement (choix d'Alexandre
         // du 16/12) : en Débit, elle doublait le GO, et l'Expérience a son propre bouton.
         .sqTabAction(tabActionTitle, systemImage: "location.north.line.fill",
-                     identifier: "speedtest.driveTest", isShown: mode == .driveTest) {
+                     identifier: "speedtest.driveTest", tab: .speed, isShown: mode == .driveTest,
+                     version: services.driveTest.isRunning) {
             showDriveTest = true
         }
         .sheet(item: $detailResult) { item in

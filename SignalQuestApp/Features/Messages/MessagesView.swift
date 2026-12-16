@@ -999,7 +999,7 @@ struct MessagesView: View {
         .signalQuestBackground()
         // Pendant une recherche, la pilule se retire : elle flottait sur les résultats, au-dessus du clavier.
         .sqTabAction("Nouveau message", systemImage: "square.and.pencil", identifier: "messages.new",
-                     isShown: !showingShelved && !showingRequests && !showsSearch) {
+                     tab: .messages, isShown: !showingShelved && !showingRequests && !showsSearch) {
             showNewConversation = true
         }
         .navigationDestination(isPresented: $showFriends) {

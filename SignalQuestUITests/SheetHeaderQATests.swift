@@ -268,6 +268,43 @@ final class SheetHeaderQATests: XCTestCase {
                        "La recherche reste ouverte")
     }
 
+    /// Réglage Liquid Glass (lot 4, 16/12) : dans Réglages › Affichage sur iOS 26 et plus ; il
+    /// s'active d'un toucher et la barre reste là.
+    func testLiquidGlassToggleLivesInSettings() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        // Pas de valeur au lancement : elle primerait sur l'interrupteur, qui ne pourrait plus changer.
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data"], locale: "fr")
+        defer { app.terminate() }
+        let drawer = SignalQuestUITestSupport.tab(named: "Profil", in: app)
+        XCTAssertTrue(drawer.waitForExistence(timeout: 20))
+        drawer.tap()
+        let settings = app.buttons["profile.settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "Réglages absent du pied du tiroir")
+        settings.tap()
+        let toggle = app.switches["settings.liquidGlass"].firstMatch
+        guard #available(iOS 26.0, *) else {
+            XCTAssertFalse(toggle.waitForExistence(timeout: 5), "avant iOS 26, pas de réglage Liquid Glass")
+            return
+        }
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(toggle, in: app), "Réglage Liquid Glass absent")
+        let before = toggle.value as? String
+        let flipped = before == "1" ? "0" : "1"
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, flipped, "Le réglage ne bascule pas")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "settings-liquid-glass-on"
+        shot.lifetime = .keepAlways
+        add(shot)
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, before)
+        // Toujours rendu désactivé : le simulateur garde le réglage d'un lancement à l'autre, et
+        // les autres tests attendent la barre Halo (qui se masque au défilement).
+        if toggle.value as? String == "1" { toggle.tap() }
+        XCTAssertEqual(toggle.value as? String, "0")
+        Thread.sleep(forTimeInterval: 1)
+    }
+
     /// Menus de choix Halo (lot UI 4c) : le mois du bilan mensuel s'ouvre en feuille d'actions,
     /// une coche sur le mois affiché, les mois sans activité grisés et précisés ; choisir un
     /// autre mois referme la feuille et l'affiche. Banc `--qa-monthly-recap-full`, sans réseau.

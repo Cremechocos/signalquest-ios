@@ -29,6 +29,8 @@ struct SQDock: View {
     @State private var menuOpenedThisTouch = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Réglage Liquid Glass (lot 4) : la rangée flotte dans une capsule de verre, sans fond papier.
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
     @Namespace private var pillSpace
     /// Onglet sous le doigt pendant un glissé ; nil hors glissé.
     @State private var scrubbedTab: AppRouter.AppTab?
@@ -93,8 +95,68 @@ struct SQDock: View {
     /// glissé, sinon l'onglet actif.
     private var highlighted: AppRouter.AppTab { scroll.menu?.tab ?? scrubbedTab ?? selection }
 
+    /// Liquid Glass (choix d'Alexandre du 16/12) : au défilement, la barre se réduit à une petite
+    /// capsule de verre avec l'onglet actif, comme celle d'iOS 26, au lieu de descendre hors de
+    /// l'écran. Jamais pendant un glissé ni carte ouverte.
+    private var isGlassCollapsed: Bool {
+        usesGlass && scroll.progress > 0.5 && scroll.menu == nil && scrubbedTab == nil
+    }
+
     var body: some View {
         let _ = SQRenderProbe.hit("dock")
+        Group {
+            if isGlassCollapsed { collapsedRow } else { fullRow }
+        }
+        .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: isGlassCollapsed)
+        .padding(.horizontal, SQSpace.md)
+        .padding(.top, SQSpace.sm)
+        .padding(.bottom, SQSpace.xs)
+        // Sur iPad, les onglets restent groupés au centre de la barre.
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        // Sur la carte, pas de fondu : il recouvrirait la mention légale « Plans »,
+        // qu'Apple impose lisible juste au-dessus du dock.
+        // Page effacée (glissé, carte d'actions) : pas de fondu, il estompait le bas de la carte.
+        // En Liquid Glass, ni papier ni fondu : la capsule de verre flotte sur la page.
+        .background(SQDockScrim(fades: selection != .map && !scroll.isScrubbing)
+            .padding(.top, selection == .map || scroll.isScrubbing ? 0 : -SQDockScrim.fadeHeight)
+            .opacity(usesGlass ? 0 : 1))
+        // En Liquid Glass, la barre se réduit au lieu de descendre (`collapsedRow`).
+        .offset(y: usesGlass ? 0 : scroll.offset)
+        .opacity(usesGlass ? 1 : 1 - scroll.progress * 0.4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Navigation principale")
+        .accessibilityIdentifier("main.navigation")
+    }
+
+    /// La barre réduite (Liquid Glass) : l'icône de l'onglet actif dans une capsule de verre ; un
+    /// toucher la redéploie.
+    private var collapsedRow: some View {
+        let item = Self.items.first { $0.tab == selection } ?? Self.items[0]
+        return HStack(spacing: 0) {
+            Button {
+                Haptics.light()
+                scroll.reveal(SQMotion.resolve(SQMotion.snappy, reduceMotion))
+            } label: {
+                Image(systemName: item.icon)
+                    .symbolVariant(.fill)
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(SQColor.label)
+                    .frame(width: 60, height: Self.rowHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(SQDockPressStyle())
+            .modifier(SQGlassRowCapsule())
+            .accessibilityLabel(Text(item.label))
+            .accessibilityHint(Text("Affiche la barre"))
+            .accessibilityIdentifier("dock.collapsed")
+            Spacer(minLength: 0)
+        }
+        .frame(height: Self.rowHeight)
+        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
+    }
+
+    private var fullRow: some View {
         HStack(spacing: 0) {
             ForEach(Self.items, id: \.tab) { item in
                 dockItem(item)
@@ -102,6 +164,7 @@ struct SQDock: View {
         }
         .frame(height: Self.rowHeight)
         .background(frameReader)
+        .modifier(SQGlassRowCapsule())
         .overlay(alignment: .topLeading) { scrubLabel }
         .simultaneousGesture(dockGesture)
         .onChangeCompat(of: isScrubGestureActive) { _, active in
@@ -120,22 +183,7 @@ struct SQDock: View {
             // nouveau, après le relâché qui l'a peut-être fermée.
             if closed { tapsSuppressedUntil = Date().addingTimeInterval(0.35) }
         }
-        .padding(.horizontal, SQSpace.md)
-        .padding(.top, SQSpace.sm)
-        .padding(.bottom, SQSpace.xs)
-        // Sur iPad, les onglets restent groupés au centre de la barre.
-        .frame(maxWidth: 560)
-        .frame(maxWidth: .infinity)
-        // Sur la carte, pas de fondu : il recouvrirait la mention légale « Plans »,
-        // qu'Apple impose lisible juste au-dessus du dock.
-        // Page effacée (glissé, carte d'actions) : pas de fondu, il estompait le bas de la carte.
-        .background(SQDockScrim(fades: selection != .map && !scroll.isScrubbing)
-            .padding(.top, selection == .map || scroll.isScrubbing ? 0 : -SQDockScrim.fadeHeight))
-        .offset(y: scroll.offset)
-        .opacity(1 - scroll.progress * 0.4)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Navigation principale")
-        .accessibilityIdentifier("main.navigation")
+        .transition(.opacity)
     }
 
     private func dockItem(_ item: Item) -> some View {
@@ -530,7 +578,7 @@ struct SQDockScrubVeil: View {
                                 .id(tab)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
                                 .padding(.leading, SQSpace.lg)
-                                .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.sm))
+                                .padding(.bottom, SQTabActionHost.bottomInset)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         }
@@ -574,8 +622,8 @@ struct SQDockQuickMenu: View {
             ForEach(menu.content.actions) { item in row(item) }
         }
         .padding(SQSpace.xs2)
-        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
-        .sqShadowSoft()
+        .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous),
+                        softShadow: true)
         .onPreferenceChange(SQDockQuickMenuRowFrames.self) { scroll.menuRowFrames = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Actions rapides"))

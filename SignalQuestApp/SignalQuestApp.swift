@@ -133,6 +133,8 @@ struct AppRootView: View {
     @AppStorage(SQFieldMode.storageKey) private var fieldMode = false
     /// Avec `fieldMode` : leur bascule repeint tout l'écran affiché (`SQAppearanceRepaint`).
     @AppStorage(SQOledPalette.storageKey) private var pureBlack = false
+    /// Réglage Liquid Glass (lot 4) : posé dans l'environnement, il bascule verre et Halo partout.
+    @AppStorage(SQLiquidGlass.storageKey) private var liquidGlass = false
 
     /// Enregistre les notifications APNs + le token VoIP dès que la session
     /// devient authentifiée. Ne pose jamais la question des notifications
@@ -199,6 +201,7 @@ struct AppRootView: View {
             // Interrupteur Halo pour tous les `Toggle` de l'app (lot UI 3).
             .toggleStyle(SQToggleStyle())
             .modifier(SQAppearanceRepaint(fieldMode: fieldMode, pureBlack: pureBlack))
+            .environment(\.sqUsesLiquidGlass, SQLiquidGlass.isActive(stored: liquidGlass))
             .background(PasswordResetPresentation(route: passwordResetRoute,
                 canPresent: canPresentPasswordReset, mustDismiss: mustDismissPasswordReset,
                 session: session, locale: locale, onClose: closePasswordReset, onSuccess: completePasswordReset))
@@ -1467,6 +1470,12 @@ struct MainTabView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        // La pilule d'action de l'onglet, au-dessus de la barre ET de son fondu.
+        .overlay(alignment: .bottomLeading) {
+            if !router.isDockHidden {
+                SQTabActionHost(registry: router.tabActions, scroll: router.dockScroll, tab: router.selectedTab)
+            }
+        }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .sqAnimation(SQMotion.standard, value: router.isDockHidden)
         // Recherche unique (lot 3) : la même feuille depuis l'Accueil, Tester, Communauté et le tiroir.
@@ -1476,16 +1485,14 @@ struct MainTabView: View {
     }
 
     /// Les pilules d'action des onglets, pour l'aperçu du glissé : les mêmes que celles que
-    /// posent l'Accueil, Communauté et Messages (Tester n'en a qu'en mode Drive Test, la Carte
-    /// aucune). Un invité n'a ni « Publier » ni « Nouveau message ».
+    /// posent Communauté et Messages (Tester n'en a qu'en mode Drive Test ; ni l'Accueil, où le
+    /// bouton « Tester » de la carte réseau suffit, ni la Carte). Un invité n'en a aucune.
     private var tabQuickActions: [AppRouter.AppTab: SQTabQuickAction] {
         Self.tabQuickActions(signedIn: user != nil)
     }
 
     static func tabQuickActions(signedIn: Bool) -> [AppRouter.AppTab: SQTabQuickAction] {
-        var actions: [AppRouter.AppTab: SQTabQuickAction] = [
-            .home: SQTabQuickAction(title: "Lancer un test", systemImage: "speedometer")
-        ]
+        var actions: [AppRouter.AppTab: SQTabQuickAction] = [:]
         if signedIn {
             actions[.community] = SQTabQuickAction(title: "Publier", systemImage: "square.and.pencil")
             actions[.messages] = SQTabQuickAction(title: "Nouveau message", systemImage: "square.and.pencil")

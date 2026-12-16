@@ -115,11 +115,8 @@ struct SignalQuestHomeView: View {
         .sqDockAutoMinimize()
         .toolbar(.hidden, for: .navigationBar)
         .signalQuestBackground()
-        // L'action de l'Accueil, au-dessus de la barre (refonte du 16/12) : elle ouvre Tester,
-        // qui mesure aussitôt.
-        .sqTabAction("Lancer un test", systemImage: "speedometer", identifier: "home.action.start") {
-            router.requestSpeedtestStartInApp()
-        }
+        // Pas de pilule « Lancer un test » (choix d'Alexandre du 16/12) : le bouton « Tester » de
+        // la carte réseau fait déjà la même chose, juste au-dessus.
         .task { await refresh() }
         .sqRefreshable { await refresh(forceFresh: true) }
         .onChangeCompat(of: scenePhase) { _, phase in

@@ -1173,7 +1173,8 @@ struct SQIconButtonLabel: View {
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(SQColor.label)
             .frame(width: 44, height: 44)
-            .sqSurface(SQColor.chip, in: Circle())
+            // Verre d'iOS avec le réglage Liquid Glass (lot 4), pastille Halo sinon.
+            .sqGlassSurface(SQColor.chip, in: Circle(), interactive: true)
             .contentShape(Circle())
     }
 }
@@ -1339,6 +1340,8 @@ struct SQSheetHeader<Actions: View>: View {
     let closeIdentifier: String
     /// Le fond de la feuille, pour que le contenu passe dessous sans se voir.
     let background: Color
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqInSheet) private var inSheet
     /// Fermeture propre à la feuille (confirmer l'abandon, couper une requête) ; sinon `dismiss`.
     var onClose: (() -> Void)?
     var closeDisabled = false
@@ -1384,7 +1387,8 @@ struct SQSheetHeader<Actions: View>: View {
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.lg)
         .padding(.bottom, SQSpace.sm)
-        .background(background)
+        // Liquid Glass (lot 4) : l'en-tête laisse voir le verre de la feuille.
+        .background(usesGlass && inSheet ? Color.clear : background)
     }
 }
 

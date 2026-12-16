@@ -141,8 +141,7 @@ struct SQTabActionLabel: View {
         .padding(.leading, SQSpace.sm + 2)
         .padding(.trailing, SQSpace.lg)
         .frame(minHeight: 48)
-        .sqSurface(SQColor.surface, in: Capsule())
-        .sqShadowSoft()
+        .sqGlassSurface(SQColor.surface, in: Capsule(), interactive: true, softShadow: true)
     }
 }
 
@@ -153,22 +152,103 @@ struct SQTabQuickAction: Equatable {
 }
 
 extension View {
-    /// Pose l'action de l'onglet en bas à gauche, au-dessus de la barre et de son fondu.
+    /// L'action de l'onglet, en bas à gauche, juste au-dessus de la barre (choix d'Alexandre du
+    /// 16/12, comme dans Claude). La page la déclare ; la barre la dessine au-dessus de son fondu,
+    /// qui sinon en estompait le bas (`SQTabActionHost`). Sans la barre maison, elle reste posée
+    /// sur la page, au-dessus de la barre système.
+    /// `version` : ce qui change le libellé ou l'action sans changer `isShown`.
     func sqTabAction(
         _ title: LocalizedStringKey,
         systemImage: String = "plus",
         identifier: String,
+        tab: AppRouter.AppTab,
         isShown: Bool = true,
+        version: AnyHashable = 0,
         action: @escaping () -> Void
     ) -> some View {
-        overlay(alignment: .bottomLeading) {
-            if isShown {
-                SQTabActionButton(title: title, systemImage: systemImage, identifier: identifier, action: action)
-                    .padding(.leading, SQSpace.lg)
-                    // La réserve du dock n'atteint pas ce calque : la marge ajoute le dock et son
-                    // fondu (même règle que l'ancien crayon du fil), sinon il le recouvre.
-                    .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.sm))
+        modifier(SQTabActionRegistrar(entry: SQTabActionRegistry.Entry(
+            title: title, systemImage: systemImage, identifier: identifier, action: action),
+            tab: tab, isShown: isShown, version: version))
+    }
+}
+
+/// Les pilules d'action déclarées par les pages racines des onglets, une par onglet au plus.
+@MainActor
+final class SQTabActionRegistry: ObservableObject {
+    struct Entry {
+        let title: LocalizedStringKey
+        let systemImage: String
+        let identifier: String
+        let action: () -> Void
+    }
+
+    @Published private(set) var entries: [AppRouter.AppTab: Entry] = [:]
+
+    func show(_ entry: Entry, for tab: AppRouter.AppTab) { entries[tab] = entry }
+
+    func hide(_ identifier: String, for tab: AppRouter.AppTab) {
+        if entries[tab]?.identifier == identifier { entries[tab] = nil }
+    }
+}
+
+private struct SQTabActionRegistrar: ViewModifier {
+    let entry: SQTabActionRegistry.Entry
+    let tab: AppRouter.AppTab
+    let isShown: Bool
+    let version: AnyHashable
+    @EnvironmentObject private var router: AppRouter
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if SQDock.isInUse {
+            content
+                .onAppear(perform: update)
+                // Page quittée (autre onglet, écran poussé) : sa pilule part avec elle.
+                .onDisappear { router.tabActions.hide(entry.identifier, for: tab) }
+                .onChangeCompat(of: isShown) { _, _ in update() }
+                .onChangeCompat(of: version) { _, _ in update() }
+        } else {
+            content.overlay(alignment: .bottomLeading) {
+                if isShown {
+                    SQTabActionButton(title: entry.title, systemImage: entry.systemImage,
+                                      identifier: entry.identifier, action: entry.action)
+                        .padding(.leading, SQSpace.lg)
+                        .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.sm))
+                }
             }
+        }
+    }
+
+    private func update() {
+        if isShown {
+            router.tabActions.show(entry, for: tab)
+        } else {
+            router.tabActions.hide(entry.identifier, for: tab)
+        }
+    }
+}
+
+/// La pilule de l'onglet affiché, dessinée avec la barre : juste au-dessus des icônes, à la place
+/// de la carte des actions rapides. Elle descend avec la barre quand celle-ci se masque, sans
+/// quitter l'écran ; elle s'efface pendant un glissé, où le voile montre celle de l'onglet survolé.
+struct SQTabActionHost: View {
+    @ObservedObject var registry: SQTabActionRegistry
+    @ObservedObject var scroll: SQDockScroll
+    let tab: AppRouter.AppTab
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+
+    /// Hauteur de la pilule au-dessus du bas de la zone sûre : 4 pt au-dessus de la barre.
+    static let bottomInset: CGFloat = SQDock.clearance + SQSpace.xs
+
+    var body: some View {
+        if let entry = registry.entries[tab], !scroll.isScrubbing {
+            SQTabActionButton(title: entry.title, systemImage: entry.systemImage,
+                              identifier: entry.identifier, action: entry.action)
+                .padding(.leading, SQSpace.lg)
+                .padding(.bottom, Self.bottomInset)
+                // En Liquid Glass, la barre se réduit sur place : la pilule ne bouge pas.
+                .offset(y: usesGlass ? 0 : min(scroll.offset, SQDock.clearance))
+                .transition(.opacity)
         }
     }
 }
@@ -232,6 +312,7 @@ struct SQFittedSheet<Content: View>: View {
             }
         }
         .signalQuestBackground()
+        .environment(\.sqInSheet, true)
         .presentationDetents(detents)
     }
 

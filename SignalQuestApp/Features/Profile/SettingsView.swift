@@ -239,6 +239,7 @@ struct SettingsView: View {
     @AppStorage(AppLockSettings.lockGraceKey) private var lockGraceSeconds = 0.0
     @AppStorage(SQOledPalette.storageKey) private var pureBlack = false
     @AppStorage(SQFieldMode.storageKey) private var fieldMode = false
+    @AppStorage(SQLiquidGlass.storageKey) private var liquidGlass = false
     /// Désactivé par défaut : une alerte non sollicitée au volant est au mieux
     /// une nuisance, et personne ne doit la découvrir en sursautant.
     @AppStorage(CarPlayAlertSettings.coverageAlertsKey) private var carPlayCoverageAlerts = false
@@ -448,6 +449,14 @@ struct SettingsView: View {
                 }
                 .accessibilityHint("Sur un écran OLED, un pixel noir est éteint : l'affichage consomme moins. Sans effet en thème clair.")
                 .accessibilityIdentifier("settings.oled")
+                // Lot 4 de la refonte (16/12) : l'app entière en verre d'iOS, au choix ; iOS 26 et plus.
+                if SQLiquidGlass.isSupported {
+                    Toggle(isOn: $liquidGlass) {
+                        SQSettingsRowLabel("Liquid Glass", systemImage: "drop",
+                                           subtitle: String(localized: "Barre, boutons et feuilles en verre d’iOS"))
+                    }
+                    .accessibilityIdentifier("settings.liquidGlass")
+                }
                 SQUnitsSettingRow(service: services.privacy)
                 SQDefaultMarketRow(service: services.privacy, markets: services.markets)
                 SQAddressFormRow()
