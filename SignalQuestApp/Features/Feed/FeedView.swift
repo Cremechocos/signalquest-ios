@@ -1346,9 +1346,6 @@ struct FeedView: View {
             }
         }
         // Publier, depuis n'importe où dans le fil (Fil Communauté, haut du fil du 25/11).
-        .overlay(alignment: .bottomTrailing) {
-            if !model.emptyStateOffersPublish { composeButton }
-        }
         .sqAnimation(SQMotion.snappy, value: model.pendingCount > 0)
         // Pastille annoncée sans déplacer le focus de VoiceOver (C7).
         .onChangeCompat(of: model.pendingCount) { old, new in
@@ -1396,6 +1393,12 @@ struct FeedView: View {
             }
         }
         .signalQuestBackground()
+        // Publier, depuis n'importe où dans le fil (Fil Communauté, haut du fil du 25/11). Posé
+        // ici et non sur le ScrollView : celui-ci s'étend jusqu'au bord de l'écran, sous la barre
+        // d'accueil ; ici, le bas suit la marge de sécurité de l'appareil.
+        .overlay(alignment: .bottomTrailing) {
+            if !model.emptyStateOffersPublish { composeButton }
+        }
         // Sous la barre d'état, un fond opaque : le contenu défile jusque-là, et l'en-tête parti
         // transparaissait au-dessus des onglets épinglés. Encart de hauteur nulle posé sur la zone
         // sûre, dont le fond s'étend à la barre d'état : aucune mesure au défilement.
@@ -2331,7 +2334,9 @@ struct FeedView: View {
     /// « Quoi de neuf ? » : la publication commence ici, en une ligne. Photo
     /// et Speedtest ouvrent la même feuille, la pièce jointe déjà choisie.
     /// Crayon flottant : ouvre le composer, où photo et speedtest se joignent. Remplace la rangée
-    /// « Quoi de neuf ? » (choix d'Alexandre du 25/11) ; la safe area du dock le garde au-dessus.
+    /// « Quoi de neuf ? » (choix d'Alexandre du 25/11). La réserve du dock n'atteint pas ce
+    /// calque : on ajoute la hauteur du dock et celle de son fondu, comme le fait
+    /// `SQDock.floatingContentInset` pour les contrôles flottants, sinon le dock le recouvre.
     private var composeButton: some View {
         Button {
             Haptics.light()
@@ -2347,7 +2352,7 @@ struct FeedView: View {
         }
         .buttonStyle(SQPressButtonStyle())
         .padding(.trailing, SQSpace.lg)
-        .padding(.bottom, SQSpace.md)
+        .padding(.bottom, SQDock.isInUse ? SQDock.clearance + SQDock.fadeHeight + SQSpace.sm : SQSpace.md)
         .accessibilityLabel("Créer une publication")
         .accessibilityIdentifier("community.header.action.publish")
     }

@@ -65,6 +65,30 @@ final class DockMinimizeQATests: XCTestCase {
         snap(app, "dock-05-carte-verre")
     }
 
+    /// Le crayon « Créer une publication » de Communauté se pose au-dessus du dock ET de son
+    /// fondu (remarque d'Alexandre du 16/12) : il se calait à 12 pt du bas de l'écran, derrière
+    /// le dock, dont la réserve n'atteint pas ce calque.
+    func testCommunityComposeButtonSitsAboveTheDock() throws {
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-legacy-dock", "--qa-tab-community"],
+                                        locale: "fr")
+        defer { app.terminate() }
+
+        let compose = app.buttons["community.header.action.publish"].firstMatch
+        let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+        XCTAssertTrue(compose.waitForExistence(timeout: 20), "Crayon absent du fil")
+        XCTAssertTrue(dock.exists, "Dock absent")
+        snap(app, "dock-crayon")
+        // Le cadre du dock commence en haut de son fondu : le crayon doit rester au-dessus.
+        XCTAssertLessThanOrEqual(compose.frame.maxY, dock.frame.minY + 1,
+                                 "Crayon sous le dock : \(compose.frame) / dock \(dock.frame)")
+        XCTAssertTrue(compose.isHittable, "Crayon hors d'atteinte")
+        compose.tap()
+        let close = app.buttons["composer.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "Le crayon n'ouvre pas le compositeur")
+        close.tap()
+    }
+
     /// Glissé d'un onglet à son VOISIN puis relâché (vidéo d'Alexandre du 15/12) :
     /// l'onglet sous le doigt est choisi. Le bouton du premier toucher validait
     /// aussi son tap, ce qui ramenait l'onglet de départ.

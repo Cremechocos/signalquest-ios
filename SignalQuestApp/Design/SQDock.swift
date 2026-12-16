@@ -36,6 +36,10 @@ struct SQDock: View {
     /// cache pas derrière la barre. Sert au `safeAreaInset` des contenus.
     static let clearance: CGFloat = 64
 
+    /// Hauteur du fondu posé au-dessus du dock (hors Carte), DANS la réserve du contenu :
+    /// un bouton flottant se pose au-dessus, sinon le fondu l'efface en partie.
+    static var fadeHeight: CGFloat { SQDockScrim.fadeHeight }
+
     /// Hauteur de la rangée d'icônes.
     static let rowHeight: CGFloat = 52
 
