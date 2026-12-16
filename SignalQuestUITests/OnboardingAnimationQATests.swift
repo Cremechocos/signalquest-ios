@@ -67,15 +67,17 @@ final class OnboardingAnimationQATests: XCTestCase {
         XCTAssertFalse(app.buttons["login.guestMap"].exists)
         XCTAssertFalse(app.buttons["login.guestMeasure"].exists)
         SignalQuestUITestSupport.enterGuestApplication(app, tab: "home", locale: locale)
-        // L'en-tête invité est un seul élément VoiceOver (« Bienvenue sur, SignalQuest »).
+        // L'en-tête commun des onglets (refonte de la navigation du 16/12) : « Accueil », et pour
+        // un invité l'avatar qui propose de se connecter.
         let greeting = app.descendants(matching: .any)["home.greeting"]
         XCTAssertTrue(greeting.waitForExistence(timeout: 10))
-        XCTAssertTrue(greeting.label.contains(locale == "fr" ? "Bienvenue sur" : "Welcome to"), greeting.label)
+        XCTAssertEqual(greeting.label, locale == "fr" ? "Accueil" : "Home")
+        XCTAssertEqual(app.buttons["header.account"].label, locale == "fr" ? "Se connecter" : "Sign in")
         XCTAssertFalse(app.buttons[locale == "fr" ? "Notifications" : "Notifications"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "guest-application-\(locale)-home"; shot.lifetime = .keepAlways; add(shot)
         for (title, identifier) in [(locale == "fr" ? "Carte" : "Map", "map.filters"),
-                                     (locale == "fr" ? "Tester" : "Test", "speedtest.more")] {
+                                     (locale == "fr" ? "Tester" : "Test", "speedtest.settings")] {
             let tab = SignalQuestUITestSupport.tab(named: title, in: app)
             XCTAssertTrue(tab.waitForExistence(timeout: 10)); tab.tap()
             XCTAssertTrue(app.buttons[identifier].waitForExistence(timeout: 20))

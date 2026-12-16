@@ -21,12 +21,11 @@ final class DriveShareQATests: XCTestCase {
         let speed = SignalQuestUITestSupport.tab(named: tab, in: app)
         XCTAssertTrue(speed.waitForExistence(timeout: 20))
         speed.tap()
-        // Le Drive Test vit dans le menu « ⋯ » de l'en-tête depuis la refonte d'octobre (0bf1fd26).
-        let more = app.buttons["speedtest.more"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10), "Menu « Plus » du Speedtest absent")
-        more.tap()
+        // Drive Test est un mode de Tester depuis la refonte de la navigation (16/12) : « Débit ⌄ »
+        // sous le titre, puis la capsule de l'onglet, qui ouvre l'écran plein.
+        XCTAssertTrue(SignalQuestUITestSupport.selectSpeedtestMode("driveTest", in: app), "Mode Drive Test absent de Tester")
         let open = app.buttons["speedtest.driveTest"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: 5), "Entrée Drive Test du menu introuvable")
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "Capsule Drive Test introuvable")
         open.tap()
         let understood = app.buttons[acknowledge].firstMatch
         if understood.waitForExistence(timeout: 5) { understood.tap() }

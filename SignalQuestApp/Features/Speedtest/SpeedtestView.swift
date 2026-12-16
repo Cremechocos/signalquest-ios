@@ -110,6 +110,7 @@ struct SpeedtestView: View {
     /// chaque arrêt : tout tick d'une génération périmée est ignoré.
     @State private var runGeneration: Int = 0
     @State private var showSettings = false
+    @State private var showNotifications = false
     /// Page « Serveur de test » ouverte depuis la pastille réseau.
     @State private var showServerPage = false
     @State private var showDriveTest = false
@@ -188,6 +189,9 @@ struct SpeedtestView: View {
             DriveTestView(services: services)
         }
         .navigationDestination(isPresented: $showServerPage) { serverPage }
+        .navigationDestination(isPresented: $showNotifications) {
+            NotificationsCenterView(service: services.notifications, badge: services)
+        }
         .navigationDestination(isPresented: $showLeaderboard) {
             LeaderboardsView(service: services.leaderboards, gamification: services.gamification, user: user,
                              category: leaderboardCategory)
@@ -217,6 +221,13 @@ struct SpeedtestView: View {
             router.pendingSpeedtestStart = false
             confirmExternalStart = true
         }
+        // La capsule de l'Accueil : un toucher dans l'app vaut accord, pas de confirmation.
+        .onReceive(router.$pendingSpeedtestStartInApp) { pending in
+            guard pending else { return }
+            router.pendingSpeedtestStartInApp = false
+            mode = .throughput
+            if !isRunning { start() }
+        }
         .confirmationDialog("Lancer un test de débit ?", isPresented: $confirmExternalStart, titleVisibility: .visible) {
             Button("Lancer le test") { start() }
             Button("Annuler", role: .cancel) {}
@@ -231,6 +242,12 @@ struct SpeedtestView: View {
             }
         }
         .signalQuestBackground()
+        // L'action de l'onglet, au-dessus de la barre, en Drive Test seulement (choix d'Alexandre
+        // du 16/12) : en Débit, elle doublait le GO, et l'Expérience a son propre bouton.
+        .sqTabAction(tabActionTitle, systemImage: "location.north.line.fill",
+                     identifier: "speedtest.driveTest", isShown: mode == .driveTest) {
+            showDriveTest = true
+        }
         .sheet(item: $detailResult) { item in
             SpeedtestDetailSheet(
                 result: item,
@@ -339,20 +356,17 @@ struct SpeedtestView: View {
     /// L'historique reste dessous, visible en faisant défiler.
     private func content(scrollProxy: ScrollViewProxy) -> some View {
         VStack(spacing: SQSpace.xl) {
-            header {
-                withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
-                    scrollProxy.scrollTo(Self.historyAnchor, anchor: .top)
-                }
-            }
-            .id(Self.topAnchor)
+            header
+                .id(Self.topAnchor)
 
-            SpeedtestModePicker(mode: $mode, experience: services.experienceSession, speedtestRunning: isRunning)
-
-            if mode == .experience {
+            switch mode {
+            case .experience:
                 ExperienceTestsView(model: services.experienceSession) {
                     scrollProxy.scrollTo(Self.topAnchor, anchor: .top)
                 }
-            } else {
+            case .driveTest:
+                SpeedtestDriveTestPanel(model: services.driveTest)
+            case .throughput:
                 throughputContent
             }
         }
@@ -467,7 +481,12 @@ struct SpeedtestView: View {
                 restartTitle: restartTitle,
                 onRestart: start,
                 // Même fiche que depuis l'historique (choix du 04/11 : une seule fiche).
-                onDetails: { detailResult = result }
+                onDetails: { detailResult = result },
+                // Le partage quitte l'en-tête pour la carte du résultat (refonte du 16/12).
+                onShare: {
+                    Haptics.light()
+                    sharePreviewResult = result
+                }
             )
             // Une apparition par test, pas à chaque retour sur l'onglet.
             .id(result.id)
@@ -492,7 +511,7 @@ struct SpeedtestView: View {
                 .scaleEffect(stageScale)
                 .frame(width: 300 * stageScale, height: 300 * stageScale)
             networkLine
-            serverPill
+            settingsLine
             if let last = history.first {
                 SpeedtestLastTestCard(result: last) { detailResult = last }
                     .padding(.top, SQSpace.sm)
@@ -521,19 +540,23 @@ struct SpeedtestView: View {
         .accessibilityIdentifier("speedtest.networkLine")
     }
 
-    /// Pastille du serveur : ouvre la page « Serveur de test ».
-    private var serverPill: some View {
+    /// « 1 test · Serveur auto · 10 s par sens » : la configuration du prochain test, qui ouvre
+    /// ses réglages (nombre de tests, serveur, durée). Remplace la pastille du serveur et les
+    /// entrées du menu ⋯ (refonte de la navigation du 16/12).
+    private var settingsLine: some View {
         Button {
             Haptics.selection()
-            showServerPage = true
+            showSettings = true
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "server.rack")
+                Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 12, weight: .semibold))
                     .accessibilityHidden(true)
-                Text(verbatim: idleServerLabel)
+                Text(verbatim: settingsSummary)
                     .font(SQFont.body(12.5, .semibold, relativeTo: .footnote))
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                    .minimumScaleFactor(0.85)
+                    .multilineTextAlignment(.center)
             }
             .foregroundStyle(SQColor.chipInk)
             .padding(.horizontal, 14)
@@ -542,8 +565,14 @@ struct SpeedtestView: View {
             .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(SQPressButtonStyle())
-        .accessibilityHint("Ouvre le choix du serveur de test")
-        .accessibilityIdentifier("speedtest.networkBar")
+        .disabled(isRunning)
+        .accessibilityHint(Text("Réglages du test"))
+        .accessibilityIdentifier("speedtest.settings")
+    }
+
+    private var settingsSummary: String {
+        let count = burstCount > 1 ? String(localized: "\(burstCount) tests") : String(localized: "1 test")
+        return [count, idleServerLabel, String(localized: "\(durationSeconds) s par sens")].joined(separator: " · ")
     }
 
     /// « Serveur auto » plutôt qu'« Auto » seul, qui ne disait pas de quoi il s'agit.
@@ -689,72 +718,23 @@ struct SpeedtestView: View {
         sparkPoints.append(.init(progress: update.fraction, value: value))
     }
 
-    // MARK: - En-tête : titre, partage, historique et menu ⋮
+    // MARK: - En-tête
 
-    private func header(showHistory: @escaping () -> Void) -> some View {
-        HStack(spacing: SQSpace.xs) {
-            Text("Speedtest")
-                .font(SQFont.display(28, .heavy, relativeTo: .largeTitle))
-                .foregroundStyle(SQColor.label)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .sqHeader()
-            if mode == .throughput, !isRunning, let result {
-                headerButton(systemImage: "square.and.arrow.up", label: "Partager le résultat") {
-                    Haptics.light()
-                    sharePreviewResult = result
-                }
-                .accessibilityIdentifier("speedtest.share")
-            }
-            if mode == .throughput {
-                headerButton(systemImage: "clock.arrow.circlepath", label: "Historique", action: showHistory)
-                    .accessibilityIdentifier("speedtest.historyButton")
-            }
-            Menu {
-                Button { showDriveTest = true } label: {
-                    Label("Drive Test", systemImage: "location.north.line.fill")
-                }
-                .accessibilityIdentifier("speedtest.driveTest")
-                Picker(selection: $burstCount) {
-                    Text("1 test").tag(1)
-                    ForEach([3, 5, 10], id: \.self) { count in
-                        Text("Rafale de \(count) tests").tag(count)
-                    }
-                } label: {
-                    Label("Rafale", systemImage: "bolt.fill")
-                }
-                .pickerStyle(.menu)
-                .disabled(isRunning)
-                Button { showSettings = true } label: {
-                    Label("Réglages du test", systemImage: "slider.horizontal.3")
-                }
-                .accessibilityIdentifier("speedtest.settings")
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(SQColor.label)
-                    .frame(width: 44, height: 44)
-                    .sqSurface(SQColor.chip, in: Circle())
-                    .contentShape(Circle())
-            }
-            .accessibilityLabel(Text("Plus : Drive Test, rafale, réglages"))
-            .accessibilityIdentifier("speedtest.more")
-        }
-        .frame(maxWidth: .infinity)
+    /// L'en-tête commun des onglets (refonte de la navigation du 16/12) : avatar, « Tester »,
+    /// cloche. Le partage passe sur la carte du résultat, l'historique reste sous le test, le
+    /// Drive Test devient un mode et la rafale vit dans les réglages : plus de menu ⋯.
+    private var header: some View {
+        SQTabHeader(
+            title: "Tester",
+            titleIdentifier: "speedtest.title",
+            onNotifications: guestMode || user == nil ? nil : { showNotifications = true },
+            mode: AnyView(SpeedtestModeButton(mode: $mode, experience: services.experienceSession,
+                                              speedtestRunning: isRunning))
+        )
     }
 
-    private func headerButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(SQColor.label)
-                .frame(width: 44, height: 44)
-                .sqSurface(SQColor.chip, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityLabel(LocalizedStringKey(label))
+    private var tabActionTitle: LocalizedStringKey {
+        services.driveTest.isRunning ? "Ouvrir le Drive Test" : "Démarrer le Drive Test"
     }
 
     private var dataWarningMessage: String {
@@ -1997,70 +1977,83 @@ private struct AlertCardSurface: ViewModifier {
 }
 
 /// Mode de l'onglet Speedtest.
-enum SpeedtestMode: Hashable {
-    case throughput, experience
-}
+enum SpeedtestMode: Hashable, CaseIterable {
+    case throughput, experience, driveTest
 
-/// « Débit | Expérience », caché pendant une mesure : on ne lance pas un test dans
-/// l'autre mode tant que le premier tourne. Capsule pleine largeur, pictogramme
-/// brique sur le mode actif et pastille qui glisse d'un mode à l'autre.
-private struct SpeedtestModePicker: View {
-    @Binding var mode: SpeedtestMode
-    @ObservedObject var experience: ExperienceTestsModel
-    let speedtestRunning: Bool
-    @Namespace private var thumb
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        if !speedtestRunning, !experience.running {
-            // Très grand texte : les deux modes s'empilent, comme le sélecteur du Classement ;
-            // côte à côte, « Expérience » restait tronqué même réduit à 70 %.
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: 0))
-                : AnyLayout(HStackLayout(spacing: 0))
-            layout {
-                segment(.throughput, title: "Débit", systemImage: "speedometer")
-                segment(.experience, title: "Expérience", systemImage: "play.rectangle.on.rectangle")
-            }
-            .padding(SQSpace.xs)
-            .background(SQColor.segTrack, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("speedtest.mode")
+    var titleKey: LocalizedStringKey {
+        switch self {
+        case .throughput: return "Débit"
+        case .experience: return "Expérience"
+        case .driveTest: return "Drive Test"
         }
     }
 
-    private func segment(_ value: SpeedtestMode, title: LocalizedStringKey, systemImage: String) -> some View {
-        let isSelected = mode == value
-        return Button {
-            guard !isSelected else { return }
-            Haptics.selection()
-            withAnimation(reduceMotion ? nil : SQMotion.snappy) { mode = value }
-        } label: {
-            HStack(spacing: SQSpace.sm) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(isSelected ? SQColor.accent : SQColor.labelSecondary)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(SQFont.body(15, .semibold, relativeTo: .subheadline))
-                    .foregroundStyle(isSelected ? SQColor.label : SQColor.labelSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+    var title: String {
+        switch self {
+        case .throughput: return String(localized: "Débit")
+        case .experience: return String(localized: "Expérience")
+        case .driveTest: return String(localized: "Drive Test")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .throughput: return "speedometer"
+        case .experience: return "play.rectangle.on.rectangle"
+        case .driveTest: return "location.north.line"
+        }
+    }
+
+    /// Suffixe des identifiants de test (`speedtest.mode.driveTest`).
+    var identifier: String {
+        switch self {
+        case .throughput: return "throughput"
+        case .experience: return "experience"
+        case .driveTest: return "driveTest"
+        }
+    }
+}
+
+/// « Débit ⌄ » sous le titre de Tester : il ouvre la feuille des trois modes (choix
+/// d'Alexandre du 16/12, à la place des segments). Figé pendant une mesure : on ne change
+/// pas de mode tant que la première tourne.
+private struct SpeedtestModeButton: View {
+    @Binding var mode: SpeedtestMode
+    @ObservedObject var experience: ExperienceTestsModel
+    let speedtestRunning: Bool
+    @State private var showsModes = false
+
+    var body: some View {
+        if speedtestRunning || experience.running {
+            SQTabModeLabel(text: mode.title, showsChevron: false)
+                .accessibilityIdentifier("speedtest.mode")
+        } else {
+            Button {
+                Haptics.selection()
+                showsModes = true
+            } label: {
+                SQTabModeLabel(text: mode.title)
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background {
-                if isSelected {
-                    Capsule(style: .continuous)
-                        .fill(SQColor.segThumb)
-                        .shadow(color: SQColor.shadowSoft, radius: 4, y: 1)
-                        .matchedGeometryEffect(id: "thumb", in: thumb)
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Mode"))
+            .accessibilityValue(Text(verbatim: mode.title))
+            .accessibilityIdentifier("speedtest.mode")
+            .sheet(isPresented: $showsModes) {
+                SQFittedSheet("Que veux-tu mesurer ?", closeIdentifier: "speedtest.mode.close") {
+                    SQSheetCard {
+                        ForEach(Array(SpeedtestMode.allCases.enumerated()), id: \.element) { index, option in
+                            SQSheetChoiceRow(title: option.titleKey, systemImage: option.systemImage,
+                                             isSelected: mode == option,
+                                             identifier: "speedtest.mode.\(option.identifier)",
+                                             showsSeparator: index > 0) {
+                                mode = option
+                                showsModes = false
+                            }
+                        }
+                    }
                 }
             }
-            .contentShape(Capsule(style: .continuous))
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -2069,4 +2062,73 @@ private struct PresentedLeaderboardReceipt: Identifiable {
     let id = UUID()
     let receipt: SpeedtestLeaderboardReceipt
     var countedAt = Date()
+}
+
+/// Le mode Drive Test de Tester (refonte de la navigation, choix d'Alexandre du 16/12 « Panneau,
+/// puis carte ») : ce qu'est le Drive Test, son état ou le dernier trajet. La capsule de l'onglet
+/// ouvre l'écran plein avec sa carte, où se règlent la cadence et le plafond de données.
+private struct SpeedtestDriveTestPanel: View {
+    @ObservedObject var model: DriveTestViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SQSpace.md) {
+            VStack(alignment: .leading, spacing: SQSpace.xs) {
+                HStack(spacing: SQSpace.xs) {
+                    Text("Drive Test")
+                        .font(SQFont.body(17, .bold, relativeTo: .headline))
+                        .foregroundStyle(SQColor.label)
+                        .sqHeader()
+                    SQInfoButton(term: .driveTest)
+                    Spacer(minLength: 0)
+                }
+                // La définition du glossaire, déjà traduite : une seule explication pour l'app.
+                Text(verbatim: SQTerm.driveTest.entry.definition)
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(SQSpace.cardPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sqCardBackground()
+            .accessibilityIdentifier("speedtest.driveTest.about")
+
+            if model.isRunning {
+                statusRow(
+                    title: Text("Un Drive Test est en cours"),
+                    detail: model.statusLabel,
+                    systemImage: "point.topleft.down.to.point.bottomright.curvepath"
+                )
+                .accessibilityIdentifier("speedtest.driveTest.running")
+            } else if let recap = model.lastSessionRecap ?? DriveTestViewModel.SessionRecap.load() {
+                statusRow(
+                    title: Text("Dernier trajet · \(recap.endedAt.formatted(.relative(presentation: .named)))"),
+                    detail: recap.summaryLine,
+                    systemImage: "flag.checkered"
+                )
+                .accessibilityIdentifier("speedtest.driveTest.lastTrip")
+            }
+        }
+    }
+
+    private func statusRow(title: Text, detail: String, systemImage: String) -> some View {
+        HStack(spacing: SQSpace.sm2) {
+            SQIconPastille(systemImage: systemImage, size: 36, tint: SQColor.accentInk, fill: SQColor.accentSoft)
+            VStack(alignment: .leading, spacing: 2) {
+                title
+                    .font(SQFont.body(15, .semibold))
+                    .foregroundStyle(SQColor.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: detail)
+                    .font(SQFont.body(13))
+                    .monospacedDigit()
+                    .foregroundStyle(SQColor.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(SQSpace.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sqCardBackground()
+        .accessibilityElement(children: .combine)
+    }
 }

@@ -26,7 +26,7 @@ final class FeedHTTPQATests: XCTestCase {
         XCTAssertTrue(community.waitForExistence(timeout: 30)); community.tap()
         try await waitEvent("received", key: "old")
         // « Suivis » est chronologique : la recette répond « recent » à `ranking=latest`.
-        tap("feed.tab.following", in: app)
+        XCTAssertTrue(SignalQuestUITestSupport.selectFeed("following", in: app))
         XCTAssertTrue(card("recent", in: app).waitForExistence(timeout: 20))
         try await waitEvent("sent", key: "old")
         XCTAssertFalse(card("old", in: app).exists)

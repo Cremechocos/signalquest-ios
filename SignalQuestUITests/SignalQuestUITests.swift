@@ -128,6 +128,40 @@ enum SignalQuestUITestSupport {
         return app.buttons[name].firstMatch
     }
 
+    /// Tester : « Débit ⌄ » sous le titre ouvre la feuille des modes (choix d'Alexandre du 16/12).
+    /// `mode` : `throughput`, `experience` ou `driveTest`.
+    @discardableResult
+    static func selectSpeedtestMode(_ mode: String, in app: XCUIApplication) -> Bool {
+        let button = app.buttons["speedtest.mode"].firstMatch
+        guard button.waitForExistence(timeout: 10) else { return false }
+        button.tap()
+        let option = app.descendants(matching: .any)["speedtest.mode.\(mode)"].firstMatch
+        let byLabel = app.buttons[mode == "driveTest" ? "Drive Test" : mode].firstMatch
+        if option.waitForExistence(timeout: 5) {
+            option.tap()
+        } else if byLabel.exists {
+            byLabel.tap()
+        } else {
+            return false
+        }
+        _ = app.buttons["speedtest.mode.close"].firstMatch.waitForNonExistence(timeout: 5)
+        return true
+    }
+
+    /// Communauté : « Pour toi ⌄ » sous le titre ouvre la feuille du fil (choix du 16/12).
+    /// `tab` : `forYou`, `following`, `nearby`, `photos` ou `saved`.
+    @discardableResult
+    static func selectFeed(_ tab: String, in app: XCUIApplication) -> Bool {
+        let button = app.buttons["feed.mode"].firstMatch
+        guard button.waitForExistence(timeout: 10) else { return false }
+        button.tap()
+        let option = app.buttons["feed.tab.\(tab)"].firstMatch
+        guard option.waitForExistence(timeout: 5) else { return false }
+        option.tap()
+        _ = app.buttons["feed.choices.close"].firstMatch.waitForNonExistence(timeout: 5)
+        return true
+    }
+
     /// Messages est un onglet depuis la refonte de la navigation (16/12).
     static func openMessages(in app: XCUIApplication) {
         // Le bouton de la barre d'abord : un autre « Messages » (raccourci de l'Accueil, gardé

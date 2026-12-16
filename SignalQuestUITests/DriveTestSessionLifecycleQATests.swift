@@ -42,12 +42,11 @@ final class DriveTestSessionLifecycleQATests: XCTestCase {
         XCTAssertTrue(speedTab.waitForExistence(timeout: 20), "Onglet Tester introuvable")
         speedTab.tap()
 
-        // Le Drive Test vit dans le menu « ⋯ » de l'en-tête depuis la refonte d'octobre (0bf1fd26).
-        let more = app.buttons["speedtest.more"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10), "Menu « Plus » du Speedtest absent")
-        more.tap()
+        // Drive Test est un mode de Tester depuis la refonte de la navigation (16/12) : « Débit ⌄ »
+        // sous le titre, puis la capsule de l'onglet, qui ouvre l'écran plein.
+        XCTAssertTrue(SignalQuestUITestSupport.selectSpeedtestMode("driveTest", in: app), "Mode Drive Test absent de Tester")
         let entry = app.buttons["speedtest.driveTest"].firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "Entrée « Drive Test » du menu introuvable")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "Capsule Drive Test introuvable")
         entry.tap()
         _ = app.staticTexts.firstMatch.waitForExistence(timeout: 6)
 
@@ -137,12 +136,11 @@ final class DriveTestSessionLifecycleQATests: XCTestCase {
         let speedTab = SignalQuestUITestSupport.tab(named: "Tester", in: app)
         XCTAssertTrue(speedTab.waitForExistence(timeout: 20), "Onglet Tester introuvable")
         speedTab.tap()
-        // Le Drive Test vit dans le menu « ⋯ » de l'en-tête depuis la refonte d'octobre (0bf1fd26).
-        let more = app.buttons["speedtest.more"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10), "Menu « Plus » du Speedtest absent")
-        more.tap()
+        // Drive Test est un mode de Tester depuis la refonte de la navigation (16/12) : « Débit ⌄ »
+        // sous le titre, puis la capsule de l'onglet, qui ouvre l'écran plein.
+        XCTAssertTrue(SignalQuestUITestSupport.selectSpeedtestMode("driveTest", in: app), "Mode Drive Test absent de Tester")
         let entry = app.buttons["speedtest.driveTest"].firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "Entrée « Drive Test » du menu introuvable")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "Capsule Drive Test introuvable")
         entry.tap()
 
         let acknowledge = app.buttons["J'ai compris"].firstMatch

@@ -82,25 +82,24 @@ final class ProfileReorgQATests: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         XCTAssertTrue(app.buttons["header.notifications"].firstMatch.waitForExistence(timeout: 10),
                       "La cloche manque à l'en-tête de Communauté")
-        let overflow = app.buttons["Options du fil"].firstMatch
-        XCTAssertTrue(overflow.waitForExistence(timeout: 10), "Le menu « Options du fil » manque dans Communauté")
-        overflow.tap()
+        // Le fil et ses options sont dans la feuille de « Pour toi ⌄ », sous le titre (16/12).
+        let feedMode = app.buttons["feed.mode"].firstMatch
+        XCTAssertTrue(feedMode.waitForExistence(timeout: 10), "« Pour toi ⌄ » manque sous le titre de Communauté")
+        feedMode.tap()
         Thread.sleep(forTimeInterval: 1)
-        snap(app, "reorg-04-communaute-menu")
-        for entry in ["Ma semaine", "Préférences du fil", "Enregistrées"] {
+        snap(app, "reorg-04-communaute-fil")
+        for entry in ["feed.tab.following", "feed.tab.saved", "feed.options.preferences", "feed.options.recap"] {
             XCTAssertTrue(
                 app.buttons[entry].firstMatch.waitForExistence(timeout: 4),
-                "« \(entry) » manque au menu du fil"
+                "« \(entry) » manque à la feuille du fil"
             )
         }
         for moved in ["Amis", "Appels"] {
-            XCTAssertFalse(app.buttons[moved].firstMatch.exists, "« \(moved) » est encore dans le menu du fil")
+            XCTAssertFalse(app.buttons[moved].firstMatch.exists, "« \(moved) » est encore dans la feuille du fil")
         }
-        // Le menu se ferme d'un toucher hors de lui : sur le titre, loin de ses entrées (le centre
-        // peut tomber sur « Ordre chronologique », la barre d'état ne le ferme pas), puis on attend
-        // qu'il ait disparu.
-        app.descendants(matching: .any)["feed.header"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Ma semaine"].firstMatch.waitForNonExistence(timeout: 5), "Le menu du fil ne se ferme pas")
+        app.buttons["feed.choices.close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["feed.options.recap"].firstMatch.waitForNonExistence(timeout: 5),
+                      "La feuille du fil ne se ferme pas")
 
         // ── Messages : Amis et Appels ───────────────────────────────────────
         SignalQuestUITestSupport.openMessages(in: app)

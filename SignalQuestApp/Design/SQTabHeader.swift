@@ -22,22 +22,28 @@ struct SQTabHeader: View {
     var searchIdentifier = "header.search"
     var onSearch: (() -> Void)?
     var onNotifications: (() -> Void)?
+    /// Le mode de l'onglet sous le titre (« Débit ⌄ », « Pour toi ⌄ »), qui ouvre sa feuille
+    /// (choix d'Alexandre du 16/12, à la place des segments et des onglets soulignés).
+    var mode: AnyView? = nil
     @EnvironmentObject private var services: AppServices
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack(spacing: SQSpace.sm) {
             SQAccountButton()
-            Text(title)
-                .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
-                .foregroundStyle(SQColor.label)
-                // Une ligne qui se réduit plutôt que de pousser les boutons en très grand texte (UI-15).
-                // Seulement aux grandes tailles : dans une List (Messages), la réduction jouait à tort.
-                .lineLimit(1)
-                .minimumScaleFactor(dynamicTypeSize >= .xxLarge ? 0.5 : 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier(titleIdentifier)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
+                    .foregroundStyle(SQColor.label)
+                    // Une ligne qui se réduit plutôt que de pousser les boutons en très grand texte (UI-15).
+                    // Seulement aux grandes tailles : dans une List (Messages), la réduction jouait à tort.
+                    .lineLimit(1)
+                    .minimumScaleFactor(dynamicTypeSize >= .xxLarge ? 0.5 : 1)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier(titleIdentifier)
+                if let mode { mode }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let onSearch {
                 SQIconButton("magnifyingglass", label: searchLabel, identifier: searchIdentifier, action: onSearch)
             }
@@ -114,7 +120,8 @@ struct SQTabActionButton: View {
                 Text(title)
                     .font(SQFont.body(15, .semibold, relativeTo: .body))
                     .foregroundStyle(SQColor.label)
-                    .lineLimit(1)
+                    // Passe à la ligne en très grand texte plutôt que d'être coupée.
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, SQSpace.sm + 2)
             .padding(.trailing, SQSpace.lg)
@@ -146,5 +153,183 @@ extension View {
                     .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.sm))
             }
         }
+    }
+}
+
+/// « Débit ⌄ » : le mode de l'onglet, sous son titre, à l'encre de l'accent. Compact à l'œil,
+/// 44 pt au doigt : la zone de toucher déborde de 7 pt au-dessus et au-dessous sans pousser
+/// la mise en page.
+struct SQTabModeLabel: View {
+    let text: String
+    var showsChevron = true
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(verbatim: text)
+                .font(SQFont.body(16, .semibold, relativeTo: .subheadline))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            if showsChevron {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+                    .accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(showsChevron ? SQColor.accentInk : SQColor.labelSecondary)
+        // Sous un titre qui se réduit en très grand texte, le mode ne doit pas le dépasser.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.vertical, 7)
+        .contentShape(Rectangle())
+        .padding(.vertical, -7)
+    }
+}
+
+// MARK: - Feuille ajustée
+
+/// Feuille à la hauteur de son contenu (retour d'Alexandre du 16/12 : une demi-page pour trois
+/// choix paraissait vide). L'en-tête et le contenu sont mesurés ; au-delà, la feuille s'arrête
+/// au grand format et le contenu défile (très grand texte).
+struct SQFittedSheet<Content: View>: View {
+    let title: LocalizedStringKey
+    let closeIdentifier: String
+    @ViewBuilder let content: Content
+    @State private var headerHeight: CGFloat = 0
+    @State private var contentHeight: CGFloat = 0
+
+    init(_ title: LocalizedStringKey, closeIdentifier: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.closeIdentifier = closeIdentifier
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SQSheetHeader(Text(title), closeIdentifier: closeIdentifier) { EmptyView() }
+                .background(SQHeightReader(height: $headerHeight))
+            ScrollView {
+                content
+                    .padding(.horizontal, SQSpace.lg)
+                    .padding(.top, SQSpace.xs)
+                    .padding(.bottom, SQSpace.lg)
+                    .background(SQHeightReader(height: $contentHeight))
+            }
+        }
+        .signalQuestBackground()
+        .presentationDetents(detents)
+    }
+
+    private var detents: Set<PresentationDetent> {
+        let total = (headerHeight + contentHeight).rounded(.up)
+        return total > 0 ? [.height(total), .large] : [.medium, .large]
+    }
+}
+
+/// Hauteur rendue d'une vue, pour régler une feuille sur son contenu.
+private struct SQHeightReader: View {
+    @Binding var height: CGFloat
+
+    var body: some View {
+        GeometryReader { proxy in
+            Color.clear
+                .onAppear { height = proxy.size.height }
+                .onChangeCompat(of: proxy.size.height) { _, value in height = value }
+        }
+    }
+}
+
+/// Carte blanche des rangées d'une feuille, séparées d'un filet comme les listes Halo.
+struct SQSheetCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .background(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+    }
+}
+
+/// Une rangée de choix : icône, libellé, coche à l'encre sur le choix en cours.
+struct SQSheetChoiceRow: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    let isSelected: Bool
+    let identifier: String
+    var showsSeparator = true
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            SQSheetRowLabel(title: title, systemImage: systemImage, showsSeparator: showsSeparator) {
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(SQColor.label)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Une rangée qui ouvre un écran : icône, libellé, chevron.
+struct SQSheetLinkRow: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    let identifier: String
+    var showsSeparator = true
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            SQSheetRowLabel(title: title, systemImage: systemImage, showsSeparator: showsSeparator) {
+                SQChoiceChevron()
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Dessin commun des rangées de feuille : 52 pt, filet aligné sur le texte.
+struct SQSheetRowLabel<Trailing: View>: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    var showsSeparator = true
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: SQSpace.md) {
+            Image(systemName: systemImage)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(SQColor.label)
+                .frame(width: 26)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(SQType.callout(.semibold))
+                .foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+        }
+        .padding(.horizontal, SQSpace.cardPadding)
+        .frame(minHeight: 52)
+        .overlay(alignment: .top) {
+            if showsSeparator {
+                Rectangle()
+                    .fill(SQColor.separator)
+                    .frame(height: 1)
+                    .padding(.leading, SQSpace.cardPadding + 26 + SQSpace.md)
+                    .accessibilityHidden(true)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }

@@ -1123,6 +1123,11 @@ struct FeedView: View {
     // c'est ici qu'on les cherche.
     @State private var showNotifications = false
     @State private var showFeedPreferences = false
+    /// La feuille du fil (« Pour toi ⌄ ») : le fil choisi, puis ses options (choix du 16/12).
+    @State private var showFeedChoices = false
+    /// Écran ouvert par une option de la feuille, une fois celle-ci refermée.
+    @State private var pendingFeedOption: FeedOption?
+    private enum FeedOption { case preferences, recap }
     @State private var isPulseExpanded = false
     /// Auteur dont on pousse le profil public (cards, commentaires, stories…).
     @State private var profileAuthor: SocialFeedAuthor?
@@ -1320,8 +1325,6 @@ struct FeedView: View {
                         .accessibilityIdentifier("feed.loadMore.retry")
                     }
                 }
-                } header: {
-                    feedTabs
                 }
             }
             .padding(.horizontal, SQSpace.lg)
@@ -1337,8 +1340,7 @@ struct FeedView: View {
                         proxy.scrollTo(Self.topAnchor, anchor: .top)
                     }
                 }
-                // Sous les onglets épinglés : la pastille ne les recouvre jamais.
-                .padding(.top, SQSpace.sm + 48)
+                .padding(.top, SQSpace.sm)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -2088,8 +2090,84 @@ struct FeedView: View {
             searchLabel: "Explorer",
             searchIdentifier: "community.header.action.explore",
             onSearch: { showExplore = true },
-            onNotifications: { showNotifications = true }
+            onNotifications: { showNotifications = true },
+            mode: AnyView(feedModeButton)
         )
+    }
+
+    /// « Pour toi ⌄ » sous le titre : il ouvre la feuille du fil (choix d'Alexandre du 16/12,
+    /// à la place des onglets soulignés et du menu « Options du fil »).
+    private var feedModeButton: some View {
+        Button {
+            Haptics.selection()
+            showFeedChoices = true
+        } label: {
+            SQTabModeLabel(text: String(localized: String.LocalizationValue(model.tab.title)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Fil"))
+        .accessibilityValue(Text(LocalizedStringKey(model.tab.title)))
+        .accessibilityIdentifier("feed.mode")
+        .sheet(isPresented: $showFeedChoices, onDismiss: openPendingFeedOption) { feedChoicesSheet }
+    }
+
+    /// Les fils, coche sur celui affiché, puis les options qui valent pour le fil. À la hauteur de
+    /// son contenu : pas de demi-page vide.
+    private var feedChoicesSheet: some View {
+        SQFittedSheet("Fil", closeIdentifier: "feed.choices.close") {
+            VStack(alignment: .leading, spacing: SQSpace.md) {
+                SQSheetCard {
+                    ForEach(Array(FeedTab.allCases.enumerated()), id: \.element) { index, tab in
+                        SQSheetChoiceRow(title: LocalizedStringKey(tab.title), systemImage: tab.systemImage,
+                                         isSelected: model.tab == tab,
+                                         identifier: "feed.tab.\(tab.rawValue)",
+                                         showsSeparator: index > 0) {
+                            showFeedChoices = false
+                            Task { await model.select(tab) }
+                        }
+                    }
+                }
+                Text("Options du fil")
+                    .font(SQType.subhead(.semibold))
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .padding(.leading, SQSpace.cardPadding)
+                    .padding(.top, SQSpace.xs)
+                    .accessibilityAddTraits(.isHeader)
+                SQSheetCard {
+                    // « Pour toi » est le fil classé : l'ordre chronologique n'est qu'une option, pour
+                    // le fil affiché, gardée avec le compte (feedSort).
+                    if model.tab.sortKey != nil {
+                        Toggle(isOn: chronologicalBinding) {
+                            SQSheetRowLabel(title: "Ordre chronologique", systemImage: "clock",
+                                            showsSeparator: false) { EmptyView() }
+                        }
+                        .padding(.trailing, SQSpace.cardPadding)
+                        .accessibilityIdentifier("feed.options.chronological")
+                    }
+                    SQSheetLinkRow(title: "Préférences du fil", systemImage: "slider.horizontal.3",
+                                   identifier: "feed.options.preferences",
+                                   showsSeparator: model.tab.sortKey != nil) {
+                        pendingFeedOption = .preferences
+                        showFeedChoices = false
+                    }
+                    SQSheetLinkRow(title: "Ma semaine", systemImage: "calendar", identifier: "feed.options.recap") {
+                        pendingFeedOption = .recap
+                        showFeedChoices = false
+                    }
+                }
+            }
+        }
+    }
+
+    /// Un écran ne s'ouvre qu'une fois la feuille partie : présentés ensemble, l'un des deux
+    /// serait refusé.
+    private func openPendingFeedOption() {
+        guard let option = pendingFeedOption else { return }
+        pendingFeedOption = nil
+        switch option {
+        case .preferences: showFeedPreferences = true
+        case .recap: showRecap = true
+        }
     }
 
     /// État vide de l'onglet ouvert, ou du hashtag choisi.
@@ -2325,42 +2403,6 @@ struct FeedView: View {
         )
     }
 
-    /// Options du fil, au bout de la rangée des onglets : elles ne valent que pour le fil.
-    /// Amis, Appels et Notifications ont quitté ce menu pour l'onglet Messages et la cloche.
-    private var feedOptionsMenu: some View {
-        Menu {
-            Button { showRecap = true } label: {
-                Label("Ma semaine", systemImage: "calendar")
-            }
-            Button { showFeedPreferences = true } label: {
-                Label("Préférences du fil", systemImage: "slider.horizontal.3")
-            }
-            Button {
-                Task { await model.select(.saved) }
-            } label: {
-                Label("Enregistrées", systemImage: "bookmark")
-            }
-            // « Pour toi » est le fil classé : l'ordre chronologique n'est qu'une option, pour
-            // l'onglet affiché, gardée avec le compte (feedSort). Remplace « Pertinence | Récent ».
-            if model.tab.sortKey != nil {
-                Divider()
-                Toggle(isOn: chronologicalBinding) {
-                    Label("Ordre chronologique", systemImage: "clock")
-                }
-                .toggleStyle(.automatic)
-            }
-        } label: {
-            Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(SQColor.label)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        // Même libellé que le Web et Android (contrôle croisé Fil Communauté, 25/11).
-        .accessibilityLabel("Options du fil")
-        .accessibilityIdentifier("feed.options")
-    }
-
     // MARK: Hashtags — capsules pleines/douces
 
 
@@ -2553,61 +2595,6 @@ struct FeedView: View {
             }
             changeZoneButton
         }
-    }
-
-    /// Onglets visibles. « Enregistrés » vit dans le menu ⋯ et ne rejoint la
-    /// rangée que tant qu'il est ouvert, pour qu'on sache où l'on est.
-    private var visibleTabs: [FeedTab] {
-        FeedTab.allCases.filter { $0 != .saved || model.tab == .saved }
-    }
-
-    /// Barre d'onglets du fil : texte souligné, l'active à l'encre. Épinglée en haut au défilement,
-    /// d'où le fond opaque qui couvre toute la largeur.
-    ///
-    /// Défilante horizontalement : à Dynamic Type élevé, quatre onglets ne tiennent
-    /// pas sur une largeur d'iPhone, et une barre segmentée les tronquerait.
-    private var feedTabs: some View {
-        HStack(spacing: 0) {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: SQSpace.lg) {
-                ForEach(visibleTabs) { tab in
-                    let selected = model.tab == tab
-                    Button {
-                        Haptics.selection()
-                        Task { await model.select(tab) }
-                    } label: {
-                        Text(LocalizedStringKey(tab.title))
-                            .font(SQType.subhead(selected ? .bold : .semibold))
-                            .sqSingleLine()
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(selected ? SQColor.label : SQColor.chipInk)
-                            .frame(minHeight: 44)
-                            .overlay(alignment: .bottom) {
-                                Capsule(style: .continuous)
-                                    .fill(selected ? SQColor.label : Color.clear)
-                                    .frame(height: 3)
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(SQPressButtonStyle(scale: 0.97))
-                    // `.isSelected` plutôt qu'un libellé « sélectionné » ajouté au
-                    // texte : VoiceOver l'annonce déjà, et le rotor s'en sert.
-                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityIdentifier("feed.tab.\(tab.rawValue)")
-                }
-            }
-            .padding(.horizontal, SQSpace.lg)
-        }
-            feedOptionsMenu
-                .padding(.trailing, SQSpace.sm)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true)
-        }
-        // Le rail déborde volontairement des marges de l'écran, comme celui des
-        // stories : la première pastille reste alignée sur la marge.
-        .padding(.horizontal, -SQSpace.lg)
-        .background(SQColor.bg)
     }
 
     /// « Changer de zone » : une ville choisie à la main, même sans localisation.

@@ -121,9 +121,10 @@ final class NewScreensTourQATests: XCTestCase {
         communityTab.tap()
         _ = app.staticTexts.firstMatch.waitForExistence(timeout: 6)
 
-        let overflow = app.buttons["Options du fil"].firstMatch
+        // Les options du fil sont dans la feuille de « Pour toi ⌄ », sous le titre (16/12).
+        let overflow = app.buttons["feed.mode"].firstMatch
         guard overflow.waitForExistence(timeout: 6) else {
-            print("SQ_TOUR MANQUANT menu Options du fil")
+            print("SQ_TOUR MANQUANT feuille du fil")
             return
         }
         overflow.tap()

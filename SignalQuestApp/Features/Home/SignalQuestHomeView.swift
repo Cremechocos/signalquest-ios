@@ -63,6 +63,7 @@ struct SignalQuestHomeView: View {
     @State private var feedPreview: [UnifiedSocialFeedItem] = []
     @State private var week: WeekSummary?
     @State private var showLeaderboards = false
+    @State private var showNotifications = false
     @State private var liveFriends: [SocialFriendLive]?
     @State private var lastSocialRefreshAt: Date = .distantPast
     /// Suit l'autorisation de localisation pour proposer de l'activer (TRX-19).
@@ -114,6 +115,11 @@ struct SignalQuestHomeView: View {
         .sqDockAutoMinimize()
         .toolbar(.hidden, for: .navigationBar)
         .signalQuestBackground()
+        // L'action de l'Accueil, au-dessus de la barre (refonte du 16/12) : elle ouvre Tester,
+        // qui mesure aussitôt.
+        .sqTabAction("Lancer un test", systemImage: "speedometer", identifier: "home.action.start") {
+            router.requestSpeedtestStartInApp()
+        }
         .task { await refresh() }
         .sqRefreshable { await refresh(forceFresh: true) }
         .onChangeCompat(of: scenePhase) { _, phase in
@@ -151,6 +157,9 @@ struct SignalQuestHomeView: View {
             if let user {
                 LeaderboardsView(service: services.leaderboards, gamification: services.gamification, user: user)
             }
+        }
+        .navigationDestination(isPresented: $showNotifications) {
+            NotificationsCenterView(service: services.notifications, badge: services)
         }
         .sheet(isPresented: $showEditor) {
             HomeLayoutEditor(initial: layout) { edited in
@@ -202,98 +211,17 @@ struct SignalQuestHomeView: View {
         moduleMessage(locationRestricted ? "La localisation est restreinte sur cet appareil." : text)
     }
 
-    private var firstName: String? {
-        user?.name?.split(separator: " ").first.map(String.init)
-    }
-
-    /// Sans prénom, la salutation reste complète plutôt que « Bonjour, à toi ».
-    private var greeting: Text {
-        if let firstName { return Text("Bonjour, \(firstName)") }
-        return Text("Bonjour")
-    }
-
     // MARK: En-tête
 
-    @ViewBuilder
+    /// L'en-tête commun des onglets (refonte de la navigation du 16/12) : avatar, « Accueil »,
+    /// cloche. Il remplace « Bonjour, prénom » et la date ; un invité y trouve « Se connecter ».
     private var header: some View {
-        if user != nil, dynamicTypeSize.isAccessibilitySize {
-            // Très grand texte : la cloche passe au-dessus et la salutation prend toute la
-            // largeur ; à côté d'elle, un prénom long se coupait au milieu du mot (IOS-075).
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                HStack {
-                    SQAccountButton()
-                    Spacer(minLength: 0)
-                    notificationsButton
-                }
-                greetingBlock
-            }
-            .padding(.top, SQSpace.xs)
-        } else {
-            inlineHeader
-        }
-    }
-
-    private var inlineHeader: some View {
-        HStack(alignment: .bottom, spacing: SQSpace.md) {
-            // L'avatar ouvre « ton espace » depuis la refonte de la navigation (16/12) ; un
-            // invité y lit « Se connecter », jamais un faux avatar « S ».
-            SQAccountButton()
-            greetingBlock
-            Spacer(minLength: 0)
-            if user != nil { notificationsButton }
-        }
-        .padding(.top, SQSpace.xs)
-    }
-
-    private var greetingBlock: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if user == nil {
-                Text("Bienvenue sur").sqKicker()
-                Text(verbatim: "SignalQuest")
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-            } else {
-                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide))).sqKicker()
-                greeting
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    // Aux grandes tailles, le prénom rétrécit plutôt que de se couper (UI-16) ;
-                    // aux tailles d'accessibilité, il passe à la ligne à pleine taille : le
-                    // réduire annulerait le réglage qu'on vient de choisir.
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.6)
-                    .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("home.greeting")
-    }
-
-    private var notificationsButton: some View {
-        NavigationLink {
-            NotificationsCenterView(service: services.notifications, badge: services)
-        } label: {
-            Image(systemName: "bell")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(SQColor.label)
-                .frame(width: 44, height: 44)
-                .sqSurface(SQColor.surface, in: Circle())
-                .sqShadowSoft()
-                .overlay(alignment: .topTrailing) {
-                    if services.unreadNotifications > 0 {
-                        SQCountBadge(count: services.unreadNotifications)
-                            .offset(x: 4, y: -4)
-                            .accessibilityHidden(true)
-                    }
-                }
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityLabel("Notifications")
-        .accessibilityValue(services.unreadNotifications > 0 ? Text(services.unreadNotifications, format: .number) : Text(""))
-        .accessibilityIdentifier("home.notifications")
+        SQTabHeader(
+            title: "Accueil",
+            // Identifiant d'avant : les tests UI s'ancrent dessus pour savoir l'Accueil affiché.
+            titleIdentifier: "home.greeting",
+            onNotifications: user == nil ? nil : { showNotifications = true }
+        )
     }
 
     // MARK: Modules
@@ -1449,8 +1377,6 @@ struct SignalQuestHomeView: View {
                     router.pendingDriveTest = true
                 }
                 shortcut("outages", title: "Pannes", systemImage: "exclamationmark.triangle") { showOutages = true }
-                shortcut("messages", title: "Messages", systemImage: "bubble.left.and.bubble.right",
-                         badge: services.unreadConversations) { router.route(toConversation: nil) }
                 shortcut("leaderboards", title: "Classements", systemImage: "trophy") { showLeaderboards = true }
             }
         }

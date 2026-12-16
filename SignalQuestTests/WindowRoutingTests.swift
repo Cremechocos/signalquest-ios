@@ -117,4 +117,20 @@ final class WindowRoutingTests: XCTestCase {
                        "un glissé vers la droite n'ouvre pas plus")
         XCTAssertEqual(AccountSpaceDrawer<EmptyView, EmptyView>.pageOffset(shown: 338, drag: -500), 0)
     }
+
+    /// La capsule « Lancer un test » de l'Accueil (refonte du 16/12) : Tester mesure sans la
+    /// confirmation réservée aux demandes extérieures (Siri, raccourci, Centre de contrôle).
+    func testHomeCapsuleStartsTheTestWithoutTheExternalConfirmation() {
+        let router = AppRouter()
+        router.requestSpeedtestStartInApp()
+        XCTAssertEqual(router.selectedTab, .speed)
+        XCTAssertTrue(router.pendingSpeedtestStartInApp)
+        XCTAssertFalse(router.pendingSpeedtestStart, "pas la confirmation des demandes extérieures")
+        XCTAssertTrue(router.hasPendingContentRoute)
+
+        let external = AppRouter()
+        external.requestSpeedtestStart()
+        XCTAssertTrue(external.pendingSpeedtestStart)
+        XCTAssertFalse(external.pendingSpeedtestStartInApp)
+    }
 }

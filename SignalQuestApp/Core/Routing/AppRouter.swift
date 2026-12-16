@@ -238,6 +238,9 @@ final class AppRouter: ObservableObject {
     /// Test demandé par Siri, un raccourci ou le contrôle iOS 18 : l'onglet
     /// Tester le propose aussitôt, avec confirmation (MES-34).
     @Published var pendingSpeedtestStart = false
+    /// Test demandé dans l'app même (capsule « Lancer un test » de l'Accueil) : le toucher vaut
+    /// accord, Tester lance la mesure sans la confirmation des demandes extérieures.
+    @Published var pendingSpeedtestStartInApp = false
     /// Demandes du clavier de l'iPad (⌘N, ⌘⇧N, ⌘F, ⌘K), consommées par
     /// l'écran concerné quand il s'affiche.
     @Published var openNewConversation = false
@@ -283,6 +286,7 @@ final class AppRouter: ObservableObject {
             || openSentinelle || openSentinelleShareSlug != nil || openNotificationSettings
             || openProfileScreen != nil || openModerationDecisionId != nil || openANFRMap || openANFRStats != nil
             || pendingMapFocus != nil || pendingLiveFriendId != nil || pendingMapSession != nil || pendingDriveTest || pendingSpeedtestStart
+            || pendingSpeedtestStartInApp
             || pendingShare != nil || pendingSharedPost != nil
     }
 
@@ -513,6 +517,12 @@ final class AppRouter: ObservableObject {
     func requestSpeedtestStart() {
         selectedTab = .speed
         pendingSpeedtestStart = true
+    }
+
+    /// La capsule de l'Accueil : Tester s'ouvre et mesure aussitôt.
+    func requestSpeedtestStartInApp() {
+        selectedTab = .speed
+        pendingSpeedtestStartInApp = true
     }
 
     /// Drive Test demandé depuis le clavier de l'iPad ou la palette ⌘K.

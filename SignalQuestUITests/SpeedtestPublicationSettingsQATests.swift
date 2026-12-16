@@ -86,18 +86,17 @@ final class SpeedtestPublicationSettingsQATests: XCTestCase {
         ], locale: locale)
         capture(app, name: "publication-\(locale)-login")
         SignalQuestUITestSupport.enterGuestApplication(app, tab: "speed", locale: locale)
-        XCTAssertTrue(app.buttons["speedtest.more"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["speedtest.settings"].waitForExistence(timeout: 15))
         capture(app, name: "publication-\(locale)-guest-idle")
         return app
     }
 
     private func openAndInspectSettings(_ app: XCUIApplication, locale: String) throws {
-        // Réglages et Drive Test vivent dans le menu ⋮ de l'en-tête.
-        let more = app.buttons["speedtest.more"]
-        XCTAssertTrue(more.isHittable)
-        more.tap()
+        // Les réglages s'ouvrent par la ligne « 1 test · Serveur auto · 10 s par sens » sous le
+        // GO (refonte de la navigation du 16/12 : plus de menu ⋯ dans l'en-tête).
         let settings = app.buttons["speedtest.settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.isHittable)
         settings.tap()
         XCTAssertTrue(app.staticTexts[locale == "fr" ? "Réglages du test" : "Test settings"]
             .waitForExistence(timeout: 10), "Settings sheet not presented in expected language")
@@ -126,9 +125,10 @@ final class SpeedtestPublicationSettingsQATests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         XCTAssertTrue(done.isHittable)
         done.tap()
-        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
         capture(app, name: "publication-\(locale)-guest-still-idle")
-        more.tap()
+        // Drive Test est un mode de Tester (16/12) : « Débit ⌄ », puis la capsule de l'onglet.
+        XCTAssertTrue(SignalQuestUITestSupport.selectSpeedtestMode("driveTest", in: app))
         let openDrive = app.descendants(matching: .any)["speedtest.driveTest"].firstMatch
         XCTAssertTrue(openDrive.waitForExistence(timeout: 5))
         openDrive.tap() // Opens the dedicated controller; never starts a measurement.

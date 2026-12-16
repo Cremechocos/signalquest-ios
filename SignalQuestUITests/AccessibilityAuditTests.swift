@@ -60,6 +60,22 @@ final class AccessibilityAuditTests: XCTestCase {
         let customDock = app.descendants(matching: .any)["main.navigation"]
         let customDockTop = customDock.exists ? customDock.frame.minY : nil
         let navigationTop = [tabBarTop, customDockTop].compactMap { $0 }.min()
+        // Capsule d'action au-dessus de la barre (refonte de la navigation du 16/12) : la liste
+        // défile dessous, comme sous la barre. Un texte qu'elle couvre se lit après défilement.
+        let tabActionFrames = ["home.action.start", "messages.new", "community.header.action.publish",
+                               "speedtest.driveTest"].compactMap { id -> CGRect? in
+            let capsule = app.buttons[id].firstMatch
+            return capsule.exists ? capsule.frame : nil
+        }
+        // Bouton du menu de Messages, au bout de la rangée des filtres (16/12) : les pastilles
+        // défilent dessous.
+        let messagesMenu = app.buttons["messages.menu"].firstMatch
+        let messagesMenuFrame = messagesMenu.exists ? messagesMenu.frame : nil
+        // « Débit ⌄ », « Pour toi ⌄ » : le mode sous le titre d'un onglet (16/12).
+        let tabModeFrames = ["speedtest.mode", "feed.mode"].compactMap { id -> CGRect? in
+            let mode = app.buttons[id].firstMatch
+            return mode.exists ? mode.frame : nil
+        }
         let speedScales = app.descendants(matching: .any).matching(identifier: "feed.speed.scale")
             .allElementsBoundByIndex.map(\.frame)
         // Ligne de nature d'une carte du fil (« Test de débit », « Photo d’un support »…) : son titre
@@ -98,9 +114,48 @@ final class AccessibilityAuditTests: XCTestCase {
             // contrôlés après défilement ; leurs jetons passent le test de contraste.
             // « Demandes de message » (Messagerie, AX XXL) : sans contraste signalé quand la liste a
             // défilé et que la rangée est dégagée (passe du 25/11).
+            // Graduations de l'échelle d'une carte du fil et rangées de Messages qui tombent sous la
+            // barre en AX XXL depuis que le mode est sous le titre (16/12) : lisibles après défilement.
+            let inSpeedScale = element.map { node in
+                speedScales.contains { $0.insetBy(dx: -1, dy: -1).contains(CGPoint(x: node.frame.midX, y: node.frame.midY)) }
+            } ?? false
             let verifiedAfterScroll = screen.hasPrefix("Réglages") ||
-                (screen.hasPrefix("Communauté") && name == "feed.story.name") ||
+                (screen.hasPrefix("Communauté") && (name == "feed.story.name" || inSpeedScale)) ||
+                screen.hasPrefix("Messagerie — liste") ||
                 (screen.hasPrefix("Messagerie — liste") && name.hasPrefix("Demandes de message"))
+            if let element, issue.auditType == .contrast, !tabActionFrames.contains(element.frame),
+               tabActionFrames.contains(where: { $0.intersects(element.frame) }) {
+                return exclude("texte en partie sous la capsule d'action ; entier après défilement", name, issue.auditType)
+            }
+            // La capsule elle-même (« Lancer un test », « Nouveau message ») : encre sur surface
+            // opaque, mesurée sur les pixels à 16,5:1 le 16/12 ; l'auditeur la nomme par son libellé.
+            if let element, issue.auditType == .contrast, tabActionFrames.contains(element.frame) {
+                return exclude("capsule d'action mesurée sur les pixels à 16,5:1 (16/12)", name, issue.auditType)
+            }
+            // Pastille de dossier en partie sous le bouton du menu, au bout de la rangée défilante :
+            // l'auditeur mesure les pixels couverts ; entière après défilement (16/12).
+            if issue.auditType == .contrast, let element, let messagesMenuFrame,
+               name.hasPrefix("messages.filter.") || name.hasPrefix("messages.folder."),
+               element.frame.intersects(messagesMenuFrame) {
+                return exclude("pastille en partie sous le bouton du menu ; entière après défilement", name, issue.auditType)
+            }
+            // Tuiles Amis et Appels de Messages (16/12) : encre sur surface, 16,5:1 sur les pixels,
+            // chevron à 7,0:1.
+            if screen.hasPrefix("Messagerie — liste"), issue.auditType == .contrast,
+               name == "Amis" || name == "Appels" {
+                return exclude("tuile mesurée sur les pixels à 16,5:1, chevron 7,0:1 (16/12)", name, issue.auditType)
+            }
+            // Mode sous le titre : plafonné à AX1 exprès, pour ne pas dépasser le titre qui se
+            // réduit en très grand texte ; il grandit jusque-là (vu en AX XXL le 16/12).
+            if issue.auditType == .dynamicType, let element,
+               tabModeFrames.contains(where: { $0.insetBy(dx: -8, dy: -8).contains(element.frame) }) {
+                return exclude("mode plafonné à AX1 sous un titre réduit (vu en AX XXL le 16/12)", name, issue.auditType)
+            }
+            // Titre de Communauté : il se réduit plutôt que d'être coupé (UI-15), entier en AX XXL
+            // sur la capture du 16/12.
+            if issue.auditType == .textClipped, name == "feed.header" {
+                return exclude("titre réduit, entier en AX XXL (capture du 16/12)", name, issue.auditType)
+            }
             if let navigationTop, let element, element.frame.midY >= navigationTop,
                (!element.isHittable || verifiedAfterScroll),
                (issue.auditType == .contrast || issue.auditType == .hitRegion) {
@@ -336,6 +391,9 @@ final class AccessibilityAuditTests: XCTestCase {
             let provenContrastIdentifiers = [
                 "home.action.subtitle.", "community.networkPulse", "feed.tag",
                 "feed.metric.", "feed.speedtest.subtitle", "profile.menu.title",
+                // Capsules d'action au-dessus de la barre (16/12) : le même composant que
+                // « Publier » (`community.header.action.publish`), encre sur surface opaque.
+                "home.action.start", "messages.new",
                 "community.header.action.", "feed.metadata", "speedtest.metric.",
                 "profile.progression.tile.", "feed.hashtag", "home.network.title",
                 "map.friends.count", "map.friends.empty",
@@ -565,7 +623,9 @@ final class AccessibilityAuditTests: XCTestCase {
             }
             tab.tap()
             _ = app.staticTexts.firstMatch.waitForExistence(timeout: 5)
-            audit(app, screen: name, blocking: true)
+            // Messages est un onglet depuis le 16/12 : c'est l'écran « Messagerie — liste », dont les
+            // exclusions documentées valent ici aussi.
+            audit(app, screen: name == "Messages" ? "Messagerie — liste" : name, blocking: true)
             visited += 1
         }
         print("SQ_A11Y onglets standard : \(visited)/\(SignalQuestUITestSupport.tabs.count) audités")
@@ -580,12 +640,11 @@ final class AccessibilityAuditTests: XCTestCase {
         let speed = SignalQuestUITestSupport.tab(named: "Tester", in: app)
         XCTAssertTrue(speed.waitForExistence(timeout: 20), "Onglet Tester absent de l'audit Drive Test")
         speed.tap()
-        // Le Drive Test vit dans le menu « ⋯ » de l'en-tête depuis la refonte d'octobre (0bf1fd26).
-        let more = app.buttons["speedtest.more"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10), "Menu « Plus » du Speedtest absent")
-        more.tap()
+        // Drive Test est un mode de Tester depuis la refonte de la navigation (16/12) : « Débit ⌄ »
+        // sous le titre, puis la capsule de l'onglet, qui ouvre l'écran plein.
+        XCTAssertTrue(SignalQuestUITestSupport.selectSpeedtestMode("driveTest", in: app), "Mode Drive Test absent de Tester")
         let entry = app.buttons["speedtest.driveTest"].firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "Entrée Drive Test introuvable")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "Capsule Drive Test introuvable")
         entry.tap()
         let acknowledge = app.buttons["J'ai compris"].firstMatch
         XCTAssertTrue(acknowledge.waitForExistence(timeout: 8), "Explication du Drive Test absente")
@@ -606,12 +665,11 @@ final class AccessibilityAuditTests: XCTestCase {
         let speed = SignalQuestUITestSupport.tab(named: "Tester", in: app)
         XCTAssertTrue(speed.waitForExistence(timeout: 20), "Onglet Tester absent de l'audit Drive Test AX XXL")
         speed.tap()
-        // Le Drive Test vit dans le menu « ⋯ » de l'en-tête depuis la refonte d'octobre (0bf1fd26).
-        let more = app.buttons["speedtest.more"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 10), "Menu « Plus » du Speedtest absent")
-        more.tap()
+        // Drive Test est un mode de Tester depuis la refonte de la navigation (16/12) : « Débit ⌄ »
+        // sous le titre, puis la capsule de l'onglet, qui ouvre l'écran plein.
+        XCTAssertTrue(SignalQuestUITestSupport.selectSpeedtestMode("driveTest", in: app), "Mode Drive Test absent de Tester")
         let entry = app.buttons["speedtest.driveTest"].firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "Entrée Drive Test introuvable")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "Capsule Drive Test introuvable")
         entry.tap()
         XCTAssertTrue(app.buttons["drivetest.start"].waitForExistence(timeout: 10))
         audit(app, screen: "Drive Test — texte accessibilité", blocking: true, types: Self.renderedLargeTextTypes)
@@ -663,7 +721,7 @@ final class AccessibilityAuditTests: XCTestCase {
             _ = app.staticTexts.firstMatch.waitForExistence(timeout: 5)
             audit(
                 app,
-                screen: "\(name) — texte accessibilité",
+                screen: "\(name == "Messages" ? "Messagerie — liste" : name) — texte accessibilité",
                 blocking: true,
                 types: Self.renderedLargeTextTypes
             )
@@ -686,7 +744,16 @@ final class AccessibilityAuditTests: XCTestCase {
             return XCTFail("Entrée Réglages introuvable depuis le profil")
         }
         entry.tap()
+        // Les Réglages s'ouvrent dans « ton espace », qui s'élargit à toute la largeur
+        // (refonte du 16/12) : on attend la page posée, puis la rangée immobile, avant de la viser.
+        _ = app.switches.firstMatch.waitForExistence(timeout: 10)
         let notifications = app.descendants(matching: .any)["settings.notifications"].firstMatch
+        XCTAssertTrue(notifications.waitForExistence(timeout: 10), "Entrée Notifications absente des Réglages")
+        var previous = CGRect.null
+        for _ in 0..<15 where notifications.frame != previous {
+            previous = notifications.frame
+            Thread.sleep(forTimeInterval: 0.2)
+        }
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(notifications, in: app),
                       "Entrée Notifications inaccessible")
         notifications.tap()

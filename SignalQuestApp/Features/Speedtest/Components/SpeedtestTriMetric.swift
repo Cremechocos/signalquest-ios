@@ -239,6 +239,8 @@ struct SpeedtestResultSummary: View {
     let onRestart: () -> Void
     /// Ouvre la fiche du test, la même que depuis l'historique.
     let onDetails: () -> Void
+    /// Partage du résultat, sur sa carte depuis la refonte de la navigation (16/12).
+    var onShare: (() -> Void)? = nil
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var shown = false
@@ -493,6 +495,11 @@ struct SpeedtestResultSummary: View {
             }
             .buttonStyle(SQPressButtonStyle())
             .accessibilityIdentifier("speedtest.result.details")
+
+            if let onShare {
+                SQIconButton("square.and.arrow.up", label: "Partager le résultat",
+                             identifier: "speedtest.share", action: onShare)
+            }
         }
     }
 }

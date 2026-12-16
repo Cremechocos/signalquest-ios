@@ -1408,7 +1408,11 @@ struct MessagesView: View {
 
     /// Amis et Appels, venus du menu ⋯ de Communauté : deux tuiles sous l'en-tête.
     private var messagesShortcuts: some View {
-        HStack(spacing: SQSpace.sm) {
+        // Très grand texte : les deux tuiles s'empilent, leur libellé garde toute la largeur.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: SQSpace.sm))
+            : AnyLayout(HStackLayout(spacing: SQSpace.sm))
+        return layout {
             shortcutTile("Amis", systemImage: "person.2", identifier: "messages.friends") { showFriends = true }
             shortcutTile("Appels", systemImage: "phone", identifier: "messages.calls") { showCalls = true }
         }
@@ -1431,8 +1435,7 @@ struct MessagesView: View {
                 Text(title)
                     .font(SQFont.body(15, .semibold, relativeTo: .body))
                     .foregroundStyle(SQColor.label)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))

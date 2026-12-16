@@ -118,8 +118,8 @@ final class Audit2TourQATests: XCTestCase {
         pause(1)
         snap("tester-bas")
         app.swipeDown(); app.swipeDown()
-        if tapIfExists(identified("speedtest.more", in: app), in: app),
-           tapIfExists(identified("speedtest.settings", in: app), in: app) {
+        // Les réglages s'ouvrent par la ligne « 1 test · Serveur auto · 10 s par sens » (16/12).
+        if tapIfExists(identified("speedtest.settings", in: app), in: app) {
             pause(2)
             snap("tester-reglages")
             app.swipeUp()
@@ -127,13 +127,8 @@ final class Audit2TourQATests: XCTestCase {
             snap("tester-reglages-bas")
             dismissSheet(app)
         }
-        // L'historique est sous le test : le bouton de l'en-tête y fait défiler.
-        if tapIfExists(identified("speedtest.historyButton", in: app), in: app) {
-            pause(2)
-            snap("tester-historique")
-            app.swipeDown(); app.swipeDown()
-        }
-        if tapIfExists(identified("speedtest.more", in: app), in: app),
+        // Drive Test est un mode de Tester (16/12) : « Débit ⌄ », puis la capsule de l'onglet.
+        if SignalQuestUITestSupport.selectSpeedtestMode("driveTest", in: app),
            tapIfExists(identified("speedtest.driveTest", in: app), in: app) {
             pause(2)
             // L'invite de localisation peut s'ouvrir par-dessus la présentation (MES-10).
@@ -157,17 +152,14 @@ final class Audit2TourQATests: XCTestCase {
         pause(1.5)
         snap("communaute-bas")
         app.swipeDown(); app.swipeDown()
-        for tab in ["latest", "following", "friends", "telecom", "photos", "saved"] {
-            let chip = identified("feed.tab.\(tab)", in: app)
-            revealInRow(chip, in: app)
-            if tapIfExists(chip, in: app) {
+        // Le fil se choisit dans la feuille de « Pour toi ⌄ », sous le titre (16/12).
+        for tab in ["following", "nearby", "photos", "saved"] {
+            if SignalQuestUITestSupport.selectFeed(tab, in: app) {
                 pause(2.5)
                 snap("fil-\(tab)")
             }
         }
-        let forYou = identified("feed.tab.forYou", in: app)
-        revealInRow(forYou, in: app)
-        _ = tapIfExists(forYou, in: app)
+        _ = SignalQuestUITestSupport.selectFeed("forYou", in: app)
         pause(2)
         let firstPost = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'feed.item.'"))
@@ -209,8 +201,9 @@ final class Audit2TourQATests: XCTestCase {
         ]
         for (french, english, shot) in menuItems {
             goTab(t("Communauté", "Community"), in: app)
-            guard tapIfExists(app.buttons[t("Options du fil", "Feed options")].firstMatch, in: app) else {
-                print("SQ_AUDIT2 MANQUANT menu Options du fil")
+            // Les options du fil sont dans la feuille de « Pour toi ⌄ » (16/12).
+            guard tapIfExists(app.buttons["feed.mode"].firstMatch, in: app) else {
+                print("SQ_AUDIT2 MANQUANT feuille du fil")
                 break
             }
             pause(1)
@@ -220,7 +213,7 @@ final class Audit2TourQATests: XCTestCase {
                 dismissSheet(app)
                 back(app)
             } else {
-                dismissMenu(app)
+                _ = tapIfExists(app.buttons["feed.choices.close"].firstMatch, in: app)
             }
         }
 
