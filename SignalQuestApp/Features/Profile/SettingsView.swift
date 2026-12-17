@@ -1064,8 +1064,11 @@ struct SQSettingsRowLabel: View {
         self.showsChevron = showsChevron
     }
 
+    /// La valeur passe sous le titre dès le grand texte. Pas selon la longueur du titre : empilée
+    /// d'office à la taille courante, la valeur (« Tout masquer ») ne pouvait plus grandir (audit
+    /// Dynamic Type des Notifications, vérification du 17/12).
     private var stacksValue: Bool {
-        dynamicTypeSize >= .xLarge || (value != nil && title.count > 16)
+        dynamicTypeSize >= .xLarge
     }
 
     var body: some View {

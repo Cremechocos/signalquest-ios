@@ -278,17 +278,18 @@ private struct SQTabActionRegistrar: ViewModifier {
     }
 }
 
-/// La zone de lecture s’arrête au-dessus du bouton. L’inset de la pile ne
-/// protège que la dernière ligne lorsque le défilement est arrivé en butée.
+/// Le bouton d'action ne coupe pas la page : la liste défile dessous, comme sous la barre, et
+/// une réserve en bas de défilement laisse remonter la dernière ligne au-dessus de lui. Une page
+/// arrêtée net au-dessus du bouton tranchait les cartes à plat et empêchait leurs textes de grandir
+/// (audits Dynamic Type de la PR #36, vérification du 17/12).
 private struct SQActionClearance: ViewModifier {
     @ObservedObject var registry: SQTabActionRegistry
     let active: Bool
 
     func body(content: Content) -> some View {
-        content
-            .clipped()
-            .padding(.bottom, active ? registry.height + SQDock.clearance + SQSpace.sm : 0)
-            .background { SQPageSurface().ignoresSafeArea() }
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: active ? registry.height + SQSpace.sm : 0)
+        }
     }
 }
 
@@ -300,8 +301,6 @@ struct SQTabActionHost: View {
     @ObservedObject var scroll: SQDockScroll
     let tab: AppRouter.AppTab
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Hauteur de la pilule au-dessus du bas de la zone sûre : 4 pt au-dessus de la barre.
@@ -309,7 +308,9 @@ struct SQTabActionHost: View {
 
     var body: some View {
         if let entry = registry.entries[tab], !scroll.isScrubbing {
-            let compact = dynamicTypeSize.isAccessibilitySize || scroll.progress > 0.5
+            // Rond seulement quand on fait défiler vers le bas : aux tailles d'accessibilité, le libellé
+            // reste et passe à la ligne (le rond seul l'empêchait de grandir, audit Dynamic Type).
+            let compact = scroll.progress > 0.5
             SQTabActionButton(title: entry.title, systemImage: entry.systemImage,
                               compact: compact, identifier: entry.identifier, action: entry.action)
                 .background(SQHeightReader(height: $registry.height))

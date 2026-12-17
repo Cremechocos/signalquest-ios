@@ -64,8 +64,11 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                     .environment(\.sqAccountSpaceExpanded, $isExpanded)
                     .frame(width: shown)
                     .frame(maxHeight: .infinity)
-                    .background { SQDrawerSurface().ignoresSafeArea() }
-                    .environment(\.sqPresentation, isExpanded ? .page : .drawer)
+                    .background { SQDrawerSurface(floatsOverPage: sidePanel).ignoresSafeArea() }
+                    // Sur iPhone, le contenu du tiroir est une page (son papier, ou le dégradé du verre) : rendu
+                    // transparent, il laissait voir le fond système de sa pile, blanc ou noir (vérification du
+                    // 17/12). Transparent seulement dans le panneau de verre de l'iPad.
+                    .environment(\.sqPresentation, isExpanded || !sidePanel ? .page : .drawer)
                     .offset(x: isPresented ? (sidePanel ? min(0, dragTranslation) : 0) : opening - shown)
                     .transition(.move(edge: .leading))
                     .accessibilityAddTraits(.isModal)

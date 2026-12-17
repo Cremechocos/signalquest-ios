@@ -203,10 +203,9 @@ struct SQDock: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(isHighlighted ? SQColor.label : SQColor.dockInactive)
             .background {
-                // Le repère en verre laisse les icônes lisibles sur la carte.
-                if isHighlighted && usesGlass {
-                    Capsule().fill(SQColor.label).frame(width: 14, height: 3).offset(y: 19)
-                } else if isHighlighted {
+                // Liquid Glass (choix d'Alexandre du 17/12) : rien derrière ni sous les icônes, l'onglet
+                // actif et celui survolé deviennent seulement pleins et noirs ; en Halo, la pastille grise.
+                if isHighlighted && !usesGlass {
                     Capsule()
                         .fill(SQColor.chip)
                         .frame(width: 60, height: 44)

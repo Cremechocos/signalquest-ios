@@ -99,14 +99,20 @@ struct SQGlassGroup: ViewModifier {
     }
 }
 
+/// Fond de « ton espace ». Sur iPhone, le tiroir pousse la page et n'a que la fenêtre derrière lui :
+/// un verre y donnait un panneau blanc (noir en sombre) étranger aux pages, d'où le papier. Sur iPad,
+/// le panneau latéral flotte sur la page : là, le verre a quelque chose à montrer.
 struct SQDrawerSurface: View {
+    var floatsOverPage = false
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
 
     var body: some View {
-        if #available(iOS 26.0, *), usesGlass {
+        if #available(iOS 26.0, *), usesGlass, floatsOverPage {
             Color.clear.glassEffect(.regular, in: Rectangle())
         } else {
-            SQColor.bg
+            // Le fond d'une page : le papier en Halo, le même dégradé discret que les pages en verre
+            // (un papier uni paraissait plus sombre qu'elles en thème sombre).
+            SQPageSurface().environment(\.sqPresentation, .page)
         }
     }
 }

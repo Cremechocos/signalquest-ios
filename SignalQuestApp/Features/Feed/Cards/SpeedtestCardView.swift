@@ -5,6 +5,7 @@ import SwiftUI
 /// membre joint à un test (`telecom`) : son texte d'abord, le test en pièce
 /// jointe compacte (refonte du 04/11).
 struct SpeedtestCardView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let item: UnifiedSocialFeedItem
     var onTap: () -> Void
     var onLike: () -> Void
@@ -109,16 +110,16 @@ struct SpeedtestCardView: View {
             detail: roamingDetail
         )
         let open = FeedOpenCapsule(title: String(localized: "Voir le test"), onOpenPost: onTap)
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: SQSpace.md) {
-                network.fixedSize()
-                Spacer(minLength: 0)
-                open.fixedSize()
-            }
-            VStack(alignment: .leading, spacing: SQSpace.sm) {
-                network
-                open
-            }
+        // Une rangée, puis une pile en très grand texte. `AnyLayout` garde les mêmes éléments d'une
+        // disposition à l'autre : avec `ViewThatFits`, l'opérateur et « Voir le test » étaient
+        // remplacés quand le texte grandissait (audit Dynamic Type, vérification du 17/12).
+        let layout = dynamicTypeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
+            : AnyLayout(HStackLayout(spacing: SQSpace.md))
+        layout {
+            network
+            Spacer(minLength: 0)
+            open.layoutPriority(1)
         }
     }
 
