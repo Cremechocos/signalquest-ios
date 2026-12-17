@@ -28,7 +28,19 @@ final class MessageDraftsQATests: XCTestCase {
         let text = "Rendez-vous demain 18h"
         let draft = app.staticTexts["messages.row.draft"]
         let field = openConversation(in: app, cancel: cancel)
+        if app.buttons["conversation.close"].firstMatch.exists {
+            let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+            XCTAssertTrue(dock.exists)
+            XCTAssertTrue(app.buttons["messages.new"].firstMatch.exists)
+            let icons = dock.buttons.allElementsBoundByIndex.map(\.frame.minY)
+            XCTAssertLessThanOrEqual(field.frame.maxY, icons.min() ?? 0)
+        }
         field.tap()
+        // Une exécution interrompue peut avoir laissé le brouillon de démonstration.
+        if let prior = field.value as? String, prior.hasPrefix(text) {
+            field.typeKey("a", modifierFlags: .command)
+            field.typeKey(XCUIKeyboardKey.delete, modifierFlags: [])
+        }
         field.typeText(text)
         leaveConversation(in: app, back: back)
 
@@ -68,7 +80,11 @@ final class MessageDraftsQATests: XCTestCase {
     }
 
     private func leaveConversation(in app: XCUIApplication, back: String) {
-        let button = app.buttons[back].firstMatch
+        let splitClose = app.buttons["conversation.close"].firstMatch
+        let button = splitClose.exists ? splitClose : app.buttons[back].firstMatch
+        if splitClose.exists {
+            XCTAssertTrue(app.descendants(matching: .any)["main.navigation"].firstMatch.exists)
+        }
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.tap()
     }

@@ -423,7 +423,8 @@ struct SQSearchField: View {
                 .font(SQFont.body(16, .medium, relativeTo: .body))
                 .foregroundStyle(SQColor.labelSecondary)
                 .accessibilityHidden(true)
-            TextField(LocalizedStringKey(placeholder), text: $text)
+            TextField(LocalizedStringKey(placeholder), text: $text,
+                      prompt: SQFormPrompt.text(LocalizedStringKey(placeholder)))
                 .font(SQType.body)
                 .focused($isFocused)
                 .onChangeCompat(of: focusRequest) { _, _ in isFocused = true }
@@ -1504,8 +1505,8 @@ extension View {
                            background: Color = SQColor.surface, onBack: @escaping () -> Void) -> some View {
         SQStackedTopBar(
             bar: SQSheetSubpageHeader(title: title, subtitle: subtitle, backIdentifier: backIdentifier, onBack: onBack)
-                .background(background),
-            content: self
+                .background { SQPageSurface(fallback: background) },
+            content: self.environment(\.sqPresentation, .subpage)
         )
     }
 }

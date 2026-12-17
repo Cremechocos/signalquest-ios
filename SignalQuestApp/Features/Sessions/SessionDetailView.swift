@@ -456,7 +456,7 @@ struct SessionDetailView: View {
             .padding(.bottom, SQSpace.xxl)
             .sqReadableWidth()
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .navigationTitle(title)
         .toolbar(.hidden, for: .navigationBar)
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
@@ -467,15 +467,15 @@ struct SessionDetailView: View {
         .task { await model.load(service: services.sessions) }
         .task { await model.loadAnalysis(service: services.sessions) }
         .task { marketRegistry = await services.markets.registry() }
-        .sheet(item: $validationTarget) { target in
+        .sqPresent(item: $validationTarget) { target in
             ValidationsSheet(siteId: target.siteId, operatorName: target.operatorName, service: services.validations)
         }
-        .sheet(isPresented: $showsExport) {
+        .sqPresent(isPresented: $showsExport) {
             SessionExportSheet(model: model, name: title,
                                privacy: SessionExportPrivacyReader(api: services.api),
                                onRetryPoints: { Task { await model.load(service: services.sessions) } })
         }
-        .fullScreenCover(isPresented: $showsFullMap) {
+        .sqCover(isPresented: $showsFullMap) {
             SessionTraceFullScreen(
                 model: model,
                 title: title,
@@ -1558,7 +1558,7 @@ private struct SessionSignalFullScreen: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.sm)
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .accessibilityAction(.escape) { onClose() }
     }
 
@@ -1738,7 +1738,7 @@ private struct SessionTraceFullScreen: View {
                     .filter { !$0.isEmpty }.joined(separator: " · ")
                 Text("\(place). Confirme uniquement si tu l’as captée sur ce trajet : ton identification est publique et tu peux la retirer dans « Mes identifications ».")
             }
-            .sheet(item: $openedSite) { site in
+            .sqPresent(item: $openedSite) { site in
                 AntennaDetailSheet(site: site,
                                    market: Self.market(of: site, in: points),
                                    operatorName: openedSiteOperator ?? "ALL",
@@ -1769,8 +1769,8 @@ private struct SessionTraceFullScreen: View {
                     MapSegmented(selection: $coloring,
                                  options: [(SessionPointColoring.rsrp, "Signal"), (.generation, "Génération")],
                                  identifier: "sessionDetail.fullMap.coloring")
-                        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
-                        .sqShadowCard()
+                        .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+                        .sqHaloShadowCard()
                         .frame(maxWidth: 240)
                 }
                 Spacer(minLength: 0)
@@ -2559,7 +2559,7 @@ struct SharedSessionDetailView: View {
             .padding(.horizontal, SQSpace.lg)
             .padding(.top, SQSpace.sm)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             .task { await load() }
             .task(id: retryAt) {
                 guard let retryAt else { return }

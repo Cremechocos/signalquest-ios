@@ -273,7 +273,7 @@ struct ActiveSessionsView: View {
         }
         .scrollContentBackground(.hidden)
         .sqPageListMargins()
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .tint(SQColor.brandRed)
         .navigationTitle("Sessions actives")
         // Barre Halo opaque à la place de la barre système en verre (lot UI 1).

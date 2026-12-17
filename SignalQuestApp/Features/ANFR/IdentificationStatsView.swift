@@ -241,8 +241,8 @@ struct IdentificationStatsView: View {
             }
             .padding(.horizontal, SQSpace.md2)
             .frame(minHeight: 44)
-            .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
-            .sqShadowCard()
+            .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous))
+            .sqHaloShadowCard()
         }
         .menuOrder(.fixed)
         .accessibilityLabel(Text("Marché"))

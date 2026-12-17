@@ -28,22 +28,29 @@ struct SQTabHeader: View {
     @EnvironmentObject private var services: AppServices
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    var body: some View {
-        HStack(spacing: SQSpace.sm) {
-            SQAccountButton()
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    // Une ligne qui se réduit plutôt que de pousser les boutons en très grand texte (UI-15).
-                    // Seulement aux grandes tailles : dans une List (Messages), la réduction jouait à tort.
-                    .lineLimit(1)
-                    .minimumScaleFactor(dynamicTypeSize >= .xxLarge ? 0.5 : 1)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier(titleIdentifier)
-                if let mode { mode }
+    private func heading(_ size: CGFloat) -> some View {
+        Text(title)
+            .font(SQFont.display(size, .bold, relativeTo: .largeTitle))
+            .foregroundStyle(SQColor.label)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(titleIdentifier)
+    }
+
+    private var headingAndMode: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                heading(30).fixedSize()
+                heading(26).fixedSize()
+                heading(22).fixedSize()
+                heading(22).fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            if let mode { mode }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var tools: some View {
+        HStack(spacing: SQSpace.sm) {
             if let onSearch {
                 SQIconButton("magnifyingglass", label: searchLabel, identifier: searchIdentifier, action: onSearch)
             }
@@ -59,6 +66,24 @@ struct SQTabHeader: View {
                     // Comme la cloche de l'Accueil : le nombre en valeur, le libellé reste « Notifications ».
                     .accessibilityValue(services.unreadNotifications > 0
                                         ? Text(services.unreadNotifications, format: .number) : Text(""))
+            }
+        }
+        .modifier(SQGlassGroup())
+    }
+
+    var body: some View {
+        Group {
+            if dynamicTypeSize >= .xxLarge {
+                VStack(alignment: .leading, spacing: SQSpace.xs) {
+                    HStack { SQAccountButton(); Spacer(); tools }
+                    headingAndMode
+                }
+            } else {
+                HStack(spacing: SQSpace.sm) {
+                    SQAccountButton()
+                    headingAndMode
+                    tools
+                }
             }
         }
         .padding(.top, SQSpace.xs)
@@ -102,6 +127,7 @@ struct SQAccountButton: View {
 struct SQTabActionButton: View {
     let title: LocalizedStringKey
     var systemImage = "plus"
+    var compact = false
     let identifier: String
     let action: () -> Void
 
@@ -110,10 +136,19 @@ struct SQTabActionButton: View {
             Haptics.light()
             action()
         } label: {
-            SQTabActionLabel(title: title, systemImage: systemImage)
-                .contentShape(Capsule())
+            if compact {
+                Image(systemName: systemImage)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(SQColor.onInk)
+                    .frame(width: 48, height: 48)
+                    .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle())
+            } else {
+                SQTabActionLabel(title: title, systemImage: systemImage)
+                    .contentShape(Capsule())
+            }
         }
         .buttonStyle(SQPressButtonStyle())
+        .accessibilityLabel(Text(title))
         .accessibilityIdentifier(identifier)
     }
 }
@@ -185,9 +220,22 @@ final class SQTabActionRegistry: ObservableObject {
 
     @Published private(set) var entries: [AppRouter.AppTab: Entry] = [:]
 
-    func show(_ entry: Entry, for tab: AppRouter.AppTab) { entries[tab] = entry }
+    // Un aperçu ne conserve jamais la fermeture qui ouvre le compositeur, ni les données du compte.
+    @Published private(set) var previews: [AppRouter.AppTab: SQTabQuickAction] = [:]
+    @Published var height: CGFloat = 48
 
-    func hide(_ identifier: String, for tab: AppRouter.AppTab) {
+    func show(_ entry: Entry, for tab: AppRouter.AppTab) {
+        entries[tab] = entry
+        previews[tab] = SQTabQuickAction(title: entry.title, systemImage: entry.systemImage)
+    }
+
+    func reset() {
+        entries.removeAll()
+        previews.removeAll()
+    }
+
+    func hide(_ identifier: String, for tab: AppRouter.AppTab, leaving: Bool = false) {
+        if !leaving { previews[tab] = nil }
         if entries[tab]?.identifier == identifier { entries[tab] = nil }
     }
 }
@@ -203,9 +251,10 @@ private struct SQTabActionRegistrar: ViewModifier {
     func body(content: Content) -> some View {
         if SQDock.isInUse {
             content
+                .modifier(SQActionClearance(registry: router.tabActions, active: isShown && !router.isDockHidden))
                 .onAppear(perform: update)
                 // Page quittée (autre onglet, écran poussé) : sa pilule part avec elle.
-                .onDisappear { router.tabActions.hide(entry.identifier, for: tab) }
+                .onDisappear { router.tabActions.hide(entry.identifier, for: tab, leaving: router.selectedTab != tab) }
                 .onChangeCompat(of: isShown) { _, _ in update() }
                 .onChangeCompat(of: version) { _, _ in update() }
         } else {
@@ -229,6 +278,20 @@ private struct SQTabActionRegistrar: ViewModifier {
     }
 }
 
+/// La zone de lecture s’arrête au-dessus du bouton. L’inset de la pile ne
+/// protège que la dernière ligne lorsque le défilement est arrivé en butée.
+private struct SQActionClearance: ViewModifier {
+    @ObservedObject var registry: SQTabActionRegistry
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .clipped()
+            .padding(.bottom, active ? registry.height + SQDock.clearance + SQSpace.sm : 0)
+            .background { SQPageSurface().ignoresSafeArea() }
+    }
+}
+
 /// La pilule de l'onglet affiché, dessinée avec la barre : juste au-dessus des icônes, à la place
 /// de la carte des actions rapides. Elle descend avec la barre quand celle-ci se masque, sans
 /// quitter l'écran ; elle s'efface pendant un glissé, où le voile montre celle de l'onglet survolé.
@@ -238,13 +301,19 @@ struct SQTabActionHost: View {
     let tab: AppRouter.AppTab
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     /// Hauteur de la pilule au-dessus du bas de la zone sûre : 4 pt au-dessus de la barre.
     static let bottomInset: CGFloat = SQDock.clearance + SQSpace.xs
 
     var body: some View {
         if let entry = registry.entries[tab], !scroll.isScrubbing {
+            let compact = dynamicTypeSize.isAccessibilitySize || scroll.progress > 0.5
             SQTabActionButton(title: entry.title, systemImage: entry.systemImage,
-                              identifier: entry.identifier, action: entry.action)
+                              compact: compact, identifier: entry.identifier, action: entry.action)
+                .background(SQHeightReader(height: $registry.height))
+                .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: compact)
                 .padding(.leading, SQSpace.lg)
                 // Sur iPad, dans la colonne centrée du dock (560 pt), et non au bord de l'écran.
                 .frame(maxWidth: 560, alignment: .leading)
@@ -258,8 +327,7 @@ struct SQTabActionHost: View {
 }
 
 /// « Débit ⌄ » : le mode de l'onglet, sous son titre, à l'encre de l'accent. Compact à l'œil,
-/// 44 pt au doigt : la zone de toucher déborde de 7 pt au-dessus et au-dessous sans pousser
-/// la mise en page.
+/// la zone tactile conserve au moins 44 pt de hauteur.
 struct SQTabModeLabel: View {
     let text: String
     var showsChevron = true
@@ -277,11 +345,10 @@ struct SQTabModeLabel: View {
             }
         }
         .foregroundStyle(showsChevron ? SQColor.accentInk : SQColor.labelSecondary)
-        // Sous un titre qui se réduit en très grand texte, le mode ne doit pas le dépasser.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .padding(.vertical, 7)
+        // Le menu reste à portée sous le titre.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
-        .padding(.vertical, -7)
     }
 }
 
@@ -316,7 +383,7 @@ struct SQFittedSheet<Content: View>: View {
             }
         }
         .signalQuestBackground()
-        .environment(\.sqInSheet, true)
+        .environment(\.sqPresentation, .sheet)
         .presentationDetents(detents)
     }
 

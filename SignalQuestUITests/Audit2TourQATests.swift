@@ -5,9 +5,9 @@ import XCTest
 ///
 /// L'apparence (clair/sombre) et la taille du texte se règlent sur le
 /// simulateur (`simctl ui … appearance|content_size`) avant le lancement ; le
-/// mode OLED passe par son argument. Chaque étape est défensive : un élément
-/// absent est journalisé (`SQ_AUDIT2 MANQUANT …`) et le tour continue, pour
-/// qu'un écran cassé n'empêche pas de photographier les suivants.
+/// mode OLED passe par son argument. Les destinations obligatoires sont
+/// contrôlées avant chaque capture de la matrice. Le tour exploratoire
+/// journalise aussi les actions facultatives absentes.
 ///
 /// Les captures sont nommées `<préfixe>-<nn>-<écran>` : `xcresulttool export
 /// attachments` les restitue avec ce nom dans `manifest.json`.
@@ -43,6 +43,215 @@ final class Audit2TourQATests: XCTestCase {
     func testDeepScreensFrench() { runDeepScreens(locale: "fr") }
 
     func testDeepScreensEnglish() { runDeepScreens(locale: "en") }
+
+    /// Matrice déterministe de démonstration. La couleur effective est lue sur
+    /// l’appareil pour distinguer les captures claires et sombres.
+    func testAppearanceMatrix() throws {
+        continueAfterFailure = false
+        let env = ProcessInfo.processInfo.environment
+        let language = env["SQ_UI_TEST_LOCALE"] ?? "fr"
+        let dark = XCUIDevice.shared.appearance == .dark
+        let device = env["SIMULATOR_MODEL_IDENTIFIER"] ?? UIDevice.current.model
+        for glass in [false, true] {
+            let app = XCUIApplication()
+            defer { app.terminate() }
+            let prefix = [env["SQ_AUDIT_REVISION"] ?? "local", device, language,
+                          glass ? "glass" : "halo", dark ? "dark" : "light"].joined(separator: "-")
+            SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data",
+                "--qa-demo-friends", "--qa-demo-photos", "--reset-map",
+                "-sq_liquidGlass_enabled", glass ? "YES" : "NO", "-sq_fieldMode_enabled", "NO",
+                "-app_pure_black", "NO"], locale: language)
+            let dock = identified("main.navigation", in: app)
+            let home = dock.buttons[language == "fr" ? "Accueil" : "Home"].firstMatch
+            XCTAssertTrue(home.waitForExistence(timeout: 20))
+            home.tap()
+            checkpoint(app, "home.greeting", prefix + "-home")
+            for (index, marker) in ["map.search.open", "speedtest.mode", "feed.mode", "messages.mode"].enumerated() {
+                let names = language == "fr" ? ["Carte", "Tester", "Communauté", "Messages"] : ["Map", "Test", "Community", "Messages"]
+                let item = dock.buttons[names[index]].firstMatch
+                XCTAssertTrue(item.waitForExistence(timeout: 12))
+                item.tap()
+                if marker == "feed.mode" {
+                    XCTAssertTrue(SignalQuestUITestSupport.selectFeed("forYou", in: app))
+                    pause(0.5)
+                }
+                if marker == "map.search.open" {
+                    let pin = identified("map.marker", in: app)
+                    XCTAssertTrue(pin.waitForExistence(timeout: 25), "La démo doit montrer les points sur la carte")
+                    XCTAssertFalse(pin.label.isEmpty)
+                    pause(0.6)
+                }
+                checkpoint(app, marker, prefix + "-" + marker)
+                if marker == "feed.mode" {
+                    XCTAssertGreaterThanOrEqual(identified(marker, in: app).frame.height, 43.99)
+                }
+            }
+            auditInbox(app, prefix: prefix)
+            auditDrawer(app, prefix: prefix)
+        }
+    }
+
+    /// Rejouer le même premier post après une modification de la carte de débit.
+    func testFirstSpeedtestCard() {
+        continueAfterFailure = false
+        let env = ProcessInfo.processInfo.environment
+        let mode = XCUIDevice.shared.appearance == .dark ? "dark" : "light"
+        for glass in [false, true] {
+            let app = XCUIApplication()
+            defer { app.terminate() }
+            SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-tab-community",
+                "-sq_liquidGlass_enabled", glass ? "YES" : "NO", "-sq_fieldMode_enabled", "NO",
+                "-app_pure_black", "NO"], locale: "fr")
+            XCTAssertTrue(SignalQuestUITestSupport.selectFeed("forYou", in: app))
+            let scale = identified("feed.speed.scale", in: app)
+            let publish = app.buttons["community.header.action.publish"].firstMatch
+            XCTAssertTrue(scale.waitForExistence(timeout: 10))
+            XCTAssertTrue(publish.waitForExistence(timeout: 10))
+            let open = app.buttons["feed.open"].firstMatch
+            XCTAssertTrue(open.waitForExistence(timeout: 10))
+            pause(1)
+            let prefix = [env["SQ_AUDIT_REVISION"] ?? "local", env["SIMULATOR_MODEL_IDENTIFIER"] ?? UIDevice.current.model,
+                          "fr", glass ? "glass" : "halo", mode].joined(separator: "-")
+            capture(app, prefix + "-feed-mode")
+            XCTAssertLessThanOrEqual(scale.frame.maxY, publish.frame.minY)
+            if app.frame.height >= 860 {
+                XCTAssertLessThanOrEqual(open.frame.maxY, publish.frame.minY)
+                XCTAssertTrue(open.isHittable)
+            }
+        }
+    }
+
+    func testLargestTextLayouts() {
+        continueAfterFailure = false
+        let examples = [
+            ("--qa-tab-community", "fr", "feed.mode", "community.header.action.publish"),
+            ("--qa-tab-messages", "en", "messages.e2eeUnlock.banner", "messages.new"),
+            ("--qa-tab-profile", "fr", "profile.displayName", "profile.settings"),
+            ("--qa-monthly-recap-error", "en", "recap.title", "recap.month.menu")
+        ]
+        for (hook, language, marker, action) in examples {
+            let app = XCUIApplication()
+            defer { app.terminate() }
+            SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", hook, "-sq_liquidGlass_enabled", "YES",
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], locale: language)
+            checkpoint(app, marker, "ax5-\(language)-\(marker)")
+            let button = identified(action, in: app)
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            XCTAssertGreaterThanOrEqual(button.frame.height, 43.99)
+            XCTAssertGreaterThanOrEqual(button.frame.minX, -1)
+            XCTAssertLessThanOrEqual(button.frame.maxX, app.frame.maxX + 1)
+            if marker == "profile.displayName" {
+                XCTAssertTrue(app.buttons["account.close"].firstMatch.isHittable)
+                XCTAssertFalse(button.frame.intersects(app.buttons["profile.subscription"].firstMatch.frame))
+                app.buttons["account.close"].firstMatch.tap()
+                XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+            }
+        }
+    }
+
+    private func checkpoint(_ app: XCUIApplication, _ id: String, _ name: String) {
+        guard identified(id, in: app).waitForExistence(timeout: 12) else {
+            XCTFail("Destination absente — \(name) (\(id))")
+            return
+        }
+        capture(app, name)
+    }
+
+    private func auditInbox(_ app: XCUIApplication, prefix: String) {
+        let cancel = app.buttons["e2ee.key.cancel"].firstMatch
+        if cancel.waitForExistence(timeout: 1) { cancel.tap() }
+        checkpoint(app, "messages.mode", prefix + "-inbox")
+        let row = app.staticTexts["messages.row.title"].firstMatch
+        guard row.waitForExistence(timeout: 10) else { XCTFail("Conversation absente"); return }
+        row.tap()
+        if cancel.waitForExistence(timeout: 1) { cancel.tap(); row.tap() }
+        checkpoint(app, "composer.field", prefix + "-conversation")
+        let close = app.buttons["conversation.close"].firstMatch
+        if close.exists { close.tap() } else { app.buttons["conversation.back"].firstMatch.tap() }
+        let compose = app.buttons["messages.new"].firstMatch
+        XCTAssertTrue(compose.waitForExistence(timeout: 8))
+        compose.tap()
+        checkpoint(app, "newConversation.cancel", prefix + "-new-message")
+        app.buttons["newConversation.cancel"].firstMatch.tap()
+    }
+
+    private func auditDrawer(_ app: XCUIApplication, prefix: String) {
+        let account = app.buttons["header.account"].firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 8))
+        account.tap()
+        checkpoint(app, "profile.settings", prefix + "-drawer")
+
+        let routes = [
+            ("profile.menu.sessions", "sessions.back"), ("profile.menu.measurements", "measurements.back"),
+            ("profile.menu.radioLogs", "radioLogs.back"), ("profile.menu.identifications", "identifications.back"),
+            ("profile.menu.photos", "photos.back"), ("profile.menu.antennaReports", "antennaReports.back"),
+            ("profile.menu.outages", "outages.back"), ("profile.menu.favorites", "favorites.back"),
+            ("profile.menu.sentinelle", "sentinelle.back"), ("profile.menu.antennaStats", "anfr.stats.back"),
+            ("profile.menu.antennaChanges", "anfr.map.back"),
+            ("profile.progression.tile.Récompenses", "rewards.back"),
+            ("profile.progression.tile.Classements", "leaderboards.back"),
+            ("profile.menu.territories", "territories.back"),
+            ("profile.subscription", "paywall.back"), ("profile.settings", "settings.back")
+        ]
+        for (source, destination) in routes {
+            let row = app.buttons[source].firstMatch
+            let footer = app.buttons["profile.settings"].firstMatch
+            guard row.exists || row.waitForExistence(timeout: 3) else {
+                XCTFail("Accès manquant — \(source)")
+                continue
+            }
+            // XCTest signale parfois une rangée comme touchable alors que seul
+            // son bord dépasse du pied fixe et que son centre est masqué.
+            if source != "profile.settings" && source != "profile.subscription" {
+                for _ in 0..<6 {
+                    let frame = row.frame
+                    if frame.maxY < footer.frame.minY - 4, frame.minY > 24, row.isHittable { break }
+                    if frame.minY < 24 { app.swipeDown() } else { app.swipeUp() }
+                }
+            }
+            guard row.isHittable else {
+                XCTFail("Accès manquant — \(source)")
+                continue
+            }
+            row.tap()
+            let backButton = destination == "sentinelle.back"
+                ? app.buttons.matching(NSPredicate(format: "identifier IN %@", ["sentinelle.back", "sentinelle.box.back"])).firstMatch
+                : app.buttons[destination].firstMatch
+            guard backButton.exists || backButton.waitForExistence(timeout: 10) else {
+                XCTFail("Destination absente — \(source) (\(destination))")
+                return
+            }
+            // L’identifiant est déjà présent pendant l’expansion du tiroir.
+            // Attendre que le retour soit à sa position finale avant la capture.
+            if app.frame.width <= 500 {
+                let deadline = Date().addingTimeInterval(4)
+                while backButton.frame.minX > 50 && Date() < deadline { pause(0.1) }
+                XCTAssertLessThanOrEqual(backButton.frame.minX, 50)
+            }
+            pause(destination == "anfr.map.back" ? 2 : 0.5)
+            capture(app, prefix + "-" + source)
+            if source == "profile.settings", #available(iOS 26, *) {
+                let choice = app.buttons["settings.liquidGlass"].firstMatch
+                XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(choice, in: app))
+                for _ in 0..<4 where choice.frame.maxY > app.frame.maxY - 44 {
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66))
+                        .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.40)))
+                }
+                XCTAssertTrue(app.frame.contains(choice.frame))
+                if prefix.contains("-glass-") || prefix.contains("-halo-") {
+                    XCTAssertEqual(choice.isSelected, prefix.contains("-glass-"))
+                }
+                capture(app, prefix + "-appearance")
+            }
+            backButton.tap()
+            XCTAssertTrue(footer.exists || footer.waitForExistence(timeout: 8))
+        }
+        let edit = app.buttons["profile.edit"].firstMatch
+        for _ in 0..<8 where !edit.isHittable { app.swipeDown() }
+        edit.tap()
+        checkpoint(app, "profile.edit.close", prefix + "-edit")
+        app.buttons["profile.edit.close"].firstMatch.tap()
+    }
 
     // MARK: - Parcours principal
 
@@ -193,9 +402,6 @@ final class Audit2TourQATests: XCTestCase {
             dismissSheet(app)
         }
         let menuItems: [(String, String, String)] = [
-            ("Amis", "Friends", "amis"),
-            ("Notifications", "Notifications", "notifications-communaute"),
-            ("Appels", "Calls", "appels"),
             ("Ma semaine", "My week", "ma-semaine"),
             ("Préférences du fil", "Feed preferences", "preferences-fil")
         ]
@@ -217,102 +423,9 @@ final class Audit2TourQATests: XCTestCase {
             }
         }
 
-        // Messages (données de démo : aucune conversation réelle)
-        goTab(t("Communauté", "Community"), in: app)
-        if tapIfExists(identified("community.header.action.messages", in: app), in: app) {
-            pause(3)
-            snap("messages")
-            let conversation = app.cells.firstMatch
-            if tapIfExists(conversation, in: app) {
-                pause(3)
-                snap("conversation")
-                app.swipeDown()
-                pause(1)
-                snap("conversation-haut")
-                back(app)
-            }
-            if tapIfExists(app.buttons[t("Nouvelle conversation", "New conversation")].firstMatch, in: app) {
-                pause(2)
-                snap("nouvelle-conversation")
-                dismissSheet(app)
-            }
-            back(app)
-        }
-
-        // Profil
-        goTab(t("Profil", "Profile"), in: app)
-        pause(3)
-        snap("profil")
-        app.swipeUp()
-        pause(1)
-        snap("profil-milieu")
-        app.swipeUp()
-        pause(1)
-        snap("profil-bas")
-        for (french, english, shot) in [
-            ("Récompenses", "Rewards", "recompenses"),
-            ("Classements", "Leaderboards", "classements")
-        ] {
-            goTab(t("Profil", "Profile"), in: app)
-            app.swipeDown(); app.swipeDown()
-            let tile = firstExisting([
-                identified("profile.progression.tile.\(french)", in: app),
-                identified("profile.progression.tile.\(english)", in: app),
-                app.buttons[t(french, english)].firstMatch
-            ])
-            if let tile, tapIfExists(tile, in: app) {
-                pause(3)
-                snap(shot)
-                back(app)
-            }
-        }
-        // Menu réorganisé au lot 4g : Sentinelle et antennes suivies remontées,
-        // Territoires en ligne, écrans Android seulement avec des données Android.
-        // On cherche le libellé français, puis l'anglais.
-        let rows: [(String, String, String)] = [
-            ("Sentinelle", "Sentinel", "sentinelle"),
-            ("Antennes suivies", "Followed antennas", "antennes-suivies"),
-            ("Carte de conquête", "Conquest map", "territoires"),
-            ("Trajets", "Trips", "trajets"),
-            ("Mes mesures", "My measurements", "mes-mesures"),
-            ("Logs antennes", "Antenna logs", "logs-antennes"),
-            ("Mes identifications", "My identifications", "identifications"),
-            ("Signalements d’antenne", "Antenna reports", "signalements-antenne"),
-            ("Pannes signalées", "Reported outages", "pannes"),
-            ("Photos", "Photos", "photos"),
-            ("Abonnements", "Subscriptions", "abonnements"),
-            // Confidentialité et Aide et glossaire vivent dans Réglages depuis le 16/12.
-            ("Réglages", "Settings", "reglages")
-        ]
-        for (french, english, shot) in rows {
-            goTab(t("Profil", "Profile"), in: app)
-            app.swipeDown(); app.swipeDown()
-            pause(0.5)
-            let candidates = [app.staticTexts[french].firstMatch, app.staticTexts[english].firstMatch]
-            guard let row = candidates.first(where: { $0.exists }) ?? scrollFind(candidates, in: app) else {
-                print("SQ_AUDIT2 MANQUANT ligne \(french)")
-                continue
-            }
-            guard SignalQuestUITestSupport.scrollToHittable(row, in: app) else { continue }
-            row.tap()
-            pause(3)
-            snap(shot)
-            if shot == "reglages" || shot == "confidentialite" || shot == "abonnements" {
-                for index in 1...4 {
-                    app.swipeUp()
-                    pause(1)
-                    snap("\(shot)-\(index)")
-                }
-            }
-            back(app)
-        }
-        goTab(t("Profil", "Profile"), in: app)
-        app.swipeDown(); app.swipeDown()
-        if tapIfExists(app.buttons["profile.edit"].firstMatch, in: app) {
-            pause(2)
-            snap("editer-profil")
-            dismissSheet(app)
-        }
+        goTab("Messages", in: app)
+        auditInbox(app, prefix: prefix)
+        auditDrawer(app, prefix: prefix)
         print("SQ_AUDIT2_DONE \(prefix) \(step) captures")
     }
 
@@ -331,11 +444,18 @@ final class Audit2TourQATests: XCTestCase {
             ("partage-speedtest", ["--qa-speedtest-share-preview"]),
             ("carte-couches", ["--qa-map-layers", "--start-map"])
         ]
+        let markers = ["antenna.detail.close", "anfr.map.back", "anfr.stats.title", "comments.close",
+                       "comments.close", "photoViewer.close", "friendLive.close", "sentinelle.alerts.close",
+                       "speedtest.share.close", "map.layers"]
         for (index, hook) in hooks.enumerated() {
             let app = XCUIApplication()
             SignalQuestUITestSupport.launch(app, arguments: Self.sessionArguments(["--reset-map"]) + hook.1, locale: locale)
             dismissSystemAlerts()
-            pause(7)
+            guard identified(markers[index], in: app).waitForExistence(timeout: 18) else {
+                XCTFail("Destination absente — \(hook.0)")
+                app.terminate()
+                continue
+            }
             capture(app, String(format: "%@-deep-%02d-%@", locale, index + 1, hook.0))
             app.swipeUp()
             pause(1.5)
@@ -354,7 +474,7 @@ final class Audit2TourQATests: XCTestCase {
     private func goTab(_ name: String, in app: XCUIApplication) {
         dismissKeyboard(app)
         let tab = SignalQuestUITestSupport.tab(named: name, in: app)
-        if tab.waitForExistence(timeout: 6) { tab.tap() } else { print("SQ_AUDIT2 MANQUANT onglet \(name)") }
+        if tab.waitForExistence(timeout: 6) { tab.tap() } else { XCTFail("Onglet introuvable — \(name)") }
         pause(1.5)
     }
 
@@ -471,7 +591,8 @@ final class Audit2TourQATests: XCTestCase {
 
     private func capture(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = name
+        // Xcode traite le dernier suffixe après un point comme une extension.
+        attachment.name = name.replacingOccurrences(of: ".", with: "-")
         attachment.lifetime = .keepAlways
         add(attachment)
         print("SQ_AUDIT2 \(name)")

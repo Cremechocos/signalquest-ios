@@ -366,7 +366,7 @@ struct SentinelleAlertSettingsQAScreen: View {
                 .frame(minHeight: 44)
                 .navigationTitle("Sentinelle QA")
         }
-        .sheet(isPresented: $showsSettings) {
+        .sqPresent(isPresented: $showsSettings) {
             SentinelleAlertSettingsSheet(service: fixture)
         }
         #else

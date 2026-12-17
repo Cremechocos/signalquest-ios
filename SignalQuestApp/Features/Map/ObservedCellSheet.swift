@@ -38,7 +38,7 @@ struct ObservedCellSheet: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .sqSheetBar("Cellule observée", closeIdentifier: "observedCell.close")
         .presentationDetents([.medium, .large])
         .sqSheet(background: SQColor.bg)

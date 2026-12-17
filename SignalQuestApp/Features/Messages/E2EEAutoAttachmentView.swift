@@ -138,10 +138,10 @@ struct E2EEAutoAttachmentView: View {
             }
         }
         .task(id: attachment.id) { await prepare() }
-        .sheet(item: $preview) { item in
+        .sqPresent(item: $preview) { item in
             QuickLookPreview(url: item.url) { preview = nil }.ignoresSafeArea()
         }
-        .fullScreenCover(item: $viewer) { target in
+        .sqCover(item: $viewer) { target in
             MessageImageViewer(target: target)
         }
     }

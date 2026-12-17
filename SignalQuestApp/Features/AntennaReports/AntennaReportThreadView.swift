@@ -235,7 +235,7 @@ struct AntennaReportThreadView: View {
         .onChangeCompat(of: model.pickerItems) { _, _ in
             Task { await model.processPickedItems() }
         }
-        .fullScreenCover(item: $viewerImage) { image in
+        .sqCover(item: $viewerImage) { image in
             AntennaReportImageViewer(image: image)
         }
     }

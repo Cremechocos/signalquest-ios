@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Couleurs « Crème » de l'app, recopiées à la main : comme le widget, cette
+/// Couleurs Halo de l'app, recopiées à la main : comme le widget, cette
 /// cible ne voit ni `SQColor`, ni le catalogue d'assets de l'app. Les valeurs
 /// sont celles de `SignalQuestApp/Design/SQColors.swift` ; une évolution de la
 /// charte se reporte ici.
@@ -12,7 +12,7 @@ enum ShareColor {
     static let separator = dynamic(light: 0x1C201E, dark: 0xF1F4F1, lightAlpha: 0.09, darkAlpha: 0.10)
     static let label = dynamic(light: 0x1C201E, dark: 0xF1F4F1)
     /// Encre secondaire ; plus appuyée quand « Augmenter le contraste » est actif.
-    static let secondary = dynamic(light: 0x636B66, dark: 0x98A29C, highLight: 0x3C443F, highDark: 0xC9D2CC)
+    static let secondary = dynamic(light: 0x545B57, dark: 0x98A29C, highLight: 0x3C443F, highDark: 0xC9D2CC)
     /// Texte posé sur le bouton encre (`label`).
     static let onInk = dynamic(light: 0xF4F2EC, dark: 0x0F1312)
     static let accent = dynamic(light: 0xA8123A, dark: 0xFF5C7A)

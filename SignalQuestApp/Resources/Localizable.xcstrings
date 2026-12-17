@@ -1,6 +1,294 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "Surfaces opaques" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surfaces opaques"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opaque surfaces"
+          }
+        }
+      }
+    },
+    "Commandes translucides" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commandes translucides"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translucent controls"
+          }
+        }
+      }
+    },
+    "Destinataire" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destinataire"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recipient"
+          }
+        }
+      }
+    },
+    "Déverrouiller l’historique" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déverrouiller l’historique"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock history"
+          }
+        }
+      }
+    },
+    "Opérateur affiché sur la carte" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opérateur affiché sur la carte"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carrier shown on the map"
+          }
+        }
+      }
+    },
+    "Filtrer les données de la carte par opérateur" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filtrer les données de la carte par opérateur"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter map data by carrier"
+          }
+        }
+      }
+    },
+    "Sentinelle indisponible" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sentinelle indisponible"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sentinel unavailable"
+          }
+        }
+      }
+    },
+    "Fermer la conversation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermer la conversation"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close conversation"
+          }
+        }
+      }
+    },
+    "Retrouve tes messages" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retrouve tes messages"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your messages"
+          }
+        }
+      }
+    },
+    "Connecte-toi pour discuter avec tes amis et retrouver tes conversations." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecte-toi pour discuter avec tes amis et retrouver tes conversations."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to chat with friends and see your conversations."
+          }
+        }
+      }
+    },
+    "SQFormal|Connecte-toi pour discuter avec tes amis et retrouver tes conversations." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous pour discuter avec vos amis et retrouver vos conversations."
+          }
+        }
+      }
+    },
+    "Signalement envoyé. Retrouve-le dans Réglages › Bugs et idées." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signalement envoyé. Retrouve-le dans Réglages › Bugs et idées."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report sent. Find it in Settings › Bugs and ideas."
+          }
+        }
+      }
+    },
+    "SQFormal|Signalement envoyé. Retrouve-le dans Réglages › Bugs et idées." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signalement envoyé. Retrouvez-le dans Réglages › Bugs et idées."
+          }
+        }
+      }
+    },
+    "Tu choisis ensuite quoi recevoir dans Réglages › Notifications." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu choisis ensuite quoi recevoir dans Réglages › Notifications."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose what to receive in Settings › Notifications."
+          }
+        }
+      }
+    },
+    "SQFormal|Tu choisis ensuite quoi recevoir dans Réglages › Notifications." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous choisissez ensuite quoi recevoir dans Réglages › Notifications."
+          }
+        }
+      }
+    },
+    "Halo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halo"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halo"
+          }
+        }
+      }
+    },
+    "Carte et mesures" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte et mesures"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Map and measurements"
+          }
+        }
+      }
+    },
+    "Le mode terrain, le contraste renforcé et la réduction de transparence privilégient les surfaces opaques. Le style choisi reste mémorisé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le mode terrain, le contraste renforcé et la réduction de transparence privilégient les surfaces opaques. Le style choisi reste mémorisé."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Field mode, increased contrast and reduced transparency favor opaque surfaces. Your style selection is saved."
+          }
+        }
+      }
+    },
     "%@ est en sourdine" : {
       "localizations" : {
         "en" : {

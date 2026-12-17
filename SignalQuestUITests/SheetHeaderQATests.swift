@@ -268,12 +268,26 @@ final class SheetHeaderQATests: XCTestCase {
                        "La recherche reste ouverte")
     }
 
-    /// Réglage Liquid Glass (lot 4, 16/12) : dans Réglages › Affichage sur iOS 26 et plus ; il
+    /// L'écran poussé dans le tiroir peut déjà exister pendant son expansion.
+    private func waitForSettingsPage(_ app: XCUIApplication) {
+        let back = app.buttons["settings.back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        let page = app.descendants(matching: .any)["account.drawer"].firstMatch
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if page.exists, abs(page.frame.width - app.frame.width) < 1,
+               back.frame.minX >= 0, back.frame.minX < 50 { return }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTFail("Le tiroir n’a pas fini d’afficher les réglages")
+    }
+
+    /// Réglage Liquid Glass dans Réglages › Apparence sur iOS 26 et plus. Il
     /// s'active d'un toucher et la barre reste là.
     func testLiquidGlassToggleLivesInSettings() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        // Pas de valeur au lancement : elle primerait sur l'interrupteur, qui ne pourrait plus changer.
+        // Pas de valeur au lancement : elle primerait sur le sélecteur, qui ne pourrait plus changer.
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data"], locale: "fr")
         defer { app.terminate() }
         let drawer = SignalQuestUITestSupport.tab(named: "Profil", in: app)
@@ -282,28 +296,25 @@ final class SheetHeaderQATests: XCTestCase {
         let settings = app.buttons["profile.settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 10), "Réglages absent du pied du tiroir")
         settings.tap()
-        let toggle = app.switches["settings.liquidGlass"].firstMatch
+        waitForSettingsPage(app)
+        let toggle = app.buttons["settings.liquidGlass"].firstMatch
         guard #available(iOS 26.0, *) else {
             XCTAssertFalse(toggle.waitForExistence(timeout: 5), "avant iOS 26, pas de réglage Liquid Glass")
             return
         }
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(toggle, in: app), "Réglage Liquid Glass absent")
-        // Touché du côté de l'interrupteur : en verre, l'interrupteur natif ne bascule pas quand on
-        // touche son libellé (comme dans les Réglages d'iOS) ; en Halo, toute la rangée réagit.
-        let before = toggle.value as? String
-        let flipped = before == "1" ? "0" : "1"
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        XCTAssertEqual(toggle.value as? String, flipped, "Le réglage ne bascule pas")
+        let halo = app.buttons["settings.halo"].firstMatch
+        halo.tap()
+        XCTAssertTrue(halo.isSelected)
+        toggle.tap()
+        XCTAssertTrue(toggle.isSelected)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "settings-liquid-glass-on"
         shot.lifetime = .keepAlways
         add(shot)
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        XCTAssertEqual(toggle.value as? String, before)
-        // Toujours rendu désactivé : le simulateur garde le réglage d'un lancement à l'autre, et
-        // les autres tests attendent la barre Halo (qui se masque au défilement).
-        if toggle.value as? String == "1" { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
-        XCTAssertEqual(toggle.value as? String, "0")
+        halo.tap()
+        XCTAssertTrue(halo.isSelected)
+        XCTAssertFalse(toggle.isSelected)
         Thread.sleep(forTimeInterval: 1)
     }
 
@@ -316,7 +327,7 @@ final class SheetHeaderQATests: XCTestCase {
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data"], locale: "fr")
         defer { app.terminate() }
-        let toggle = app.switches["settings.liquidGlass"].firstMatch
+        let toggle = app.buttons["settings.liquidGlass"].firstMatch
         func setGlass(_ on: Bool) {
             let drawer = SignalQuestUITestSupport.tab(named: "Profil", in: app)
             XCTAssertTrue(drawer.waitForExistence(timeout: 20))
@@ -324,9 +335,11 @@ final class SheetHeaderQATests: XCTestCase {
             let settings = app.buttons["profile.settings"].firstMatch
             XCTAssertTrue(settings.waitForExistence(timeout: 10))
             settings.tap()
+            waitForSettingsPage(app)
             XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(toggle, in: app), "Réglage Liquid Glass absent")
-            if (toggle.value as? String == "1") != on { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
-            XCTAssertEqual(toggle.value as? String, on ? "1" : "0")
+            let choice = on ? toggle : app.buttons["settings.halo"].firstMatch
+            choice.tap()
+            XCTAssertTrue(choice.isSelected)
             app.buttons["settings.back"].firstMatch.tap()
             // Retour dans « ton espace » : on le referme.
             let closeDrawer = app.buttons["account.close"].firstMatch

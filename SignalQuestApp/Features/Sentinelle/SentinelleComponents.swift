@@ -270,7 +270,7 @@ struct SentinelleSheetShell<Content: View>: View {
             .padding(.top, SQSpace.sm)
             .sqReadableWidth()
         }
-        .background(SQColor.bg)
+        .background { SQPageSurface() }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackgroundCompat(SQColor.bg)
@@ -633,7 +633,7 @@ struct SentinellePremiumOffer: View {
     var body: some View {
         if Self.isOffered(store.serverState.snapshot, tier: store.confirmedServerTier) {
             content
-                .sheet(isPresented: $showsPaywall, onDismiss: { Task { await onClose() } }) {
+                .sqPresent(isPresented: $showsPaywall, onDismiss: { Task { await onClose() } }) {
                     NavigationStack {
                         PaywallView(store: store, entryPoint: .premiumFeature("Sentinelle"))
                     }

@@ -207,3 +207,20 @@ final class MessageDraftStoreTests: XCTestCase {
         XCTAssertNil(written)
     }
 }
+
+@MainActor
+final class ConversationContinuityTests: XCTestCase {
+    func testResizeKeepsComposerForCurrentConversationOnly() {
+        let session = SQConversationContinuity()
+        let draft = session.draft(for: "qa-one")
+        session.focus(true, id: "qa-one", split: true)
+        XCTAssertTrue(session.shouldRestoreFocus(id: "qa-one", split: false))
+        XCTAssertFalse(session.shouldRestoreFocus(id: "qa-one", split: true))
+        XCTAssertTrue(draft === session.draft(for: "qa-one"))
+        XCTAssertFalse(draft === session.draft(for: "qa-two"))
+        XCTAssertFalse(session.shouldRestoreFocus(id: "qa-one", split: false))
+        let other = session.draft(for: "qa-two")
+        session.clear()
+        XCTAssertFalse(other === session.draft(for: "qa-two"))
+    }
+}

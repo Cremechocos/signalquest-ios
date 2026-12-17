@@ -53,6 +53,9 @@ struct MessageComposerBar: View {
     /// groupes non chiffrés.
     var mentionSuggestions: ((String) async -> [MentionCandidate])? = nil
 
+    var conversationID: String?
+    var split = false
+    @Environment(\.sqConversationContinuity) private var continuity
     @State private var text = ""
     /// Texte posé par le parent (brouillon, début d'édition) : le `onChange` qu'il
     /// déclenche ne doit pas passer pour de la frappe, sinon l'autre voit un faux « écrit… ».
@@ -216,11 +219,21 @@ struct MessageComposerBar: View {
             .accessibilityLabel("Plus d'actions")
 
             HStack(alignment: .bottom, spacing: 0) {
-                TextField(canSend ? "Message…" : "Chiffrement à déverrouiller", text: $text, axis: .vertical)
+                TextField(canSend ? "Message…" : "Chiffrement à déverrouiller", text: $text,
+                          prompt: SQFormPrompt.text(canSend ? "Message…" : "Chiffrement à déverrouiller"),
+                          axis: .vertical)
                     .lineLimit(1...4)
                     .font(SQType.body)
                     .foregroundStyle(SQColor.label)
                     .focused($fieldFocused)
+                    .onAppear {
+                        if let conversationID, continuity?.shouldRestoreFocus(id: conversationID, split: split) == true {
+                            fieldFocused = true
+                        }
+                    }
+                    .onChangeCompat(of: fieldFocused) { _, active in
+                        if let conversationID { continuity?.focus(active, id: conversationID, split: split) }
+                    }
                     .padding(.leading, SQSpace.cardPadding)
                     .padding(.trailing, isE2EE && !encryptedMedia ? SQSpace.cardPadding : SQSpace.xs)
                     .padding(.vertical, SQSpace.sm)
@@ -326,7 +339,7 @@ struct MessageComposerBar: View {
             onPickPhotos(items, text)
             pickerItems = []
         }
-        .fullScreenCover(isPresented: $showsCamera) {
+        .sqCover(isPresented: $showsCamera) {
             CameraCapturePicker(isPresented: $showsCamera) { data in onCapturePhoto(data, text) }
                 .ignoresSafeArea()
         }

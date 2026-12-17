@@ -124,7 +124,7 @@ struct PostDetailView: View {
                 } label: { SQIconButtonLabel(systemImage: "ellipsis") }
                 .accessibilityLabel("Plus d’options")
         }
-        .sheet(isPresented: $showSignalSheet) {
+        .sqPresent(isPresented: $showSignalSheet) {
             SignalDetailSheet(item: actions.item,
                               onLike: { Task { await actions.mutate(.react) } },
                               onRepost: { Task { await actions.mutate(.repost) } },
@@ -170,7 +170,7 @@ struct PostDetailView: View {
                               actionError: actions.errorMessage,
                               actionBusy: actions.isMutating)
         }
-        .sheet(isPresented: $showCommentsSheet) {
+        .sqPresent(isPresented: $showCommentsSheet) {
             CommentsSheet(
                 service: commentsService,
                 postId: actions.item.backendPostId,
@@ -181,7 +181,7 @@ struct PostDetailView: View {
                 onCommentPosted: { actions.update { $0.commentsCount += 1 } }
             )
         }
-        .sheet(isPresented: $showShareSheet) {
+        .sqPresent(isPresented: $showShareSheet) {
             PostShareSheet(
                 post: actions.item,
                 messagesService: messagesService,
@@ -189,11 +189,11 @@ struct PostDetailView: View {
                 onShared: { messageId, conversation in presentShareUndo(messageId: messageId, conversation: conversation) }
             )
         }
-        .sheet(item: $editingPost) { post in
+        .sqPresent(item: $editingPost) { post in
             ComposerSheet(service: feedService, editing: post)
                 .onDisappear { Task { await reloadAfterEdit() } }
         }
-        .sheet(item: $quotingPost) { post in
+        .sqPresent(item: $quotingPost) { post in
             ComposerSheet(service: feedService, quoting: post)
         }
         .blockAuthorAlert($blockingAuthor, friends: services.friends, notifications: inAppNotifications)
@@ -201,7 +201,7 @@ struct PostDetailView: View {
         .onReceive(NotificationCenter.default.publisher(for: .sqMemberBlocked)) { note in
             if note.userInfo?["userId"] as? String == actions.item.author.id { dismiss() }
         }
-        .sheet(isPresented: $showReportSheet) {
+        .sqPresent(isPresented: $showReportSheet) {
             ReportSheet(target: .post(actions.item.backendPostId), service: reportsService)
         }
         .navigationDestinationItemCompat($profileAuthor) { author in

@@ -38,7 +38,7 @@ struct UnifiedHistorySection<Speedtests: View>: View {
                 }
             }
         }
-        .sheet(item: $openedExperience) { item in
+        .sqPresent(item: $openedExperience) { item in
             ExperienceHistoryDetailSheet(item: item, load: loadDetail)
         }
     }

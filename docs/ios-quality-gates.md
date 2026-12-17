@@ -143,3 +143,21 @@ Deux dépendances externes conditionnent l'usage réel : l'entitlement
 `"category": "SENTINELLE_ALERT"` au payload APNs côté backend — sans lui, les
 alertes Sentinelle n'atteignent jamais l'écran du véhicule, quelle que soit la
 configuration de l'app.
+
+## Apparence et navigation
+
+Pour comparer Halo et Liquid Glass, utiliser un simulateur de recette dédié sous iOS 26 ou plus récent. La matrice lance uniquement la session de démonstration. Construire depuis les sources à contrôler, puis fournir le fichier de test produit par cette compilation.
+
+```bash
+export SQ_AUDIT_DEVICE=SQ-UI-Audit-Petit
+xcodebuild build-for-testing -project SignalQuest.xcodeproj -scheme SignalQuest \
+  -configuration Debug -derivedDataPath "$PWD/build/appearance-dd" \
+  -destination "platform=iOS Simulator,name=$SQ_AUDIT_DEVICE"
+SQ_UI_TEST_LOCALE=fr ci_scripts/run_appearance_matrix.sh build/appearance-dd/Build/Products/*.xctestrun
+```
+
+Le script compare les deux styles en clair et sombre, puis restaure l’apparence du simulateur. La langue peut être remplacée par `en`. Le dossier de résultats contient les bundles XCTest, les manifestes, la version de Xcode et un `index.html` local. Le suffixe du commit est une empreinte des changements suivis dans les sources de l’app et des tests. Relancer la construction après toute modification. Les captures n’ont pas vocation à être commitées.
+
+Le test `Audit2TourQATests/testLargestTextLayouts` vérifie séparément le fil, la liste des messages, le tiroir et le bilan à la taille maximale. Il nécessite `TEST_RUNNER_SQ_AUDIT2_TOUR=1`. Une destination identifiée peut présenter une erreur ou une liste vide. Dans ces cas, noter l’état observé dans le rapport et contrôler le contenu chargé sur une pile de recette.
+
+Pour comparer les temps de rendu sur la même destination, compiler les tests en Release et lancer `FluidityQATests` à charge stable avec `TEST_RUNNER_SQ_PERF_STYLE=halo`, puis `TEST_RUNNER_SQ_PERF_STYLE=glass`. Utiliser les mêmes données et vérifier qu’il y a effectivement de quoi défiler. Les scénarios couvrent le fil, la carte, les messages et l’historique des tests. Conserver les mesures brutes et identifier les séries trop courtes ou perturbées.

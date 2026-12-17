@@ -79,6 +79,12 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(compose.waitForExistence(timeout: 20), "Crayon absent du fil")
         XCTAssertTrue(dock.exists, "Dock absent")
         snap(app, "dock-crayon")
+        let mode = app.buttons["feed.mode"].firstMatch
+        XCTAssertGreaterThanOrEqual(mode.frame.height, 43.99)
+        let scale = app.descendants(matching: .any)["feed.speed.scale"].firstMatch
+        if scale.exists && app.frame.contains(scale.frame) {
+            XCTAssertFalse(scale.frame.intersects(compose.frame), "Publier masque une graduation de débit")
+        }
         // Le cadre du dock commence en haut de son fondu : le crayon doit rester au-dessus.
         // La pilule se pose juste au-dessus des icônes, sur le fondu de la barre (16/12) : le cadre
         // du dock compte ce fondu, on compare donc au haut des icônes.
@@ -298,7 +304,10 @@ final class DockMinimizeQATests: XCTestCase {
         let bytes = try XCTUnwrap(CFDataGetBytePtr(data))
         var inked = 0
         // À gauche de l'indicateur d'accueil, sous la rangée Réglages : que du papier.
-        for y in Int((settings.frame.maxY + 8) * scale)..<(drawerShot.height - 2) {
+        let bottom = drawerShot.height - 2
+        let first = min(bottom, max(0, Int((settings.frame.maxY + 8) * scale)))
+        XCTAssertGreaterThan(settings.frame.maxY, app.frame.maxY - app.frame.height * 0.12)
+        for y in first..<bottom {
             for x in Int(16 * scale)..<Int(110 * scale) {
                 let offset = y * drawerShot.bytesPerRow + x * (drawerShot.bitsPerPixel / 8)
                 if Int(bytes[offset]) + Int(bytes[offset + 1]) + Int(bytes[offset + 2]) < 3 * 150 { inked += 1 }

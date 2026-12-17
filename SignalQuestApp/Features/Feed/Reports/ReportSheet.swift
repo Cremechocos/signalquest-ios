@@ -303,7 +303,7 @@ struct BugReportsListView: View {
         // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
         // réponse reçue était jetée sans bruit (IOS-090, comme le fil).
         .refreshable { await Task { await load() }.value }
-        .sheet(isPresented: $showComposer, onDismiss: {
+        .sqPresent(isPresented: $showComposer, onDismiss: {
             opened = pendingOpen
             pendingOpen = nil
             Task { pendingCount = await services.bugReports.pendingCount() }
@@ -313,7 +313,7 @@ struct BugReportsListView: View {
                 reports.insert(report, at: 0)
             }, onOpen: { pendingOpen = $0 })
         }
-        .sheet(isPresented: $showSignup) {
+        .sqPresent(isPresented: $showSignup) {
             NavigationStack { SignupView() }
         }
         .navigationDestination(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
@@ -649,7 +649,7 @@ struct BugReportComposerSheet: View {
             .accessibilityIdentifier("bugs.composer.send")
             .padding(.horizontal, SQSpace.lg)
             .padding(.vertical, SQSpace.sm)
-            .background(SQColor.bg)
+            .background { SQPageSurface() }
         }
         .sqSheetBar("Nouveau signalement", closeIdentifier: "bugs.composer.close")
     }
@@ -1146,7 +1146,7 @@ struct BugReportDetailView: View {
         .onChangeCompat(of: model.pickerItems) { _, _ in
             Task { await model.processPickedItems() }
         }
-        .fullScreenCover(item: $viewerImage) { image in
+        .sqCover(item: $viewerImage) { image in
             AntennaReportImageViewer(image: image, cacheScope: BugCaptureImageScope.current)
         }
         .sqConfirmation("Supprimer ce signalement ?", isPresented: $confirmDelete) {
@@ -1452,7 +1452,7 @@ struct BugReportDetailView: View {
             }
             .padding(.horizontal, SQSpace.lg)
             .padding(.vertical, SQSpace.sm2)
-            .background(SQColor.bg)
+            .background { SQPageSurface() }
             .overlay(alignment: .top) { Divider() }
         } else {
             Label("Ce signalement est clos, les réponses sont fermées. Tu peux en ouvrir un nouveau.", systemImage: "lock")
@@ -2030,10 +2030,10 @@ struct AdminBugDetailView: View {
         .onChangeCompat(of: model.detail) { _, detail in
             if let bug = detail?.bug { onChange?(bug) }
         }
-        .fullScreenCover(item: $viewerImage) { image in
+        .sqCover(item: $viewerImage) { image in
             AntennaReportImageViewer(image: image, cacheScope: BugCaptureImageScope.current)
         }
-        .sheet(isPresented: $editingResponse) {
+        .sqPresent(isPresented: $editingResponse) {
             AdminBugResponseSheet(initial: model.bug?.report.adminResponse ?? "", errorMessage: model.actionError) { text in
                 await model.apply(AdminBugPatch(adminResponse: text))
             }
@@ -2415,7 +2415,7 @@ struct AdminBugDetailView: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.sm2)
-        .background(SQColor.bg)
+        .background { SQPageSurface() }
         .overlay(alignment: .top) { Divider() }
     }
 }

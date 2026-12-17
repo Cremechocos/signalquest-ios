@@ -107,8 +107,8 @@ struct E2EEAutoNewDeviceAlertView: View {
             .padding(.vertical, SQSpace.lg)
             .sqReadableWidth()
         }
-        .background(SQColor.bg.ignoresSafeArea())
-        .sheet(item: $model.emailConfirmation) { _ in
+        .background { SQPageSurface().ignoresSafeArea() }
+        .sqPresent(item: $model.emailConfirmation) { _ in
             E2EEAutoEmailConfirmationSheet(model: model)
         }
     }

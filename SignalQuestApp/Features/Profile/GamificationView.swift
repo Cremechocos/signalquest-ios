@@ -151,7 +151,7 @@ struct GamificationView: View {
         .sqKeepsSwipeBack()
         .signalQuestBackground()
         .navigationTitle("Récompenses")
-        .sheet(item: $openedBadge) { opened in
+        .sqPresent(item: $openedBadge) { opened in
             GamificationBadgeSheet(badge: opened.badge, isUnlocked: opened.isUnlocked)
         }
         .task {
@@ -1255,7 +1255,7 @@ struct GamificationBadgeSheet: View {
             .padding(.bottom, SQSpace.xl)
         }
         .sqSheetBar("Badge", closeIdentifier: "rewards.badge.close", background: SQColor.surface)
-        .background(SQColor.surface.ignoresSafeArea())
+        .background { SQPageSurface(fallback: SQColor.surface).ignoresSafeArea() }
         // Pas de détent moyen : iOS 26 y réduit la feuille à 96 % et les
         // cibles de 44 pt tombent à 42.
         .presentationDetents([.large])

@@ -282,7 +282,7 @@ struct LeaderboardsView: View {
     @State private var myPlaceOffscreen = false
     /// Place gardée sous la liste pour la barre « Ma place » : elle grandit avec le texte,
     /// sinon la dernière rangée restait sous la barre en très grand texte.
-    @ScaledMetric(relativeTo: .body) private var myPlaceReserve: CGFloat = 64
+    @State private var myPlaceReserve: CGFloat = 64
     private let gamification: GamificationServicing?
     private let currentUser: AuthUser?
 
@@ -327,6 +327,13 @@ struct LeaderboardsView: View {
                             proxy.scrollTo(Self.myPlaceAnchor, anchor: .top)
                         }
                     }
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear
+                                .onAppear { myPlaceReserve = proxy.size.height }
+                                .onChangeCompat(of: proxy.size.height) { _, height in myPlaceReserve = height }
+                        }
+                    }
                     .padding(.horizontal, SQSpace.lg)
                     .padding(.bottom, SQDock.floatingContentInset(hasDock: hasDock))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -340,13 +347,13 @@ struct LeaderboardsView: View {
         .signalQuestBackground()
         .task { await model.loadAll() }
         .sqRefreshable { await model.loadAll() }
-        .sheet(isPresented: $showsFilters) {
+        .sqPresent(isPresented: $showsFilters) {
             LeaderboardFiltersSheet(model: model)
         }
         .navigationDestinationItemCompat($profileAuthor) { author in
             UserProfileView(userId: author.id, prefill: author, service: services.feed)
         }
-        .sheet(item: $openedTest) { test in
+        .sqPresent(item: $openedTest) { test in
             AccountSpeedtestDetailSheet(testId: test.id) { [speedtest = services.speedtest] id in
                 try await speedtest.details(id: id)
             }
@@ -1184,7 +1191,7 @@ private struct LeaderboardFiltersSheet: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
-        .background(SQColor.surface.ignoresSafeArea())
+        .background { SQPageSurface(fallback: SQColor.surface).ignoresSafeArea() }
         // En-tête fixe : titre compact à gauche, croix à droite.
         .sqSheetBar(Text(verbatim: String(localized: "Affiner")), closeIdentifier: "leaderboards.filters.close",
                     background: SQColor.surface)
@@ -1786,7 +1793,7 @@ struct LeaderboardReceiptSheet: View {
             .padding(.bottom, SQSpace.xl)
             .sqReadableWidth()
         }
-        .background(SQColor.surface.ignoresSafeArea())
+        .background { SQPageSurface(fallback: SQColor.surface).ignoresSafeArea() }
         // Le reçu tient dans les deux tiers de l'écran ; la grande hauteur reste pour le très grand texte.
         .presentationDetents(receipt.shown == nil ? [.fraction(0.4), .large] : [.fraction(0.66), .large])
         .presentationDragIndicator(.visible)

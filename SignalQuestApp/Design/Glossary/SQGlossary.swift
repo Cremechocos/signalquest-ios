@@ -375,7 +375,7 @@ private struct SQExplainsModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .accessibilityAction(named: Text("Expliquer")) { isPresented = true }
-            .sheet(isPresented: $isPresented) { SQGlossarySheet(term: term) }
+            .sqPresent(isPresented: $isPresented) { SQGlossarySheet(term: term) }
     }
 }
 
@@ -458,7 +458,7 @@ struct SQGlossaryView: View {
         .signalQuestBackground()
         .navigationTitle("Aide et glossaire")
         .sqPageBar(title: "Aide et glossaire", backIdentifier: "glossary.back")
-        .sheet(item: $selected) { term in
+        .sqPresent(item: $selected) { term in
             SQGlossarySheet(term: term)
         }
     }

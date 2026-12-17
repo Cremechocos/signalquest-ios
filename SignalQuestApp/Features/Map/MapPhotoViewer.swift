@@ -134,7 +134,7 @@ struct MapPhotoViewer: View {
         // la fiche ou la carte restées dessous, qui resteraient sombres à la fermeture.
         .environment(\.colorScheme, .dark)
         .statusBarHidden(true)
-        .sheet(item: $reportTarget) { report in
+        .sqPresent(item: $reportTarget) { report in
             ReportSheet(target: report.target, service: services.reports)
         }
         .task(id: currentId) { await load() }

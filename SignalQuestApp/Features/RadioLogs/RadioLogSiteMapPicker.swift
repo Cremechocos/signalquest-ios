@@ -136,7 +136,7 @@ struct RadioLogSiteMapPicker: View {
                 .padding(.top, SQSpace.md)
                 overlayCard
             }
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             .toolbar(.hidden, for: .navigationBar)
             // Recadrage sur les anneaux, UNE FOIS. La fenêtre de départ tient 3 km autour du
             // RELEVÉ ; quand le TA annonce 5 km, le site est hors champ et l'écran cherche des
@@ -149,7 +149,7 @@ struct RadioLogSiteMapPicker: View {
             .task(id: regionKey) { await loadIfNeeded() }
             // Le site naît AU CENTRE DE LA CARTE, pas sur la position du relevé : les anneaux
             // sont sous les yeux, l'utilisateur a donc déjà cadré là où ils se croisent.
-            .sheet(isPresented: $showsCreateSite) {
+            .sqPresent(isPresented: $showsCreateSite) {
                 if let customSites {
                     CreateSiteFromCellsView(
                         cells: [

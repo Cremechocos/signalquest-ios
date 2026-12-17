@@ -31,7 +31,7 @@ extension View {
         // écran par image en faisant défiler la fiche speedtest, iPhone du 24/11). Même dessin,
         // une seule ombre par carte.
         return background { shape.fill(fill).modifier(SQCardShadow(elevation: elevation)) }
-            .overlay { shape.strokeBorder(SQOledPalette.cardStroke, lineWidth: 1) }
+            .overlay { SQReadingCardStroke(shape: shape) }
     }
 
     /// Fond plein posé directement (tuile, chip, pastille, bouton), sans ombre.
@@ -51,14 +51,31 @@ extension View {
     }
 }
 
+private struct SQReadingCardStroke: View {
+    let shape: RoundedRectangle
+    @Environment(\.sqAppearance) private var appearance
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let fineLine = appearance.usesGlass && !(appearance.oled && scheme == .dark)
+        shape.strokeBorder(fineLine ? SQColor.separator : SQOledPalette.cardStroke, lineWidth: fineLine ? 0.5 : 1)
+            .allowsHitTesting(false)
+    }
+}
+
 private struct SQCardShadow: ViewModifier {
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
     let elevation: SQCardElevation
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        switch elevation {
-        case .card: content.sqShadowCard()
-        case .rest: content.sqShadowSoft()
+        if usesGlass {
+            content.sqShadowSoft()
+        } else {
+            switch elevation {
+            case .card: content.sqShadowCard()
+            case .rest: content.sqShadowSoft()
+            }
         }
     }
 }

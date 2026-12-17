@@ -27,12 +27,12 @@ struct SpeedtestProvider: TimelineProvider {
 
 // MARK: - Échelle de couleur de la jauge
 
-/// Palette qualité DA « Crème & Terre cuite » (alignée app / share) :
+/// Palette qualité DA « Halo » (alignée app / share) :
 /// danger brique → ambre → olive (pas le rainbow Tailwind historique).
 let sqGaugeColors: [Color] = [
     Color(hex: 0xE37E6B), // Faible
     Color(hex: 0xDF9364), // Bof
-    Color(hex: 0xDCA95E), // Moyen
+    Color(hex: 0xE3B65E), // Moyen
     Color(hex: 0xBFAE6C), // Bon
     Color(hex: 0xA3B37A)  // Excellent
 ]
@@ -122,20 +122,20 @@ private extension UIColor {
 
 enum WidgetPalette {
     // Textes (DA chaude — SQColor.label / labelSecondary / labelTertiary).
-    static let label = Color(lightHex: 0x18150F, darkHex: 0xF3EFE3)
-    static let labelSecondary = Color(lightHex: 0x3A352B, darkHex: 0xCFC7B5)
-    static let labelTertiary = Color(lightHex: 0x6B6457, darkHex: 0xAA9F89)
+    static let label = Color(lightHex: 0x1C201E, darkHex: 0xF1F4F1)
+    static let labelSecondary = Color(lightHex: 0x3C443F, darkHex: 0xC9D2CC)
+    static let labelTertiary = Color(lightHex: 0x545B57, darkHex: 0x98A29C)
     static let separator = Color(lightHex: 0xC4BCA6, darkHex: 0x4C4636)
-    static let fill = Color(lightHex: 0xECE7D8, darkHex: 0x2E2A20)
-    // Marque « Crème & Terre cuite » : mêmes valeurs que les assets de l'app
+    static let fill = Color(lightHex: 0xECEAE1, darkHex: 0x232927)
+    // Marque « Halo » : mêmes valeurs que les assets de l'app
     // (MES-12). L'ancien rouge vif #E2001A n'est plus la marque.
-    static let brand = Color(lightHex: 0xB04A3C, darkHex: 0xD97A66)       // BrandRed
-    static let brandDeep = Color(lightHex: 0xA64437, darkHex: 0xE08A78)   // AccentInk (= envoi)
+    static let brand = Color(lightHex: 0xA8123A, darkHex: 0xFF5C7A)       // BrandRed
+    static let brandDeep = Color(lightHex: 0x8A0E30, darkHex: 0xFF5C7A)   // AccentInk (= envoi)
     // Latence / gigue : ocre de l'app (Warning) plutôt qu'un cyan système.
-    static let latency = Color(lightHex: 0x85602B, darkHex: 0xDCA95E)
+    static let latency = Color(lightHex: 0x8C6313, darkHex: 0xE3B65E)
     // Fond (SurfaceElevated → BackgroundPrimary).
-    static let surfaceTop = Color(lightHex: 0xFBF9F3, darkHex: 0x26221A)
-    static let surfaceBottom = Color(lightHex: 0xF4F0E6, darkHex: 0x100E0A)
+    static let surfaceTop = Color(lightHex: 0xFFFFFF, darkHex: 0x181D1B)
+    static let surfaceBottom = Color(lightHex: 0xF4F2EC, darkHex: 0x0F1312)
 }
 
 // MARK: - Fond du widget (dégradé chaud de la DA + halo de qualité)

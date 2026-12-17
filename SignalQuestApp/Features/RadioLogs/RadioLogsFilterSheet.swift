@@ -64,7 +64,7 @@ struct RadioLogsFilterSheet: View {
             .padding(.top, SQSpace.xl)
             .padding(.bottom, M.sheetPaddingBottom)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .presentationDetentsCompat()
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("radioLogs.sortSheet")

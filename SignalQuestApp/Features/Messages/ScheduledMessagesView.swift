@@ -89,7 +89,7 @@ struct ScheduledMessagesView: View {
                 ? Text("Il n’a pas été envoyé et ne le sera plus.")
                 : Text("Le message ne sera pas envoyé.")
         }
-        .sheet(item: $editTarget) { item in
+        .sqPresent(item: $editTarget) { item in
             ScheduledMessageEditSheet(
                 item: item,
                 plainText: editableText(item),

@@ -48,7 +48,7 @@ struct SessionExportSheet: View {
                 .padding(.horizontal, SQSpace.lg)
                 .padding(.vertical, SQSpace.md)
             }
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             .sqSheetBar("Exporter la session", closeIdentifier: "sessionExport.close", onClose: { dismiss() }) {
                 if failure == .points {
                     SQSheetActionButton("Réessayer", identifier: "sessionExport.retry") { onRetryPoints() }
@@ -62,7 +62,7 @@ struct SessionExportSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .sheet(item: $shared, onDismiss: {
+        .sqPresent(item: $shared, onDismiss: {
             // Partagé ou non, le fichier ne reste pas sur le téléphone ; l'export est fini.
             if let sharedURL { SessionExportFile.remove(sharedURL) }
             sharedURL = nil

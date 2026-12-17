@@ -416,14 +416,14 @@ struct ANFRStatsShareSheet: View {
             .sqReadableWidth()
         }
         .sqSheetBar("Partager l’image", closeIdentifier: "anfr.share.close", closeLabel: "Annuler")
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .onAppear {
             band = ANFRShareBand.available(in: market).first { $0.key == initialBandKey } ?? ANFRShareBand.all[1]
         }
         .task(id: renderKey) { render() }
-        .sheet(item: Binding(get: { shareURL.map(ShareFile.init) }, set: { if $0 == nil { removeFile() } })) { file in
+        .sqPresent(item: Binding(get: { shareURL.map(ShareFile.init) }, set: { if $0 == nil { removeFile() } })) { file in
             ShareSheet(items: [file.url]) { Task { @MainActor in removeFile() } }
         }
     }

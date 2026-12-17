@@ -1075,7 +1075,7 @@ struct ComposerSheet: View {
             await model.loadUserProfile()
         }
         .task { await applyDefaultAudience() }
-        .sheet(item: $editingDefaultAudience) { current in
+        .sqPresent(item: $editingDefaultAudience) { current in
             DefaultPostVisibilitySheet(mode: .settings(current: current)) { saved in
                 model.applyDefaultAudience(saved.composerVisibility)
             }
@@ -1091,7 +1091,7 @@ struct ComposerSheet: View {
             }
         }
         .photosPicker(isPresented: $showStartPhotoPicker, selection: $model.selectedItem, matching: .images)
-        .fullScreenCover(isPresented: $showsCamera) {
+        .sqCover(isPresented: $showsCamera) {
             CameraCapturePicker(isPresented: $showsCamera) { model.loadCapturedPhoto($0) }
                 .ignoresSafeArea()
         }
@@ -1106,7 +1106,7 @@ struct ComposerSheet: View {
         } message: {
             Text("Le texte que tu as écrit sera effacé.")
         }
-        .fullScreenCover(isPresented: $showBlurEditor) {
+        .sqCover(isPresented: $showBlurEditor) {
             if let image = model.editSource ?? model.previewImage {
                 PhotoEditorView(image: image, edits: model.photoEdits) { edited, edits in model.applyEdits(edited, edits) }
             }
@@ -1264,7 +1264,7 @@ struct ComposerSheet: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.xs)
-        .background(SQColor.surface)
+        .background { SQPageSurface(fallback: SQColor.surface) }
         .overlay(alignment: .top) {
             Rectangle().fill(SQColor.separator).frame(height: 1 / UIScreen.main.scale)
         }

@@ -526,7 +526,7 @@ struct MyIdentificationsView: View {
         } message: { item in
             Text("« \(item.nodeLabel) » ne te sera plus attribuée. Tu pourras la ré-identifier.")
         }
-        .sheet(item: $selected) { item in
+        .sqPresent(item: $selected) { item in
             IdentificationDetailSheet(
                 item: item,
                 checks: model.checks,
@@ -557,7 +557,7 @@ struct MyIdentificationsView: View {
                     .foregroundStyle(SQColor.onInk)
                     .padding(.horizontal, SQSpace.md).padding(.vertical, SQSpace.sm)
                     .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
-                    .sqShadowCard()
+                    .sqHaloShadowCard()
                     // Posé après le fond de page, il se calait derrière le dock.
                     .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.lg, hasDock: hasDock))
                     .accessibilityIdentifier("identifications.toast")
@@ -966,10 +966,10 @@ private struct IdentificationDetailSheet: View {
             }
             .padding(SQSpace.lg)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         // En-tête fixe : titre compact à gauche, croix à droite.
         .sqSheetBar(Text(verbatim: "Identification"), closeIdentifier: "identification.close")
-        .sheet(isPresented: $showRemap) {
+        .sqPresent(isPresented: $showRemap) {
             SiteRemapSheet(
                 item: item,
                 antennas: services.antennas,
@@ -980,7 +980,7 @@ private struct IdentificationDetailSheet: View {
                 onDone: { _ in onChanged(); dismiss() }
             )
         }
-        .sheet(isPresented: $showSector) {
+        .sqPresent(isPresented: $showSector) {
             SectorEditSheet(
                 item: item,
                 antennas: services.antennas,

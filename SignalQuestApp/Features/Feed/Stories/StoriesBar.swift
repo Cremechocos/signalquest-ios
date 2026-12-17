@@ -39,7 +39,7 @@ struct StoriesBar: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.vertical, SQSpace.xs2)
+            .padding(.vertical, SQSpace.xxs)
         }
         // Le rail garde des cercles et des prénoms lisibles : au-delà de cette
         // taille, les prénoms ne tenaient plus sous leur cercle (UI-15).
@@ -109,8 +109,8 @@ struct StoryBubble: View {
     let story: SocialStory
     var viewed: Bool? = nil
 
-    /// Avatar 52 pt dans un anneau décollé de 4 pt : 60 pt de bulle.
-    static let avatarSize: CGFloat = 52
+    /// Avatar de 44 pt et anneau de 4 pt pour garder la première mesure en vue.
+    static let avatarSize: CGFloat = 44
     static let ringGap: CGFloat = 4
 
     var body: some View {

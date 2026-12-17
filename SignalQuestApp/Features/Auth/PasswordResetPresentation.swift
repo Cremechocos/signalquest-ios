@@ -107,6 +107,7 @@ struct PasswordResetPresentation: UIViewRepresentable {
                 onSuccess: { config.onSuccess(route.id) })
                 .environmentObject(config.session)
                 .environment(\.locale, config.locale)
+                .modifier(SQHostedAppearance(presentation: .sheet))
                 .id(route.id))
         }
 

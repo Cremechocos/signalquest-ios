@@ -51,7 +51,7 @@ struct OutageDetailSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackgroundCompat(SQColor.bg)
         .task(id: site.community?.primaryOutageId) { await loadPrimary() }
-        .sheet(item: $openedOutage) { outage in
+        .sqPresent(item: $openedOutage) { outage in
             if let service {
                 CommunityOutageDetailSheet(
                     outage: outage,

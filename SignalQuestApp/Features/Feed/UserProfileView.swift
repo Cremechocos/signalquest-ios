@@ -581,13 +581,13 @@ struct UserProfileView: View {
         } message: {
             Text(conversationError ?? "")
         }
-        .sheet(item: $editingPost) { post in
+        .sqPresent(item: $editingPost) { post in
             ComposerSheet(service: services.feed, editing: post, onPublished: { Task { await model.load() } })
         }
-        .sheet(item: $quotingPost) { post in
+        .sqPresent(item: $quotingPost) { post in
             ComposerSheet(service: services.feed, userService: services.users, quoting: post)
         }
-        .fullScreenCover(item: $openedPhoto) { photo in
+        .sqCover(item: $openedPhoto) { photo in
             // Le site se déduit de la photo : le profil ne connaît que son identifiant.
             MapPhotoViewer(
                 items: (model.profile?.recentPhotos ?? [photo]).map {
@@ -599,7 +599,7 @@ struct UserProfileView: View {
                 operatorLabel: { SQBrand.operatorName($0) ?? $0 }
             )
         }
-        .sheet(item: $presentedSheet) { sheet in
+        .sqPresent(item: $presentedSheet) { sheet in
             switch sheet {
             case .detail(let opened):
                 // Élément courant, pas la copie prise à l'ouverture (SOC-17).

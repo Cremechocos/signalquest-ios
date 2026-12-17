@@ -4,10 +4,11 @@ import AuthenticationServices
 /// Pourquoi l'écran de connexion apparaît dans un onglet réservé aux membres :
 /// l'invité y lit ce qu'il y trouvera, au lieu d'un simple mur (TRX-19).
 enum LoginContext {
-    case community, profile
+    case community, messages, profile
 
     var title: String {
         switch self {
+        case .messages: return String(localized: "Retrouve tes messages")
         case .community: return String(localized: "Rejoins la communauté")
         case .profile: return String(localized: "Ton espace SignalQuest")
         }
@@ -15,6 +16,8 @@ enum LoginContext {
 
     var message: String {
         switch self {
+        case .messages:
+            return String(localized: "Connecte-toi pour discuter avec tes amis et retrouver tes conversations.")
         case .community:
             return String(localized: "Le fil, l’entraide entre membres et la messagerie demandent un compte gratuit.")
         case .profile:
@@ -108,15 +111,15 @@ struct LoginView: View {
             .onChangeCompat(of: backupCode) { _, value in
                 if value.count > TwoFactorBackupCodes.inputMax { backupCode = String(value.prefix(TwoFactorBackupCodes.inputMax)) }
             }
-            .sheet(isPresented: $showSignup) {
+            .sqPresent(isPresented: $showSignup) {
                 NavigationStack { SignupView() }
             }
-            .sheet(isPresented: $showForgotPassword) {
+            .sqPresent(isPresented: $showForgotPassword) {
                 // La réinitialisation passe toujours par l'e-mail : un nom d'utilisateur saisi
                 // ne préremplit rien.
                 NavigationStack { ForgotPasswordView(email: identifierIsEmail ? trimmedIdentifier : "") }
             }
-            .sheet(item: $pendingAppleConsent) { credential in
+            .sqPresent(item: $pendingAppleConsent) { credential in
                 AppleTermsConsentSheet(identityToken: credential.identityToken, fullName: credential.fullName) {
                     pendingAppleConsent = nil
                 }
@@ -301,7 +304,7 @@ struct LoginView: View {
                     .accessibilityIdentifier("login.crashReports")
             }
         }
-        .sheet(isPresented: $showsCrashConsent) {
+        .sqPresent(isPresented: $showsCrashConsent) {
             CrashReportingConsentPrompt(store: crashConsent, showsClose: true) { showsCrashConsent = false }
         }
         .font(SQType.caption)

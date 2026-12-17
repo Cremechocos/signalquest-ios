@@ -15,7 +15,12 @@ struct SignalQuestHomeView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let user: AuthUser?
 
+    @Environment(\.horizontalSizeClass) private var horizontalSize
     @State private var layout = HomeLayoutStore.layout()
+
+    private var wideDashboard: Bool {
+        horizontalSize == .regular && dynamicTypeSize < .xxLarge
+    }
     @State private var showEditor = false
 
     @State private var latestMeasurement: SpeedtestRunResult?
@@ -104,7 +109,7 @@ struct SignalQuestHomeView: View {
             .padding(.horizontal, SQSpace.lg)
             .padding(.top, SQSpace.sm)
             .padding(.bottom, SQSpace.xxl)
-            .sqReadableWidth()
+            .sqReadableWidth(wideDashboard ? 980 : 700)
             // Jamais plus large que l'écran : un texte renvoyé à la ligne peut déborder
             // d'une fraction de point à l'arrondi, et le défilement deviendrait horizontal.
             .frame(minWidth: 0, maxWidth: .infinity)
@@ -158,19 +163,19 @@ struct SignalQuestHomeView: View {
         .navigationDestination(isPresented: $showNotifications) {
             NotificationsCenterView(service: services.notifications, badge: services)
         }
-        .sheet(isPresented: $showEditor) {
+        .sqPresent(isPresented: $showEditor) {
             HomeLayoutEditor(initial: layout) { edited in
                 HomeLayoutStore.save(edited)
                 layout = edited.reconciled()
                 Task { await refresh(forceFresh: true) }
             }
         }
-        .sheet(isPresented: $showQualityDetail) {
+        .sqPresent(isPresented: $showQualityDetail) {
             if let quality = networkQuality {
                 NearbyNetworkQualityDetailSheet(quality: quality)
             }
         }
-        .sheet(isPresented: $showOperatorComparison) {
+        .sqPresent(isPresented: $showOperatorComparison) {
             if let location = userLocation {
                 NearbyOperatorComparisonSheet(
                     metric: comparisonMetric,
@@ -181,7 +186,7 @@ struct SignalQuestHomeView: View {
                 .environmentObject(services)
             }
         }
-        .sheet(isPresented: $showSignup) {
+        .sqPresent(isPresented: $showSignup) {
             NavigationStack { SignupView() }
         }
     }
@@ -242,19 +247,29 @@ struct SignalQuestHomeView: View {
                 }
             }
         }
-        ForEach(rows, id: \.first?.id) { row in
-            if row.count == 2 {
-                // Deux « Petit » côte à côte, de même hauteur.
-                HStack(alignment: .top, spacing: SQSpace.md) {
-                    module(row[0]).frame(maxHeight: .infinity)
-                    module(row[1]).frame(maxHeight: .infinity)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            } else if let entry = row.first {
-                module(entry)
+        if wideDashboard {
+            if let first = rows.first { homeRow(first) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 354), spacing: SQSpace.md, alignment: .top)],
+                      alignment: .leading, spacing: SQSpace.md) {
+                ForEach(rows.dropFirst(), id: \.first?.id) { row in homeRow(row) }
             }
+        } else {
+            ForEach(rows, id: \.first?.id) { row in homeRow(row) }
         }
         editButton
+    }
+
+    @ViewBuilder
+    private func homeRow(_ row: [HomeModuleEntry]) -> some View {
+        if row.count == 2 {
+            HStack(alignment: .top, spacing: SQSpace.md) {
+                module(row[0]).frame(maxHeight: .infinity)
+                module(row[1]).frame(maxHeight: .infinity)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else if let entry = row.first {
+            module(entry)
+        }
     }
 
     @ViewBuilder
@@ -1993,7 +2008,7 @@ struct HomeLayoutEditor: View {
             .sqAnimation(SQMotion.standard, value: draft)
         }
         .sqSheet(background: SQColor.bg)
-        .sheet(isPresented: $showPresets) {
+        .sqPresent(isPresented: $showPresets) {
             HomeLayoutPresetsSheet(current: draft.matchingPreset) { preset in
                 draft = .preset(preset)
             }

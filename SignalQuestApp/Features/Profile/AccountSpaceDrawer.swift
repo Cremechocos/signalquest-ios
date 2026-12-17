@@ -24,6 +24,8 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
     @ObservedObject var swipe: SQAccountSpaceSwipe
     @ViewBuilder let page: () -> Page
     @ViewBuilder let drawer: () -> Drawer
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var horizontalSize
     @State private var isExpanded = false
     @GestureState private var dragTranslation: CGFloat = 0
 
@@ -39,23 +41,36 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            let width = Self.drawerWidth(for: geo.size.width)
+            let full = textSize.isAccessibilitySize || geo.size.width < 370
+            let sidePanel = horizontalSize == .regular && !full
+            let width = full ? geo.size.width : Self.drawerWidth(for: geo.size.width)
             let shown = isExpanded ? geo.size.width : width
             // Pendant un glissé d'ouverture, la page et le tiroir suivent le doigt.
             let opening = isPresented ? 0 : min(max(0, swipe.translation), width)
             let showsDrawer = isPresented || opening > 0
             ZStack(alignment: .topLeading) {
                 if showsDrawer {
-                    drawer()
-                        .environment(\.sqAccountSpaceExpanded, $isExpanded)
-                        .frame(width: shown)
-                        .frame(maxHeight: .infinity)
-                        .background(SQColor.bg.ignoresSafeArea())
-                        .offset(x: isPresented ? 0 : opening - shown)
-                        .transition(.move(edge: .leading))
-                        .accessibilityAddTraits(.isModal)
-                        .accessibilityAction(.escape) { close() }
-                        .accessibilityIdentifier("account.drawer")
+                    VStack(spacing: 0) {
+                        if !isExpanded && (full || sidePanel) {
+                            HStack {
+                                SQIconButton("xmark", label: "Fermer ton espace", identifier: "account.close", action: close)
+                                Spacer()
+                            }
+                            .padding(.horizontal, SQSpace.lg)
+                        }
+                        drawer()
+                            .accessibilityIdentifier("account.drawer")
+                    }
+                    .environment(\.sqAccountSpaceExpanded, $isExpanded)
+                    .frame(width: shown)
+                    .frame(maxHeight: .infinity)
+                    .background { SQDrawerSurface().ignoresSafeArea() }
+                    .environment(\.sqPresentation, isExpanded ? .page : .drawer)
+                    .offset(x: isPresented ? (sidePanel ? min(0, dragTranslation) : 0) : opening - shown)
+                    .transition(.move(edge: .leading))
+                    .accessibilityAddTraits(.isModal)
+                    .accessibilityAction(.escape) { close() }
+                    .zIndex(sidePanel ? 1 : 0)
                 }
                 page()
                     .frame(width: geo.size.width, height: geo.size.height)
@@ -63,16 +78,21 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                     // barre (un arrondi de 0 posé en permanence le coupait au bord de la zone sûre :
                     // bandes blanches en haut et en bas, retour d'Alexandre du 17/12). Ouvert, la
                     // carte de page prend toute la hauteur de l'écran, coins arrondis.
-                    .clipShape(SQDrawerPageShape(radius: showsDrawer ? 32 : 0,
+                    .clipShape(SQDrawerPageShape(radius: showsDrawer && !sidePanel ? 32 : 0,
                                                  top: geo.safeAreaInsets.top, bottom: geo.safeAreaInsets.bottom))
                     // Pas d'ombre tiroir déplié : la page est alors hors de l'écran et son ombre assombrissait
                     // le bord droit de l'écran ouvert depuis le tiroir (constat de la session UI, 17/12).
                     .shadow(color: .black.opacity(showsDrawer && !isExpanded ? 0.16 : 0), radius: 24, x: -6)
-                    .offset(x: isPresented ? Self.pageOffset(shown: shown, drag: dragTranslation) : opening)
+                    .offset(x: sidePanel ? 0 : (isPresented ? Self.pageOffset(shown: shown, drag: dragTranslation) : opening))
+                    .overlay {
+                        if sidePanel && showsDrawer {
+                            SQColor.scrim.ignoresSafeArea().allowsHitTesting(false)
+                        }
+                    }
                     .allowsHitTesting(!isPresented)
                     .accessibilityHidden(isPresented)
                     .overlay(alignment: .topLeading) {
-                        if isPresented && !isExpanded {
+                        if isPresented && !isExpanded && !full {
                             // Le bord de la page referme le tiroir, au toucher comme au glissé.
                             Color.clear
                                 .contentShape(Rectangle())
@@ -80,6 +100,7 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                                 .offset(x: shown)
                                 .onTapGesture { close() }
                                 .accessibilityElement()
+                                .accessibilityHidden(sidePanel)
                                 .accessibilityLabel(Text("Fermer ton espace"))
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityAction { close() }

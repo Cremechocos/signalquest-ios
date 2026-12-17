@@ -134,7 +134,7 @@ struct MyMeasurementsView: View {
         .sqKeepsSwipeBack()
         .navigationTitle(mapTitle)
         .task { await model.load() }
-        .sheet(isPresented: $showsDisplay) {
+        .sqPresent(isPresented: $showsDisplay) {
             MeasurementsDisplaySheet(coloring: $coloring, summary: model.pointSummary, shown: model.points.count)
         }
     }
@@ -381,7 +381,7 @@ private struct MeasurementsDisplaySheet: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
-        .background(SQColor.surface.ignoresSafeArea())
+        .background { SQPageSurface(fallback: SQColor.surface).ignoresSafeArea() }
         // En-tête fixe : titre compact à gauche, croix à droite.
         .sqSheetBar(Text(verbatim: String(localized: "Afficher")), closeIdentifier: "measurements.display.close",
                     background: SQColor.surface)

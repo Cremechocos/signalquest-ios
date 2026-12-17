@@ -97,7 +97,7 @@ struct OutageReportSheet: View {
                 }
                 .padding(SQSpace.lg)
             }
-            .background(SQColor.bg)
+            .background { SQPageSurface() }
             .navigationTitle("Signaler un problème")
             // En-tête fixe : titre compact et croix « Annuler » (grisée pendant l'envoi).
             .sqSheetBar("Signaler un problème", closeIdentifier: "outageReport.close",

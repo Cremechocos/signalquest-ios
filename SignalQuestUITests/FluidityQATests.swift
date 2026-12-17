@@ -23,6 +23,10 @@ final class FluidityQATests: XCTestCase {
             app.launchEnvironment["SQ_AUTH_TOKEN"] = token
             app.launchArguments += ["--reset-map"]
         }
+        if let style = env["SQ_PERF_STYLE"], ["halo", "glass"].contains(style) {
+            app.launchArguments += ["-sq_liquidGlass_enabled", style == "glass" ? "YES" : "NO",
+                                    "-sq_fieldMode_enabled", "NO", "-app_pure_black", "NO"]
+        }
         return app
     }
 
@@ -82,6 +86,39 @@ final class FluidityQATests: XCTestCase {
             startMeasuring()
             for _ in 0..<6 { app.swipeUp(velocity: .fast) }
             for _ in 0..<4 { app.swipeDown(velocity: .fast) }
+            stopMeasuring()
+        }
+    }
+
+    func testInboxScrollHitches() throws {
+        try measureList(tab: "Messages", marker: "messages.mode")
+    }
+
+    func testSpeedtestHistoryScrollHitches() throws {
+        try measureList(tab: "Tester", marker: "speedtest.history")
+    }
+
+    private func measureList(tab: String, marker: String) throws {
+        let app = configuredApp()
+        app.sqLaunch()
+        defer { app.terminate() }
+        SignalQuestUITestSupport.completeOnboardingIfNeeded(in: app)
+        let button = SignalQuestUITestSupport.tab(named: tab, in: app)
+        XCTAssertTrue(button.waitForExistence(timeout: 25))
+        button.tap()
+        let content = app.descendants(matching: .any)[marker].firstMatch
+        XCTAssertTrue(content.waitForExistence(timeout: 15))
+        let cancel = app.buttons["e2ee.key.cancel"].firstMatch
+        if cancel.exists { cancel.tap() }
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.65))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.25))
+        // Aucun toucher simple du cadran, même si l’historique est court.
+        measure(metrics: interactionMetrics(for: app, includeMemory: true), options: measureOptions()) {
+            startMeasuring()
+            for _ in 0..<3 {
+                start.press(forDuration: 0.05, thenDragTo: end)
+                end.press(forDuration: 0.05, thenDragTo: start)
+            }
             stopMeasuring()
         }
     }

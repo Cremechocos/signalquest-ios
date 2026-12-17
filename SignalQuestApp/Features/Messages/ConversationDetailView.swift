@@ -80,6 +80,7 @@ struct ConversationDetailView: View {
     /// closure d'une `.sheet(isPresented:)`, il arrivait vide à l'ouverture.
     @State private var scheduleSeed: ScheduleSeed?
     /// Brouillon de la conversation, chiffré sur l'appareil (plan 3, vague 1).
+    @Environment(\.sqConversationContinuity) private var continuity
     @State private var draftAutosaver: MessageDraftAutosaver?
     @State private var replyTarget: MessageItem?
     @State private var editTarget: MessageItem?
@@ -964,7 +965,7 @@ struct ConversationDetailView: View {
         .navigationDestination(isPresented: $showReminders) {
             RemindersView(conversation: conversation, service: service, e2ee: e2ee, subtitle: conversationTitle)
         }
-        .sheet(item: $threadTarget) { target in
+        .sqPresent(item: $threadTarget) { target in
             ThreadView(parentMessage: target, conversation: conversation, service: service, e2ee: e2ee,
                        refreshToken: threadRefreshToken)
         }
@@ -1009,7 +1010,7 @@ struct ConversationDetailView: View {
     /// Second étage : les feuilles du fil.
     private var conversationBase: some View {
         conversationDialogs
-        .sheet(item: $scheduleSeed) { seed in
+        .sqPresent(item: $scheduleSeed) { seed in
             ScheduleMessageSheet(
                 conversation: conversation,
                 service: service,
@@ -1028,7 +1029,7 @@ struct ConversationDetailView: View {
                 ))
             }
         }
-        .sheet(isPresented: $showNewPoll) {
+        .sqPresent(isPresented: $showNewPoll) {
             NewPollView(
                 conversation: conversation, service: service, subtitle: sheetSubtitle,
                 encryptedCreate: usesV2 ? { question, labels, multiSelect, endsAt in
@@ -1042,7 +1043,7 @@ struct ConversationDetailView: View {
                 messages = Self.normalized(messages + [message])
             }
         }
-        .sheet(isPresented: $showLiveShare) {
+        .sqPresent(isPresented: $showLiveShare) {
             if let currentUserId {
                 LiveShareManagementSheet(
                     coordinator: services.liveShare,
@@ -1054,14 +1055,14 @@ struct ConversationDetailView: View {
                 )
             }
         }
-        .sheet(item: $emojiPickerTarget) { target in
+        .sqPresent(item: $emojiPickerTarget) { target in
             EmojiReactionSheet(
                 chosen: Set(target.reactions.filter { $0.userId == currentUserId }.map(\.emoji))
             ) { emoji in
                 Task { await toggleReaction(message: target, emoji: emoji) }
             }
         }
-        .sheet(item: $forwardTarget) { payload in
+        .sqPresent(item: $forwardTarget) { payload in
             ForwardMessageSheet(
                 text: payload.text,
                 sourceIsEncrypted: payload.sourceIsEncrypted,
@@ -1077,20 +1078,20 @@ struct ConversationDetailView: View {
                 ))
             }
         }
-        .sheet(item: $selectableText) { item in
+        .sqPresent(item: $selectableText) { item in
             SelectableTextSheet(text: item.text)
         }
-        .sheet(item: $reminderTarget) { target in
+        .sqPresent(item: $reminderTarget) { target in
             AddReminderSheet(conversation: conversation, message: target, service: service, subtitle: sheetSubtitle) {
                 Haptics.success()
             }
         }
-        .sheet(isPresented: $showReportUser) {
+        .sqPresent(isPresented: $showReportUser) {
             if let id = otherParticipantId {
                 ReportSheet(target: .profile(id), service: services.reports)
             }
         }
-        .sheet(item: $safetyCodePeer) { peer in
+        .sqPresent(item: $safetyCodePeer) { peer in
             NavigationStack {
                 E2EEAutoSafetyCodeView(
                     api: services.api, peerUserId: peer.userId,
@@ -1099,7 +1100,7 @@ struct ConversationDetailView: View {
                 )
             }
         }
-        .sheet(item: $reportTarget) { message in
+        .sqPresent(item: $reportTarget) { message in
             ReportSheet(
                 reasons: usesV2 ? E2EEV2MessageReport.reasons : ReportReason.messageReasons,
                 notice: usesV2
@@ -1113,7 +1114,7 @@ struct ConversationDetailView: View {
                 try await report(message, reason: reason, comment: comment)
             }
         }
-        .sheet(item: $messageInfoTarget) { message in
+        .sqPresent(item: $messageInfoTarget) { message in
             MessageInfoSheet(info: messageReadInfo(for: message), sentAt: message.createdAt)
         }
     }
@@ -1131,7 +1132,7 @@ struct ConversationDetailView: View {
         .overlay {
             if showsProtectionVeil { protectionVeil }
         }
-        .sheet(isPresented: $showProtection) {
+        .sqPresent(isPresented: $showProtection) {
             ProtectedConversationSheet(
                 conversationId: conversation.id,
                 subtitle: sheetSubtitle,
@@ -1142,7 +1143,7 @@ struct ConversationDetailView: View {
                 if authenticated { protectionUnlocked = true }
             }
         }
-        .sheet(isPresented: $showGroupSettings, onDismiss: { if leftGroup { closeConversation() } }) {
+        .sqPresent(isPresented: $showGroupSettings, onDismiss: { if leftGroup { closeConversation() } }) {
             GroupSettingsView(conversation: conversation, service: service, e2ee: e2ee,
                               onRenamed: { renamedTitle = $0 },
                               onMembersChanged: { updatedMemberCount = $0 }) {
@@ -1150,24 +1151,24 @@ struct ConversationDetailView: View {
                 leftGroup = true
             }
         }
-        .sheet(isPresented: $showSaved) {
+        .sqPresent(isPresented: $showSaved) {
             SavedMessagesView(
                 service: service, currentUserId: currentUserId, e2ee: e2ee, currentConversationId: conversation.id,
                 onSelectMessage: { handleSearchSelection($0) }
             )
         }
         // Photo de la conversation en plein écran (zoom + glisser pour fermer).
-        .fullScreenCover(item: $imageViewer) { session in
+        .sqCover(item: $imageViewer) { session in
             MessageImageViewer(targets: session.targets, initialIndex: session.initialIndex)
         }
         // Commentaires d'une publication partagée — même sheet que le feed ;
         // au retour, l'embed est rafraîchi (compteur de commentaires).
-        .sheet(item: $sharedPostComments, onDismiss: { refreshSharedPostAfterSheet() }) { target in
+        .sqPresent(item: $sharedPostComments, onDismiss: { refreshSharedPostAfterSheet() }) { target in
             CommentsSheet(service: services.comments, postId: target.backendPostId,
                           profileService: services.feed, reports: services.reports)
         }
         // Publication complète (réutilise PostDetailView du feed par composition).
-        .sheet(item: $sharedPostDetail, onDismiss: { refreshSharedPostAfterSheet() }) { target in
+        .sqPresent(item: $sharedPostDetail, onDismiss: { refreshSharedPostAfterSheet() }) { target in
             NavigationStack {
                 PostDetailView(
                     item: target.item,
@@ -1195,7 +1196,7 @@ struct ConversationDetailView: View {
         .onChangeCompat(of: messages.last?.id) { _, _ in registerVoiceSequence() }
         .onAppear {
             // Le dock flottant global est masqué le temps de la conversation.
-            router.isDockHidden = true
+            router.isDockHidden = !inSplitDetail
             isOnScreen = true
         }
         // Rappel depuis les Récents de Téléphone : mêmes contrôles qu'un appui
@@ -1322,7 +1323,7 @@ struct ConversationDetailView: View {
         }
         .onDisappear {
             isOnScreen = false
-            router.isDockHidden = false
+            if !inSplitDetail { router.isDockHidden = false }
             VoiceNotePlayer.shared.sequence = []
             stopSync()
             stopActivePing(sendLeave: true)
@@ -1352,7 +1353,7 @@ struct ConversationDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showImportUnlock) {
+        .sqPresent(isPresented: $showImportUnlock) {
             if case .authenticated(let user) = session.state {
                 E2EEUnlockSheet(userId: user.id, service: e2ee ?? services.e2ee, importsHistory: true) {
                     Task {
@@ -1363,7 +1364,7 @@ struct ConversationDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showUnlockSheet) {
+        .sqPresent(isPresented: $showUnlockSheet) {
             if case .authenticated(let user) = session.state {
                 E2EEUnlockSheet(userId: user.id, service: e2ee ?? services.e2ee) {
                     Task {
@@ -1387,7 +1388,9 @@ struct ConversationDetailView: View {
     /// Appeler et ⋯ en boutons ronds, sur le fond de page avec un filet.
     private var topBar: some View {
         HStack(spacing: SQSpace.sm2) {
-            if !inSplitDetail {
+            if inSplitDetail {
+                SQIconButton("xmark", label: "Fermer la conversation", identifier: "conversation.close") { closeConversation() }
+            } else {
                 SQIconButton("chevron.left", label: "Retour", identifier: "conversation.back") { dismiss() }
             }
 
@@ -1452,7 +1455,7 @@ struct ConversationDetailView: View {
             .accessibilityElement(children: .combine)
             .modifier(PeerProfileAction(isEnabled: otherParticipantId != nil) { showPeerProfile = true })
             .modifier(EncryptionInfoAction(isEnabled: isE2EE) { showEncryptionInfo = true })
-            .sheet(isPresented: $showEncryptionInfo) { SQGlossarySheet(term: .endToEndEncryption) }
+            .sqPresent(isPresented: $showEncryptionInfo) { SQGlossarySheet(term: .endToEndEncryption) }
 
             Spacer(minLength: SQSpace.sm)
 
@@ -1677,7 +1680,8 @@ struct ConversationDetailView: View {
                 onEditLast: { beginEditOfLastOwnMessage() },
                 onCapturePhoto: { data, caption in Task { await sendCapturedPhoto(data, caption: caption) } },
                 onVoiceNote: { url, duration in Task { await sendVoiceNote(url: url, duration: duration) } },
-                mentionSuggestions: mentionSuggestionProvider
+                mentionSuggestions: mentionSuggestionProvider,
+                conversationID: conversation.id, split: inSplitDetail
             )
         }
         .background {
@@ -4322,8 +4326,10 @@ struct ConversationDetailView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            if !inSplitDetail {
-                SQIconButton("chevron.left", label: "Retour", identifier: "conversation.veil.back") { closeConversation() }
+            Group {
+                SQIconButton(inSplitDetail ? "xmark" : "chevron.left",
+                             label: inSplitDetail ? "Fermer la conversation" : "Retour",
+                             identifier: "conversation.veil.back") { closeConversation() }
                     .padding(SQSpace.lg)
             }
         }
@@ -4625,9 +4631,11 @@ struct ConversationDetailView: View {
     /// Remet le brouillon de la conversation dans le champ, à l'ouverture.
     private func restoreDraftIfNeeded() async {
         guard draftAutosaver == nil else { return }
-        let autosaver = MessageDraftAutosaver(conversationId: conversation.id)
+        let autosaver = continuity?.draft(for: conversation.id) ?? MessageDraftAutosaver(conversationId: conversation.id)
         draftAutosaver = autosaver
-        if let draft = await autosaver.load(), editTarget == nil {
+        if !autosaver.text.isEmpty, editTarget == nil {
+            seedComposer(autosaver.text)
+        } else if let draft = await autosaver.load(), editTarget == nil {
             seedComposer(draft)
         }
     }

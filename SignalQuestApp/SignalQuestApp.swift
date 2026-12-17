@@ -130,11 +130,6 @@ struct AppRootView: View {
     /// Ton en français (tutoiement ou vouvoiement), porté par le compte.
     @StateObject private var addressStore = SQAddressStore()
     @StateObject private var inAppNotifications = SQInAppNotificationCenter()
-    @AppStorage(SQFieldMode.storageKey) private var fieldMode = false
-    /// Avec `fieldMode` : leur bascule repeint tout l'écran affiché (`SQAppearanceRepaint`).
-    @AppStorage(SQOledPalette.storageKey) private var pureBlack = false
-    /// Réglage Liquid Glass (lot 4) : posé dans l'environnement, il bascule verre et Halo partout.
-    @AppStorage(SQLiquidGlass.storageKey) private var liquidGlass = false
 
     /// Enregistre les notifications APNs + le token VoIP dès que la session
     /// devient authentifiée. Ne pose jamais la question des notifications
@@ -196,13 +191,7 @@ struct AppRootView: View {
             .environmentObject(appLock)
             .environmentObject(inAppNotifications)
             .environment(\.signedInUser, signedInUser)
-            .environment(\.legibilityWeight, fieldMode ? .bold : nil)
-            .controlSize(fieldMode ? .large : .regular)
-            // Interrupteur Halo pour tous les `Toggle` de l'app (lot UI 3) ; celui d'iOS en Liquid
-            // Glass, choisi dans `SQToggleStyle` même (lot 4) : la bascule ne reconstruit pas l'app.
-            .toggleStyle(SQToggleStyle())
-            .modifier(SQAppearanceRepaint(fieldMode: fieldMode, pureBlack: pureBlack))
-            .environment(\.sqUsesLiquidGlass, SQLiquidGlass.isActive(stored: liquidGlass))
+            .modifier(SQHostedAppearance(presentation: .page))
             .background(PasswordResetPresentation(route: passwordResetRoute,
                 canPresent: canPresentPasswordReset, mustDismiss: mustDismissPasswordReset,
                 session: session, locale: locale, onClose: closePasswordReset, onSuccess: completePasswordReset))
@@ -281,6 +270,8 @@ struct AppRootView: View {
                 // ne reçoit ni notifications ni appels tant qu'il ne relance pas
                 // l'app à froid. Les deux appels sont idempotents.
                 if authenticatedUserID(in: oldState) != authenticatedUserID(in: newState) {
+                    windowRouter.dockScroll.closeMenu()
+                    windowRouter.tabActions.reset()
                     services.resetAccountPresentationState()
                     addressStore.restart()
                     // « Mon pays » appartient au compte précédent.
@@ -947,7 +938,7 @@ struct RootView: View {
             }
         }
         .sqAnimation(SQMotion.smooth, value: session.state)
-        .fullScreenCover(isPresented: $callManager.showCallScreen) {
+        .sqCover(isPresented: $callManager.showCallScreen) {
             CallScreen(callManager: callManager)
         }
         // Les bandeaux du haut partagent un même conteneur : chacun se place sous
@@ -1249,10 +1240,10 @@ struct MainTabView: View {
             await services.refreshInboxBadge(joiningRecent: true)
             await services.refreshNotificationBadge(joiningRecent: true)
         }
-        .sheet(isPresented: $showGuestReceipts) {
+        .sqPresent(isPresented: $showGuestReceipts) {
             NavigationStack { GuestSpeedtestReceiptsView() }
         }
-        .sheet(item: $receivedShare) { entry in
+        .sqPresent(item: $receivedShare) { entry in
             ReceivedShareSheet(
                 entry: entry,
                 onDelivered: { conversation, attachments in
@@ -1263,11 +1254,11 @@ struct MainTabView: View {
             )
         }
         #if DEBUG
-        .fullScreenCover(isPresented: $showsBlurEditorQA) {
+        .sqCover(isPresented: $showsBlurEditorQA) {
             PhotoEditorView(image: PhotoBlur.qaSample(), initialTool: .blur) { _, _ in }
         }
         #endif
-        .sheet(isPresented: $router.showsCommandPalette, onDismiss: {
+        .sqPresent(isPresented: $router.showsCommandPalette, onDismiss: {
             guard let action = pendingPaletteAction else { return }
             pendingPaletteAction = nil
             action.perform(on: router)
@@ -1356,7 +1347,7 @@ struct MainTabView: View {
         if user != nil {
             NavigationStack { MessagesView(service: services.messages, e2ee: services.e2ee).sqAccountSpaceEdgeSwipe() }
         } else {
-            LoginView(context: .community)
+            LoginView(context: .messages)
         }
     }
 
@@ -1459,7 +1450,7 @@ struct MainTabView: View {
         .tint(SQColor.brandRed)
         // Glissé sur le dock : la page s'efface sous le dock (voir `SQDockScrubVeil`), et la
         // pilule d'action de l'onglet survolé s'y pose (lot 2 de la refonte).
-        .overlay { SQDockScrubVeil(scroll: router.dockScroll, actions: tabQuickActions) }
+        .overlay { SQDockScrubVeil(scroll: router.dockScroll, registry: router.tabActions) }
         .overlay(alignment: .bottom) {
             // Onglets posés DANS la safe area, jamais sur l'indicateur home ;
             // seul le fond papier de la barre descend jusqu'au bord.
@@ -1483,25 +1474,9 @@ struct MainTabView: View {
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .sqAnimation(SQMotion.standard, value: router.isDockHidden)
         // Recherche unique (lot 3) : la même feuille depuis l'Accueil, Tester, Communauté et le tiroir.
-        .sheet(isPresented: $router.showsSearch) {
+        .sqPresent(isPresented: $router.showsSearch) {
             NavigationStack { ExploreView(service: services.feed) }
         }
-    }
-
-    /// Les pilules d'action des onglets, pour l'aperçu du glissé : les mêmes que celles que
-    /// posent Communauté et Messages (Tester n'en a qu'en mode Drive Test ; ni l'Accueil, où le
-    /// bouton « Tester » de la carte réseau suffit, ni la Carte). Un invité n'en a aucune.
-    private var tabQuickActions: [AppRouter.AppTab: SQTabQuickAction] {
-        Self.tabQuickActions(signedIn: user != nil)
-    }
-
-    static func tabQuickActions(signedIn: Bool) -> [AppRouter.AppTab: SQTabQuickAction] {
-        var actions: [AppRouter.AppTab: SQTabQuickAction] = [:]
-        if signedIn {
-            actions[.community] = SQTabQuickAction(title: "Publier", systemImage: "square.and.pencil")
-            actions[.messages] = SQTabQuickAction(title: "Nouveau message", systemImage: "square.and.pencil")
-        }
-        return actions
     }
 
     /// Appui long sur une icône de la barre : les récents de l'onglet, puis ses actions.

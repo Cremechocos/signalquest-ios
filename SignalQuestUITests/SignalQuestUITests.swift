@@ -329,7 +329,10 @@ final class SignalQuestUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["feed.header"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Messages"].exists)
         XCTAssertTrue(app.buttons["Rechercher"].exists)
-        XCTAssertTrue(app.buttons["Créer une publication"].exists)
+        let publish = app.buttons["community.header.action.publish"].firstMatch
+        XCTAssertTrue(publish.waitForExistence(timeout: 8))
+        XCTAssertEqual(publish.label, "Publier")
+        XCTAssertTrue(publish.isHittable)
         attachScreenshot(app, name: "updated-community")
     }
 
@@ -413,6 +416,7 @@ final class SignalQuestUITests: XCTestCase {
                 }
             }
         }
+        SignalQuestUITestSupport.tab(named: "Profil", in: app).tap()
         XCTAssertTrue(app.descendants(matching: .any)["profile.displayName"].firstMatch.waitForExistence(timeout: 10))
     }
 

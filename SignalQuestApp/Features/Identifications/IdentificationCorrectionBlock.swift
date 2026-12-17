@@ -255,7 +255,7 @@ struct IdentificationCorrectionBlock: View {
         .sqCardBackground(SQColor.surface, cornerRadius: SQRadius.lg, elevation: .rest)
         .accessibilityIdentifier("identification.block")
         .task { await model.load() }
-        .sheet(item: $route, onDismiss: openMoveIfAsked) { route in
+        .sqPresent(item: $route, onDismiss: openMoveIfAsked) { route in
             switch route {
             case let .sectors(cell, cells):
                 SectorEditSheet(

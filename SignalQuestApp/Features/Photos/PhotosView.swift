@@ -388,10 +388,13 @@ struct PhotosView: View {
         _model = StateObject(wrappedValue: model)
     }
 
-    private let twoColumns = [
-        GridItem(.flexible(), spacing: SQSpace.sm),
-        GridItem(.flexible(), spacing: SQSpace.sm)
-    ]
+    @Environment(\.horizontalSizeClass) private var galleryWidth
+    @Environment(\.dynamicTypeSize) private var galleryTextSize
+
+    private var galleryColumns: [GridItem] {
+        let count = galleryTextSize.isAccessibilitySize ? 1 : (galleryWidth == .regular ? 3 : 2)
+        return Array(repeating: GridItem(.flexible(), spacing: SQSpace.sm), count: count)
+    }
 
     var body: some View {
         ScrollView {
@@ -448,7 +451,7 @@ struct PhotosView: View {
             actions: { Button("OK", role: .cancel) {} },
             message: { Text(model.linkedPhotoError ?? "") }
         )
-        .sheet(item: $model.selectedPhoto, onDismiss: { model.actionError = nil }) { _ in
+        .sqPresent(item: $model.selectedPhoto, onDismiss: { model.actionError = nil }) { _ in
             if let selected = model.selectedPhoto {
                 PhotoDetailView(
                     photo: Binding(
@@ -491,7 +494,7 @@ struct PhotosView: View {
                 .presentationDragIndicator(.visible)
             }
         }
-        .sheet(isPresented: $showingUpload) {
+        .sqPresent(isPresented: $showingUpload) {
             PhotoUploadView(antennas: services.antennas, markets: services.markets) { data, siteId, market, desc, op, exif in
                 await model.upload(data: data, siteId: siteId, market: market, description: desc, operatorName: op, exifMetadata: exif)
             }
@@ -569,7 +572,7 @@ struct PhotosView: View {
                 .sqFadeUp()
         }
         if model.photos.count > 1 {
-            LazyVGrid(columns: twoColumns, spacing: SQSpace.sm) {
+            LazyVGrid(columns: galleryColumns, spacing: SQSpace.sm) {
                 ForEach(model.photos.dropFirst()) { photo in
                     gridTile(photo)
                         .onTapGesture { Task { await model.open(photo) } }
@@ -610,12 +613,12 @@ struct PhotosView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(photo.displayCaption)
                         .font(SQType.subhead)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(SQColor.onGlass)
                         .lineLimit(2)
                     if let address = photo.siteAddress, !address.isEmpty {
                         Label(address, systemImage: "mappin")
                             .font(SQFont.body(12, .medium))
-                            .foregroundStyle(.white.opacity(0.78))
+                            .foregroundStyle(SQColor.onGlass)
                             .sqSingleLine()
                     }
                 }
@@ -623,17 +626,14 @@ struct PhotosView: View {
                 VStack(alignment: .trailing, spacing: 4) {
                     Label("\(photo.likeCount ?? photo.likes ?? 0)", systemImage: isLiked ? "heart.fill" : "heart")
                         .font(SQFont.body(12, .semibold))
-                        .foregroundStyle(isLiked ? SQColor.like : .white)
+                        .foregroundStyle(SQColor.onGlass)
                     Label("\(photo.commentCount ?? 0)", systemImage: "bubble.left")
                         .font(SQFont.body(12, .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(SQColor.onGlass)
                 }
             }
             .padding(SQSpace.md2)
-            .background(
-                // Voile de lisibilité sous les métadonnées (fonctionnel, pas décoratif).
-                LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
-            )
+            .background(SQColor.glassDense)
             // Posées sur l'image, les métadonnées plafonnent leur taille : au-delà,
             // elles la recouvraient entière. Le détail de la photo les reprend en grand.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -670,7 +670,7 @@ struct PhotosView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(photo.displayCaption)
                     .font(SQType.micro)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(SQColor.onGlass)
                     .lineLimit(2)
                 HStack(spacing: SQSpace.xs) {
                     Circle()
@@ -682,7 +682,7 @@ struct PhotosView: View {
                             ForEach(Self.operatorLabels(op), id: \.self) { label in
                                 Text(verbatim: label)
                                     .font(SQFont.body(12, .medium))
-                                    .foregroundStyle(.white.opacity(0.82))
+                                    .foregroundStyle(SQColor.onGlass)
                                     .sqSingleLine()
                             }
                         }
@@ -690,18 +690,15 @@ struct PhotosView: View {
                     Spacer()
                     Image(systemName: isLiked ? "heart.fill" : "heart")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(isLiked ? SQColor.like : .white.opacity(0.9))
+                        .foregroundStyle(SQColor.onGlass)
                     Text("\(photo.likeCount ?? photo.likes ?? 0)")
                         .font(SQFont.body(12, .semibold))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(SQColor.onGlass)
                 }
             }
             .padding(SQSpace.sm)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                // Voile de lisibilité sous la légende (fonctionnel, pas décoratif).
-                LinearGradient(colors: [.clear, .black.opacity(0.68)], startPoint: .top, endPoint: .bottom)
-            )
+            .background(SQColor.glassDense)
             // Même plafond que la grande tuile : la vignette garde son format 3:4.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
@@ -767,7 +764,7 @@ struct PhotosView: View {
                 .fill(SQColor.fill)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .sqShimmer()
-            LazyVGrid(columns: twoColumns, spacing: SQSpace.sm) {
+            LazyVGrid(columns: galleryColumns, spacing: SQSpace.sm) {
                 ForEach(0..<6, id: \.self) { _ in
                     RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous)
                         .fill(SQColor.fill)
@@ -871,20 +868,20 @@ struct PhotoDetailView: View {
             .signalQuestBackground()
             .overlay(alignment: .top) { floatingBar }
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showReport) {
+            .sqPresent(isPresented: $showReport) {
                 ReportSheet(target: .photo(photo.id), service: services.reports)
             }
-            .sheet(item: $reportedComment) { comment in
+            .sqPresent(item: $reportedComment) { comment in
                 ReportSheet(target: .photoComment(comment.id), service: services.reports)
             }
-            .sheet(isPresented: $showShareSheet) {
+            .sqPresent(isPresented: $showShareSheet) {
                 PhotoShareSheet(
                     photo: photo, messagesService: services.messages,
                     sharesEncrypted: { E2EEAutoPhotoShare.applies(to: $0, writesEnabled: services.e2eeV2Messaging.writesEnabled) },
                     onShare: onShareToConversation
                 )
             }
-            .sheet(isPresented: $showNativeShare) {
+            .sqPresent(isPresented: $showNativeShare) {
                 let shareText = String(localized: "\(photo.displayCaption) — Partagé via SignalQuest")
                 if let url = photo.imageUrl {
                     ShareSheet(items: [shareText, url])
@@ -892,7 +889,7 @@ struct PhotoDetailView: View {
                     ShareSheet(items: [shareText])
                 }
             }
-            .sheet(isPresented: $showAntennaDetail) {
+            .sqPresent(isPresented: $showAntennaDetail) {
                 if let site = photo.minimalSite, let marketCode = photoMarketCode {
                     AntennaDetailSheet(
                         site: site,
@@ -1365,7 +1362,7 @@ struct PhotoUploadView: View {
                             editedPreview = nil
                         }
                     }
-                    .fullScreenCover(isPresented: $showBlurEditor) {
+                    .sqCover(isPresented: $showBlurEditor) {
                         if let image {
                             PhotoEditorView(image: image, edits: photoEdits, allowsColor: false) { edited, edits in
                                 photoEdits = edits
@@ -1485,7 +1482,7 @@ struct PhotoUploadView: View {
             .sqSheetBar("Nouvelle photo", closeIdentifier: "photoUpload.close", closeLabel: "Annuler")
             .navigationTitle("Nouvelle photo")
             .signalQuestBackground()
-            .sheet(isPresented: $showSitePicker) {
+            .sqPresent(isPresented: $showSitePicker) {
                 AntennaSitePickerSheet(antennas: antennas, markets: markets) { site, market in
                     selectedSite = site
                     selectedSiteMarket = market

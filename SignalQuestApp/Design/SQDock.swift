@@ -21,12 +21,12 @@ struct SQDock: View {
     /// ensuite glisser sur la barre : la carte suit l'icône survolée et change de contenu, ou
     /// monter sur la carte et se relâcher sur une action. Lu au moment de l'appui, jamais au rendu.
     var quickActions: ((AppRouter.AppTab) -> SQDockQuickActions)?
-    /// Point du premier toucher du geste en cours ; nil entre deux gestes.
-    @State private var touchStart: CGPoint?
-    /// Minuterie de l'appui long, annulée dès que le doigt bouge ou se lève.
+    private enum Touch {
+        case idle, waiting(AppRouter.AppTab), scrubbing, menu
+    }
+    @GestureState private var accessibleDragActive = false
+    @State private var touch: Touch = .idle
     @State private var longPressTask: Task<Void, Never>?
-    /// Vrai quand ce toucher a ouvert la carte : le relâché ne choisit pas l'onglet.
-    @State private var menuOpenedThisTouch = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Réglage Liquid Glass (lot 4) : la rangée flotte dans une capsule de verre, sans fond papier.
@@ -34,13 +34,6 @@ struct SQDock: View {
     @Namespace private var pillSpace
     /// Onglet sous le doigt pendant un glissé ; nil hors glissé.
     @State private var scrubbedTab: AppRouter.AppTab?
-    /// Vrai tant que le doigt glisse sur la rangée. Revient seul à faux si le geste
-    /// est interrompu (appel, geste système), cas où `onEnded` n'est pas appelé.
-    @GestureState private var isScrubGestureActive = false
-    /// Au relâché d'un glissé, le bouton sous le premier toucher valide aussi son
-    /// tap (iOS tolère qu'un doigt sorte un peu d'un bouton) : il ramenait l'onglet
-    /// de départ. Ses taps sont ignorés jusqu'à cette heure.
-    @State private var tapsSuppressedUntil = Date.distantPast
     /// Cadre de la rangée d'icônes, en coordonnées de l'écran : le geste et la carte s'y repèrent.
     @State private var rowFrame: CGRect = .zero
 
@@ -169,23 +162,24 @@ struct SQDock: View {
         .background(frameReader)
         .modifier(SQGlassRowCapsule())
         .overlay(alignment: .topLeading) { scrubLabel }
-        .simultaneousGesture(dockGesture)
-        .onChangeCompat(of: isScrubGestureActive) { _, active in
-            // Geste interrompu (appel, geste système), ou fin vue avant `onEnded` :
-            // au tour suivant, un glissé encore ouvert finit sur l'onglet survolé.
-            // Jamais avant `onEnded`, qui sinon trouvait le glissé déjà effacé et
-            // laissait l'onglet de départ.
-            guard !active else { return }
-            Task { @MainActor in
-                endTouch()
-                finishScrub(at: nil)
+        .contentShape(Rectangle())
+        .overlay {
+            if !dynamicTypeSize.isAccessibilitySize {
+                SQDockTouchLayer(onEvent: handleTouch)
+                    .accessibilityHidden(true)
             }
         }
-        .onChangeCompat(of: scroll.menu == nil) { _, closed in
-            // Carte refermée (action choisie, toucher hors de la carte) : les icônes répondent de
-            // nouveau, après le relâché qui l'a peut-être fermée.
-            if closed { tapsSuppressedUntil = Date().addingTimeInterval(0.35) }
+        .simultaneousGesture(accessibleScrub, including: dynamicTypeSize.isAccessibilitySize ? .all : .subviews)
+        .onChangeCompat(of: accessibleDragActive) { _, active in
+            if !active {
+                Task { @MainActor in
+                    if !accessibleDragActive && dynamicTypeSize.isAccessibilitySize && scrubbedTab != nil {
+                        handleTouch(.cancelled)
+                    }
+                }
+            }
         }
+        .onDisappear { handleTouch(.cancelled) }
         .transition(.opacity)
     }
 
@@ -209,9 +203,10 @@ struct SQDock: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(isHighlighted ? SQColor.label : SQColor.dockInactive)
             .background {
-                // Liquid Glass (choix d'Alexandre du 17/12) : rien derrière les icônes, l'onglet actif
-                // et celui survolé deviennent seulement pleins et noirs ; en Halo, la pastille grise.
-                if isHighlighted && !usesGlass {
+                // Le repère en verre laisse les icônes lisibles sur la carte.
+                if isHighlighted && usesGlass {
+                    Capsule().fill(SQColor.label).frame(width: 14, height: 3).offset(y: 19)
+                } else if isHighlighted {
                     Capsule()
                         .fill(SQColor.chip)
                         .frame(width: 60, height: 44)
@@ -221,7 +216,7 @@ struct SQDock: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SQDockPressStyle())
-        // Appui long : la carte des actions rapides (voir `dockGesture`). Aux tailles
+        // Appui long : la carte des actions rapides (voir `handleTouch`). Aux tailles
         // d'accessibilité, l'appui long reste au Large Content Viewer ; l'action VoiceOver demeure.
         .accessibilityAction(named: Text("Actions rapides")) { _ = openMenu(for: item.tab) }
         // Large Content Viewer : appui long = HUD agrandi de l'onglet, seul moyen
@@ -235,8 +230,6 @@ struct SQDock: View {
     }
 
     private func select(_ tab: AppRouter.AppTab) {
-        // Un glissé en cours ou tout juste fini a déjà choisi son onglet.
-        guard scrubbedTab == nil, Date() >= tapsSuppressedUntil else { return }
         Haptics.selection()
         // Carte ouverte : toucher une icône la referme et ouvre l'onglet.
         if scroll.menu != nil {
@@ -281,61 +274,68 @@ struct SQDock: View {
         return true
     }
 
-    /// Un seul geste pour la rangée, simultané avec les boutons (un simple toucher reste le leur) :
-    /// - glisser : la pastille et l'étiquette suivent le doigt, un retour haptique marque chaque
-    ///   onglet franchi, l'onglet est choisi au relâché (changer d'écran à chaque onglet survolé
-    ///   chargerait la carte pour rien). Comme dans l'app Claude, la page s'efface pendant le
-    ///   glissé (`SQDockScrubVeil`) et la nouvelle apparaît en fondu au relâché ;
-    /// - appui long (0,38 s sans bouger) : la carte des actions rapides de l'onglet. Sans lever le
-    ///   doigt, glisser sur la barre la déplace d'une icône à l'autre, monter sur la carte met une
-    ///   action en avant, s'y relâcher la lance ; relâcher ailleurs laisse la carte ouverte.
-    private var dockGesture: some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
-            .updating($isScrubGestureActive) { _, active, _ in active = true }
-            .onChanged { value in
-                if touchStart == nil {
-                    touchStart = value.startLocation
-                    startLongPressTimer(at: value.startLocation)
-                }
-                let moved = hypot(value.translation.width, value.translation.height) >= 10
-                if scroll.menu != nil {
-                    trackMenu(at: value.location, moved: moved)
-                    return
-                }
-                guard moved else { return }
-                longPressTask?.cancel()
-                scrub(at: value.location)
-            }
-            .onEnded { value in
-                let moved = hypot(value.translation.width, value.translation.height) >= 10
-                if scroll.menu != nil {
-                    releaseOnMenu(moved: moved)
-                } else {
-                    finishScrub(at: value.location.x - rowFrame.minX)
-                }
-                endTouch()
-            }
+    /// En très grand texte l’appui long appartient à la loupe système.
+    private var accessibleScrub: some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .updating($accessibleDragActive) { _, state, _ in state = true }
+            .onChanged { scrub(at: $0.location) }
+            .onEnded { finishScrub(at: $0.location.x - rowFrame.minX) }
     }
 
-    private func startLongPressTimer(at point: CGPoint) {
-        longPressTask?.cancel()
-        guard quickActions != nil, scroll.menu == nil, !dynamicTypeSize.isAccessibilitySize,
-              let tab = tab(atScreen: point, slack: 0) else { return }
-        longPressTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 380_000_000)
-            guard !Task.isCancelled, touchStart != nil, scrubbedTab == nil, scroll.menu == nil else { return }
-            // Le relâché de cet appui ne doit pas choisir l'onglet en plus.
-            tapsSuppressedUntil = .distantFuture
-            menuOpenedThisTouch = openMenu(for: tab)
-            if !menuOpenedThisTouch { tapsSuppressedUntil = .distantPast }
+    private func handleTouch(_ event: SQDockTouchLayer.Event) {
+        switch event {
+        case .began(let point, let elapsed):
+            guard let tab = tab(atScreen: point) else { return }
+            touch = .waiting(tab)
+            if scroll.menu == nil && quickActions != nil {
+                longPressTask = Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(max(0, 0.38 - elapsed)))
+                    guard !Task.isCancelled, case .waiting(let initial) = touch,
+                          openMenu(for: initial) else { return }
+                    touch = .menu
+                }
+            }
+        case .moved(let point, let duration):
+            resolveHold(duration)
+            longPressTask?.cancel()
+            if scroll.menu != nil {
+                touch = .menu
+                trackMenu(at: point, moved: true)
+            } else {
+                touch = .scrubbing
+                scrub(at: point)
+            }
+        case .ended(let point, let duration):
+            defer { endTouch() }
+            resolveHold(duration)
+            switch touch {
+            case .waiting(let tab): select(tab)
+            case .scrubbing: finishScrub(at: point.x - rowFrame.minX)
+            case .menu:
+                trackMenu(at: point, moved: true)
+                releaseOnMenu()
+            case .idle: break
+            }
+        case .cancelled:
+            scrubbedTab = nil
+            scroll.closeMenu()
+            endTouch()
+        }
+    }
+
+    // Sur les écrans sans marge basse, iOS peut différer la remise du
+    // toucher du bord. L’horodatage physique reste la référence au relâché.
+    private func resolveHold(_ duration: TimeInterval) {
+        if duration >= 0.38, case .waiting(let tab) = touch,
+           scroll.menu == nil, openMenu(for: tab) {
+            touch = .menu
         }
     }
 
     private func endTouch() {
         longPressTask?.cancel()
         longPressTask = nil
-        touchStart = nil
-        menuOpenedThisTouch = false
+        touch = .idle
     }
 
     /// Glissé simple, sans carte : la pastille suit le doigt et la page s'efface.
@@ -368,25 +368,21 @@ struct SQDock: View {
             return
         }
         if scroll.highlightedItemId != nil { scroll.highlightedItemId = nil }
-        guard menuOpenedThisTouch || moved, let tab = tab(atScreen: point), tab != scroll.menu?.tab else { return }
+        guard moved, let tab = tab(atScreen: point), tab != scroll.menu?.tab else { return }
         Haptics.selection()
         openMenu(for: tab, allowEmpty: true)
     }
 
     /// Relâché, carte ouverte : sur une action, elle part ; après un appui long ou un glissé, la
     /// carte reste ouverte ; un simple toucher d'icône est laissé au bouton.
-    private func releaseOnMenu(moved: Bool) {
+    private func releaseOnMenu() {
         if let id = scroll.highlightedItemId, let item = scroll.menu?.content.item(id: id) {
             withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
             item.perform()
             return
         }
-        if menuOpenedThisTouch || moved {
-            // Le bouton sous le doigt valide son tap au relâché : il ne doit pas fermer la carte.
-            tapsSuppressedUntil = Date().addingTimeInterval(0.4)
-            if scroll.menu?.content.isEmpty == true {
-                withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
-            }
+        if scroll.menu?.content.isEmpty == true {
+            withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
         }
     }
 
@@ -396,7 +392,6 @@ struct SQDock: View {
     private func finishScrub(at x: CGFloat?) {
         guard let hovered = scrubbedTab else { return }
         let released = x.flatMap { Self.itemIndex(at: $0, width: rowFrame.width, count: Self.items.count) }.map { Self.items[$0].tab }
-        tapsSuppressedUntil = Date().addingTimeInterval(0.5)
         withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
             scrubbedTab = nil
             selection = released ?? hovered
@@ -524,11 +519,12 @@ final class SQDockScroll: ObservableObject {
 /// apparaît en fondu au relâché, comme dans l'app Claude.
 /// N'observe que `SQDockScroll` : rien d'autre ne se recalcule.
 struct SQDockScrubVeil: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ObservedObject var scroll: SQDockScroll
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Pilule d'action de chaque onglet qui en a une : montrée pour l'onglet survolé, à la
     /// place exacte de sa pilule, comme dans l'app Claude (lot 2 de la refonte, 16/12).
-    var actions: [AppRouter.AppTab: SQTabQuickAction] = [:]
+    @ObservedObject var registry: SQTabActionRegistry
 
     var body: some View {
         // Présent pendant le glissé seulement. Posé en permanence avec une opacité nulle, ce
@@ -541,7 +537,7 @@ struct SQDockScrubVeil: View {
                 // Le papier et l'icône couvrent tout l'écran, barre d'état comprise. Carte ouverte,
                 // un toucher sur la page effacée la referme.
                 ZStack {
-                    SQColor.bg
+                    SQColor.bg.opacity(reduceTransparency || reduceMotion || scroll.menu != nil ? 1 : 0.92)
                     if let icon = scroll.scrubIcon {
                         Image(systemName: icon)
                             .symbolVariant(.fill)
@@ -578,11 +574,13 @@ struct SQDockScrubVeil: View {
                                     .id(menu.tab)
                                     .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
                             }
-                        } else if let tab = scroll.scrubTab, let action = actions[tab] {
+                        } else if let tab = scroll.scrubTab, let action = registry.previews[tab] {
                             SQTabActionLabel(title: action.title, systemImage: action.systemImage)
                                 .id(tab)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
                                 .padding(.leading, SQSpace.lg)
+                                .frame(maxWidth: 560, alignment: .leading)
+                                .frame(maxWidth: .infinity)
                                 .padding(.bottom, SQTabActionHost.bottomInset)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
@@ -958,5 +956,54 @@ extension EnvironmentValues {
     var sqHasDock: Bool {
         get { self[SQHasDockKey.self] }
         set { self[SQHasDockKey.self] = newValue }
+    }
+}
+
+/// Un seul destinataire des événements tactiles sur les cinq icônes.
+/// Le clavier et VoiceOver continuent d’activer les boutons SwiftUI.
+private struct SQDockTouchLayer: UIViewRepresentable {
+    enum Event {
+        case began(CGPoint, TimeInterval)
+        case moved(CGPoint, TimeInterval)
+        case ended(CGPoint, TimeInterval)
+        case cancelled
+    }
+
+    let onEvent: (Event) -> Void
+
+    func makeUIView(context: Context) -> Surface { Surface() }
+
+    func updateUIView(_ view: Surface, context: Context) { view.onEvent = onEvent }
+
+    final class Surface: UIView {
+        var onEvent: ((Event) -> Void)?
+        private var start: CGPoint = .zero
+        private var began: TimeInterval = 0
+        private var moving = false
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let touch = touches.first else { return }
+            start = touch.location(in: window)
+            began = touch.timestamp
+            moving = false
+            onEvent?(.began(start, max(0, ProcessInfo.processInfo.systemUptime - began)))
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let touch = touches.first else { return }
+            let point = touch.location(in: window)
+            guard moving || hypot(point.x - start.x, point.y - start.y) >= 10 else { return }
+            moving = true
+            onEvent?(.moved(point, touch.timestamp - began))
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let touch = touches.first else { return }
+            onEvent?(.ended(touch.location(in: window), touch.timestamp - began))
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            onEvent?(.cancelled)
+        }
     }
 }

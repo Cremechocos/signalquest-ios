@@ -725,7 +725,7 @@ struct CommunityOutagesListView: View {
                         Task { await model.reload() }
                     }
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
+                    .listRowInsets(EdgeInsets(top: 0, leading: SQSpace.lg, bottom: SQSpace.sm, trailing: SQSpace.lg))
                     // Seule ligne de sa section : le séparateur ne séparait rien (UI-18).
                     .listRowSeparator(.hidden)
                 }
@@ -743,7 +743,7 @@ struct CommunityOutagesListView: View {
                         systemImage: "exclamationmark.triangle"
                     )
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
+                    .listRowInsets(EdgeInsets(top: 0, leading: SQSpace.lg, bottom: SQSpace.sm, trailing: SQSpace.lg))
                     .listRowSeparator(.hidden)
                 }
             } else {
@@ -800,7 +800,7 @@ struct CommunityOutagesListView: View {
         // `confirmationDialog` dépend du contexte — en popover, la documentation d'Apple ne
         // garantit pas que le titre soit rendu (`titleVisibility` est une préférence). Une
         // `alert` porte toujours son titre, son message et ses deux boutons.
-        .sheet(isPresented: $showNotificationSettings) {
+        .sqPresent(isPresented: $showNotificationSettings) {
             NavigationStack {
                 NotificationSettingsView(userService: services.users)
                     .toolbar {

@@ -260,7 +260,7 @@ struct ReputationSheet: View {
                     .padding(SQSpace.lg)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             .navigationTitle("Palier de confiance")
             // En-tête Halo : plus de capsule de verre dans la barre (lot UI 1).
             .sqSheetBar("Palier de confiance", closeIdentifier: "reputation.close")

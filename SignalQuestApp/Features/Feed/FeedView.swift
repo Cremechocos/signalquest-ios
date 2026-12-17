@@ -1224,11 +1224,10 @@ struct FeedView: View {
         ScrollView {
             // Onglets épinglés par la Section (pinnedViews) : l'en-tête et les stories partent au
             // défilement sans qu'aucun état ne suive l'offset image par image (IOS-062).
-            LazyVStack(alignment: .leading, spacing: SQSpace.md, pinnedViews: [.sectionHeaders]) {
+            LazyVStack(alignment: .leading, spacing: SQSpace.sm, pinnedViews: [.sectionHeaders]) {
                 // La marge du haut appartient à l'ancre : revenir en tête
                 // retrouve la position de repos, pas 8 pt plus haut.
                 header
-                    .padding(.top, SQSpace.sm)
                     .id(Self.topAnchor)
                 if isTabRefreshing {
                     HStack { Spacer(); SQSpinner().tint(SQColor.brandRed); Spacer() }
@@ -1515,19 +1514,19 @@ struct FeedView: View {
         .onChangeCompat(of: router.pendingSharedPost?.id) { _, id in
             if id != nil { openComposerIfRequested() }
         }
-        .sheet(item: $editingPost) { post in
+        .sqPresent(item: $editingPost) { post in
             // Même composer qu'à la création : deux écrans divergeraient
             // dès la première évolution de la saisie.
             ComposerSheet(service: services.feed, editing: post, onPublished: { Task { await model.load() } })
         }
-        .sheet(item: $quotingPost) { post in
+        .sqPresent(item: $quotingPost) { post in
             ComposerSheet(service: services.feed, userService: services.users, quoting: post,
                           trendingHashtags: model.trendingHashtags, onPublished: { Task { await model.load() } })
         }
-        .sheet(isPresented: $showRecap) {
+        .sqPresent(isPresented: $showRecap) {
             WeeklyRecapSheet(service: services.feed, onPublished: { Task { await model.load() } })
         }
-        .sheet(item: $presentedSheet, onDismiss: {
+        .sqPresent(item: $presentedSheet, onDismiss: {
             // Une erreur survenue pendant que la feuille était ouverte n'a pas pu
             // s'afficher en bandeau : on la montre à la fermeture plutôt que de l'effacer.
             if let message = model.actionError {
@@ -1598,12 +1597,12 @@ struct FeedView: View {
                     },
                     actionError: model.actionError
                 )
-                .sheet(item: $detailOverlay) { overlaySheet($0) }
+                .sqPresent(item: $detailOverlay) { overlaySheet($0) }
             case .comments, .report, .share:
                 overlaySheet(sheet)
             }
         }
-        .fullScreenCover(item: Binding(
+        .sqCover(item: Binding(
             // Identité stable : un `UUID()` neuf à chaque lecture faisait fermer et
             // rouvrir le lecteur à chaque recalcul du fil (AF-FIL-13).
             get: { presentedStoryStart.map { StoriesPresentation(id: $0) } },
@@ -1642,23 +1641,23 @@ struct FeedView: View {
             }
         }
         // Plein écran : la story se compose telle qu'elle sera vue (refonte du 02/11).
-        .fullScreenCover(isPresented: $showStoryComposer) {
+        .sqCover(isPresented: $showStoryComposer) {
             StoryComposer(service: services.stories, friendsService: services.friends, author: currentUser) { story in
                 model.insertPublishedStory(story)
             }
         }
-        .sheet(isPresented: $showsZonePicker) {
+        .sqPresent(isPresented: $showsZonePicker) {
             NearbyZonePicker { name, coordinate in
                 Task { await model.chooseNearbyZone(name: name, coordinate: coordinate) }
             }
         }
-        .sheet(item: $composerRequest) { request in
+        .sqPresent(item: $composerRequest) { request in
             ComposerSheet(service: services.feed, userService: services.users, startingWith: request.start, sharing: request.shared,
                           trendingHashtags: model.trendingHashtags,
                           onPublished: { Task { await model.load() } })
         }
-        .sheet(isPresented: $isPulseExpanded) { pulseSheet }
-        .sheet(isPresented: $showsDefaultVisibilityChoice) {
+        .sqPresent(isPresented: $isPulseExpanded) { pulseSheet }
+        .sqPresent(isPresented: $showsDefaultVisibilityChoice) {
             DefaultPostVisibilitySheet(mode: .firstChoice)
         }
         .onReceive(NotificationCenter.default.publisher(for: HiddenStoryAuthorsStore.didChange)) { _ in
@@ -1974,15 +1973,17 @@ struct FeedView: View {
             isPulseExpanded = true
         } label: {
             HStack(spacing: SQSpace.md) {
-                SQIconPastille(systemImage: "waveform.path.ecg", size: 36,
-                               tint: SQColor.accentInk, fill: SQColor.accentSoft)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Autour de toi · \(pulse.windowLabel)")
                         .font(SQType.subhead(.semibold))
                         .foregroundStyle(SQColor.label)
                         .accessibilityIdentifier("community.networkPulse.title")
                     if !pulseSummary(pulse).isEmpty {
-                        Text(pulseSummary(pulse))
+                        ViewThatFits(in: .horizontal) {
+                            Text(pulseSummary(pulse)).fixedSize()
+                            Text(pulseSummary(pulse, includeLeader: false))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                             .font(SQType.caption)
                             .monospacedDigit()
                             .foregroundStyle(SQColor.ink2)
@@ -1996,10 +1997,10 @@ struct FeedView: View {
                     .foregroundStyle(SQColor.labelSecondary)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, SQSpace.md2)
-            .padding(.vertical, SQSpace.md)
+            .padding(.horizontal, SQSpace.md)
+            .padding(.vertical, SQSpace.xs2)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .sqSoftCard()
+            .sqSurface(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.md))
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityElement(children: .ignore)
@@ -2011,13 +2012,13 @@ struct FeedView: View {
     }
 
     /// Débit médian · mesures · opérateur en tête ; chaque élément absent se tait.
-    private func pulseSummary(_ pulse: NetworkPulse) -> String {
+    private func pulseSummary(_ pulse: NetworkPulse, includeLeader: Bool = true) -> String {
         var parts: [String] = []
         if let median = pulse.medianDownloadMbps {
             parts.append(String(localized: "\(median) Mbit/s médian"))
         }
         parts.append(String(localized: "\(pulse.measurementsCount) mesures"))
-        if let best = pulse.bestOperator, !best.isEmpty {
+        if includeLeader, let best = pulse.bestOperator, !best.isEmpty {
             parts.append(String(localized: "\(best) en tête"))
         }
         return parts.joined(separator: " · ")
@@ -2109,7 +2110,7 @@ struct FeedView: View {
         .accessibilityLabel(Text("Fil"))
         .accessibilityValue(Text(LocalizedStringKey(model.tab.title)))
         .accessibilityIdentifier("feed.mode")
-        .sheet(isPresented: $showFeedChoices, onDismiss: openPendingFeedOption) { feedChoicesSheet }
+        .sqPresent(isPresented: $showFeedChoices, onDismiss: openPendingFeedOption) { feedChoicesSheet }
     }
 
     /// Les fils, coche sur celui affiché, puis les options qui valent pour le fil. À la hauteur de
@@ -2202,9 +2203,15 @@ struct FeedView: View {
             case .photos:
                 EmptyStateView(title: model.tab.emptyTitle, message: model.tab.emptyMessage, systemImage: "photo.on.rectangle.angled")
                     .padding(.top, SQSpace.xxl)
+                Button("Carte") { router.selectedTab = .map }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("feed.empty.map")
             case .saved:
                 EmptyStateView(title: model.tab.emptyTitle, message: model.tab.emptyMessage, systemImage: "bookmark")
                     .padding(.top, SQSpace.xxl)
+                Button("Pour toi") { Task { await model.select(.forYou) } }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("feed.empty.forYou")
             }
         }
     }
@@ -2796,7 +2803,7 @@ struct PostShareSheet: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .task { await load() }
-        .sheet(isPresented: $showsSystemShare) {
+        .sqPresent(isPresented: $showsSystemShare) {
             if let publicLink { ShareSheet(items: [publicLink]) }
         }
         .presentationDetents([.medium, .large])

@@ -53,7 +53,7 @@ struct SpeedtestDetailSheet: View {
         .onChangeCompat(of: scenePhase) { _, phase in
             if phase == .active { visibility.refreshAvailability() }
         }
-        .sheet(item: $sharePreviewResult) { item in
+        .sqPresent(item: $sharePreviewResult) { item in
             SpeedtestSharePreviewSheet(result: item, theme: SQShareCardTheme.current(colorScheme: colorScheme))
         }
     }

@@ -175,10 +175,10 @@ struct SignalDetailSheet: View {
         .task(id: item.id) { await loadFirstCommentIfNeeded() }
         .presentationDetents([.medium, .large])
         .sqSheet()
-        .fullScreenCover(item: $viewerImage) { target in
+        .sqCover(item: $viewerImage) { target in
             MessageImageViewer(target: target)
         }
-        .sheet(item: $openedExperienceTest) { opened in
+        .sqPresent(item: $openedExperienceTest) { opened in
             if let experienceDetail {
                 ScrollView {
                     ExperienceDetailView(tests: experienceDetail.result, methodology: experienceDetail.methodology, test: opened.test) {
@@ -191,8 +191,8 @@ struct SignalDetailSheet: View {
                 .sqSheet()
             }
         }
-        .sheet(item: $experienceShare) { ExperienceSharePreviewSheet(input: $0) }
-        .fullScreenCover(item: $openedSession) { opened in
+        .sqPresent(item: $experienceShare) { ExperienceSharePreviewSheet(input: $0) }
+        .sqCover(item: $openedSession) { opened in
             SharedSessionDetailView(sessionId: opened.id)
                 .environmentObject(services)
         }

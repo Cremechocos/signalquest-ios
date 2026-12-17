@@ -168,7 +168,7 @@ struct GroupSettingsView: View {
         .sqConfirmation("Quitter le groupe ?", isPresented: $confirmLeave) {
             SQAction("Quitter", role: .destructive) { Task { await leave() } }
         }
-        .sheet(isPresented: $showsSuccessorPicker) {
+        .sqPresent(isPresented: $showsSuccessorPicker) {
             if case .mustName(let candidates) = successorNeed {
                 SuccessorPickerSheet(
                     candidates: candidates.compactMap { id in participants.first { $0.userId == id } }

@@ -79,8 +79,8 @@ struct OnboardingView: View {
         // vue au passage, et la 3e slide arrivait d'un coup, sans glisser. Ses
         // trois choix réduisent la hauteur de la slide, qui défile alors
         // d'elle-même (`fittedContent`).
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
+        GeometryReader { available in
+            if dynamicTypeSize.isAccessibilitySize || available.size.height < 500 {
                 scrollingPage
             } else {
                 pagedBody
@@ -94,7 +94,7 @@ struct OnboardingView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         header
-                        OnboardingSlideView(page: pages[page], isActive: true)
+                        OnboardingSlideView(page: pages[page], isActive: true, height: nil)
                         footer(reservingChoices: false)
                     }
                     .frame(minHeight: geometry.size.height, alignment: .top)
@@ -121,7 +121,7 @@ struct OnboardingView: View {
                     let width = geo.size.width
                     HStack(spacing: 0) {
                         ForEach(Array(pages.enumerated()), id: \.element.id) { index, item in
-                            OnboardingSlideView(page: item, isActive: index == page)
+                            OnboardingSlideView(page: item, isActive: index == page, height: geo.size.height)
                                 .frame(width: width, height: geo.size.height)
                         }
                     }
@@ -344,6 +344,13 @@ private struct OnboardingPage: Identifiable {
 private struct OnboardingSlideView: View {
     let page: OnboardingPage
     let isActive: Bool
+    let height: CGFloat?
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var illustrationHeight: CGFloat {
+        guard let height else { return 144 }
+        return min(240, max(84, height - (textSize >= .xLarge ? 224 : 184)))
+    }
     @Environment(\.locale) private var locale
 
     /// Chorégraphie d'entrée jouée une seule fois, à la première activation :
@@ -372,9 +379,15 @@ private struct OnboardingSlideView: View {
     private var fittedContent: some View {
         // À très grande taille Dynamic Type le contenu peut dépasser l'écran :
         // on bascule alors sur un défilement vertical plutôt que de tronquer.
-        ViewThatFits(in: .vertical) {
-            stack
-            ScrollView(showsIndicators: false) { stack }
+        Group {
+            if height == nil {
+                stack
+            } else {
+                ViewThatFits(in: .vertical) {
+                    stack
+                    ScrollView { stack }
+                }
+            }
         }
         .onAppear { if isActive { reveal() } }
         .onChangeCompat(of: isActive) { _, active in
@@ -388,6 +401,8 @@ private struct OnboardingSlideView: View {
 
             OnboardingSceneView(scene: page.scene, active: isActive && revealed)
                 .frame(height: 240)
+                .scaleEffect(illustrationHeight / 240)
+                .frame(height: illustrationHeight)
                 .opacity(revealed ? 1 : 0.35)
                 .scaleEffect(!revealed && !reduceMotion ? 0.96 : 1)
                 .animation(entrance(delay: 0), value: revealed)

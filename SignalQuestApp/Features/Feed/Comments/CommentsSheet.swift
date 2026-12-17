@@ -352,7 +352,7 @@ struct CommentsSheet: View {
                 guard !Task.isCancelled else { return }
                 model.actionErrorMessage = nil
             }
-            .background(SQColor.surface.ignoresSafeArea())
+            .background { SQPageSurface(fallback: SQColor.surface).ignoresSafeArea() }
             .navigationTitle("Commentaires")
             .sqSheetBar(headerTitle, closeIdentifier: "comments.close", background: SQColor.surface)
             .navigationDestinationItemCompat($profileAuthor) { author in
@@ -360,7 +360,7 @@ struct CommentsSheet: View {
                     UserProfileView(userId: author.id, prefill: author, service: profileService)
                 }
             }
-            .sheet(item: $reportedComment) { comment in
+            .sqPresent(item: $reportedComment) { comment in
                 if let reports {
                     ReportSheet(target: .comment(comment.id), service: reports)
                 }
@@ -739,7 +739,7 @@ struct CommentsSheet: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.sm2)
-        .background(SQColor.surface)
+        .background { SQPageSurface(fallback: SQColor.surface) }
         .overlay(alignment: .top) {
             Rectangle().fill(SQColor.separator).frame(height: 1 / UIScreen.main.scale)
         }
@@ -833,7 +833,7 @@ struct CommentsQAScreen: View {
                 .frame(minHeight: 44)
                 .navigationTitle("Commentaires QA")
         }
-        .sheet(isPresented: $showsComments) {
+        .sqPresent(isPresented: $showsComments) {
             CommentsSheet(service: fixture, postId: "post-1", profileService: services.feed)
         }
         #else

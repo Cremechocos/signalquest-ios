@@ -1477,11 +1477,11 @@ struct DriveTestView: View {
                 showDisclosure = true
             }
         }
-        .sheet(isPresented: $showDisclosure) {
+        .sqPresent(isPresented: $showDisclosure) {
             DriveTestDisclosureView { showDisclosure = false }
                 .interactiveDismissDisabled()
         }
-        .sheet(item: $preflightReport) { report in
+        .sqPresent(item: $preflightReport) { report in
             DriveTestPreflightSheet(
                 report: report,
                 onDismiss: { preflightReport = nil },
@@ -1496,7 +1496,7 @@ struct DriveTestView: View {
         // un autre onglet = l'écran est seulement masqué, la session continue.
         .onDisappear { model.onDisappear(isLeavingScreen: router.selectedTab == .speed) }
         // Détails antenne au tap — la session speedtest continue en arrière-plan.
-        .sheet(item: $selectedAntenna) { site in
+        .sqPresent(item: $selectedAntenna) { site in
             AntennaDetailSheet(
                 site: site,
                 market: model.antennaDetailMarket,
@@ -1504,7 +1504,7 @@ struct DriveTestView: View {
                 service: services.antennas
             )
         }
-        .sheet(item: $selectedSpeedtest) { point in
+        .sqPresent(item: $selectedSpeedtest) { point in
             DriveSpeedtestDetailSheet(
                 point: point,
                 visibilityService: services.speedtest,
@@ -1606,7 +1606,7 @@ struct DriveTestView: View {
         }
         .padding(SQSpace.sm2)
         .background { sqMapGlassBackground(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous)) }
-        .sqShadowCard()
+        .sqHaloShadowCard()
         // Largeur PLAFONNÉE et non figée : à 146 pt fixes, la légende débordait dès
         // les grandes tailles de texte.
         .frame(maxWidth: 190, alignment: .leading)
@@ -1678,9 +1678,14 @@ struct DriveTestView: View {
 
     /// Aux grandes tailles de texte, le panneau défile au lieu de sortir de l'écran.
     private var controlPanel: some View {
-        ViewThatFits(in: .vertical) {
-            panelContent
-            ScrollView { panelContent }
+        VStack(spacing: SQSpace.sm2) {
+            ViewThatFits(in: .vertical) {
+                panelContent
+                ScrollView { panelContent }
+            }
+            actionButton
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
         }
         .padding(SQSpace.lg)
         .background {
@@ -1708,7 +1713,7 @@ struct DriveTestView: View {
                         .font(SQFont.body(12.5, .medium))
                         .foregroundStyle(SQColor.dangerInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                     if model.locationDenied, let url = URL(string: UIApplication.openSettingsURLString) {
                         Link("Ouvrir les Réglages", destination: url)
                             .font(SQFont.body(12.5, .semibold))
@@ -1720,7 +1725,6 @@ struct DriveTestView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(SQColor.dangerSoft, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
             }
-            actionButton
         }
     }
 
@@ -1850,7 +1854,7 @@ struct DriveTestView: View {
                           identifier: "drivetest.lastTrip.share") {
             showDriveShare = true
         }
-        .sheet(isPresented: $showDriveShare) {
+        .sqPresent(isPresented: $showDriveShare) {
             DriveShareSheet(recap: recap, trace: model.lastSessionTrace)
         }
     }
@@ -2248,7 +2252,7 @@ struct DriveTestView: View {
             .accessibilityIdentifier("drivetest.newTrip")
         }
         Color.clear.frame(height: 0)
-            .sheet(isPresented: $showDriveShare) {
+            .sqPresent(isPresented: $showDriveShare) {
                 DriveShareSheet(recap: recap, trace: model.lastSessionTrace)
             }
     }

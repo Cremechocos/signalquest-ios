@@ -271,7 +271,7 @@ struct FriendsListView: View {
         .sqPageBar(title: "Amis", backIdentifier: "friends.back") {
             SQIconButton("person.badge.plus", label: "Ajouter un ami", identifier: "friends.add") { showAddFriend = true }
         }
-        .sheet(isPresented: $showAddFriend) {
+        .sqPresent(isPresented: $showAddFriend) {
             AddFriendSheet(messages: services.messages, friends: services.friends) {
                 await model.load()
             }

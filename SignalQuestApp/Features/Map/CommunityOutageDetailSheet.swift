@@ -158,7 +158,7 @@ struct CommunityOutageDetailSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackgroundCompat(SQColor.bg)
         .task { await loadTimeline() }
-        .sheet(isPresented: $showNotificationSettings) {
+        .sqPresent(isPresented: $showNotificationSettings) {
             NavigationStack {
                 NotificationSettingsView(userService: services.users)
                     .toolbar {

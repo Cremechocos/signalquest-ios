@@ -15,4 +15,19 @@ final class LiquidGlassSettingTests: XCTestCase {
         XCTAssertEqual(SQLiquidGlass.storageKey, "sq_liquidGlass_enabled")
         XCTAssertFalse(SQLiquidGlass.storageKey.contains("."), "une clé observée par @AppStorage sans point (TRX-39)")
     }
+
+    func testAccessibleSurfacesAndSingleGlassLayer() {
+        for appearance in [SQAppearance(stored: true, field: true),
+                           SQAppearance(stored: true, reduceTransparency: true),
+                           SQAppearance(stored: true, increasedContrast: true), SQAppearance()] {
+            XCTAssertFalse(appearance.glass(.command, in: .page))
+            XCTAssertFalse(appearance.glass(.sheet, in: .sheet))
+        }
+        let appearance = SQAppearance(stored: true, oled: true)
+        XCTAssertFalse(appearance.glass(.card, in: .page))
+        XCTAssertFalse(appearance.glass(.field, in: .sheet))
+        XCTAssertFalse(appearance.glass(.command, in: .drawer))
+        XCTAssertEqual(appearance.glass(.navigation, in: .page), SQLiquidGlass.isSupported)
+        XCTAssertEqual(appearance.glass(.command, in: .fullScreen), SQLiquidGlass.isSupported)
+    }
 }

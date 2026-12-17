@@ -53,7 +53,7 @@ struct WeeklyRecapSheet: View {
         .sqSheetBar("Ma semaine", closeIdentifier: "weeklyRecap.close")
         .sqSheet(background: SQColor.bg)
         .task { await load() }
-        .sheet(item: Binding(
+        .sqPresent(item: Binding(
             get: { shareURL.map(ShareItem.init) },
             set: { if $0 == nil { shareURL = nil } }
         )) { item in

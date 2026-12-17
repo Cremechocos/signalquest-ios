@@ -1016,7 +1016,7 @@ private struct ANFRMapContent: View {
         .navigationDestination(isPresented: $showsStats) {
             ANFRStatsView(service: services.anfr, cameFromMap: true, market: model.market == .ca ? .ca : .fr)
         }
-        .sheet(item: $selectedSite) { site in
+        .sqPresent(item: $selectedSite) { site in
             if let changes = site.summary?.ised {
                 ISEDSiteChangesSheet(site: site, changes: changes, service: services.anfr,
                                      isComparison: model.displayedComparison != nil)
@@ -1031,22 +1031,22 @@ private struct ANFRMapContent: View {
                 .id(site.supId)
             }
         }
-        .sheet(isPresented: $showFilters) {
+        .sqPresent(isPresented: $showFilters) {
             ANFRMapFilterSheet(model: model)
                 .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                 .presentationBackgroundCompat(SQColor.bg)
         }
-        .sheet(isPresented: $showLegend) {
+        .sqPresent(isPresented: $showLegend) {
             ANFRMapLegendSheet(model: model)
                 .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                 .presentationBackgroundCompat(SQColor.bg)
         }
-        .sheet(isPresented: $showDatePicker) {
+        .sqPresent(isPresented: $showDatePicker) {
             ANFRDatePickerSheet(model: model)
                 .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                 .presentationBackgroundCompat(SQColor.bg)
         }
-        .sheet(item: $clusterSelection, onDismiss: openPendingSite) { selection in
+        .sqPresent(item: $clusterSelection, onDismiss: openPendingSite) { selection in
             ANFRSiteListView(
                 title: "Supports à cet emplacement", sites: selection.sites, revision: 0,
                 origin: model.userCoordinate, onClose: { clusterSelection = nil }
@@ -1057,7 +1057,7 @@ private struct ANFRMapContent: View {
             .presentationDetents([.medium, .large])
             .presentationBackgroundCompat(SQColor.bg)
         }
-        .sheet(isPresented: $showSignup) {
+        .sqPresent(isPresented: $showSignup) {
             NavigationStack { SignupView() }
         }
         // Relancé à la connexion : l'invité qui se connecte depuis l'invitation voit la carte.
@@ -1180,7 +1180,7 @@ private struct ANFRMapContent: View {
 
     private var backButton: some View {
         SQIconButton("chevron.left", label: "Retour", identifier: "anfr.map.back") { dismiss() }
-            .sqShadowCard()
+            .sqHaloShadowCard()
     }
 
     private var titlePill: some View {
@@ -1192,8 +1192,8 @@ private struct ANFRMapContent: View {
             .allowsTightening(true)
             .padding(.horizontal, SQSpace.md)
             .frame(minHeight: 36)
-            .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
-            .sqShadowCard()
+            .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous))
+            .sqHaloShadowCard()
             .frame(minHeight: 44)
             .accessibilityAddTraits(.isHeader)
     }
@@ -1205,13 +1205,13 @@ private struct ANFRMapContent: View {
                 SQIconButton("sidebar.right",
                                   label: showsSidePanel ? "Masquer le panneau" : "Afficher le panneau",
                                   identifier: "anfr.map.list") { showsSidePanel.toggle() }
-                    .sqShadowCard()
+                    .sqHaloShadowCard()
             }
             SQIconButton("chart.bar.xaxis", label: "Statistiques des antennes",
                               identifier: "anfr.map.stats") {
                 if cameFromStats { dismiss() } else { showsStats = true }
             }
-            .sqShadowCard()
+            .sqHaloShadowCard()
         }
     }
 
@@ -1338,8 +1338,8 @@ private struct ANFRMapContent: View {
                 mapButton(systemImage: "info.circle", label: "Légende de la carte",
                           identifier: "anfr.map.legend") { showLegend = true }
             }
-            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
-            .sqShadowCard()
+            .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+            .sqHaloShadowCard()
             sheetButton
         }
     }

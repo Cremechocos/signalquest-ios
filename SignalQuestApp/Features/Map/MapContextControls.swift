@@ -16,7 +16,7 @@ struct MapContextControls: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .sheet(isPresented: $showsLimits) {
+        .sqPresent(isPresented: $showsLimits) {
             MapDisplayLimitDetails(messages: limitMessages)
                 .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(260), .medium, .large])
                 .sqSheet()
@@ -248,14 +248,14 @@ struct MapLayersSheet: View {
                 .padding(.top, SQSpace.sm)
                 .padding(.bottom, SQSpace.xl)
             }
-            .background(SQColor.bg)
+            .background { SQPageSurface() }
             // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant de la croix.
             .accessibilityIdentifier("map.layers.content")
             // En-tête fixe : titre compact à gauche, croix à droite.
             .sqSheetBar(Text(verbatim: String(localized: "Carte")), closeIdentifier: "map.layers.close",
                         background: SQColor.bg)
         }
-        .sheet(item: $exportedSites, onDismiss: {
+        .sqPresent(item: $exportedSites, onDismiss: {
             // Partagé ou non, le fichier ne reste pas sur le téléphone.
             if let exportedSitesURL { SessionExportFile.remove(exportedSitesURL) }
             exportedSitesURL = nil
@@ -820,7 +820,7 @@ struct MapLegendPage: View {
         // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant du retour.
         .accessibilityIdentifier("map.legend.content")
         .sqSheetSubpageBar("Légende", backIdentifier: "map.legend.back") { dismiss() }
-        .background(SQColor.surface)
+        .background { SQPageSurface(fallback: SQColor.surface) }
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
     }
@@ -1040,7 +1040,7 @@ private struct MapDisplayLimitDetails: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
-        .background(SQColor.surface)
+        .background { SQPageSurface(fallback: SQColor.surface) }
         .sqSheetBar(Text(verbatim: String(localized: "Vue partielle")), closeIdentifier: "map.status.limit.close",
                     background: SQColor.surface)
     }
@@ -1187,10 +1187,10 @@ struct MapOperatorsPage: View {
             .padding(.horizontal, SQSpace.lg)
             .padding(.top, SQSpace.md)
             .padding(.bottom, SQSpace.sm)
-            .background(SQColor.bg)
+            .background { SQPageSurface() }
             .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
         }
-        .background(SQColor.bg)
+        .background { SQPageSurface() }
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
     }

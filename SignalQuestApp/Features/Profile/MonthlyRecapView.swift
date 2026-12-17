@@ -214,18 +214,18 @@ struct MonthlyRecapView: View {
             if AppEnvironment.monthlyRecapQAVariant == "share", model.recap != nil { showsShare = true }
         }
         .sqRefreshable { await model.retry() }
-        .sheet(isPresented: $showsShare) {
+        .sqPresent(isPresented: $showsShare) {
             if let month = model.month {
                 MonthlyRecapShareSheet(month: month, model: model)
             }
         }
-        .sheet(isPresented: $showsPaywall) {
+        .sqPresent(isPresented: $showsPaywall) {
             NavigationStack {
                 PaywallView(store: services.entitlements, entryPoint: .premiumFeature(String(localized: "Bilan mensuel")))
             }
             .presentationDetents([.large])
         }
-        .sheet(isPresented: $showsNotificationSettings, onDismiss: { Task { await model.reloadPreferences() } }) {
+        .sqPresent(isPresented: $showsNotificationSettings, onDismiss: { Task { await model.reloadPreferences() } }) {
             NavigationStack {
                 NotificationSettingsView(userService: services.users)
                     .toolbar {
@@ -280,12 +280,15 @@ struct MonthlyRecapView: View {
     @ViewBuilder
     private var monthPicker: some View {
         if let month = model.month, model.phase != .failed(.premiumRequired) {
-            HStack(spacing: SQSpace.sm) {
-                arrowButton(older: true, target: model.olderMonth, identifier: "recap.month.previous")
-                Spacer(minLength: 0)
-                monthMenu(month)
-                Spacer(minLength: 0)
-                arrowButton(older: false, target: model.newerMonth, identifier: "recap.month.next")
+            let stacked = dynamicTypeSize >= .xxxLarge
+            VStack(spacing: SQSpace.xs) {
+                if stacked { monthMenu(month) }
+                HStack(spacing: SQSpace.sm) {
+                    arrowButton(older: true, target: model.olderMonth, identifier: "recap.month.previous")
+                    Spacer(minLength: 0)
+                    if !stacked { monthMenu(month); Spacer(minLength: 0) }
+                    arrowButton(older: false, target: model.newerMonth, identifier: "recap.month.next")
+                }
             }
         }
     }
@@ -702,7 +705,7 @@ struct MonthlyRecapShareSheet: View {
             showsIdentity = model.sharesIdentity
             await loadImage()
         }
-        .sheet(item: $shareFile) { file in
+        .sqPresent(item: $shareFile) { file in
             ShareSheet(items: [file.url])
         }
     }

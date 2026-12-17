@@ -210,7 +210,7 @@ final class SettingsViewModel: ObservableObject {
 
 /// Écrans ouverts depuis les Réglages, poussés par `pushed`.
 private enum SettingsDestination: Hashable {
-    case password, devices, sessions, privacy, notifications, glossary, bugs, moderation
+    case password, devices, sessions, privacy, notifications, glossary, bugs, moderation, subscription
 }
 
 struct SettingsView: View {
@@ -291,6 +291,7 @@ struct SettingsView: View {
     @ViewBuilder
     private func destination(for destination: SettingsDestination) -> some View {
         switch destination {
+        case .subscription: PaywallView(store: services.entitlements, entryPoint: .profile)
         case .password: ChangePasswordView(appleLinked: appleLinked)
         case .devices:
             // E2EE-AUTO §4 : les appareils viennent du journal vérifié ; l'écran
@@ -437,6 +438,9 @@ struct SettingsView: View {
             .listRowBackground(SQColor.surface)
 
             Section {
+                if SQLiquidGlass.isSupported {
+                    SQAppearancePicker(glass: $liquidGlass)
+                }
                 Toggle(isOn: $fieldMode) {
                     SQSettingsRowLabel("Mode terrain", systemImage: "sun.max",
                                        subtitle: String(localized: "Contraste et textes renforcés dehors"))
@@ -449,14 +453,18 @@ struct SettingsView: View {
                 }
                 .accessibilityHint("Sur un écran OLED, un pixel noir est éteint : l'affichage consomme moins. Sans effet en thème clair.")
                 .accessibilityIdentifier("settings.oled")
-                // Lot 4 de la refonte (16/12) : l'app entière en verre d'iOS, au choix ; iOS 26 et plus.
-                if SQLiquidGlass.isSupported {
-                    Toggle(isOn: $liquidGlass) {
-                        SQSettingsRowLabel("Liquid Glass", systemImage: "drop",
-                                           subtitle: String(localized: "Barre, boutons et feuilles en verre d’iOS"))
-                    }
-                    .accessibilityIdentifier("settings.liquidGlass")
-                }
+            } header: {
+                Text("Apparence").sqKicker()
+                    .accessibilityIdentifier("settings.header.display")
+            } footer: {
+                Text("Le mode terrain, le contraste renforcé et la réduction de transparence privilégient les surfaces opaques. Le style choisi reste mémorisé.")
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
+            }
+            .tint(SQColor.brandRed)
+            .listRowBackground(SQColor.surface)
+
+            Section {
                 SQUnitsSettingRow(service: services.privacy)
                 SQDefaultMarketRow(service: services.privacy, markets: services.markets)
                 SQAddressFormRow()
@@ -473,8 +481,8 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settings.mapBackdrop")
             } header: {
-                Text("Affichage").sqKicker()
-                    .accessibilityIdentifier("settings.header.display")
+                Text("Carte et mesures").sqKicker()
+                    .accessibilityIdentifier("settings.header.map")
             } footer: {
                 Text("Le fond de carte choisi reçoit la zone consultée : Apple, OpenStreetMap ou OpenTopoMap.")
                     .font(SQType.caption)
@@ -494,6 +502,17 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.header.carplay")
             }
             .tint(SQColor.brandRed)
+            .listRowBackground(SQColor.surface)
+
+            Section {
+                Button { push(SettingsDestination.subscription) } label: {
+                    SQSettingsRowLabel("SignalQuest Premium", systemImage: "crown", showsChevron: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings.subscription")
+            } header: {
+                Text("Abonnements").sqKicker()
+            }
             .listRowBackground(SQColor.surface)
 
             Section {
@@ -597,7 +616,7 @@ struct SettingsView: View {
         .onDisappear { appLockSetup.cancel() }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(currentUserID ?? "")|\(twoFactorEnabled)|\(backupCodesReads)") { await readBackupCodes() }
-        .sheet(item: $twoFactorEnrollment, onDismiss: { backupCodesReads += 1 }) { enrollment in
+        .sqPresent(item: $twoFactorEnrollment, onDismiss: { backupCodesReads += 1 }) { enrollment in
             NavigationStack {
                 TwoFactorSetupView(service: enrollment, acknowledge: {
                     try session.acknowledgeTwoFactorState(expectedUserID: enrollment.scope.userID,
@@ -616,7 +635,7 @@ struct SettingsView: View {
             if let enrollment = twoFactorEnrollment, !enrollment.isCurrent() { twoFactorEnrollment = nil }
             if let item = twoFactorProof, !item.operation.isCurrent() { twoFactorProof = nil }
         }
-        .sheet(item: $twoFactorProof, onDismiss: { backupCodesReads += 1 }) { item in
+        .sqPresent(item: $twoFactorProof, onDismiss: { backupCodesReads += 1 }) { item in
             NavigationStack {
                 TwoFactorProofSheet(purpose: item.purpose, operation: item.operation,
                                     previousGeneratedAt: item.previousGeneratedAt,
@@ -627,14 +646,14 @@ struct SettingsView: View {
                                     onCodesChanged: { backupCodesReads += 1 })
             }
         }
-        .sheet(isPresented: $showAppleSheet) { appleSheet }
-        .sheet(item: $model.exportedFile, onDismiss: { model.clearExport() }) { file in
+        .sqPresent(isPresented: $showAppleSheet) { appleSheet }
+        .sqPresent(item: $model.exportedFile, onDismiss: { model.clearExport() }) { file in
             ShareSheet(items: [file.url])
         }
         .onChangeCompat(of: session.state) { _, state in
             model.clearExportIfAccountChanged(state)
         }
-        .sheet(isPresented: $showDeleteConfirm) {
+        .sqPresent(isPresented: $showDeleteConfirm) {
             DeleteAccountSheet(model: model) {
                 guard let deletedOwner = model.deletedOwnerScopeId else { return }
                 var cleanupWarning: String?
@@ -1045,6 +1064,10 @@ struct SQSettingsRowLabel: View {
         self.showsChevron = showsChevron
     }
 
+    private var stacksValue: Bool {
+        dynamicTypeSize >= .xLarge || (value != nil && title.count > 16)
+    }
+
     var body: some View {
         HStack(spacing: SQSpace.md) {
             if !dynamicTypeSize.isAccessibilitySize {
@@ -1067,7 +1090,7 @@ struct SQSettingsRowLabel: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 // En très grand texte, la valeur passe sous le titre.
-                if let value, dynamicTypeSize.isAccessibilitySize {
+                if let value, stacksValue {
                     Text(verbatim: value)
                         .font(SQType.callout)
                         .foregroundStyle(SQColor.labelSecondary)
@@ -1076,7 +1099,7 @@ struct SQSettingsRowLabel: View {
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let value, !dynamicTypeSize.isAccessibilitySize {
+            if let value, !stacksValue {
                 Text(verbatim: value)
                     .font(SQType.callout)
                     .foregroundStyle(SQColor.labelSecondary)
@@ -1285,7 +1308,7 @@ struct SQAddressFormPrompt: View {
             .padding(.vertical, SQSpace.lg)
             .sqReadableWidth()
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
     }
 
     private func choice(_ form: SQAddressForm, example: String) -> some View {
@@ -1802,4 +1825,92 @@ private struct TwoFactorProofItem: Identifiable {
     let purpose: TwoFactorProofSheet.Purpose
     let operation: TwoFactorEnrollmentService
     let previousGeneratedAt: String?
+}
+
+/// Les aperçus portent uniquement des données graphiques, jamais les mesures du compte.
+private struct SQAppearancePicker: View {
+    @Binding var glass: Bool
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.sqAppearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let layout = size >= .xxLarge
+            ? AnyLayout(VStackLayout(spacing: SQSpace.md))
+            : AnyLayout(HStackLayout(spacing: SQSpace.md))
+        layout {
+            option(false, title: "Halo")
+            option(true, title: "Liquid Glass")
+        }
+        .padding(.vertical, SQSpace.xs)
+    }
+
+    private func option(_ liquid: Bool, title: LocalizedStringKey) -> some View {
+        let selected = liquid == glass
+        let detail: LocalizedStringKey = liquid ? "Commandes translucides" : "Surfaces opaques"
+        return Button {
+            guard !selected else { return }
+            glass = liquid
+            Haptics.selection()
+        } label: {
+            VStack(spacing: SQSpace.sm) {
+                preview
+                    .environment(\.sqAppearance, SQAppearance(stored: liquid, oled: appearance.oled,
+                                                              reduceTransparency: reduceTransparency,
+                                                              increasedContrast: appearance.highContrast))
+                    .environment(\.sqPresentation, .page)
+                    .accessibilityHidden(true)
+                HStack(spacing: SQSpace.xs) {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? SQColor.accentInk : SQColor.labelSecondary)
+                    Text(title).font(SQType.subhead(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(detail)
+                    .font(SQType.caption)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .foregroundStyle(SQColor.label)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(detail))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(liquid ? "settings.liquidGlass" : "settings.halo")
+    }
+
+    private var preview: some View {
+        VStack(spacing: SQSpace.sm) {
+            HStack {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                Spacer()
+                Image(systemName: "magnifyingglass").frame(width: 24, height: 24)
+                    .sqGlassSurface(SQColor.chip, in: Circle())
+            }
+            HStack {
+                Capsule().fill(SQColor.labelSecondary).frame(width: 34, height: 4)
+                Spacer()
+                Circle().fill(SQColor.brandRed).frame(width: 8, height: 8)
+            }
+            .padding(SQSpace.sm)
+            .sqCardBackground(cornerRadius: SQRadius.sm)
+            HStack {
+                Image(systemName: "house.fill")
+                Spacer()
+                Image(systemName: "map")
+                Spacer()
+                Image(systemName: "speedometer")
+            }
+            .padding(SQSpace.sm)
+            .sqGlassSurface(SQColor.surface, in: Capsule())
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .padding(SQSpace.sm)
+        .background { SQPageSurface() }
+        .clipShape(RoundedRectangle(cornerRadius: SQRadius.md))
+    }
 }

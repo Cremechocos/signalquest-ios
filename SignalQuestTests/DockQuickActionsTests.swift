@@ -6,12 +6,19 @@ import XCTest
 @MainActor
 final class DockQuickActionsTests: XCTestCase {
     func testScrubPreviewShowsTheActionOfTheHoveredTabOnlyWhenItHasOne() {
-        let member = MainTabView.tabQuickActions(signedIn: true)
-        XCTAssertEqual(Set(member.keys), [.community, .messages],
-                       "ni l'Accueil (le bouton « Tester » de la carte réseau suffit), ni la Carte, ni Tester en Débit")
-        XCTAssertEqual(member[.messages]?.systemImage, "square.and.pencil")
-        let guest = MainTabView.tabQuickActions(signedIn: false)
-        XCTAssertTrue(guest.isEmpty, "un invité n'a ni « Publier » ni « Nouveau message »")
+        let registry = SQTabActionRegistry()
+        XCTAssertTrue(registry.previews.isEmpty)
+        let entry = SQTabActionRegistry.Entry(title: "Publier", systemImage: "square.and.pencil",
+                                              identifier: "publish", action: {})
+        registry.show(entry, for: .community)
+        registry.hide("publish", for: .community, leaving: true)
+        XCTAssertNil(registry.entries[.community])
+        XCTAssertEqual(registry.previews[.community]?.systemImage, entry.systemImage)
+        registry.hide("publish", for: .community)
+        XCTAssertNil(registry.previews[.community])
+        registry.show(entry, for: .community)
+        registry.reset()
+        XCTAssertTrue(registry.previews.isEmpty)
 
         let scroll = SQDockScroll()
         scroll.setScrubbing(true, icon: "person.2", tab: .community)

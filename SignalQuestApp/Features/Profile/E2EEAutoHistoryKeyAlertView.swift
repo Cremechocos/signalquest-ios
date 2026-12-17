@@ -196,8 +196,8 @@ struct E2EEAutoHistoryKeyAlertView: View {
             .padding(.vertical, SQSpace.lg)
             .sqReadableWidth()
         }
-        .background(SQColor.bg.ignoresSafeArea())
-        .sheet(item: $model.emailConfirmation) { _ in
+        .background { SQPageSurface().ignoresSafeArea() }
+        .sqPresent(item: $model.emailConfirmation) { _ in
             E2EEAutoEmailConfirmationSheet(model: model)
         }
         .onChange(of: model.confirmationMessage) { message in
@@ -360,7 +360,7 @@ struct E2EEAutoHistoryKeyAlertQAScreen: View {
                     Spacer()
                 }
                 .padding(SQSpace.lg)
-                .background(SQColor.bg.ignoresSafeArea())
+                .background { SQPageSurface().ignoresSafeArea() }
             } else if loaded, let model = coordinator.model {
                 E2EEAutoHistoryKeyAlertView(coordinator: coordinator, model: model, onItsMe: {})
             } else {

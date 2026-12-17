@@ -77,7 +77,8 @@ enum TopSheetPresenter {
               presenter.presentedViewController == nil,
               !(presenter is UIAlertController) else { return false }
         let host = UIHostingController<AnyView>(rootView: AnyView(EmptyView()))
-        host.rootView = AnyView(makeContent { [weak host] in host?.dismiss(animated: true) })
+        host.rootView = AnyView(makeContent { [weak host] in host?.dismiss(animated: true) }
+            .modifier(SQHostedAppearance(presentation: .sheet)))
         host.modalPresentationStyle = .pageSheet
         host.sheetPresentationController?.detents = [.medium(), .large()]
         // Poignée système, comme les feuilles SwiftUI de l'app.
@@ -119,7 +120,7 @@ struct NotificationPrimingSheet: View {
                     .foregroundStyle(SQColor.labelSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Tu choisis ensuite quoi recevoir dans Profil › Réglages › Notifications.")
+                Text("Tu choisis ensuite quoi recevoir dans Réglages › Notifications.")
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.labelSecondary)
                     .multilineTextAlignment(.center)

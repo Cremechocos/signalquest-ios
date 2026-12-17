@@ -66,7 +66,7 @@ struct SentinelleAddressView: View {
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
         .sqKeepsSwipeBack()
         .signalQuestBackground()
-        .sheet(isPresented: $editing) {
+        .sqPresent(isPresented: $editing) {
             if let target, let address {
                 SentinelleAddressSheet(
                     target: target,

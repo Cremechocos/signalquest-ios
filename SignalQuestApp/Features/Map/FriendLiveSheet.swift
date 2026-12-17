@@ -29,7 +29,7 @@ struct FriendLiveSheet: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .sqSheetBar("Ami en direct", closeIdentifier: "friendLive.close")
         .sqSheet(background: SQColor.bg)
     }

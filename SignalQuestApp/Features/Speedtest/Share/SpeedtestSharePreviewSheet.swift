@@ -94,14 +94,14 @@ struct SpeedtestSharePreviewSheet: View {
             actionBar
         }
         .sqSheetBar("Vérifier le partage", closeIdentifier: "speedtest.share.close", closeLabel: "Annuler")
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackgroundCompat(SQColor.bg)
         .task(id: renderRequest) {
             await renderPreview(for: renderRequest)
         }
-        .sheet(item: $sharePayload, onDismiss: removeTemporaryShareFile) { payload in
+        .sqPresent(item: $sharePayload, onDismiss: removeTemporaryShareFile) { payload in
             ShareSheet(items: payload.items) {
                 Task { @MainActor in
                     sharePayload = nil
@@ -189,7 +189,7 @@ struct SpeedtestSharePreviewSheet: View {
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.md)
         .padding(.bottom, SQSpace.md)
-        .background(SQColor.bg)
+        .background { SQPageSurface() }
         .sqReadableWidth()
     }
 

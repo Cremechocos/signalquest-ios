@@ -189,7 +189,7 @@ struct AntennaReportSheet: View {
             .padding(.bottom, SQSpace.sm)
             .background(SQColor.surface.ignoresSafeArea(edges: .bottom))
         }
-        .background(SQColor.surface.ignoresSafeArea())
+        .background { SQPageSurface(fallback: SQColor.surface).ignoresSafeArea() }
         // En-tête fixe : titre compact à gauche, croix à droite.
         .sqSheetBar(Text(verbatim: String(localized: "Signaler un problème")), closeIdentifier: "antennaReport.form.close",
                     background: SQColor.surface)

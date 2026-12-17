@@ -78,7 +78,7 @@ struct RadioLogIdentifyChainView: View {
                     completionState
                 }
             }
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             .navigationTitle(chainTitle)
             // En-tête Halo : croix ronde, « Passer » en pastille grise (lot UI 1).
             .sqSheetBar(Text(chainTitle), closeIdentifier: "radioLogs.chain.close") {
@@ -171,7 +171,7 @@ struct RadioLogIdentifyChainView: View {
             await picker.load(for: site)
             recenterOnSelection()
         }
-        .sheet(isPresented: $showsMapPicker) {
+        .sqPresent(isPresented: $showsMapPicker) {
             RadioLogSiteMapPicker(site: site, picker: picker, antennas: antennas, customSites: customSites) { siteId in
                 // Dans la file, on enchaîne : le site suivant est ce qu'on attend.
                 onIdentified(site, siteId)

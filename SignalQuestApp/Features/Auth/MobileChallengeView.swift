@@ -4,7 +4,7 @@ import SwiftUI
 private struct MobileChallengePresentation: ViewModifier {
     @ObservedObject var presenter: MobileChallengePresenter
     func body(content: Content) -> some View {
-        content.sheet(item: Binding(get: { presenter.attempt }, set: { if $0 == nil { presenter.cancel() } }),
+        content.sqPresent(item: Binding(get: { presenter.attempt }, set: { if $0 == nil { presenter.cancel() } }),
                       onDismiss: presenter.didDismiss) { attempt in
             MobileChallengeSheet(attempt: attempt) { presenter.complete(id: attempt.id, result: $0) }
         }

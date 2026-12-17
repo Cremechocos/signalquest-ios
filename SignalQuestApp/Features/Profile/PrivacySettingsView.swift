@@ -303,7 +303,7 @@ struct PrivacySettingsView: View {
             guard model.isSessionCurrent else { return }
             services.livePresence.setMode(newMode)
         }
-        .sheet(isPresented: $showLiveShareDisclosure, onDismiss: {
+        .sqPresent(isPresented: $showLiveShareDisclosure, onDismiss: {
             // Fermée sans « Activer le partage » (glissée vers le bas) : rien
             // n'est partagé, l'interrupteur revient à « non ».
             if !liveShareConsented { model.shareLiveLocationWithFriends = false }
@@ -324,7 +324,7 @@ struct PrivacySettingsView: View {
         .navigationDestination(isPresented: $showsPublicLinks) {
             PublicLinksView(service: PublicLinksService(api: services.api))
         }
-        .sheet(item: $zoneEditor) { route in
+        .sqPresent(item: $zoneEditor) { route in
             PrivacyZoneEditorView(model: model, zone: route.zone, location: services.location)
         }
     }
@@ -456,7 +456,7 @@ private struct DefaultPostVisibilitySettingsSection: View {
                 .foregroundStyle(SQColor.labelSecondary)
             }
             .listRowBackground(SQColor.surface)
-            .sheet(item: $editing) { current in
+            .sqPresent(item: $editing) { current in
                 DefaultPostVisibilitySheet(mode: .settings(current: current))
             }
         }

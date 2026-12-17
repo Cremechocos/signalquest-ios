@@ -60,7 +60,7 @@ struct ExperienceHistoryDetailSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("experience.history.detail")
-        .sheet(item: $shareInput) { ExperienceSharePreviewSheet(input: $0) }
+        .sqPresent(item: $shareInput) { ExperienceSharePreviewSheet(input: $0) }
         .task { await loadDetail() }
     }
 

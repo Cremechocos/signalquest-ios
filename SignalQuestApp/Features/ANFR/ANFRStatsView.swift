@@ -384,7 +384,7 @@ struct ANFRStatsView: View {
         .signalQuestBackground()
         .sqRefreshable { await model.refresh() }
         .task { await model.load() }
-        .sheet(isPresented: $showFilters) {
+        .sqPresent(isPresented: $showFilters) {
             ANFRStatsFilterSheet(model: model, offersOverseas: model.offersOverseas, onSelectMarket: { market in
                 scrubDate = nil
                 Task { await model.select(market: market) }
@@ -396,7 +396,7 @@ struct ANFRStatsView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showShare) {
+        .sqPresent(isPresented: $showShare) {
             if let stats = model.stats {
                 ANFRStatsShareSheet(stats: stats, market: model.market, initialBandKey: model.selectedFilter.key)
             }
@@ -1432,7 +1432,7 @@ private struct ANFRTrendFullScreen: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.sm)
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .accessibilityAction(.escape) { onClose() }
     }
 
@@ -1586,7 +1586,7 @@ final class ANFRLandscapeHost: UIHostingController<AnyView> {
                 .first(where: { $0.activationState == .foregroundActive }),
               var presenter = (scene.keyWindow ?? scene.windows.first)?.rootViewController else { return }
         while let next = presenter.presentedViewController, !next.isBeingDismissed { presenter = next }
-        let host = ANFRLandscapeHost(rootView: AnyView(content))
+        let host = ANFRLandscapeHost(rootView: AnyView(content.modifier(SQHostedAppearance(presentation: .fullScreen))))
         host.modalPresentationStyle = .fullScreen
         current = host
         SQOrientation.allowLandscape(true)

@@ -104,7 +104,7 @@ struct ConversationMediaView: View {
         .sqPageBar(title: "Médias et fichiers", backIdentifier: "conversationMedia.back")
         .task { await load() }
         .sqRefreshable { await load() }
-        .fullScreenCover(item: $imageViewerTarget) { target in
+        .sqCover(item: $imageViewerTarget) { target in
             MessageImageViewer(target: target)
         }
     }

@@ -113,7 +113,7 @@ struct RadioLogIdentifySheet: View {
                 .padding(.top, SQSpace.lg)
                 .padding(.bottom, M.sheetPaddingBottom)
             }
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             // En-tête fixe : titre compact à gauche, croix à droite.
             .sqSheetBar(
                 Text(verbatim: identifiedSiteId == nil ? String(localized: "Identifier ce site") : String(localized: "Site identifié")),
@@ -145,7 +145,7 @@ struct RadioLogIdentifySheet: View {
                     caution: candidate.verificationCaution
                 ))
             }
-            .sheet(isPresented: $showsMapPicker) {
+            .sqPresent(isPresented: $showsMapPicker) {
                 RadioLogSiteMapPicker(site: site, picker: picker, antennas: antennas, customSites: customSites) { siteId in
                     // On NE referme PAS : on revient ici pour dire à quel site le
                     // nœud est désormais rattaché. C'est la réponse à la question
@@ -717,7 +717,7 @@ struct RadioLogSiteMapSheet: View {
                     .multilineTextAlignment(.center)
                     .padding(SQSpace.lg)
             }
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             .sqSheetBar(Text(site.nodeLabel), closeIdentifier: "radioLogs.siteMap.close")
         }
     }

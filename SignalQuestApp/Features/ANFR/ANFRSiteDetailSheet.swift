@@ -96,7 +96,7 @@ struct ANFRSiteDetailSheet: View {
         // Le texte arrive prérempli dans la conversation choisie, qui s'ouvre : la fiche se ferme.
         .siteSharePicker($siteShareDraft) { dismiss() }
         // Le numéro de support ANFR est l'identifiant du site sur la carte principale.
-        .sheet(isPresented: $showsMainSite) {
+        .sqPresent(isPresented: $showsMainSite) {
             AntennaDetailSheet(
                 site: mainSite,
                 market: "FR",
@@ -235,7 +235,7 @@ struct ANFRSiteDetailSheet: View {
                                      systemImage: copiedCoordinates ? "checkmark" : "square.and.arrow.up")
             }
             // La feuille de partage d'iOS s'ouvre une fois la feuille d'actions fermée.
-            .sheet(isPresented: $showsSystemShare) {
+            .sqPresent(isPresented: $showsSystemShare) {
                 ShareSheet(items: [Self.conversationShareText(for: site, baseURL: AppConfig.current.appBaseURL)])
             }
             .accessibilityIdentifier("anfr.detail.share")

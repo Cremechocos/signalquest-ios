@@ -82,7 +82,7 @@ struct ValidationsSheet: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xxl)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .sqSheetBar("Validations", closeIdentifier: "validations.close")
         .overlay { if model.isLoading && model.validations == nil { SQSpinner().tint(SQColor.brandRed) } }
         .task { await model.load() }

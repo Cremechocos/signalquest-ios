@@ -81,7 +81,7 @@ struct SentinelleBoxView: View {
         // cycle de rafraîchissement : sans ce second déclencheur, la courbe se
         // figerait pendant que le reste de l'écran continue de vivre.
         .task(id: comparisonKey) { await loadComparison() }
-        .sheet(item: $editing) { editing in
+        .sqPresent(item: $editing) { editing in
             if let target {
                 SentinelleAddressSheet(
                     target: target,

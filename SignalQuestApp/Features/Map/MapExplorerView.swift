@@ -2004,8 +2004,8 @@ struct MapExplorerView: View {
         .navigationDestination(isPresented: $showsANFRStats) {
             ANFRStatsView(service: services.anfr, market: anfrStatsMarket)
         }
-        .sheet(item: $selectedItem) { item in MapItemSheet(item: item) }
-        .sheet(item: $zoneCompareTarget, onDismiss: {
+        .sqPresent(item: $selectedItem) { item in MapItemSheet(item: item) }
+        .sqPresent(item: $zoneCompareTarget, onDismiss: {
             guard let annotation = selectionAfterZoneCompare else { return }
             selectionAfterZoneCompare = nil
             selectAnnotation(annotation)
@@ -2022,7 +2022,7 @@ struct MapExplorerView: View {
                 }
             )
         }
-        .sheet(item: $selectedOutage) { site in
+        .sqPresent(item: $selectedOutage) { site in
             OutageDetailSheet(
                 site: site,
                 operatorLabel: model.operatorLabel,
@@ -2040,7 +2040,7 @@ struct MapExplorerView: View {
                 onChanged: { Task { await reloadCurrentRegion() } }
             )
         }
-        .sheet(item: $selectedCommunityOutage) { outage in
+        .sqPresent(item: $selectedCommunityOutage) { outage in
             CommunityOutageDetailSheet(
                 outage: outage,
                 service: services.communityOutages,
@@ -2053,13 +2053,13 @@ struct MapExplorerView: View {
                 onChanged: { Task { await reloadCurrentRegion() } }
             )
         }
-        .sheet(item: $selectedCustomSite) { site in
+        .sqPresent(item: $selectedCustomSite) { site in
             customSiteSheet(site)
         }
-        .sheet(item: $selectedObservedCell) { cell in
+        .sqPresent(item: $selectedObservedCell) { cell in
             observedCellSheet(cell)
         }
-        .sheet(isPresented: Binding(
+        .sqPresent(isPresented: Binding(
             get: { !cellsForNewSite.isEmpty },
             set: { if !$0 { cellsForNewSite = [] } }
         )) {
@@ -2085,7 +2085,7 @@ struct MapExplorerView: View {
                 onCreated: { Task { await reloadCurrentRegion() } }
             )
         }
-        .sheet(item: Binding(
+        .sqPresent(item: Binding(
             get: { pendingSiteReview },
             set: { value in
                 if value == nil, let current = pendingSiteReview { postponedSiteReviewIds.insert(current.id) }
@@ -2098,7 +2098,7 @@ struct MapExplorerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .customSitePendingReviewsChanged)) { _ in
             Task { await refreshPendingSiteReviews() }
         }
-        .sheet(item: $selectedPlanned) { site in
+        .sqPresent(item: $selectedPlanned) { site in
             PlannedDetailSheet(
                 site: site,
                 operatorLabel: model.operatorLabel(site.operator ?? "ALL"),
@@ -2106,7 +2106,7 @@ struct MapExplorerView: View {
                 antennas: services.antennas
             )
         }
-        .sheet(item: $selectedFriend) { friend in
+        .sqPresent(item: $selectedFriend) { friend in
             // L'ami vivant relu par son identifiant : la valeur du tap resterait figée
             // alors que présence, position et radio évoluent avec le flux temps réel.
             FriendLiveSheet(
@@ -2117,10 +2117,10 @@ struct MapExplorerView: View {
                 .presentationBackgroundCompat(SQColor.bg)
         }
         // iPhone : la fiche en feuille. iPad : en panneau à gauche (`antennaSidePanel`).
-        .sheet(item: compactAntennaSelection) { site in
+        .sqPresent(item: compactAntennaSelection) { site in
             antennaDetail(site)
         }
-        .fullScreenCover(item: $selectedPhoto) { target in
+        .sqCover(item: $selectedPhoto) { target in
             let site = photoSite(for: target.id)
             MapPhotoViewer(
                 items: photoSiblings(of: target),
@@ -2132,7 +2132,7 @@ struct MapExplorerView: View {
                 onOpenSite: site.map { found in { photoSiteAntenna = found } }
             )
             // La fiche s'ouvre PAR-DESSUS la photo : la fermer ramène à la photo.
-            .sheet(item: $photoSiteAntenna) { site in
+            .sqPresent(item: $photoSiteAntenna) { site in
                 AntennaDetailSheet(
                     site: site,
                     market: model.marketFilter,
@@ -2148,7 +2148,7 @@ struct MapExplorerView: View {
                 )
             }
         }
-        .sheet(isPresented: $showFilterSheet) {
+        .sqPresent(isPresented: $showFilterSheet) {
             MapAdvancedFilterSheet(
                 selection: filterSelection,
                 allMarkets: model.registryMarkets,
@@ -2159,7 +2159,7 @@ struct MapExplorerView: View {
             .presentationDetents([.medium, .large], selection: $filterSheetDetent)
             .sqSheet()
         }
-        .sheet(isPresented: $showLayersSheet, onDismiss: openPendingANFR) {
+        .sqPresent(isPresented: $showLayersSheet, onDismiss: openPendingANFR) {
             MapLayersSheet(
                 market: model.marketFilter,
                 operatorName: model.operatorFilter,
@@ -3202,6 +3202,8 @@ struct MapExplorerView: View {
             mapTopControlBar
         } else {
             HStack {
+                SQAccountButton()
+                    .sqHaloShadowSoft()
                 Spacer(minLength: 0)
                 mapTopCapsule
             }
@@ -3515,7 +3517,7 @@ struct MapExplorerView: View {
                     .font(SQFont.body(14, .semibold, relativeTo: .subheadline))
                     .foregroundStyle(SQColor.label)
                     .lineLimit(1)
-                Image(systemName: "chevron.up")
+                Image(systemName: "line.3.horizontal.decrease")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(SQColor.labelSecondary)
             }
@@ -3526,9 +3528,9 @@ struct MapExplorerView: View {
         }
         // Le pays reste en tête même quand le menu s'ouvre vers le haut.
         .menuOrder(.fixed)
-        .accessibilityLabel(Text("Réseau affiché"))
+        .accessibilityLabel(Text("Opérateur affiché sur la carte"))
         .accessibilityValue(Text(name))
-        .accessibilityHint(Text("Changer de réseau"))
+        .accessibilityHint(Text("Filtrer les données de la carte par opérateur"))
         .accessibilityIdentifier("map.operator")
     }
 
@@ -6159,7 +6161,7 @@ struct MapExplorerView: View {
             .padding(.top, SQSpace.xl)
             .padding(.bottom, SQSpace.xl)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .sqSheet(background: SQColor.bg)
         .interactiveDismissDisabled(isResolvingSiteReview)
     }

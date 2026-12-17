@@ -310,10 +310,10 @@ struct AntennaSightCard: View {
             .padding(.bottom, SQSpace.xl)
         }
         .accessibilityIdentifier("antenna.sight.scroll")
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
-        .sheet(item: $presentedProfile) { presentation in
+        .sqPresent(item: $presentedProfile) { presentation in
             presentation.view
                 .task(id: scenePhase) { await expirePresentation(presentation) }
         }

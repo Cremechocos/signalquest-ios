@@ -188,7 +188,7 @@ struct E2EEAutoAccountAlertQAScreen: View {
             .padding(.horizontal, SQSpace.xl)
             .padding(.vertical, SQSpace.xl)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         #else
         EmptyView()
         #endif

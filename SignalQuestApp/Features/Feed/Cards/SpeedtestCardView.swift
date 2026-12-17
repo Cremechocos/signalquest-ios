@@ -25,7 +25,7 @@ struct SpeedtestCardView: View {
 
     var body: some View {
         Button(action: onTap) {
-            VStack(alignment: .leading, spacing: SQSpace.md2) {
+            VStack(alignment: .leading, spacing: SQSpace.md) {
                 CardHeader(
                     author: item.author,
                     place: signal?.city ?? item.readablePlaceLabel,
@@ -103,13 +103,23 @@ struct SpeedtestCardView: View {
             FeedMetricGrid(metrics: metrics)
         }
 
-        FeedNetworkLine(
+        let network = FeedNetworkLine(
             operator: signal?.servingOperator ?? signal?.operator,
             technology: signal?.technology,
             detail: roamingDetail
         )
-
-        FeedOpenCapsule(title: String(localized: "Voir le test"), onOpenPost: onTap)
+        let open = FeedOpenCapsule(title: String(localized: "Voir le test"), onOpenPost: onTap)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: SQSpace.md) {
+                network.fixedSize()
+                Spacer(minLength: 0)
+                open.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: SQSpace.sm) {
+                network
+                open
+            }
+        }
     }
 
     /// Envoi, latence, puis la pointe quand elle dépasse la moyenne : sans valeur, pas de tuile.

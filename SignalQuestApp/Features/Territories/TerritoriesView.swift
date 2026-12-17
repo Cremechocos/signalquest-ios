@@ -77,7 +77,7 @@ struct TerritoriesView: View {
         .navigationTitle("Conquête")
         .task { await loadFallbackCenter() }
         .onAppear { refreshLocationAuthorization() }
-        .sheet(isPresented: $showsCellList) {
+        .sqPresent(isPresented: $showsCellList) {
             TerritoryCellListSheet(
                 cells: model.grid?.cells ?? [],
                 reference: model.referenceCenter,
@@ -163,8 +163,8 @@ struct TerritoriesView: View {
             SQSpinner()
                 .tint(SQColor.brandRed)
                 .padding(SQSpace.sm2)
-                .sqSurface(SQColor.surface, in: Capsule())
-                .sqShadowCard()
+                .sqGlassSurface(SQColor.surface, in: Capsule())
+                .sqHaloShadowCard()
         } else if selectedCell == nil, model.grid?.cells.isEmpty == false {
             notice("Touche un carré pour voir son détail", icon: "info.circle", tint: SQColor.label)
         }
@@ -187,8 +187,8 @@ struct TerritoriesView: View {
             .foregroundStyle(SQColor.accentInk)
             .padding(.horizontal, SQSpace.md)
             .frame(minHeight: 44)
-            .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
-            .sqShadowCard()
+            .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous))
+            .sqHaloShadowCard()
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityHint(Text("Ouvre les Réglages pour autoriser la position"))
@@ -208,8 +208,8 @@ struct TerritoriesView: View {
         .foregroundStyle(tint)
         .padding(.horizontal, SQSpace.md)
         .frame(minHeight: 36)
-        .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
-        .sqShadowCard()
+        .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous))
+        .sqHaloShadowCard()
         .padding(.horizontal, SQSpace.lg)
         .accessibilityElement(children: .combine)
     }

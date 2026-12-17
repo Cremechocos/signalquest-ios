@@ -268,7 +268,7 @@ struct DriveTestPreflightSheet: View {
                 }
                 .padding(.horizontal, SQSpace.lg)
                 .padding(.vertical, SQSpace.sm)
-                .background(SQColor.bg)
+                .background { SQPageSurface() }
             }
         }
         // Titre de l'en-tête : deux littéraux, donc deux Text (sinon plus traduit).

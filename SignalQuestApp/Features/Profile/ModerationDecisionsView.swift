@@ -429,7 +429,7 @@ struct ModerationDecisionDetailView: View {
         .sqKeepsSwipeBack()
         .task { await loadIfNeeded() }
         .task(id: decision?.target.thumbnailPath) { await loadThumbnail() }
-        .sheet(isPresented: $showAppeal) {
+        .sqPresent(isPresented: $showAppeal) {
             if let decision {
                 ModerationAppealSheet(service: service, decision: decision) { updated in
                     apply(updated)

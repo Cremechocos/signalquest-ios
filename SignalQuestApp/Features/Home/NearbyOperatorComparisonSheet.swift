@@ -102,14 +102,14 @@ struct NearbyOperatorComparisonSheet: View {
         .presentationDetents([.medium, .large])
         .modifier(MapBackgroundInteraction(enabled: onRadiusChange != nil))
         .sqSheet()
-        .sheet(item: $detail) { item in
+        .sqPresent(item: $detail) { item in
             ZoneOperatorDetailSheet(
                 item: item, metric: metric, period: metrics.period, radiusKm: zone.radius.kilometers,
                 isChosenPoint: isChosenPoint,
                 color: zone.marketEntry?.operatorColor(forKey: item.key) ?? SQBrand.operatorColor(item.label)
             )
         }
-        .sheet(isPresented: $showSignup) {
+        .sqPresent(isPresented: $showSignup) {
             NavigationStack { SignupView() }
         }
         .task(id: taskKey) {

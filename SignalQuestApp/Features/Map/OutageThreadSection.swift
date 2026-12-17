@@ -159,7 +159,7 @@ struct OutageThreadSection: View {
         } message: { _ in
             Text("Il disparaîtra pour tout le monde.")
         }
-        .sheet(item: $reportTarget) { comment in
+        .sqPresent(item: $reportTarget) { comment in
             ReportSheet(target: .comment(comment.id), service: services.reports)
         }
         /* Le fil vit EN DIRECT, comme sur Android.
@@ -811,7 +811,7 @@ struct SiteThreadSection: View {
                 Text("Il disparaîtra de la discussion pour tout le monde.")
             }
         }
-        .sheet(item: $reportTarget) { comment in
+        .sqPresent(item: $reportTarget) { comment in
             ReportSheet(target: .siteComment(comment.id), service: services.reports)
         }
     }

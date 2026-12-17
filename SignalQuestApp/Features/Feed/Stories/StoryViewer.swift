@@ -97,12 +97,12 @@ struct StoryViewer: View {
                 }
             }
         }
-        .sheet(isPresented: $showViewers) {
+        .sqPresent(isPresented: $showViewers) {
             StoryViewersSheet(viewers: viewers, isLoading: loadingViewers, errorMessage: viewersError) {
                 Task { await loadViewers() }
             }
         }
-        .sheet(item: $reportedStory) { story in
+        .sqPresent(item: $reportedStory) { story in
             if let reports {
                 ReportSheet(target: .story(story.id), service: reports)
             }

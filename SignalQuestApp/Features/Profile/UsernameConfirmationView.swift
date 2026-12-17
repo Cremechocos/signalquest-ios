@@ -76,7 +76,7 @@ struct UsernameConfirmationView: View {
             .sqReadableWidth(560)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .accessibilityIdentifier("username.confirmation")
     }
 

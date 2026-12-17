@@ -32,7 +32,7 @@ struct PlannedDetailSheet: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .sqSheetBar("Site prévisionnel", closeIdentifier: "planned.detail.close")
         .presentationDetents([.height(460), .medium, .large])
         .sqSheet(background: SQColor.bg)

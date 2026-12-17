@@ -95,8 +95,7 @@ struct ProfileView: View {
         _androidPresence = StateObject(wrappedValue: AndroidDataPresence(ownerScope: "user:\(user.id)"))
     }
 
-    var body: some View {
-        let _ = SQRenderProbe.hit("profile")
+    private var profileList: some View {
         ScrollView {
             VStack(spacing: SQSpace.md) {
                 profileHeader
@@ -138,8 +137,17 @@ struct ProfileView: View {
             .padding(.bottom, SQSpace.xl)
             .sqReadableWidth()
         }
-        // Réglages au pied du tiroir, comme dans Claude (refonte de « ton espace », 16/12).
-        .safeAreaInset(edge: .bottom, spacing: 0) { profileFooter }
+    }
+
+    var body: some View {
+        let _ = SQRenderProbe.hit("profile")
+        // Le pied possède sa propre ligne, y compris quand son fond laisse
+        // voir le verre. Aucune destination ne peut défiler sous ses commandes.
+        VStack(spacing: 0) {
+            profileList
+                .clipped()
+            profileFooter
+        }
         // Push par état, comme Accueil et Communauté : sous iOS 16.7, tout
         // NavigationLink du Profil (par valeur comme par closure) gelait l'app,
         // alors que les boutons à feuille et les pushes programmatiques des
@@ -156,15 +164,15 @@ struct ProfileView: View {
         // défiler sa liste réduisait le dock de la page restée derrière (relecture du 17/12).
         .toolbar(.hidden, for: .navigationBar)
         .signalQuestBackground()
-        .sheet(isPresented: $showEdit) {
+        .sqPresent(isPresented: $showEdit) {
             EditProfileView(user: user)
         }
-        .sheet(isPresented: $showHandleSheet) {
+        .sqPresent(isPresented: $showHandleSheet) {
             ChooseHandleSheet(onSuccess: { _ in Task { await session.refreshUser() } })
         }
         // Deep link « antenna_report_reply » : ouvre DIRECTEMENT le fil du bon
         // signalement, en sheet (l'onglet Profil héberge « Mes signalements »).
-        .sheet(item: $deepLinkReport) { link in
+        .sqPresent(item: $deepLinkReport) { link in
             NavigationStack {
                 AntennaReportThreadView(
                     service: services.antennaReports,
@@ -173,7 +181,7 @@ struct ProfileView: View {
                 )
             }
         }
-        .sheet(item: $deepLinkBug) { link in
+        .sqPresent(item: $deepLinkBug) { link in
             NavigationStack {
                 // Un administrateur suit tous les bugs depuis l'espace Admin : la vue de
                 // l'auteur ne distingue pas les notes internes, que le serveur lui sert aussi.
@@ -186,7 +194,7 @@ struct ProfileView: View {
                 }
             }
         }
-        .sheet(item: $deepLinkModeration) { link in
+        .sqPresent(item: $deepLinkModeration) { link in
             NavigationStack {
                 if link.id.isEmpty {
                     ModerationDecisionsView(service: services.moderationDecisions)
@@ -197,7 +205,7 @@ struct ProfileView: View {
             }
         }
         // Notification sans fiche précise : l'écran du Profil qui en parle.
-        .sheet(item: $deepLinkScreen) { screen in
+        .sqPresent(item: $deepLinkScreen) { screen in
             NavigationStack {
                 switch screen {
                 case .photos: PhotosView(service: services.photos)
@@ -210,7 +218,7 @@ struct ProfileView: View {
         }
         // Sentinelle vit dans les réglages, eux-mêmes sous l'onglet Profil : une
         // sheet évite d'avoir à dérouler cette pile pour arriver à la box.
-        .sheet(item: $deepLinkSentinelle) { link in
+        .sqPresent(item: $deepLinkSentinelle) { link in
             NavigationStack {
                 SentinelleView(service: services.sentinelle, initialTargetId: link.targetId)
                     // Ouverte par un lien : sans « Fermer », seul le glissement en
@@ -222,7 +230,7 @@ struct ProfileView: View {
                     }
             }
         }
-        .sheet(item: $deepLinkShare) { link in
+        .sqPresent(item: $deepLinkShare) { link in
             NavigationStack {
                 // La page Sentinelle habituelle, avec le jeton : l'écran dédié
                 // a été retiré, son contenu a sa place dans la liste.
@@ -236,7 +244,7 @@ struct ProfileView: View {
                     }
             }
         }
-        .sheet(item: $deepLinkE2EEApproval) { _ in
+        .sqPresent(item: $deepLinkE2EEApproval) { _ in
             NavigationStack {
                 // E2EE-REVOKE-SYNC r1 (choix d'Alexandre, 09/11) : un ancien lien
                 // d'approbation v2 ouvre les appareils du journal ; plus aucun
@@ -251,7 +259,7 @@ struct ProfileView: View {
                     }
             }
         }
-        .sheet(item: $deepLinkE2EEApprovalQR) { _ in
+        .sqPresent(item: $deepLinkE2EEApprovalQR) { _ in
             NavigationStack {
                 // E2EE-REVOKE-SYNC r1 (choix d'Alexandre, 09/11) : un ancien lien
                 // d'approbation v2 ouvre les appareils du journal ; plus aucun
@@ -266,7 +274,7 @@ struct ProfileView: View {
                     }
             }
         }
-        .sheet(isPresented: $showNotificationSettings) {
+        .sqPresent(isPresented: $showNotificationSettings) {
             NavigationStack {
                 NotificationSettingsView(userService: services.users)
                     .toolbar {
@@ -391,14 +399,17 @@ struct ProfileView: View {
     /// « Ton espace » allégé (choix d'Alexandre du 16/12, « liste nue ») : photo, nom, niveau et
     /// points sur une ligne, une fine barre de progression, le crayon à droite. Plus de carte.
     private var profileHeader: some View {
-        HStack(alignment: .center, spacing: SQSpace.md) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: SQSpace.md))
+        return layout {
             SQAvatar(url: user.avatarUrl, name: user.displayName, size: 52)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(user.displayName)
                     .font(SQFont.display(19, .bold, relativeTo: .title3))
                     .foregroundStyle(SQColor.label)
-                    .lineLimit(2)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                     .truncationMode(.middle)
                     .accessibilityIdentifier("profile.displayName")
                     .sqHeader()
@@ -410,7 +421,7 @@ struct ProfileView: View {
                             .font(SQType.callout(.semibold))
                             .foregroundStyle(SQColor.accentInk)
                             .multilineTextAlignment(.leading)
-                            .frame(minHeight: 32)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -489,14 +500,17 @@ struct ProfileView: View {
                     Button { push(ProfileDestination.sessions) } label: {
                         menuRow(title: "Trajets", icon: "point.topleft.down.curvedto.point.bottomright.up")
                     }
+                    .accessibilityIdentifier("profile.menu.sessions")
                 }
                 Button { push(ProfileDestination.measurements) } label: {
                     menuRow(title: "Mes mesures", icon: "mappin.and.ellipse")
                 }
+                .accessibilityIdentifier("profile.menu.measurements")
                 if androidPresence.showsAndroidScreens {
                     Button { push(ProfileDestination.radioLogs) } label: {
                         menuRow(title: "Logs antennes", icon: "antenna.radiowaves.left.and.right")
                     }
+                    .accessibilityIdentifier("profile.menu.radioLogs")
                     Button { push(ProfileDestination.identifications) } label: {
                         menuRow(title: "Mes identifications", icon: "checkmark.seal",
                                 badge: todoCount(\.identificationConflicts))
@@ -512,9 +526,11 @@ struct ProfileView: View {
                 Button { push(ProfileDestination.antennaReports) } label: {
                     menuRow(title: "Signalements d’antenne", icon: "exclamationmark.bubble")
                 }
+                .accessibilityIdentifier("profile.menu.antennaReports")
                 Button { push(ProfileDestination.outages) } label: {
                     menuRow(title: "Pannes signalées", icon: "exclamationmark.triangle")
                 }
+                .accessibilityIdentifier("profile.menu.outages")
             }
 
             // Sans données Android : ce que l'app Android ajoute, plutôt que trois écrans vides.
@@ -528,6 +544,7 @@ struct ProfileView: View {
                 Button { push(ProfileDestination.favorites) } label: {
                     FavoriteCountMenuRow(favorites: services.favoriteAntennas)
                 }
+                .accessibilityIdentifier("profile.menu.favorites")
                 // Publications enregistrées (choix d'Alexandre du 01/12) : la liste de Communauté,
                 // avec toutes ses actions, triée par date d'enregistrement.
                 Button {
@@ -541,6 +558,7 @@ struct ProfileView: View {
                 Button { push(ProfileDestination.sentinelle) } label: {
                     menuRow(title: "Sentinelle", icon: "wifi.router")
                 }
+                .accessibilityIdentifier("profile.menu.sentinelle")
             }
 
             // Données publiques ANFR / ISED : gardées dans « ton espace » (16/12), plus simple
@@ -570,6 +588,7 @@ struct ProfileView: View {
                 Button { push(ProfileDestination.territories) } label: {
                     menuRow(title: "Carte de conquête", icon: "square.grid.3x3")
                 }
+                .accessibilityIdentifier("profile.menu.territories")
                 if let reputation, let tier = reputation.level {
                     Button { showReputation = true } label: {
                         menuRow(title: "Palier de confiance", icon: "checkmark.shield",
@@ -577,7 +596,7 @@ struct ProfileView: View {
                     }
                     .accessibilityHint(Text("Ouvre le détail du palier"))
                     .accessibilityIdentifier("profile.reputation")
-                    .sheet(isPresented: $showReputation) {
+                    .sqPresent(isPresented: $showReputation) {
                         ReputationSheet(reputation: reputation)
                     }
                 }
@@ -642,7 +661,10 @@ struct ProfileView: View {
     /// Pied du tiroir : Réglages à gauche, avec les réponses de l'équipe à tes bugs en compteur,
     /// l'abonnement à droite (refonte de « ton espace », 16/12).
     private var profileFooter: some View {
-        HStack(spacing: SQSpace.sm) {
+        let layout = dynamicTypeSize >= .xLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+            : AnyLayout(HStackLayout(spacing: SQSpace.sm))
+        return layout {
             Button { push(ProfileDestination.settings) } label: {
                 HStack(spacing: SQSpace.md) {
                     Image(systemName: "gearshape")
@@ -667,13 +689,23 @@ struct ProfileView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("profile.settings")
-            Spacer(minLength: SQSpace.sm)
-            // La recherche unique, comme la loupe des en-têtes (lot 3).
-            SQIconButton("magnifyingglass", label: "Rechercher", identifier: "profile.search") {
-                router.openSearch()
-            }
-            SQIconButton("creditcard", label: "Abonnements", identifier: "profile.subscription") {
-                push(ProfileDestination.subscription)
+            if dynamicTypeSize < .xLarge { Spacer(minLength: 0) }
+            HStack(spacing: SQSpace.sm) {
+                SQIconButton("magnifyingglass", label: "Rechercher", identifier: "profile.search") {
+                    router.openSearch()
+                }
+                Button { push(ProfileDestination.subscription) } label: {
+                    Text("Premium")
+                        .font(SQType.chip)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(SQColor.label)
+                        .padding(.horizontal, SQSpace.sm)
+                        .frame(minHeight: 44)
+                        .sqGlassSurface(SQColor.chip, in: Capsule(), interactive: true)
+                }
+                .buttonStyle(SQPressButtonStyle())
+                .accessibilityLabel("Abonnements")
+                .accessibilityIdentifier("profile.subscription")
             }
         }
         .padding(.horizontal, SQSpace.lg)
@@ -681,7 +713,7 @@ struct ProfileView: View {
         // Le papier jusqu'au bas de l'écran, dans les deux apparences : la liste ne passe plus sous
         // l'indicateur d'accueil (capture du 17/12). En Liquid Glass, seuls les boutons ronds sont
         // en verre, comme les commandes posées sur une barre d'iOS.
-        .background(SQColor.bg.ignoresSafeArea(edges: .bottom))
+        .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
         .overlay(alignment: .top) {
             Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true)
         }

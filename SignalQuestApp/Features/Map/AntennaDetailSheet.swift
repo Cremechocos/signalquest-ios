@@ -299,7 +299,7 @@ struct AntennaDetailSheet: View {
                 // « ALL » n'a pas de fil : l'onglet disparaît, on revient à l'Essentiel.
                 if op.uppercased() == "ALL", tab == .discussion { tab = .essential }
             }
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             .navigationTitle(headerTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
@@ -340,7 +340,7 @@ struct AntennaDetailSheet: View {
         .environment(\.networkVocabulary, networkVocabulary)
         .presentationDetents([.medium, .large])
         .sqSheet(background: SQColor.bg)
-        .fullScreenCover(item: $viewerPhoto) { photo in
+        .sqCover(item: $viewerPhoto) { photo in
             MapPhotoViewer(
                 items: (model.details?.photos ?? [photo]).map { item in
                     MapPhotoTarget(
@@ -381,12 +381,12 @@ struct AntennaDetailSheet: View {
         }
         // Le texte arrive prérempli dans la conversation choisie, qui s'ouvre : la fiche se ferme.
         .siteSharePicker($siteShareDraft) { close() }
-        .sheet(isPresented: $showsAnfrHistory) {
+        .sqPresent(isPresented: $showsAnfrHistory) {
             if let anfrHistory {
                 AntennaAnfrHistorySheet(history: anfrHistory)
             }
         }
-        .sheet(isPresented: $showOutageReport) {
+        .sqPresent(isPresented: $showOutageReport) {
             OutageReportSheet(
                 siteId: site.writeSiteId,
                 targetKind: outageTargetKind,
@@ -416,7 +416,7 @@ struct AntennaDetailSheet: View {
                 }
             )
         }
-        .sheet(isPresented: $showReportSheet) {
+        .sqPresent(isPresented: $showReportSheet) {
             AntennaReportSheet(
                 siteId: site.writeSiteId,
                 siteLabel: site.siteId ?? site.id,
@@ -456,7 +456,7 @@ struct AntennaDetailSheet: View {
             Text("Le support est partagé. Choisis le réseau réellement visible sur la photo.")
         }
         // Visages repérés : flouter avant l'envoi, ou envoyer sans flou.
-        .fullScreenCover(item: $photoToBlur) { request in
+        .sqCover(item: $photoToBlur) { request in
             PhotoEditorView(
                 image: request.photo.preview,
                 edits: PhotoEdits(blurRegions: request.photo.faces, facesChecked: true),
@@ -2017,7 +2017,7 @@ struct AntennaDetailSheet: View {
             factCard { carriersContent(core) }
                 .padding(SQSpace.lg)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .navigationTitle(Text("Porteuses"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -2733,7 +2733,7 @@ struct AntennaAnfrHistorySheet: View {
                 }
                 .padding(SQSpace.lg)
             }
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             .navigationTitle("Historique des modifications")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

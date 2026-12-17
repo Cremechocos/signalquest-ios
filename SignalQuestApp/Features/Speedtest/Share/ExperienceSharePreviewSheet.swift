@@ -81,12 +81,12 @@ struct ExperienceSharePreviewSheet: View {
             actionBar
         }
         .sqSheetBar("Vérifier le partage", closeIdentifier: "experience.share.close", closeLabel: "Annuler")
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackgroundCompat(SQColor.bg)
         .task(id: options) { await renderPreview(options) }
-        .sheet(item: $sharePayload, onDismiss: removeTemporaryShareFile) { payload in
+        .sqPresent(item: $sharePayload, onDismiss: removeTemporaryShareFile) { payload in
             ShareSheet(items: payload.items) {
                 Task { @MainActor in
                     sharePayload = nil
@@ -161,7 +161,7 @@ struct ExperienceSharePreviewSheet: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.md)
-        .background(SQColor.bg)
+        .background { SQPageSurface() }
         .sqReadableWidth()
     }
 

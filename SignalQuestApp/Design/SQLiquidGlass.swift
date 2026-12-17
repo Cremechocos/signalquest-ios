@@ -20,27 +20,94 @@ enum SQLiquidGlass {
     static func isActive(stored: Bool) -> Bool { isSupported && stored }
 }
 
-private struct SQUsesLiquidGlassKey: EnvironmentKey {
-    static let defaultValue = false
+enum SQSurfaceRole { case page, card, navigation, command, field, sheet }
+enum SQPresentationContext { case page, sheet, subpage, drawer, fullScreen }
+
+/// L’option reste mémorisée si la personne demande temporairement plus de contraste.
+struct SQAppearance: Equatable {
+    let usesGlass: Bool
+    let oled: Bool
+    let highContrast: Bool
+
+    init(stored: Bool = false, oled: Bool = false, field: Bool = false,
+         reduceTransparency: Bool = false, increasedContrast: Bool = false) {
+        self.oled = oled
+        highContrast = field || increasedContrast
+        usesGlass = SQLiquidGlass.isActive(stored: stored) && !reduceTransparency && !highContrast
+    }
+
+    func glass(_ role: SQSurfaceRole, in context: SQPresentationContext) -> Bool {
+        guard usesGlass else { return false }
+        switch role {
+        case .page, .card: return false
+        case .navigation, .sheet: return true
+        case .command, .field: return context == .page || context == .fullScreen
+        }
+    }
 }
 
-private struct SQInSheetKey: EnvironmentKey {
-    static let defaultValue = false
+private struct SQAppearanceKey: EnvironmentKey {
+    static let defaultValue = SQAppearance()
+}
+
+private struct SQPresentationKey: EnvironmentKey {
+    static let defaultValue = SQPresentationContext.page
 }
 
 extension EnvironmentValues {
-    /// Posé à la racine depuis le réglage : les composants le lisent pour choisir verre ou Halo,
-    /// et se redessinent dès qu'il change.
-    var sqUsesLiquidGlass: Bool {
-        get { self[SQUsesLiquidGlassKey.self] }
-        set { self[SQUsesLiquidGlassKey.self] = newValue }
+    var sqAppearance: SQAppearance {
+        get { self[SQAppearanceKey.self] }
+        set { self[SQAppearanceKey.self] = newValue }
     }
+    var sqPresentation: SQPresentationContext {
+        get { self[SQPresentationKey.self] }
+        set { self[SQPresentationKey.self] = newValue }
+    }
+    var sqUsesLiquidGlass: Bool { sqAppearance.usesGlass }
+    var sqInSheet: Bool { sqPresentation == .sheet || sqPresentation == .subpage }
+    var sqGlassCommands: Bool { sqAppearance.glass(.command, in: sqPresentation) }
+}
 
-    /// Vrai dans le contenu d'une feuille (`sqSheet`, `SQFittedSheet`) : en Liquid Glass, le fond
-    /// papier s'y efface pour laisser voir le verre de la feuille ; les pages gardent le leur.
-    var sqInSheet: Bool {
-        get { self[SQInSheetKey.self] }
-        set { self[SQInSheetKey.self] = newValue }
+struct SQPageSurface: View {
+    var fallback: Color = SQColor.bg
+    @Environment(\.sqAppearance) private var appearance
+    @Environment(\.sqPresentation) private var context
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if appearance.usesGlass && (context == .sheet || context == .subpage || context == .drawer) {
+            Color.clear
+        } else if appearance.usesGlass && !(appearance.oled && scheme == .dark) {
+            LinearGradient(colors: [SQColor.surface, SQColor.bg, SQColor.fill],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        } else {
+            fallback
+        }
+    }
+}
+
+/// Seuls des groupes de commandes sans état local sont regroupés.
+struct SQGlassGroup: ViewModifier {
+    @Environment(\.sqGlassCommands) private var usesGlass
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), usesGlass {
+            GlassEffectContainer(spacing: SQSpace.xs) { content }
+        } else {
+            content
+        }
+    }
+}
+
+struct SQDrawerSurface: View {
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+
+    var body: some View {
+        if #available(iOS 26.0, *), usesGlass {
+            Color.clear.glassEffect(.regular, in: Rectangle())
+        } else {
+            SQColor.bg
+        }
     }
 }
 
@@ -53,7 +120,7 @@ struct SQGlassSurface<S: InsettableShape>: ViewModifier {
     var softShadow = false
     /// Teinte du verre (un état « ouvert » qui se lisait par le fond Halo plus foncé).
     var glassTint: Color?
-    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqGlassCommands) private var usesGlass
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -90,7 +157,7 @@ extension View {
 
 private struct SQHaloShadow: ViewModifier {
     let soft: Bool
-    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqGlassCommands) private var usesGlass
 
     func body(content: Content) -> some View {
         let color = soft ? SQColor.shadowSoft : SQColor.shadowCard
@@ -126,12 +193,11 @@ struct SQGlassFill<S: InsettableShape>: ViewModifier {
     let shape: S
     var interactive = true
     var glassWhenEnabled = true
-    @Environment(\.sqUsesLiquidGlass) private var usesGlass
-    @Environment(\.sqInSheet) private var inSheet
+    @Environment(\.sqGlassCommands) private var usesGlass
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), usesGlass, glassWhenEnabled, !inSheet {
+        if #available(iOS 26.0, *), usesGlass, glassWhenEnabled {
             let glass: Glass = tint.map { Glass.regular.tint($0) } ?? .regular
             content.glassEffect(interactive ? glass.interactive() : glass, in: shape)
         } else {
@@ -159,7 +225,7 @@ extension View {
 /// Liquid Glass, sinon la surface opaque et son liseré « Noir intense ».
 struct SQGlassBackdrop<S: InsettableShape>: View {
     let shape: S
-    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqGlassCommands) private var usesGlass
 
     var body: some View {
         if #available(iOS 26.0, *), usesGlass {
@@ -176,7 +242,7 @@ struct SQGlassBackdrop<S: InsettableShape>: View {
 /// Halo et son ombre.
 struct SQGlassCardBackground: ViewModifier {
     var cornerRadius: CGFloat = SQRadius.xl
-    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqGlassCommands) private var usesGlass
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -185,5 +251,28 @@ struct SQGlassCardBackground: ViewModifier {
         } else {
             content.sqCardBackground(cornerRadius: cornerRadius)
         }
+    }
+}
+
+/// Un UIHostingController crée une nouvelle racine et n’hérite pas des
+/// préférences de la fenêtre SwiftUI qui l’a présenté.
+struct SQHostedAppearance: ViewModifier {
+    let presentation: SQPresentationContext
+    @AppStorage(SQLiquidGlass.storageKey) private var glass = false
+    @AppStorage(SQFieldMode.storageKey) private var field = false
+    @AppStorage(SQOledPalette.storageKey) private var oled = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.legibilityWeight, field ? .bold : nil)
+            .controlSize(field ? .large : .regular)
+            .toggleStyle(SQToggleStyle())
+            .modifier(SQAppearanceRepaint(fieldMode: field, pureBlack: oled))
+            .environment(\.sqPresentation, presentation)
+            .environment(\.sqAppearance, SQAppearance(stored: glass, oled: oled, field: field,
+                                                       reduceTransparency: reduceTransparency,
+                                                       increasedContrast: contrast == .increased))
     }
 }

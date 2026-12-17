@@ -318,7 +318,7 @@ struct ISEDCarriersPage: View {
         ScrollView {
             content.padding(SQSpace.lg)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .navigationTitle(Text("Porteuses"))
         .accessibilityIdentifier("antenna.carriers.ised")
         // Sous-page de la fiche : le titre reste dans la barre Halo (lot UI 1).

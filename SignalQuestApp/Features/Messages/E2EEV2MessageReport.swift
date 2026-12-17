@@ -133,7 +133,7 @@ struct E2EEV2MessageReportQAScreen: View {
             }
             .navigationTitle("Signalement v2 QA")
         }
-        .sheet(isPresented: $showsSheet) {
+        .sqPresent(isPresented: $showsSheet) {
             ReportSheet(reasons: E2EEV2MessageReport.reasons, notice: E2EEV2MessageReport.notice, allowsComment: allowsComment) { reason, comment in
                 guard available else { throw E2EEV2MessageReport.Failure.unavailable }
                 received = "\(E2EEV2MessageReport.wireReason(reason)) · \(comment ?? "-")"

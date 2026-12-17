@@ -89,12 +89,12 @@ struct RadioLogSiteDetailView: View {
                 .padding(.bottom, SQSpace.xxl)
                 .sqReadableWidth()
             }
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             // En-tête fixe : titre compact à gauche, croix à droite.
             .sqSheetBar(Text(verbatim: String(localized: "Fiche du site")), closeIdentifier: "radioLogs.detail.close")
         }
         .task { await load() }
-        .sheet(item: $openedCell) { cell in
+        .sqPresent(item: $openedCell) { cell in
             RadioLogCellReadingSheet(cell: cell, site: site, service: service)
         }
         .alert("Confirmer ce site ?", isPresented: $showsConfirmation, presenting: proposal) { _ in
@@ -704,7 +704,7 @@ struct RadioLogCellReadingSheet: View {
             .padding(.bottom, SQSpace.xxl)
             .sqReadableWidth()
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant de la croix.
         .accessibilityIdentifier("radioLogs.cell")
         // En-tête fixe : titre compact à gauche, croix à droite.

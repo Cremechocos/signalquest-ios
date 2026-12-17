@@ -167,7 +167,7 @@ struct RadioLogsView: View {
             await mine
         }
         .onDisappear { model.stopScan() }
-        .sheet(isPresented: $showsPremiumPaywall, onDismiss: {
+        .sqPresent(isPresented: $showsPremiumPaywall, onDismiss: {
             // Un achat abouti change le droit côté serveur : resynchroniser. Un simple
             // retour, sans changement d'abonnement, ne relance rien.
             guard services.entitlements.confirmedServerTier != tierBeforePaywall else { return }
@@ -178,10 +178,10 @@ struct RadioLogsView: View {
             }
             .presentationDetents([.large])
         }
-        .sheet(isPresented: $showsFilterSheet) {
+        .sqPresent(isPresented: $showsFilterSheet) {
             RadioLogsFilterSheet(model: model)
         }
-        .sheet(item: $identifyTarget) { site in
+        .sqPresent(item: $identifyTarget) { site in
             RadioLogIdentifySheet(
                 site: site,
                 service: services.radioLogs,
@@ -199,7 +199,7 @@ struct RadioLogsView: View {
                 }
             )
         }
-        .sheet(item: $chainQueue) { queue in
+        .sqPresent(item: $chainQueue) { queue in
             RadioLogIdentifyChainView(
                 sites: queue.sites,
                 siteNames: model.siteNames,
@@ -211,10 +211,10 @@ struct RadioLogsView: View {
                 model.markIdentified(site, siteId: siteId)
             }
         }
-        .sheet(item: $mapTarget) { site in
+        .sqPresent(item: $mapTarget) { site in
             RadioLogSiteMapSheet(site: site)
         }
-        .sheet(item: $detailTarget, onDismiss: {
+        .sqPresent(item: $detailTarget, onDismiss: {
             guard let pending = pendingIdentifyTarget else { return }
             pendingIdentifyTarget = nil
             identifyTarget = pending

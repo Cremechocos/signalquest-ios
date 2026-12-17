@@ -396,7 +396,7 @@ private struct ExperienceResultView: View {
             actionButton
         }
         .accessibilityIdentifier("experience.result")
-        .sheet(item: $shareInput) { ExperienceSharePreviewSheet(input: $0) }
+        .sqPresent(item: $shareInput) { ExperienceSharePreviewSheet(input: $0) }
     }
 
     private var header: some View {

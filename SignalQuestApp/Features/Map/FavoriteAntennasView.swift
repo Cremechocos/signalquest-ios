@@ -89,7 +89,7 @@ struct FavoriteAntennasView: View {
         .listStyle(.insetGrouped)
         .modifier(CompactListMargins())
         .scrollContentBackground(.hidden)
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .navigationTitle("Antennes suivies")
         .toolbar(.hidden, for: .navigationBar)
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.

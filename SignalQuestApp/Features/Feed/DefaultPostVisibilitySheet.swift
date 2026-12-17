@@ -120,7 +120,7 @@ struct DefaultPostVisibilitySheet: View {
                 .frame(maxWidth: .infinity)
                 .background(SQColor.bg.ignoresSafeArea(edges: .bottom))
             }
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             // Le titre rejoint la croix dans l'en-tête Halo, comme dans les autres feuilles.
             // Deux `Text` : un ternaire de littéraux donnerait une `String`, jamais traduite.
             .sqSheetBar(isFirstChoice ? Text("Qui voit tes prochaines publications ?") : Text("Audience par défaut"),

@@ -56,7 +56,7 @@ struct CrashReportingConsentPrompt: View {
             .padding(.vertical, SQSpace.lg)
             .sqReadableWidth()
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
     }
 
     private func choice(_ value: CrashReportingConsent.Choice, title: String, detail: String) -> some View {

@@ -340,7 +340,7 @@ struct SentinelleView: View {
                 }
             } else if let errorMessage = model.errorMessage, model.targets.isEmpty {
                 withActionBar {
-                    ErrorStateView(title: "Chargement impossible", message: errorMessage) {
+                    ErrorStateView(title: "Sentinelle indisponible", message: errorMessage) {
                         Task { await model.load() }
                     }
                     .padding(SQSpace.lg)
@@ -395,18 +395,18 @@ struct SentinelleView: View {
                 await model.load(silently: true)
             }
         }
-        .sheet(isPresented: $showSettings) {
+        .sqPresent(isPresented: $showSettings) {
             SentinelleAlertSettingsSheet(service: model.service)
         }
-        .sheet(isPresented: $showFollow) {
+        .sqPresent(isPresented: $showFollow) {
             SentinelleFollowSheet { input in try await model.follow(shareInput: input) }
         }
-        .sheet(isPresented: $showCreate) {
+        .sqPresent(isPresented: $showCreate) {
             SentinelleCreateSheet(quota: model.quota, intervalSec: model.newTargetIntervalSec, currentIp: { await model.currentIp() }) { label, address, ownerLabel, ownerEmoji in
                 await model.create(label: label, address: address, ownerLabel: ownerLabel, ownerEmoji: ownerEmoji)
             }
         }
-        .sheet(isPresented: $showPremiumPaywall, onDismiss: {
+        .sqPresent(isPresented: $showPremiumPaywall, onDismiss: {
             // Un achat abouti ne rafraîchit pas cet écran tout seul : le droit
             // vient de changer côté serveur, mais `accessDenied` date du
             // chargement précédent. Sans ce rechargement, l'abonné reste devant

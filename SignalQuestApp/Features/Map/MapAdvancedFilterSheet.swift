@@ -117,7 +117,7 @@ struct MapAdvancedFilterSheet: View {
                 .accessibilityIdentifier("map.filters.content")
                 footer
             }
-            .background(SQColor.bg)
+            .background { SQPageSurface() }
             // En-tête fixe : titre à gauche, « Effacer » puis la croix à droite (maquette v2 du 16/12).
             .sqSheetBar(Text(verbatim: title), closeIdentifier: "map.filters.cancel", background: SQColor.bg) {
                 Button { resetDraft() } label: {
@@ -364,7 +364,7 @@ struct MapAdvancedFilterSheet: View {
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.md)
         .padding(.bottom, SQSpace.sm)
-        .background(SQColor.bg)
+        .background { SQPageSurface() }
         .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
     }
 
@@ -563,8 +563,8 @@ struct MapFloatingIconButton: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: 44, height: 44)
-                .sqSurface(SQColor.surface, in: Circle())
-                .sqShadowCard()
+                .sqGlassSurface(SQColor.surface, in: Circle(), interactive: true)
+                .sqHaloShadowCard()
                 .overlay(alignment: .topTrailing) {
                     if showsDot {
                         Circle().fill(SQColor.brandRed)
@@ -591,11 +591,12 @@ struct MapFloatingTitle: View {
         Text(title)
             .font(SQType.heading)
             .foregroundStyle(SQColor.label)
-            .lineLimit(1)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, SQSpace.lg)
             .frame(minHeight: 44)
-            .sqSurface(SQColor.surface, in: Capsule())
-            .sqShadowCard()
+            .sqGlassSurface(SQColor.surface, in: Capsule())
+            .sqHaloShadowCard()
             .sqHeader()
             .accessibilityIdentifier(identifier)
     }
@@ -885,7 +886,7 @@ struct MapSheetSubpage<Content: View>: View {
                 .padding(.bottom, SQSpace.xl)
         }
         .sqSheetSubpageBar(title, subtitle: subtitle, backIdentifier: backIdentifier, background: SQColor.bg) { dismiss() }
-        .background(SQColor.bg)
+        .background { SQPageSurface() }
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
     }

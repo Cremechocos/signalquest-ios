@@ -149,7 +149,7 @@ private struct SQSheetModifier: ViewModifier {
         if usesGlass {
             // Liquid Glass (lot 4) : la feuille en verre d'iOS, ses coins et son fond.
             content.presentationDragIndicator(.visible)
-                .environment(\.sqInSheet, true)
+                .environment(\.sqPresentation, .sheet)
         } else if #available(iOS 16.4, *) {
             content
                 .presentationDragIndicator(.visible)
@@ -238,6 +238,38 @@ private struct SQSwipeBackEnabler: UIViewControllerRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             (navigationController?.viewControllers.count ?? 0) > 1
+        }
+    }
+}
+
+// Le contexte appartient au contenu présenté, indépendamment de la présence
+// d’une barre personnalisée, du nombre de détentes ou de la pile de navigation.
+extension View {
+    func sqPresent<Presented: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+                                    @ViewBuilder content: @escaping () -> Presented) -> some View {
+        sheet(isPresented: isPresented, onDismiss: onDismiss) {
+            content().environment(\.sqPresentation, .sheet)
+        }
+    }
+
+    func sqPresent<Item: Identifiable, Presented: View>(item: Binding<Item?>, onDismiss: (() -> Void)? = nil,
+                                                        @ViewBuilder content: @escaping (Item) -> Presented) -> some View {
+        sheet(item: item, onDismiss: onDismiss) { value in
+            content(value).environment(\.sqPresentation, .sheet)
+        }
+    }
+
+    func sqCover<Presented: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+                                  @ViewBuilder content: @escaping () -> Presented) -> some View {
+        fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
+            content().environment(\.sqPresentation, .fullScreen)
+        }
+    }
+
+    func sqCover<Item: Identifiable, Presented: View>(item: Binding<Item?>, onDismiss: (() -> Void)? = nil,
+                                                      @ViewBuilder content: @escaping (Item) -> Presented) -> some View {
+        fullScreenCover(item: item, onDismiss: onDismiss) { value in
+            content(value).environment(\.sqPresentation, .fullScreen)
         }
     }
 }

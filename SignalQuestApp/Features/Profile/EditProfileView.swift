@@ -141,7 +141,7 @@ struct EditProfileView: View {
                 }
             }
         }
-        .sheet(isPresented: $showHandleSheet) {
+        .sqPresent(isPresented: $showHandleSheet) {
             // Le nom d'utilisateur est déjà enregistré côté serveur : l'en-tête du profil
             // le relit sans attendre « Enregistrer » (qui peut ne jamais venir).
             ChooseHandleSheet(onSuccess: { newHandle in
@@ -157,7 +157,7 @@ struct EditProfileView: View {
                 spotlightOffered = ProfileSpotlightAccess.isOffered(services.entitlements)
             }
         }
-        .sheet(isPresented: $showsSpotlight) {
+        .sqPresent(isPresented: $showsSpotlight) {
             ProfileSpotlightSettingsView(
                 user: user,
                 store: services.entitlements,
@@ -626,10 +626,10 @@ struct ProfileSpotlightSettingsView: View {
         .sqSheet(background: SQColor.bg)
         .interactiveDismissDisabled(model.saving)
         .task { if model.settings == nil { await model.load() } }
-        .sheet(isPresented: $showsPicker) {
+        .sqPresent(isPresented: $showsPicker) {
             ProfileSpotlightPhotoPicker(model: model) { showsPicker = false }
         }
-        .sheet(isPresented: $showsPaywall, onDismiss: {
+        .sqPresent(isPresented: $showsPaywall, onDismiss: {
             // Premium pris ou non : les réglages se relisent avec le palier du serveur.
             Task {
                 await store.refreshBackendSnapshot()

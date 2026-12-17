@@ -359,7 +359,7 @@ struct StoryComposer: View {
         .onChangeCompat(of: model.selectedItem) { _, _ in
             Task { await model.loadPickerImage() }
         }
-        .fullScreenCover(isPresented: $showPhotoEditor) {
+        .sqCover(isPresented: $showPhotoEditor) {
             if let image = model.editSource ?? model.previewImage {
                 // Une story est verticale : le cadre 9:16 est imposé.
                 PhotoEditorView(image: image, edits: model.photoEdits, fixedAspect: 9 / 16) { edited, edits in
@@ -369,7 +369,7 @@ struct StoryComposer: View {
                 .environment(\.colorScheme, .dark)
             }
         }
-        .fullScreenCover(isPresented: $showsCamera) {
+        .sqCover(isPresented: $showsCamera) {
             CameraCapturePicker(isPresented: $showsCamera) { model.loadCapturedPhoto($0) }
                 .ignoresSafeArea()
         }
@@ -377,17 +377,17 @@ struct StoryComposer: View {
             await model.loadAudience()
             await services.entitlements.refreshBackendSnapshot()
         }
-        .sheet(isPresented: $model.showHideEditor) {
+        .sqPresent(isPresented: $model.showHideEditor) {
             FriendMultiSelectSheet(title: "Masquer à…", friends: model.friends, selected: $model.hiddenUserIds)
         }
         // Enregistré à toute fermeture, « OK » ou glissement : seul « OK »
         // enregistrait, et le serveur gardait l'ancienne liste (AF-FIL-14).
-        .sheet(isPresented: $model.showCloseFriendsEditor, onDismiss: {
+        .sqPresent(isPresented: $model.showCloseFriendsEditor, onDismiss: {
             Task { await model.saveCloseFriends() }
         }) {
             FriendMultiSelectSheet(title: "Amis proches", friends: model.friends, selected: $model.closeFriendIds) {}
         }
-        .sheet(isPresented: $showPremiumPaywall) {
+        .sqPresent(isPresented: $showPremiumPaywall) {
             NavigationStack {
                 PaywallView(
                     store: services.entitlements,
@@ -679,7 +679,7 @@ struct StoryComposer: View {
             .padding(.horizontal, SQSpace.lg)
             .padding(.bottom, SQSpace.md)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
     }
 
     /// « Proches » avec une liste lue et vide : la story ne serait montrée à personne.

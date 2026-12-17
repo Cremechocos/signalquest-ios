@@ -5,6 +5,7 @@ import ImageIO
 final class MessagesViewModel: ObservableObject {
     @Published var conversations: [MessageConversation] = []
     @Published var isLoading = false
+    @Published private(set) var hasLoadedInbox = false
     @Published var errorMessage: String?
     /// Échec d'une action sur une conversation (lu, épingle, sourdine, départ) :
     /// passager, il ne remplace pas la liste par « Messagerie indisponible ».
@@ -71,6 +72,7 @@ final class MessagesViewModel: ObservableObject {
     /// conversation qui reçoit un message remonte en page 1. Le retour d'une
     /// conversation et le tirer-pour-rafraîchir relisent toujours tout.
     func load(firstPageOnly: Bool = false) async {
+        defer { if !hasLoadedInbox { hasLoadedInbox = true } }
         if AppEnvironment.usesDemoData {
             // Sans serveur pour retenir l'épingle ou la lecture, une rangée déjà
             // affichée garde son état local ; le sondage ne l'efface plus.
@@ -530,7 +532,56 @@ final class MessagesViewModel: ObservableObject {
     }
 }
 
+/// Vie limitée à la liste de cette fenêtre. Au passage pile ↔ colonnes, la
+/// nouvelle vue reprend le même autosauveur, sans attendre son écriture disque.
+@MainActor
+final class SQConversationContinuity {
+    private var current: MessageDraftAutosaver?
+    private var focusedID: String?
+    private var focusedInSplit = false
+
+    func draft(for id: String) -> MessageDraftAutosaver {
+        if let current, current.conversationId == id,
+           current.ownerScopeId == LocalAccountScope.currentOwnerScopeId { return current }
+        let next = MessageDraftAutosaver(conversationId: id)
+        current = next
+        focusedID = nil
+        return next
+    }
+
+    func focus(_ active: Bool, id: String, split: Bool) {
+        if active {
+            focusedID = id
+            focusedInSplit = split
+        } else if focusedID == id && focusedInSplit == split {
+            focusedID = nil
+        }
+    }
+
+    func shouldRestoreFocus(id: String, split: Bool) -> Bool {
+        focusedID == id && focusedInSplit != split && current?.ownerScopeId == LocalAccountScope.currentOwnerScopeId
+    }
+
+    func clear() {
+        current = nil
+        focusedID = nil
+    }
+}
+
+private struct SQContinuityKey: EnvironmentKey {
+    static let defaultValue: SQConversationContinuity? = nil
+}
+
+extension EnvironmentValues {
+    var sqConversationContinuity: SQConversationContinuity? {
+        get { self[SQContinuityKey.self] }
+        set { self[SQContinuityKey.self] = newValue }
+    }
+}
+
 struct MessagesView: View {
+    @State private var continuity = SQConversationContinuity()
+    @State private var keyboardCoversDock = false
     @StateObject private var model: MessagesViewModel
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var session: AuthSessionViewModel
@@ -664,6 +715,17 @@ struct MessagesView: View {
                     .navigationSplitViewColumnWidth(min: 340, ideal: 400, max: 460)
             } detail: {
                 splitDetail
+                    // Le détail de NavigationSplitView ignore l’inset placé sur le TabView.
+                    .padding(.bottom, SQDock.isInUse && !keyboardCoversDock ? SQDock.clearance : 0)
+                    .background { SQPageSurface().ignoresSafeArea() }
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                        guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+                              let screen = note.object as? UIScreen else { return }
+                        keyboardCoversDock = frame.minY < screen.bounds.maxY && frame.maxY >= screen.bounds.maxY
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                        keyboardCoversDock = false
+                    }
             }
             .navigationSplitViewStyle(.balanced)
             // Les colonnes commencent sous la barre d'onglets flottante : sans ce fond,
@@ -673,9 +735,11 @@ struct MessagesView: View {
             // le retour rond de la liste suffit.
             .toolbar(.hidden, for: .navigationBar)
             .sqKeepsSwipeBack()
+            .onAppear { router.isDockHidden = false }
             .task { restorePersistedSelection() }
             .onChangeCompat(of: routedConversationId) { _, id in
                 persistSelection(id)
+                if id == nil { continuity.clear() }
                 model.openConversationId = id
             }
         } else {
@@ -686,13 +750,18 @@ struct MessagesView: View {
                             conversation: conversation, service: service, e2ee: e2ee,
                             focusMessageId: routedFocusMessageId
                         )
+                        .environment(\.sqConversationContinuity, continuity)
                     }
                 }
                 .onChangeCompat(of: routedConversationId) { _, id in
                     model.openConversationId = id
                     // Retour à la liste : le dock revient dès le début du retour, pas
                     // après la fin de l'animation, où la conversation le rend (vidéo du 17/11).
-                    if id == nil { router.isDockHidden = false }
+                    if id == nil {
+                        continuity.clear()
+                        persistSelection(nil)
+                        router.isDockHidden = false
+                    }
                 }
         }
     }
@@ -706,6 +775,7 @@ struct MessagesView: View {
                 focusMessageId: routedFocusMessageId
             )
             .id(id)
+            .environment(\.sqConversationContinuity, continuity)
             .environment(\.sqMessagesCloseDetail, { routedConversationId = nil })
         } else {
             EmptyStateView(
@@ -809,7 +879,7 @@ struct MessagesView: View {
             if showingRequests {
                 requestsContent
             }
-            if model.isLoading && model.conversations.isEmpty && !showingRequests {
+            if (!model.hasLoadedInbox || model.isLoading) && model.conversations.isEmpty && !showingRequests {
                 ConversationListSkeleton()
                     .sqShimmer()
                     .listRowBackground(Color.clear)
@@ -957,7 +1027,7 @@ struct MessagesView: View {
                     .listRowSeparator(.hidden)
                     .accessibilityIdentifier("messages.noMatch")
             }
-            if !showingShelved && !showingRequests && !model.isLoading && model.conversations.isEmpty && model.errorMessage == nil {
+            if !showingShelved && !showingRequests && model.hasLoadedInbox && !model.isLoading && model.conversations.isEmpty && model.errorMessage == nil {
                 EmptyStateView(
                     title: "Aucune conversation",
                     message: "Démarre une discussion avec un membre de la communauté.",
@@ -991,6 +1061,7 @@ struct MessagesView: View {
                 AppSensitiveContentMarker()
             }
         }
+        .sqDockAutoMinimize()
         .sqReadableWidth()
         // Comme la conversation : balayage retour rétabli malgré la barre
         // masquée (SOC-30).
@@ -999,7 +1070,7 @@ struct MessagesView: View {
         .signalQuestBackground()
         // Pendant une recherche, la pilule se retire : elle flottait sur les résultats, au-dessus du clavier.
         .sqTabAction("Nouveau message", systemImage: "square.and.pencil", identifier: "messages.new",
-                     tab: .messages, isShown: !showingShelved && !showingRequests && !showsSearch) {
+                     tab: .messages, isShown: !showingShelved && !showingRequests && !showsSearch && !(usesSplitLayout && routedConversationId != nil)) {
             showNewConversation = true
         }
         .navigationDestination(isPresented: $showFriends) {
@@ -1113,7 +1184,7 @@ struct MessagesView: View {
         }
         // Après la boîte de dialogue, jamais depuis elle : iOS 16 refuse une
         // feuille présentée pendant qu'elle se ferme.
-        .sheet(item: $successorRequest) { request in
+        .sqPresent(item: $successorRequest) { request in
             SuccessorPickerSheet(
                 candidates: request.candidates.compactMap { id in request.conversation.participants.first { $0.userId == id } }
             ) { successor in
@@ -1156,7 +1227,7 @@ struct MessagesView: View {
         // Plus de carte « Répondre aux appels écran verrouillé » (choix d'Alexandre,
         // 09/11) : la demande système directement, une fois, à l'ouverture.
         .task { await CallManager.requestMicrophoneAccessIfUndetermined() }
-        .sheet(isPresented: $showNewConversation) {
+        .sqPresent(isPresented: $showNewConversation) {
             NewConversationSheet(
                 service: service,
                 onCreated: { await model.refreshAfterCreate() },
@@ -1175,10 +1246,10 @@ struct MessagesView: View {
                 }
             )
         }
-        .sheet(item: $folderSheet) { request in
+        .sqPresent(item: $folderSheet) { request in
             ConversationFoldersSheet(model: model, fileConversationId: request.fileConversationId)
         }
-        .sheet(isPresented: $showFocusSheet) {
+        .sqPresent(isPresented: $showFocusSheet) {
             FocusSheet(model: model, currentUserId: currentUserId) {
                 filter = .focus
                 folderFilterId = nil
@@ -1190,7 +1261,7 @@ struct MessagesView: View {
         .onChangeCompat(of: model.focus == nil) { _, ended in
             if ended, filter == .focus { filter = .all }
         }
-        .sheet(isPresented: $showE2EEUnlock, onDismiss: {
+        .sqPresent(isPresented: $showE2EEUnlock, onDismiss: {
             openNewConversationIfRequested()
             Task { await refreshE2EEUnlockOffer() }
         }) {
@@ -1232,6 +1303,12 @@ struct MessagesView: View {
                                       snooze: { try await service.snooze() })
     }
 
+    private var securityBannerLayout: AnyLayout {
+        dynamicTypeSize >= .xxxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
+            : AnyLayout(HStackLayout(spacing: SQSpace.sm))
+    }
+
     /// Historique chiffré absent de cet appareil (E2EE-AUTO §5.3) : un bandeau
     /// discret plutôt qu'un écran qui s'impose. Les nouveaux messages arrivent déjà.
     private var historyBanner: some View {
@@ -1240,7 +1317,7 @@ struct MessagesView: View {
                 Haptics.light()
                 historyRequests.openRequester()
             } label: {
-                HStack(spacing: SQSpace.sm) {
+                securityBannerLayout {
                     if !dynamicTypeSize.isAccessibilitySize {
                         Image(systemName: "clock.arrow.circlepath")
                             .font(.system(size: 13, weight: .semibold))
@@ -1292,7 +1369,7 @@ struct MessagesView: View {
                 Haptics.light()
                 Task { await historyRequests.acceptPasskeyInvitation() }
             } label: {
-                HStack(spacing: SQSpace.sm) {
+                securityBannerLayout {
                     if !dynamicTypeSize.isAccessibilitySize {
                         Image(systemName: "person.badge.key")
                             .font(.system(size: 13, weight: .semibold))
@@ -1351,21 +1428,28 @@ struct MessagesView: View {
             Haptics.light()
             showE2EEUnlock = true
         } label: {
-            HStack(spacing: SQSpace.sm) {
+            securityBannerLayout {
                 if !dynamicTypeSize.isAccessibilitySize {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(SQColor.accentInk)
                         .accessibilityHidden(true)
+                    Text("Tes anciens messages chiffrés sont verrouillés")
+                        .font(SQType.subhead(.semibold))
+                        .foregroundStyle(SQColor.label)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Déverrouiller")
+                        .font(SQType.subhead(.semibold))
+                        .foregroundStyle(SQColor.accentInk)
+                } else {
+                    Text("Déverrouiller l’historique")
+                        .font(SQType.subhead(.semibold))
+                        .foregroundStyle(SQColor.accentInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("Tes anciens messages chiffrés sont verrouillés")
                 }
-                Text("Tes anciens messages chiffrés sont verrouillés")
-                    .font(SQType.subhead(.semibold))
-                    .foregroundStyle(SQColor.label)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Déverrouiller")
-                    .font(SQType.subhead(.semibold))
-                    .foregroundStyle(SQColor.accentInk)
             }
             .padding(.horizontal, SQSpace.md)
             .frame(minHeight: 44)
@@ -1441,6 +1525,17 @@ struct MessagesView: View {
                     onNotifications: { showNotifications = true },
                     mode: AnyView(listModeButton)
                 )
+                if usesSplitLayout && routedConversationId != nil && !showsSearch {
+                    Button { showNewConversation = true } label: {
+                        Label("Nouveau message", systemImage: "square.and.pencil")
+                            .font(SQType.callout(.semibold))
+                            .foregroundStyle(SQColor.accentInk)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("messages.new")
+                }
             }
         }
     }
@@ -1466,7 +1561,7 @@ struct MessagesView: View {
         .accessibilityLabel(Text("Conversations"))
         .accessibilityValue(Text(verbatim: listModeTitle))
         .accessibilityIdentifier("messages.mode")
-        .sheet(isPresented: $showListChoices, onDismiss: openPendingListChoice) { listChoicesSheet }
+        .sqPresent(isPresented: $showListChoices, onDismiss: openPendingListChoice) { listChoicesSheet }
     }
 
     private var listModeTitle: String {
@@ -2620,10 +2715,12 @@ private struct NewConversationSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 // La recherche d'abord : c'est par elle qu'on commence.
-                SQSearchField(text: $query, placeholder: "Nom, nom d’utilisateur ou e-mail", onSubmit: { Task { await search() } })
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("newConversation.search")
+                section("Destinataire") {
+                    SQSearchField(text: $query, placeholder: "Nom, nom d’utilisateur ou e-mail", onSubmit: { Task { await search() } })
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("newConversation.search")
+                }
 
                 if !selected.isEmpty {
                     selectedChips
@@ -2631,7 +2728,8 @@ private struct NewConversationSheet: View {
 
                 section("Groupe") {
                     VStack(spacing: 0) {
-                        TextField("Nom du groupe optionnel", text: $title)
+                        TextField("Nom du groupe optionnel", text: $title,
+                                  prompt: SQFormPrompt.text("Nom du groupe optionnel"))
                             .font(SQType.body)
                             .padding(.horizontal, SQSpace.md)
                             .frame(minHeight: 48)
@@ -3792,7 +3890,7 @@ private struct SiteSharePickerModifier: ViewModifier {
     @EnvironmentObject private var router: AppRouter
 
     func body(content: Content) -> some View {
-        content.sheet(item: $draft) { draft in
+        content.sqPresent(item: $draft) { draft in
             ReceivedShareSheet(
                 // Un dépôt sans fichier : seul le texte compte, le dossier n'est jamais lu.
                 entry: ShareInbox.Entry(

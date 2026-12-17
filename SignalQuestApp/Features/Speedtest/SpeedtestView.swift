@@ -196,7 +196,7 @@ struct SpeedtestView: View {
             LeaderboardsView(service: services.leaderboards, gamification: services.gamification, user: user,
                              category: leaderboardCategory)
         }
-        .sheet(item: $leaderboardReceipt) { presented in
+        .sqPresent(item: $leaderboardReceipt) { presented in
             LeaderboardReceiptSheet(
                 receipt: presented.receipt,
                 countedAt: presented.countedAt,
@@ -244,12 +244,9 @@ struct SpeedtestView: View {
         .signalQuestBackground()
         // L'action de l'onglet, au-dessus de la barre, en Drive Test seulement (choix d'Alexandre
         // du 16/12) : en Débit, elle doublait le GO, et l'Expérience a son propre bouton.
-        .sqTabAction(tabActionTitle, systemImage: "location.north.line.fill",
-                     identifier: "speedtest.driveTest", tab: .speed, isShown: mode == .driveTest,
-                     version: services.driveTest.isRunning) {
-            showDriveTest = true
-        }
-        .sheet(item: $detailResult) { item in
+        .modifier(SQDriveAction(model: services.driveTest, visible: mode == .driveTest,
+                                presented: $showDriveTest))
+        .sqPresent(item: $detailResult) { item in
             SpeedtestDetailSheet(
                 result: item,
                 // Bouton masqué si le test n'a pas de position : on ne cadre
@@ -264,7 +261,7 @@ struct SpeedtestView: View {
             )
             .id(item.id)
         }
-        .sheet(item: $selectedAccountTest) { test in
+        .sqPresent(item: $selectedAccountTest) { test in
             AccountSpeedtestDetailSheet(testId: test.id, onShowOnMap: { coordinate in
                 router.pendingMapFocus = coordinate
                 router.pendingMapLayer = .speedtest
@@ -273,13 +270,13 @@ struct SpeedtestView: View {
                 try await speedtest.details(id: id)
             }
         }
-        .sheet(item: $sharePreviewResult) { selectedResult in
+        .sqPresent(item: $sharePreviewResult) { selectedResult in
             SpeedtestSharePreviewSheet(
                 result: selectedResult,
                 theme: SQShareCardTheme.current(colorScheme: colorScheme)
             )
         }
-        .sheet(isPresented: $showSettings) { settingsSheet }
+        .sqPresent(isPresented: $showSettings) { settingsSheet }
         .alert("Ce test utilise des données mobiles", isPresented: $showDataWarning) {
             Button("Lancer le test") {
                 Self.dataWarningAccepted = true
@@ -289,7 +286,7 @@ struct SpeedtestView: View {
         } message: {
             Text(verbatim: dataWarningMessage)
         }
-        .sheet(isPresented: $showLocationPriming) {
+        .sqPresent(isPresented: $showLocationPriming) {
             LocationPrimingSheet(
                 isDenied: primingDenied,
                 onAllow: { showLocationPriming = false; dispatchConfiguredRun(requestLocation: true) },
@@ -501,7 +498,7 @@ struct SpeedtestView: View {
     /// Écrans courts (iPhone SE, 8) : le GO et l'anneau rétrécissent pour garder
     /// « Arrêter » et le dernier test au-dessus de la barre d'onglets (UI-01).
     private var stageScale: CGFloat {
-        viewportHeight > 0 && viewportHeight < 640 ? 0.82 : 1
+        viewportHeight > 0 ? min(1, max(0.68, (viewportHeight - 320) / 340)) : 1
     }
 
     // MARK: - Repos
@@ -735,10 +732,6 @@ struct SpeedtestView: View {
             mode: AnyView(SpeedtestModeButton(mode: $mode, experience: services.experienceSession,
                                               speedtestRunning: isRunning))
         )
-    }
-
-    private var tabActionTitle: LocalizedStringKey {
-        services.driveTest.isRunning ? "Ouvrir le Drive Test" : "Démarrer le Drive Test"
     }
 
     private var dataWarningMessage: String {
@@ -2042,7 +2035,7 @@ private struct SpeedtestModeButton: View {
             .accessibilityLabel(Text("Mode"))
             .accessibilityValue(Text(verbatim: mode.title))
             .accessibilityIdentifier("speedtest.mode")
-            .sheet(isPresented: $showsModes) {
+            .sqPresent(isPresented: $showsModes) {
                 SQFittedSheet("Que veux-tu mesurer ?", closeIdentifier: "speedtest.mode.close") {
                     SQSheetCard {
                         ForEach(Array(SpeedtestMode.allCases.enumerated()), id: \.element) { index, option in
@@ -2134,5 +2127,20 @@ private struct SpeedtestDriveTestPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .sqCardBackground()
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// L’état du trajet est publié par le modèle, indépendamment du conteneur de services.
+private struct SQDriveAction: ViewModifier {
+    @ObservedObject var model: DriveTestViewModel
+    let visible: Bool
+    @Binding var presented: Bool
+
+    func body(content: Content) -> some View {
+        content.sqTabAction(model.isRunning ? "Ouvrir le Drive Test" : "Démarrer le Drive Test",
+                            systemImage: "location.north.line.fill", identifier: "speedtest.driveTest",
+                            tab: .speed, isShown: visible, version: model.isRunning) {
+            presented = true
+        }
     }
 }

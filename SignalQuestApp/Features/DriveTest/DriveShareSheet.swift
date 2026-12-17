@@ -134,7 +134,7 @@ struct DriveShareSheet: View {
             .sqReadableWidth()
         }
         .sqSheetBar("Partager le trajet", closeIdentifier: "driveShare.close")
-        .background(SQColor.bg)
+        .background { SQPageSurface() }
         // Barre fixe, comme la carte de partage d'un speedtest : « Partager »
         // restait sous la ligne de flottaison, derrière l'aperçu et les options.
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -153,7 +153,7 @@ struct DriveShareSheet: View {
                 .padding(.horizontal, SQSpace.lg)
                 .padding(.vertical, SQSpace.sm)
                 .sqReadableWidth()
-                .background(SQColor.bg)
+                .background { SQPageSurface() }
             }
         }
         .task(id: RenderKey(options: options, dark: colorScheme == .dark)) {

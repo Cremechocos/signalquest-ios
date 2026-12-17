@@ -137,7 +137,7 @@ struct CreateSiteFromCellsView: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .sqSheet(background: SQColor.bg)
     }
 
@@ -175,7 +175,7 @@ struct CreateSiteFromCellsView: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .sqSheet(background: SQColor.bg)
     }
 
@@ -238,7 +238,7 @@ struct CreateSiteFromCellsView: View {
             .padding(.bottom, SQSpace.xl)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         // Le bouton reste en bas, au-dessus du clavier : on le valide sans
         // avoir à fermer la saisie ni à redescendre.
         .safeAreaInset(edge: .bottom) {
@@ -246,7 +246,7 @@ struct CreateSiteFromCellsView: View {
                 .padding(.horizontal, SQSpace.lg)
                 .padding(.top, SQSpace.sm)
                 .padding(.bottom, SQSpace.sm)
-                .background(SQColor.bg.ignoresSafeArea())
+                .background { SQPageSurface().ignoresSafeArea() }
         }
         .sqSheet(background: SQColor.bg)
     }

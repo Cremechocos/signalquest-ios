@@ -635,7 +635,6 @@ struct ExploreView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 // La recherche unique (lot 3, 16/12) : « Rechercher », messages compris pour un membre.
-                SQPageTitle(title: "Rechercher")
                 SQSearchField(text: $model.searchText, placeholder: searchPlaceholder) {
                     model.scheduleSearch()
                 }
@@ -686,7 +685,7 @@ struct ExploreView: View {
             .sqReadableWidth()
         }
         .navigationTitle("Rechercher")
-        .sqPageBar(title: "Rechercher", backIdentifier: "explore.back")
+        .sqPageBar(title: "Rechercher", inlineTitle: true, backIdentifier: "explore.back")
         .signalQuestBackground()
         .task {
             if model.trending.isEmpty && model.suggestions.isEmpty { await model.load() }
@@ -720,7 +719,7 @@ struct ExploreView: View {
             case .room(let room): RoomThreadView(room: room, service: services.rooms)
             }
         }
-        .sheet(item: $presentedSheet) { sheet in
+        .sqPresent(item: $presentedSheet) { sheet in
             switch sheet {
             case .detail(let opened):
                 let item = model.currentItem(opened)
@@ -2071,7 +2070,7 @@ struct RoomThreadView: View {
         } message: { _ in
             Text("Il disparaîtra du salon pour tout le monde.")
         }
-        .sheet(item: $reportTarget) { message in
+        .sqPresent(item: $reportTarget) { message in
             ReportSheet(target: .roomMessage(message.id), service: services.reports)
         }
     }

@@ -546,7 +546,7 @@ struct E2EEAutoDevicesView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .tint(SQColor.brandRed)
         .navigationTitle("Appareils")
         .navigationBarTitleDisplayMode(.inline)
@@ -584,10 +584,10 @@ struct E2EEAutoDevicesView: View {
                 }
             }
         }
-        .sheet(item: $detailRow) { row in
+        .sqPresent(item: $detailRow) { row in
             detailSheet(row)
         }
-        .sheet(item: $model.emailConfirmation) { _ in
+        .sqPresent(item: $model.emailConfirmation) { _ in
             E2EEAutoEmailConfirmationSheet(model: model)
         }
         .alert("Appareils", isPresented: Binding(
@@ -790,7 +790,7 @@ struct E2EEAutoDevicesView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             .navigationTitle(Self.deviceName(row))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1050,7 +1050,7 @@ struct E2EEAutoEmailConfirmationSheet: View {
                 .padding(.vertical, SQSpace.lg)
                 .sqReadableWidth()
             }
-            .background(SQColor.bg.ignoresSafeArea())
+            .background { SQPageSurface().ignoresSafeArea() }
             .navigationTitle("Confirmer par e-mail")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -155,7 +155,7 @@ struct E2EEAutoLogAlertView: View {
             .padding(.vertical, SQSpace.lg)
             .sqReadableWidth()
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .sqConfirmation(
             String(localized: "Refaire confiance au journal actuel ?"),
             isPresented: $confirmsReset
@@ -263,7 +263,7 @@ struct E2EEAutoLogAlertView: View {
     private var reportActions: some View {
         switch model.report {
         case .sent:
-            Label("Signalement envoyé. Tu peux le suivre dans Profil > Mes signalements.", systemImage: "checkmark.circle.fill")
+            Label("Signalement envoyé. Retrouve-le dans Réglages › Bugs et idées.", systemImage: "checkmark.circle.fill")
                 .font(SQType.body)
                 .foregroundStyle(SQColor.label)
                 .fixedSize(horizontal: false, vertical: true)
@@ -326,7 +326,7 @@ struct E2EEAutoLogAlertBanner: View {
         }
         .task { reload() }
         .onReceive(NotificationCenter.default.publisher(for: E2EEAutoLogAlerts.didChange).receive(on: RunLoop.main)) { _ in reload() }
-        .sheet(item: Binding(get: { model.map(SheetItem.init) }, set: { if $0 == nil { model = nil } })) { item in
+        .sqPresent(item: Binding(get: { model.map(SheetItem.init) }, set: { if $0 == nil { model = nil } })) { item in
             E2EEAutoLogAlertView(model: item.model) {
                 model = nil
                 reload()
@@ -428,7 +428,7 @@ struct E2EEAutoLogAlertQAScreen: View {
                 .padding(.horizontal, SQSpace.xl)
                 .frame(maxHeight: .infinity, alignment: .top)
                 .padding(.top, SQSpace.xl)
-                .background(SQColor.bg.ignoresSafeArea())
+                .background { SQPageSurface().ignoresSafeArea() }
         } else {
             E2EEAutoLogAlertView(model: model) {}
         }

@@ -283,7 +283,7 @@ struct SQChoiceButton<Value: Hashable, Options: View, Label: View>: View {
 
     var body: some View {
         identified(Button { showsChoices = true } label: { label }.buttonStyle(.plain))
-            .sheet(isPresented: $showsChoices) {
+            .sqPresent(isPresented: $showsChoices) {
                 SQChoiceSheet(title: title, selection: $selection, identifier: identifier ?? "choice") { options }
             }
     }
@@ -867,7 +867,7 @@ private struct SQActionSheetPresenter<Sheet: View>: ViewModifier {
     @State private var acted = false
 
     func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented, onDismiss: {
+        content.sqPresent(isPresented: $isPresented, onDismiss: {
             let action = pending
             let didAct = acted
             pending = nil

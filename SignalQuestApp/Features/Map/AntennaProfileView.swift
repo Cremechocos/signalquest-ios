@@ -70,12 +70,12 @@ struct AntennaProfileView: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         // En-tête fixe : titre compact et croix ; l'origine du profil ouvre le contenu.
         .sqSheetBar("Profil d'altitude", closeIdentifier: "antenna.profile.close")
         .presentationDetents([.large])
         .sqSheet(background: SQColor.bg)
-        .sheet(item: $glossaryEntry) { entry in
+        .sqPresent(item: $glossaryEntry) { entry in
             AntennaGlossarySheet(entry: entry)
         }
     }

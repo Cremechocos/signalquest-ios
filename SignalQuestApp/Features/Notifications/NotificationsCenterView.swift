@@ -379,7 +379,7 @@ struct NotificationsCenterView: View {
         .modifier(NotificationListMargins())
         .scrollContentBackground(.hidden)
         .sqReadableWidth()
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         // Le titre vit en tête de liste ; la barre Halo garde le retour et le menu
         // (plus de boutons de verre ni de titre qui passe dessous, lot UI 1).
         .navigationTitle("Notifications")

@@ -214,10 +214,10 @@ struct E2EEAutoSafetyCodeView: View {
             .padding(.vertical, SQSpace.lg)
             .sqReadableWidth()
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .toolbar(.hidden, for: .navigationBar)
         .task { await model.load() }
-        .sheet(isPresented: $showsScanner) {
+        .sqPresent(isPresented: $showsScanner) {
             E2EEV2ApprovalScannerView(copy: .safetyCode) { model.scanned($0) }
         }
     }

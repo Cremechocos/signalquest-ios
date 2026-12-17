@@ -697,7 +697,7 @@ struct E2EEAutoHistoryRequesterView: View {
             .padding(.vertical, SQSpace.lg)
             .sqReadableWidth()
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         .task(id: coordinator.requester?.phase) {
             if coordinator.requester?.phase == .waiting { await coordinator.pollWhileVisible() }
         }
@@ -867,7 +867,7 @@ struct E2EEAutoHistoryApprovalView: View {
             .padding(.vertical, SQSpace.lg)
             .sqReadableWidth()
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
     }
 
     @ViewBuilder

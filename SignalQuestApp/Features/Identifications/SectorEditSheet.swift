@@ -370,7 +370,7 @@ struct SectorEditSheet: View {
                 .frame(maxWidth: .infinity)
                 .background(SQColor.bg.ignoresSafeArea(edges: .bottom))
         }
-        .background(SQColor.bg.ignoresSafeArea())
+        .background { SQPageSurface().ignoresSafeArea() }
         // En-tête fixe : titre compact à gauche, croix à droite.
         .sqSheetBar(Text(verbatim: String(localized: "Corriger le secteur")), closeIdentifier: "sector.cancel")
         .task { await model.load() }

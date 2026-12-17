@@ -181,7 +181,7 @@ struct SignupView: View {
         .onChangeCompat(of: session.state) { _, state in
             guard case .loggedOut = state else { cancelSubmission(); return }
         }
-        .sheet(item: $pendingAppleConsent) { credential in
+        .sqPresent(item: $pendingAppleConsent) { credential in
             AppleTermsConsentSheet(identityToken: credential.identityToken, fullName: credential.fullName) {
                 pendingAppleConsent = nil
             }

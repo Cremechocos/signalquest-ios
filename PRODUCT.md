@@ -37,12 +37,14 @@ La voix est claire et directe, jamais technocratique. SignalQuest inspire la con
 2. **Expertise progressive.** Montrer une synthèse accessible, puis révéler les données radio avancées à la demande.
 3. **Confiance vérifiable.** Ne confirmer une action qu'après validation réelle ; expliquer permissions, confidentialité et limites techniques au bon moment.
 4. **Résilience de terrain.** Les parcours critiques survivent aux pertes réseau, suspensions et reprises sans perte silencieuse.
-5. **Natif, chaleureux, distinctif.** Utiliser les conventions iOS et iPadOS, puis porter l'identité SignalQuest par le crème, la brique, Bricolage Grotesque et la douceur des surfaces.
+5. **Natif, chaleureux, distinctif.** Utiliser les conventions iOS et iPadOS, puis porter l'identité SignalQuest par le papier chaud, le carmin et Sora. Halo est le style par défaut. Liquid Glass distingue les commandes du contenu de lecture.
 
 ## Accessibility & Inclusion
 
 La cible minimale est WCAG 2.2 AA. Tous les écrans doivent prendre en charge Dynamic Type, VoiceOver, contraste suffisant, Reduce Motion, différenciation des états autrement que par la couleur, zones tactiles d'au moins 44 points et navigation clavier sur iPad.
 
-Sur le contraste, la règle est désormais tenue par un test (`DesignTokenContrastTests`) qui mesure chaque token **réellement résolu** par le système, dans les deux apparences : `label` et `labelSecondary` sont à ≥ 4,5:1 et portent le texte courant ; `labelTertiary` (`#8B7B63`) est à ≥ 3:1 et **réservé aux éléments graphiques** — icônes, traits, points inactifs. Sur une pastille teintée, utiliser `accentInk` / `dangerInk` plutôt que la couleur pleine.
+Les textes courants visent un contraste minimal de 4,5 pour 1. Les icônes fonctionnelles visent 3 pour 1. Les tests de couleurs vérifient les valeurs résolues et la recette visuelle complète ces contrôles sur fond variable. Sur une pastille teintée, utiliser `accentInk` ou `dangerInk`.
 
-L'interface est en **français**. L'infrastructure de localisation est en place (String Catalogs, `SWIFT_EMIT_LOC_STRINGS`, catalogue `InfoPlist` pour les prompts de permission) et les chaînes sont extraites, mais aucune traduction n'est encore fournie : l'anglais reste à livrer.
+Les catalogues couvrent le français et l’anglais. Vérifier aussi le vouvoiement et les variantes régionales anglaises.
+
+Les cinq onglets donnent accès à Accueil, Carte, Tester, Communauté et Messages. L’avatar ouvre l’espace personnel. Depuis le tiroir, Réglages regroupe notamment les préférences d’apparence, la confidentialité, les notifications et l’assistance.
