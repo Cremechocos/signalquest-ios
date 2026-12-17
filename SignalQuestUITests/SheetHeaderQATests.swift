@@ -52,7 +52,7 @@ final class SheetHeaderQATests: XCTestCase {
         let profile = SignalQuestUITestSupport.tab(named: "Profil", in: app)
         XCTAssertTrue(profile.waitForExistence(timeout: 20))
         profile.tap()
-        let settings = app.staticTexts["Réglages"].firstMatch
+        let settings = app.buttons["profile.settings"].firstMatch
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app), "Entrée « Réglages » introuvable")
         settings.tap()
 
@@ -90,7 +90,7 @@ final class SheetHeaderQATests: XCTestCase {
         let profile = SignalQuestUITestSupport.tab(named: "Profil", in: app)
         XCTAssertTrue(profile.waitForExistence(timeout: 20))
         profile.tap()
-        let settings = app.staticTexts["Réglages"].firstMatch
+        let settings = app.buttons["profile.settings"].firstMatch
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app), "Entrée « Réglages » introuvable")
         settings.tap()
         XCTAssertTrue(app.buttons["settings.back"].firstMatch.waitForExistence(timeout: 10), "Page Réglages absente")
@@ -294,6 +294,41 @@ final class SheetHeaderQATests: XCTestCase {
             XCTAssertGreaterThanOrEqual(mode.frame.height, 43.99, "\(tab) : le mode doit garder 44 pt au doigt")
             XCTAssertEqual(avatar.frame.midY, title.frame.midY, accuracy: 2,
                            "\(tab) : l'avatar n'est pas sur la ligne du titre (\(avatar.frame) / \(title.frame))")
+        }
+    }
+
+    /// L'avatar et le titre au même endroit sur les quatre onglets, et le titre à la même taille
+    /// (retour d'Alexandre du 17/12 : Messages décalé de 4 pt, Communauté 8 pt plus haut, titres de
+    /// 30, 26 ou 22 pt selon la place).
+    func testTabHeadersSitAtTheSamePlaceOnEveryTab() {
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-demo-friends"], locale: "fr")
+        defer { app.terminate() }
+        let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+        XCTAssertTrue(dock.waitForExistence(timeout: 20), "Barre absente")
+        var reference: (avatar: CGRect, title: CGRect)?
+        for (tab, titleID) in [("Accueil", "home.greeting"), ("Tester", "speedtest.title"),
+                               ("Communauté", "feed.header"), ("Messages", "messages.title")] {
+            dock.buttons[tab].firstMatch.tap()
+            let title = app.descendants(matching: .any)[titleID].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 10), "Titre absent : \(tab)")
+            Thread.sleep(forTimeInterval: 0.6)
+            // Les onglets déjà visités restent en vie derrière celui qui s'affiche : l'avatar visible.
+            guard let avatar = app.buttons.matching(identifier: "header.account").allElementsBoundByIndex
+                .first(where: { $0.isHittable })?.frame else {
+                XCTFail("Avatar absent : \(tab)")
+                continue
+            }
+            guard let reference else {
+                reference = (avatar, title.frame)
+                continue
+            }
+            XCTAssertEqual(avatar.minX, reference.avatar.minX, accuracy: 0.5, "\(tab) : avatar décalé (\(avatar))")
+            XCTAssertEqual(avatar.minY, reference.avatar.minY, accuracy: 0.5, "\(tab) : avatar décalé (\(avatar))")
+            XCTAssertEqual(title.frame.minX, reference.title.minX, accuracy: 0.5, "\(tab) : titre décalé (\(title.frame))")
+            XCTAssertEqual(title.frame.minY, reference.title.minY, accuracy: 0.5, "\(tab) : titre décalé (\(title.frame))")
+            XCTAssertEqual(title.frame.height, reference.title.height, accuracy: 0.5,
+                           "\(tab) : titre d'une autre taille (\(title.frame) / \(reference.title))")
         }
     }
 

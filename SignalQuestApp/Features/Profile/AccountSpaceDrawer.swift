@@ -19,18 +19,22 @@ extension EnvironmentValues {
 /// ouvert depuis le tiroir prend toute la largeur ; revenir au tiroir le rétrécit.
 struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
     @Binding var isPresented: Bool
-    /// Glissé vers la droite sur une page racine (`sqAccountSpaceSwipe`) : le tiroir suit le doigt
-    /// avant de s'ouvrir, comme dans Claude (retours d'Alexandre du 17/12).
-    @ObservedObject var swipe: SQAccountSpaceSwipe
+    /// Le doigt qui ouvre (glissé vers la droite sur une page racine, `sqAccountSpaceSwipe`) ou
+    /// referme le tiroir (vers la gauche, tiroir ouvert). Le tiroir entier ne l'observe PAS : à chaque
+    /// image du glissé, il recalculait la page et le tiroir (manque de fluidité relevé par Alexandre
+    /// le 17/12). Seules les petites vues qui suivent le doigt (`SQDrawerFollow`) l'observent.
+    let swipe: SQAccountSpaceSwipe
     @ViewBuilder let page: () -> Page
     @ViewBuilder let drawer: () -> Drawer
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isExpanded = false
     /// Zone sûre du bas de l'écran, clavier exclu, partagée avec la page et le tiroir
     /// (`sqScreenBottomInset`) : le dock et le pied du tiroir en tirent la même marge.
     @State private var screenBottomInset: CGFloat?
-    @GestureState private var dragTranslation: CGFloat = 0
+    /// Vrai pendant qu'un doigt tire le tiroir : le seul changement du glissé qui recalcule cette vue.
+    @State private var isDragging = false
 
     /// Largeur du tiroir à sa racine : la page garde une bande visible à droite.
     nonisolated static func drawerWidth(for width: CGFloat) -> CGFloat {
@@ -54,8 +58,17 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
         drawerWidth > 0 ? min(1, max(0, pageOffset / drawerWidth)) : 0
     }
 
-    /// Le voile plein de `SQColor.scrim` (45 % en clair, 55 % en sombre) ramené à environ 20 et 25 %.
-    nonisolated static var veilStrength: Double { 0.45 }
+    /// Opacité du voile de la page, de la couleur du papier : clair en clair, sombre en sombre, et
+    /// fort une fois le tiroir ouvert (option « C » choisie par Alexandre le 17/12 sur une planche de
+    /// cinq voiles : 60 % et 70 % ; le premier voile, 20-25 % de noir, ne se voyait pas).
+    nonisolated static func veilOpacity(progress: CGFloat, dark: Bool) -> Double {
+        Double(progress) * (dark ? 0.7 : 0.6)
+    }
+
+    /// Tiroir ouvert : il se referme au-delà de 80 pt vers la gauche, ou sur un geste rapide.
+    nonisolated static func closes(translation: CGFloat, predicted: CGFloat) -> Bool {
+        translation < -80 || predicted < -160
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -63,10 +76,9 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
             let sidePanel = horizontalSize == .regular && !full
             let width = full ? geo.size.width : Self.drawerWidth(for: geo.size.width)
             let shown = isExpanded ? geo.size.width : width
-            // Pendant un glissé d'ouverture, la page et le tiroir suivent le doigt.
-            let opening = isPresented ? 0 : min(max(0, swipe.translation), width)
-            let showsDrawer = isPresented || opening > 0
-            let pageX = sidePanel ? 0 : (isPresented ? Self.pageOffset(shown: shown, drag: dragTranslation) : opening)
+            let showsDrawer = isPresented || isDragging
+            let follow = SQDrawerFollow.Geometry(isPresented: isPresented, sidePanel: sidePanel, isExpanded: isExpanded,
+                                                 width: width, shown: shown)
             ZStack(alignment: .topLeading) {
                 if showsDrawer {
                     VStack(spacing: 0) {
@@ -88,7 +100,8 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                     // transparent, il laissait voir le fond système de sa pile, blanc ou noir (vérification du
                     // 17/12). Transparent seulement dans le panneau de verre de l'iPad.
                     .environment(\.sqPresentation, isExpanded || !sidePanel ? .page : .drawer)
-                    .offset(x: isPresented ? (sidePanel ? min(0, dragTranslation) : 0) : opening - shown)
+                    // Pendant un glissé, le tiroir et la page suivent le doigt.
+                    .modifier(SQDrawerFollow(part: .drawer, swipe: swipe, geometry: follow))
                     .transition(.move(edge: .leading))
                     .accessibilityAddTraits(.isModal)
                     .accessibilityAction(.escape) { close() }
@@ -96,20 +109,8 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                 }
                 page()
                     .frame(width: geo.size.width, height: geo.size.height)
-                    // La page passe au second plan sous un voile léger qui suit le doigt, comme dans
-                    // Claude (choix d'Alexandre du 17/12). Sur iPad, le panneau garde son voile plein.
-                    // Inséré seulement quand il se voit : même invisible et caché, un calque posé en
-                    // permanence rend les éléments intouchables pour XCUITest.
-                    .overlay {
-                        let veil = Self.veilProgress(pageOffset: isExpanded ? 0 : pageX, drawerWidth: width)
-                        if veil > 0 {
-                            SQColor.scrim
-                                .opacity(Self.veilStrength * veil)
-                                .ignoresSafeArea()
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                        }
-                    }
+                    // La page passe au second plan sous un voile qui suit le doigt, comme dans Claude.
+                    .modifier(SQDrawerFollow(part: .pageVeil, swipe: swipe, geometry: follow))
                     // Fermé, rien n'est découpé : le papier des pages déborde sous l'heure et sous la
                     // barre (un arrondi de 0 posé en permanence le coupait au bord de la zone sûre :
                     // bandes blanches en haut et en bas, retour d'Alexandre du 17/12). Ouvert, la
@@ -119,7 +120,7 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                     // Pas d'ombre tiroir déplié : la page est alors hors de l'écran et son ombre assombrissait
                     // le bord droit de l'écran ouvert depuis le tiroir (constat de la session UI, 17/12).
                     .shadow(color: .black.opacity(showsDrawer && !isExpanded ? 0.16 : 0), radius: 24, x: -6)
-                    .offset(x: pageX)
+                    .modifier(SQDrawerFollow(part: .pageOffset, swipe: swipe, geometry: follow))
                     .overlay {
                         if sidePanel && showsDrawer {
                             SQColor.scrim.ignoresSafeArea().allowsHitTesting(false)
@@ -129,7 +130,8 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                     .accessibilityHidden(isPresented)
                     .overlay(alignment: .topLeading) {
                         if isPresented && !isExpanded && !full {
-                            // Le bord de la page referme le tiroir, au toucher comme au glissé.
+                            // Le bord de la page referme le tiroir au toucher ; le glissé passe par
+                            // `SQDrawerPanInstaller`, posé sous le tiroir.
                             Color.clear
                                 .contentShape(Rectangle())
                                 .frame(width: max(0, geo.size.width - shown), height: geo.size.height)
@@ -144,7 +146,27 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                         }
                     }
             }
-            .simultaneousGesture(closeGesture, including: isPresented && !isExpanded ? .all : .subviews)
+            // Balayer vers la gauche referme le tiroir. Un geste UIKit, comme l'ouverture : il annule
+            // le toucher de la rangée sous le doigt. Le DragGesture simultané d'avant laissait la
+            // rangée s'ouvrir au relâché : le tiroir se refermait sur un écran poussé, puis se
+            // rouvrait en pleine largeur ou sur une page au hasard (bug d'Alexandre du 17/12).
+            .background(
+                SQDrawerPanInstaller(
+                    direction: .close,
+                    canBegin: { isPresented && !isExpanded },
+                    onChange: { swipe.translation = $0 },
+                    onEnd: { translation, predicted in
+                        let closes = Self.closes(translation: translation, predicted: predicted)
+                        if closes { Haptics.light() }
+                        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
+                            if closes { isPresented = false }
+                            swipe.translation = 0
+                        }
+                    }
+                )
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+            )
             // Rotation, Split View : la zone sûre du bas peut changer avec la largeur.
             .onChangeCompat(of: geo.size.width) { _, _ in screenBottomInset = Self.windowBottomInset() }
         }
@@ -159,6 +181,8 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
         .onChangeCompat(of: isPresented) { _, presented in
             if !presented { isExpanded = false }
         }
+        // Un seul recalcul quand le doigt prend ou lâche le tiroir, aucun pendant le glissé.
+        .onReceive(swipe.$translation.map { $0 != 0 }.removeDuplicates()) { isDragging = $0 }
     }
 
     /// La découpe de la page : aucune tant que le tiroir est fermé (rayon 0), sinon un rectangle
@@ -166,19 +190,6 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
     nonisolated static func pageClip(in rect: CGRect, radius: CGFloat, top: CGFloat, bottom: CGFloat) -> CGRect {
         guard radius > 0 else { return rect.insetBy(dx: -10_000, dy: -10_000) }
         return CGRect(x: rect.minX, y: rect.minY - top, width: rect.width, height: rect.height + top + bottom)
-    }
-
-    /// Balayer vers la gauche referme le tiroir ; un défilement vertical ne compte pas.
-    private var closeGesture: some Gesture {
-        DragGesture(minimumDistance: 24)
-            .updating($dragTranslation) { value, state, _ in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                state = value.translation.width
-            }
-            .onEnded { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                if value.translation.width < -80 || value.predictedEndTranslation.width < -160 { close() }
-            }
     }
 
     private func close() {
@@ -217,6 +228,56 @@ final class SQAccountSpaceSwipe: ObservableObject {
     }
 }
 
+/// Le tiroir et la page qui suivent le doigt (`SQAccountSpaceSwipe.translation`). Seules ces petites
+/// vues observent le glissé : leur contenu, déjà construit, n'est pas recalculé à chaque image.
+private struct SQDrawerFollow: ViewModifier {
+    enum Part { case drawer, pageVeil, pageOffset }
+
+    struct Geometry {
+        let isPresented: Bool
+        let sidePanel: Bool
+        let isExpanded: Bool
+        let width: CGFloat
+        let shown: CGFloat
+    }
+
+    let part: Part
+    @ObservedObject var swipe: SQAccountSpaceSwipe
+    let geometry: Geometry
+    @Environment(\.colorScheme) private var colorScheme
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let g = geometry
+        // Fermé : ce que le doigt a tiré vers la droite. Ouvert : ce qu'il a ramené vers la gauche.
+        let opening = g.isPresented ? 0 : min(max(0, swipe.translation), g.width)
+        let closing = g.isPresented ? min(0, swipe.translation) : 0
+        let pageX = g.sidePanel ? 0
+            : (g.isPresented ? AccountSpaceDrawer<EmptyView, EmptyView>.pageOffset(shown: g.shown, drag: closing) : opening)
+        switch part {
+        case .drawer:
+            content.offset(x: g.isPresented ? (g.sidePanel ? closing : 0) : opening - g.shown)
+        case .pageOffset:
+            content.offset(x: pageX)
+        case .pageVeil:
+            // Inséré seulement quand il se voit : même invisible et caché, un calque posé en permanence
+            // rend les éléments intouchables pour XCUITest. Sur iPad, le panneau garde son voile plein.
+            let progress = AccountSpaceDrawer<EmptyView, EmptyView>.veilProgress(
+                pageOffset: g.isExpanded ? 0 : pageX, drawerWidth: g.width)
+            content.overlay {
+                if progress > 0 {
+                    SQColor.bg
+                        .opacity(AccountSpaceDrawer<EmptyView, EmptyView>.veilOpacity(progress: progress,
+                                                                                      dark: colorScheme == .dark))
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+}
+
 /// Glisser vers la droite depuis n'importe où sur une page racine ouvre « ton espace », comme dans
 /// Claude (choix d'Alexandre du 17/12 ; il fallait partir d'une bande de 16 pt au bord). Seulement
 /// sur les racines des onglets : sur un écran poussé, ce geste reste le retour d'iOS. Pas sur la
@@ -233,7 +294,8 @@ private struct SQAccountSpacePageSwipe: ViewModifier {
 
     func body(content: Content) -> some View {
         content.background(
-            SQAccountSpacePanInstaller(
+            SQDrawerPanInstaller(
+                direction: .open,
                 rowsHaveSwipeActions: rowsHaveSwipeActions,
                 canBegin: { !router.showsAccountSpace },
                 onChange: { router.accountSpaceSwipe.translation = $0 },
@@ -253,15 +315,19 @@ private struct SQAccountSpacePageSwipe: ViewModifier {
     }
 }
 
-/// Pose le geste sur la vue du contrôleur qui héberge la page : elle couvre toute la page, et
-/// quitte la fenêtre (donc ne reçoit plus rien) quand un écran est poussé par-dessus.
-private struct SQAccountSpacePanInstaller: UIViewRepresentable {
-    let rowsHaveSwipeActions: Bool
+/// Pose un glissé horizontal UIKit sur la vue du contrôleur qui héberge la vue : une page racine
+/// (ouverture, `.open`), ou toute l'app sous le tiroir (fermeture, `.close`). La vue d'une page
+/// quitte la fenêtre, donc ne reçoit plus rien, quand un écran est poussé par-dessus.
+struct SQDrawerPanInstaller: UIViewRepresentable {
+    enum Direction { case open, close }
+
+    let direction: Direction
+    var rowsHaveSwipeActions = false
     let canBegin: () -> Bool
     let onChange: (CGFloat) -> Void
     let onEnd: (_ translation: CGFloat, _ predicted: CGFloat) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(direction: direction) }
 
     func makeUIView(context: Context) -> Anchor {
         let anchor = Anchor()
@@ -295,11 +361,12 @@ private struct SQAccountSpacePanInstaller: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        let direction: Direction
         var rowsHaveSwipeActions = false
         var canBegin: () -> Bool = { false }
         var onChange: (CGFloat) -> Void = { _ in }
         var onEnd: (CGFloat, CGFloat) -> Void = { _, _ in }
-        /// Bande du bord gauche où le tiroir l'emporte toujours.
+        /// Bande du bord gauche où l'ouverture l'emporte toujours.
         static let edgeWidth: CGFloat = 20
         private weak var host: UIView?
         private lazy var pan: UIPanGestureRecognizer = {
@@ -309,6 +376,10 @@ private struct SQAccountSpacePanInstaller: UIViewRepresentable {
         }()
         /// Défilements partis avec le même doigt : arrêtés dès que le tiroir suit le doigt.
         private var scrollPans: [WeakRecognizer] = []
+
+        init(direction: Direction) {
+            self.direction = direction
+        }
 
         func attach(to view: UIView?) {
             guard let view, view !== host else { return }
@@ -322,8 +393,14 @@ private struct SQAccountSpacePanInstaller: UIViewRepresentable {
             host = nil
         }
 
+        /// Dans le repère de la fenêtre : la page se déplace avec le doigt, mesurer dans son propre
+        /// repère faussait le glissé (à-coups, ouverture ratée).
+        private func translation(of pan: UIPanGestureRecognizer) -> CGFloat {
+            let x = pan.translation(in: pan.view?.window).x
+            return direction == .open ? max(0, x) : min(0, x)
+        }
+
         @objc private func handle(_ pan: UIPanGestureRecognizer) {
-            let translation = pan.translation(in: pan.view).x
             switch pan.state {
             case .began:
                 for scroll in scrollPans.compactMap(\.recognizer) {
@@ -331,12 +408,13 @@ private struct SQAccountSpacePanInstaller: UIViewRepresentable {
                     scroll.isEnabled = true
                 }
                 scrollPans = []
-                onChange(max(0, translation))
+                onChange(translation(of: pan))
             case .changed:
-                onChange(max(0, translation))
+                onChange(translation(of: pan))
             case .ended:
                 scrollPans = []
-                onEnd(translation, translation + pan.velocity(in: pan.view).x * 0.25)
+                let x = pan.translation(in: pan.view?.window).x
+                onEnd(x, x + pan.velocity(in: pan.view?.window).x * 0.25)
             case .cancelled, .failed:
                 scrollPans = []
                 onEnd(0, 0)
@@ -348,8 +426,10 @@ private struct SQAccountSpacePanInstaller: UIViewRepresentable {
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
             guard gesture === pan, let view = pan.view, canBegin() else { return false }
             let velocity = pan.velocity(in: view)
-            // Vers la droite, et surtout à l'horizontale : un défilement vertical reste au défilement.
-            guard velocity.x > 0, velocity.x > abs(velocity.y) * 1.2 else { return false }
+            // Dans le bon sens, et surtout à l'horizontale : un défilement vertical reste au défilement.
+            let along = direction == .open ? velocity.x : -velocity.x
+            guard along > 0, along > abs(velocity.y) * 1.2 else { return false }
+            guard direction == .open else { return true }
             let moved = pan.translation(in: view)
             let location = pan.location(in: view)
             let start = CGPoint(x: location.x - moved.x, y: location.y - moved.y)

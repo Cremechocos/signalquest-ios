@@ -108,6 +108,30 @@ final class DockMinimizeQATests: XCTestCase {
     /// Mes identifications et Logs antennes s'ouvrent dans « ton espace », où aucun dock ne se pose
     /// sous l'écran (relecture du 17/12) : leur message passager se pose en bas de l'écran, au-dessus
     /// de l'indicateur d'accueil, sans garder la place d'un dock absent (il flottait ~100 pt plus haut).
+    /// Refermer le tiroir en glissant vers la gauche sur une rangée n'ouvre pas la rangée (bug
+    /// d'Alexandre du 17/12) : le relâché validait aussi la rangée, le tiroir se refermait sur un écran
+    /// poussé et se rouvrait ensuite en pleine largeur, ou sur une page au hasard.
+    func testLeftSwipeOnADrawerRowClosesWithoutOpeningIt() throws {
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-legacy-dock", "--qa-tab-profile"], locale: "fr")
+        defer { app.terminate() }
+        let row = app.buttons["profile.menu.measurements"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "Rangée « Mes mesures » absente")
+        Thread.sleep(forTimeInterval: 0.6)
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)))
+        let drawer = app.descendants(matching: .any)["account.drawer"].firstMatch
+        XCTAssertTrue(drawer.waitForNonExistence(timeout: 5), "Le tiroir ne s'est pas refermé")
+        XCTAssertFalse(app.buttons["measurements.back"].firstMatch.exists, "La rangée s'est ouverte en refermant le tiroir")
+        guard let account = app.buttons.matching(identifier: "header.account").allElementsBoundByIndex
+            .first(where: { $0.isHittable }) else { return XCTFail("Avatar absent") }
+        account.tap()
+        XCTAssertTrue(drawer.waitForExistence(timeout: 5), "Le tiroir ne s'est pas rouvert")
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertLessThan(drawer.frame.width, app.frame.width - 1, "Le tiroir s'est rouvert en pleine largeur (\(drawer.frame))")
+        XCTAssertFalse(app.buttons["measurements.back"].firstMatch.exists, "Une page s'est ouverte toute seule")
+    }
+
     func testDrawerToastsSitAtTheScreenBottom() throws {
         for (entry, toastID) in [("Mes identifications", "identifications.toast"), ("Logs antennes", "radioLogs.toast")] {
             let app = XCUIApplication()

@@ -65,7 +65,8 @@ final class AccountSpaceDrawerLayoutTests: XCTestCase {
                        "la capsule de verre remontée garde sa place")
     }
 
-    /// Ouvert, la page passe sous un voile léger qui suit le doigt, comme dans Claude (17/12).
+    /// Ouvert, la page passe sous un voile de la couleur du papier qui suit le doigt, comme dans Claude,
+    /// fort (17/12 : le premier voile, à 20-25 % de noir, ne se voyait pas).
     func testPageVeilFollowsTheFinger() {
         typealias Drawer = AccountSpaceDrawer<EmptyView, EmptyView>
         XCTAssertEqual(Drawer.veilProgress(pageOffset: 0, drawerWidth: 311), 0, "fermé, pas de voile")
@@ -73,8 +74,18 @@ final class AccountSpaceDrawerLayoutTests: XCTestCase {
         XCTAssertEqual(Drawer.veilProgress(pageOffset: 311, drawerWidth: 311), 1)
         XCTAssertEqual(Drawer.veilProgress(pageOffset: 402, drawerWidth: 311), 1, "jamais plus que le voile plein")
         XCTAssertEqual(Drawer.veilProgress(pageOffset: 100, drawerWidth: 0), 0)
-        XCTAssertEqual(Drawer.veilStrength * 0.55, 0.25, accuracy: 0.01, "environ 25 % de noir en sombre")
-        XCTAssertEqual(Drawer.veilStrength * 0.45, 0.20, accuracy: 0.01, "un peu moins en clair")
+        XCTAssertEqual(Drawer.veilOpacity(progress: 1, dark: false), 0.6, accuracy: 0.001, "60 % en clair")
+        XCTAssertEqual(Drawer.veilOpacity(progress: 1, dark: true), 0.7, accuracy: 0.001, "70 % en sombre")
+        XCTAssertEqual(Drawer.veilOpacity(progress: 0.5, dark: true), 0.35, accuracy: 0.001, "il suit le doigt")
+    }
+
+    /// Balayer vers la gauche referme le tiroir au-delà de 80 pt, ou sur un geste rapide.
+    func testLeftSwipeClosesWhenFarOrFastEnough() {
+        typealias Drawer = AccountSpaceDrawer<EmptyView, EmptyView>
+        XCTAssertFalse(Drawer.closes(translation: -40, predicted: -90))
+        XCTAssertTrue(Drawer.closes(translation: -120, predicted: -130), "assez loin")
+        XCTAssertTrue(Drawer.closes(translation: -50, predicted: -300), "lancé assez vite")
+        XCTAssertFalse(Drawer.closes(translation: 60, predicted: 200), "vers la droite, il reste ouvert")
     }
 
     func testEdgeSwipeOpensWhenFarOrFastEnough() {

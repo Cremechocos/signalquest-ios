@@ -692,7 +692,7 @@ final class AccessibilityAuditTests: XCTestCase {
         let profile = SignalQuestUITestSupport.tab(named: "Profil", in: app)
         XCTAssertTrue(profile.waitForExistence(timeout: 20), "Profil absent de l'audit Réglages")
         profile.tap()
-        let entry = app.staticTexts["Réglages"]
+        let entry = app.buttons["profile.settings"].firstMatch
         guard entry.waitForExistence(timeout: 15) else {
             return XCTFail("Entrée Réglages introuvable depuis le profil")
         }
@@ -750,7 +750,7 @@ final class AccessibilityAuditTests: XCTestCase {
         let profile = SignalQuestUITestSupport.tab(named: "Profil", in: app)
         XCTAssertTrue(profile.waitForExistence(timeout: 20), "Profil absent de l'audit Notifications")
         profile.tap()
-        let entry = app.staticTexts["Réglages"]
+        let entry = app.buttons["profile.settings"].firstMatch
         guard entry.waitForExistence(timeout: 15) else {
             return XCTFail("Entrée Réglages introuvable depuis le profil")
         }

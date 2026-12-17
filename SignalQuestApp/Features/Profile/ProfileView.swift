@@ -50,7 +50,18 @@ struct ProfileView: View {
     /// Note l'écran demandé pour la sonde de gel (iOS 16), avant tout rendu.
     private func push(_ destination: ProfileDestination) {
         MainThreadHangProbe.mark("profile.push.\(destination)")
-        pushed = destination
+        // L'écran arrive en plein écran d'un seul glissement (Réglages s'ouvrait d'abord étroit, puis en
+        // grand une seconde plus tard, retour d'Alexandre du 17/12). UIKit fige la largeur d'un écran
+        // pendant sa transition : le tiroir s'élargit donc d'un coup, sans animation, et l'écran n'est
+        // poussé qu'à l'image suivante, dans la pleine largeur.
+        guard let expanded = accountSpaceExpanded, !expanded.wrappedValue else {
+            pushed = destination
+            return
+        }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { expanded.wrappedValue = true }
+        DispatchQueue.main.async { pushed = destination }
     }
     /// Choix du nom d'utilisateur depuis l'en-tête quand le compte n'en a pas encore.
     @State private var showHandleSheet = false
@@ -296,6 +307,9 @@ struct ProfileView: View {
             }
         }
         .onAppear {
+            // Un tiroir qui s'ouvre montre sa racine, à sa largeur de tiroir : il ne garde jamais
+            // l'élargissement d'un écran poussé avant sa fermeture (17/12).
+            accountSpaceExpanded?.wrappedValue = pushed != nil
             consumeAntennaReportDeepLink()
             consumeBugDeepLink()
             consumeScreenDeepLink()

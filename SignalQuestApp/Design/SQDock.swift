@@ -186,6 +186,8 @@ struct SQDock: View {
             }
         }
         .frame(height: Self.rowHeight)
+        // La pastille suit l'onglet mis en avant, sans entraîner la page dans l'animation.
+        .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: highlighted)
         .background(frameReader)
         .modifier(SQGlassRowCapsule())
         .overlay(alignment: .topLeading) { scrubLabel }
@@ -261,9 +263,10 @@ struct SQDock: View {
         if scroll.menu != nil {
             withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
         }
-        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
-            selection = tab
-        }
+        // Sans animation : seule la pastille de la barre glisse, par son animation locale (`fullRow`).
+        // Animer `selection` animait toute la nouvelle page et ce qui en dépend, d'où des changements
+        // d'onglet peu fluides (retour d'Alexandre du 17/12) ; une barre d'onglets d'iOS ne le fait pas.
+        selection = tab
     }
 
     /// L'onglet sous un point de l'écran, si le point est à hauteur de la barre (ou juste au-dessus).
@@ -418,10 +421,9 @@ struct SQDock: View {
     private func finishScrub(at x: CGFloat?) {
         guard let hovered = scrubbedTab else { return }
         let released = x.flatMap { Self.itemIndex(at: $0, width: rowFrame.width, count: Self.items.count) }.map { Self.items[$0].tab }
-        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
-            scrubbedTab = nil
-            selection = released ?? hovered
-        }
+        // La page change sous le voile ; la pastille glisse par son animation locale.
+        scrubbedTab = nil
+        selection = released ?? hovered
         withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
             scroll.setScrubbing(false)
         }
@@ -545,7 +547,6 @@ final class SQDockScroll: ObservableObject {
 /// apparaît en fondu au relâché, comme dans l'app Claude.
 /// N'observe que `SQDockScroll` : rien d'autre ne se recalcule.
 struct SQDockScrubVeil: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ObservedObject var scroll: SQDockScroll
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Pilule d'action de chaque onglet qui en a une : montrée pour l'onglet survolé, à la
@@ -563,7 +564,8 @@ struct SQDockScrubVeil: View {
                 // Le papier et l'icône couvrent tout l'écran, barre d'état comprise. Carte ouverte,
                 // un toucher sur la page effacée la referme.
                 ZStack {
-                    SQColor.bg.opacity(reduceTransparency || reduceMotion || scroll.menu != nil ? 1 : 0.92)
+                    // Papier plein : la page ne transparaît plus sous l'icône (retour d'Alexandre du 17/12).
+                    SQColor.bg
                     if let icon = scroll.scrubIcon {
                         Image(systemName: icon)
                             .symbolVariant(.fill)

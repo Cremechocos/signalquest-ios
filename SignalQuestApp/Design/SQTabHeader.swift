@@ -30,6 +30,9 @@ struct SQTabHeader: View {
     /// Hauteur d'une ligne du mode (Figtree 16 pt, comme `SQTabModeLabel`), à la taille du texte.
     @ScaledMetric(relativeTo: .subheadline) private var modeLineHeight: CGFloat = 21
 
+    /// Taille du titre des pages racines, la même partout.
+    static let titleSize: CGFloat = 24
+
     private func heading(_ size: CGFloat) -> some View {
         Text(title)
             .font(SQFont.display(size, .bold, relativeTo: .largeTitle))
@@ -40,12 +43,11 @@ struct SQTabHeader: View {
 
     private var headingAndMode: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                heading(30).fixedSize()
-                heading(26).fixedSize()
-                heading(22).fixedSize()
-                heading(22).fixedSize(horizontal: false, vertical: true)
-            }
+            // 24 pt sur toutes les pages (choix d'Alexandre du 17/12) : il trouvait le titre trop
+            // gros, et la cascade 30 → 26 → 22 pt changeait la taille d'une page à l'autre
+            // (« Communauté » plus petit qu'« Accueil »). « Communauté » tient à 24 pt à côté de
+            // l'avatar et des deux boutons, même sur iPhone SE ; aux grandes tailles, il passe à la ligne.
+            heading(Self.titleSize).fixedSize(horizontal: false, vertical: true)
             // L'avatar et les boutons se calent sur la ligne du titre, pas sur le bloc titre + mode
             // (ils tombaient entre les deux, retour d'Alexandre du 17/12).
             .alignmentGuide(.sqTabTitle) { $0[VerticalAlignment.center] }
@@ -66,19 +68,23 @@ struct SQTabHeader: View {
             }
             if let onNotifications {
                 SQIconButton("bell", label: "Notifications", identifier: "header.notifications", action: onNotifications)
-                    .overlay(alignment: .topTrailing) {
-                        if services.unreadNotifications > 0 {
-                            SQCountBadge(count: services.unreadNotifications)
-                                .offset(x: 4, y: -2)
-                                .allowsHitTesting(false)
-                        }
-                    }
                     // Comme la cloche de l'Accueil : le nombre en valeur, le libellé reste « Notifications ».
                     .accessibilityValue(services.unreadNotifications > 0
                                         ? Text(services.unreadNotifications, format: .number) : Text(""))
             }
         }
         .modifier(SQGlassGroup())
+        // Le compteur de la cloche, posé PAR-DESSUS le groupe : dedans, le verre du bouton le
+        // recouvrait en Liquid Glass (flou, à moitié caché, retour d'Alexandre du 17/12). La cloche
+        // est le dernier bouton, le coin haut droit du groupe est donc le sien.
+        .overlay(alignment: .topTrailing) {
+            if onNotifications != nil, services.unreadNotifications > 0 {
+                SQCountBadge(count: services.unreadNotifications)
+                    .offset(x: 4, y: -2)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     var body: some View {
@@ -317,6 +323,13 @@ struct SQTabActionHost: View {
     static let bottomInset: CGFloat = SQDock.clearance + SQSpace.xs
 
     var body: some View {
+        Group { pill }
+            // Le fondu d'une pilule à l'autre au changement d'onglet, qui n'est plus animé (fluidité).
+            .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: tab)
+    }
+
+    @ViewBuilder
+    private var pill: some View {
         if let entry = registry.entries[tab], !scroll.isScrubbing {
             // Rond seulement quand on fait défiler vers le bas : aux tailles d'accessibilité, le libellé
             // reste et passe à la ligne (le rond seul l'empêchait de grandir, audit Dynamic Type).

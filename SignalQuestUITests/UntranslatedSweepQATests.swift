@@ -57,7 +57,7 @@ final class UntranslatedSweepQATests: XCTestCase {
         // Réglages : le plus dense en libellés, et jamais atteint par les tours
         // existants.
         SignalQuestUITestSupport.tab(named: "Profile", in: app).tap()
-        let settings = app.staticTexts["Settings"].firstMatch
+        let settings = app.buttons["profile.settings"].firstMatch
         if settings.waitForExistence(timeout: 8) { settings.tap() }
         _ = app.switches.firstMatch.waitForExistence(timeout: 8)
         dump(app, screen: "Reglages")

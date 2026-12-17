@@ -2095,6 +2095,9 @@ struct FeedView: View {
             onNotifications: { showNotifications = true },
             mode: AnyView(feedModeButton)
         )
+        // La marge du haut des autres onglets (8 pt) : l'avatar et le titre tombaient 8 pt plus haut
+        // que sur l'Accueil, Tester et Messages (retour d'Alexandre du 17/12). Portée par l'ancre.
+        .padding(.top, SQSpace.sm)
     }
 
     /// « Pour toi ⌄ » sous le titre : il ouvre la feuille du fil (choix d'Alexandre du 16/12,

@@ -78,7 +78,7 @@ final class AccountSettingsQATests: XCTestCase {
         profile.tap()
         XCTAssertTrue(app.staticTexts["profile.displayName"].waitForExistence(timeout: 20))
         // Confidentialité vit dans Réglages depuis le 16/12 (« ton espace »).
-        let settings = app.staticTexts["Réglages"].firstMatch
+        let settings = app.buttons["profile.settings"].firstMatch
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app))
         settings.tap()
         let privacy = app.descendants(matching: .any)["settings.privacy"].firstMatch
@@ -313,7 +313,7 @@ final class AccountSettingsQATests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
 
         // Confidentialité vit dans Réglages depuis le 16/12 (« ton espace »).
-        let settings = app.staticTexts["Réglages"].firstMatch
+        let settings = app.buttons["profile.settings"].firstMatch
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app), "Réglages introuvables")
         settings.tap()
         let entry = app.descendants(matching: .any)["settings.privacy"].firstMatch

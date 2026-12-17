@@ -1528,6 +1528,10 @@ struct MessagesView: View {
                     onNotifications: { showNotifications = true },
                     mode: AnyView(listModeButton)
                 )
+                // Les rangées de Messages ont 20 pt de marge, les autres pages 16 : l'en-tête commun se
+                // recale sur les autres, pour que l'avatar et le titre ne bougent pas d'un onglet à
+                // l'autre (retour d'Alexandre du 17/12).
+                .padding(.horizontal, SQSpace.lg - SQSpace.xl)
                 if usesSplitLayout && routedConversationId != nil && !showsSearch {
                     Button { showNewConversation = true } label: {
                         Label("Nouveau message", systemImage: "square.and.pencil")
