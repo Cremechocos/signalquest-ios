@@ -19,6 +19,9 @@ extension EnvironmentValues {
 /// ouvert depuis le tiroir prend toute la largeur ; revenir au tiroir le rétrécit.
 struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
     @Binding var isPresented: Bool
+    /// Glissé depuis le bord gauche d'une page racine (`sqAccountSpaceEdgeSwipe`) : le tiroir suit
+    /// le doigt avant de s'ouvrir, comme dans Claude (retour d'Alexandre du 17/12).
+    @ObservedObject var swipe: SQAccountSpaceSwipe
     @ViewBuilder let page: () -> Page
     @ViewBuilder let drawer: () -> Drawer
     @State private var isExpanded = false
@@ -36,14 +39,19 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            let shown = isExpanded ? geo.size.width : Self.drawerWidth(for: geo.size.width)
+            let width = Self.drawerWidth(for: geo.size.width)
+            let shown = isExpanded ? geo.size.width : width
+            // Pendant un glissé d'ouverture, la page et le tiroir suivent le doigt.
+            let opening = isPresented ? 0 : min(max(0, swipe.translation), width)
+            let showsDrawer = isPresented || opening > 0
             ZStack(alignment: .topLeading) {
-                if isPresented {
+                if showsDrawer {
                     drawer()
                         .environment(\.sqAccountSpaceExpanded, $isExpanded)
                         .frame(width: shown)
                         .frame(maxHeight: .infinity)
                         .background(SQColor.bg.ignoresSafeArea())
+                        .offset(x: isPresented ? 0 : opening - shown)
                         .transition(.move(edge: .leading))
                         .accessibilityAddTraits(.isModal)
                         .accessibilityAction(.escape) { close() }
@@ -51,9 +59,16 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                 }
                 page()
                     .frame(width: geo.size.width, height: geo.size.height)
-                    .clipShape(RoundedRectangle(cornerRadius: isPresented ? 32 : 0, style: .continuous))
-                    .shadow(color: .black.opacity(isPresented ? 0.16 : 0), radius: 24, x: -6)
-                    .offset(x: isPresented ? Self.pageOffset(shown: shown, drag: dragTranslation) : 0)
+                    // Fermé, rien n'est découpé : le papier des pages déborde sous l'heure et sous la
+                    // barre (un arrondi de 0 posé en permanence le coupait au bord de la zone sûre :
+                    // bandes blanches en haut et en bas, retour d'Alexandre du 17/12). Ouvert, la
+                    // carte de page prend toute la hauteur de l'écran, coins arrondis.
+                    .clipShape(SQDrawerPageShape(radius: showsDrawer ? 32 : 0,
+                                                 top: geo.safeAreaInsets.top, bottom: geo.safeAreaInsets.bottom))
+                    // Pas d'ombre tiroir déplié : la page est alors hors de l'écran et son ombre assombrissait
+                    // le bord droit de l'écran ouvert depuis le tiroir (constat de la session UI, 17/12).
+                    .shadow(color: .black.opacity(showsDrawer && !isExpanded ? 0.16 : 0), radius: 24, x: -6)
+                    .offset(x: isPresented ? Self.pageOffset(shown: shown, drag: dragTranslation) : opening)
                     .allowsHitTesting(!isPresented)
                     .accessibilityHidden(isPresented)
                     .overlay(alignment: .topLeading) {
@@ -82,6 +97,13 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
         }
     }
 
+    /// La découpe de la page : aucune tant que le tiroir est fermé (rayon 0), sinon un rectangle
+    /// arrondi étendu sous l'heure et sous la barre.
+    nonisolated static func pageClip(in rect: CGRect, radius: CGFloat, top: CGFloat, bottom: CGFloat) -> CGRect {
+        guard radius > 0 else { return rect.insetBy(dx: -10_000, dy: -10_000) }
+        return CGRect(x: rect.minX, y: rect.minY - top, width: rect.width, height: rect.height + top + bottom)
+    }
+
     /// Balayer vers la gauche referme le tiroir ; un défilement vertical ne compte pas.
     private var closeGesture: some Gesture {
         DragGesture(minimumDistance: 24)
@@ -98,5 +120,88 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
     private func close() {
         Haptics.light()
         isPresented = false
+    }
+}
+
+/// Forme de découpe de la page (voir `AccountSpaceDrawer.pageClip`) ; son rayon s'anime.
+struct SQDrawerPageShape: Shape {
+    var radius: CGFloat
+    var top: CGFloat
+    var bottom: CGFloat
+
+    var animatableData: CGFloat {
+        get { radius }
+        set { radius = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let clip = AccountSpaceDrawer<EmptyView, EmptyView>.pageClip(in: rect, radius: radius, top: top, bottom: bottom)
+        return Path(roundedRect: clip, cornerRadius: radius, style: .continuous)
+    }
+}
+
+/// Le doigt qui ouvre « ton espace » depuis le bord gauche, observé par le tiroir seul : le porter
+/// sur le routeur ferait recalculer toute l'interface à chaque image du glissé (comme `SQDockScroll`).
+@MainActor
+final class SQAccountSpaceSwipe: ObservableObject {
+    /// Distance parcourue vers la droite ; 0 hors glissé.
+    @Published var translation: CGFloat = 0
+
+    /// Au relâché : assez loin, ou lancé assez vite, le tiroir s'ouvre.
+    nonisolated static func opens(translation: CGFloat, predicted: CGFloat) -> Bool {
+        translation > 90 || predicted > 220
+    }
+}
+
+/// Glisser vers la droite depuis le bord gauche d'une page racine ouvre « ton espace », comme
+/// dans Claude (17/12). Seulement sur les racines des onglets : sur un écran poussé, ce geste
+/// reste le retour d'iOS. Pas sur la Carte, où un glissé depuis le bord déplace la carte (l'avatar
+/// y ouvre le tiroir). Une bande de 16 pt, qui s'arrête au bord de l'avatar et des cartes.
+private struct SQAccountSpaceEdgeSwipe: ViewModifier {
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var isSwiping = false
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .leading) {
+            Color.clear
+                .frame(width: 16)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                        .updating($isSwiping) { _, state, _ in state = true }
+                        .onChanged { value in
+                            guard !router.showsAccountSpace, value.translation.width > 0,
+                                  value.translation.width > abs(value.translation.height) else { return }
+                            router.accountSpaceSwipe.translation = value.translation.width
+                        }
+                        .onEnded { value in
+                            let opens = SQAccountSpaceSwipe.opens(translation: value.translation.width,
+                                                                  predicted: value.predictedEndTranslation.width)
+                                && router.accountSpaceSwipe.translation > 0
+                            if opens { Haptics.light() }
+                            withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
+                                if opens { router.showsAccountSpace = true }
+                                router.accountSpaceSwipe.translation = 0
+                            }
+                        }
+                )
+                // Geste interrompu (appel, geste système) : le tiroir entrouvert se referme.
+                .onChangeCompat(of: isSwiping) { _, swiping in
+                    guard !swiping, !router.showsAccountSpace, router.accountSpaceSwipe.translation > 0 else { return }
+                    withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
+                        router.accountSpaceSwipe.translation = 0
+                    }
+                }
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    /// Ouvre « ton espace » au glissé depuis le bord gauche ; à poser sur la racine d'un onglet.
+    func sqAccountSpaceEdgeSwipe() -> some View {
+        modifier(SQAccountSpaceEdgeSwipe())
     }
 }

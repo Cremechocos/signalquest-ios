@@ -258,6 +258,54 @@ final class DockMinimizeQATests: XCTestCase {
                       "Refermer la carte ne change pas d'onglet")
     }
 
+    /// Retour d'Alexandre du 17/12 : le papier monte sous l'heure et descend sous la barre (plus de
+    /// bandes blanches), et glisser vers la droite depuis le bord gauche ouvre « ton espace ».
+    func testPaperReachesTheScreenEdgesAndAnEdgeSwipeOpensTheDrawer() throws {
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: "fr")
+        defer { app.terminate() }
+        let greeting = app.descendants(matching: .any)["home.greeting"].firstMatch
+        XCTAssertTrue(greeting.waitForExistence(timeout: 20), "Accueil absent")
+        Thread.sleep(forTimeInterval: 2)
+        let shot = app.screenshot()
+        snap(app, "paper-edges-home")
+        let image = try XCTUnwrap(shot.image.cgImage)
+        func isWhite(_ x: Int, _ y: Int) -> Bool {
+            guard let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return false }
+            let offset = y * image.bytesPerRow + x * (image.bitsPerPixel / 8)
+            let channels = [bytes[offset], bytes[offset + 1], bytes[offset + 2]]
+            return channels.allSatisfy { $0 >= 252 }
+        }
+        // Bord gauche, sous l'heure et sous la barre : jamais le blanc de la fenêtre.
+        XCTAssertFalse(isWhite(4, 6), "Bande blanche sous l'heure")
+        XCTAssertFalse(isWhite(4, image.height - 6), "Bande blanche sous la barre")
+
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        let drawer = app.descendants(matching: .any)["account.drawer"].firstMatch
+        XCTAssertTrue(drawer.waitForExistence(timeout: 5), "Le glissé depuis le bord n'ouvre pas ton espace")
+        snap(app, "edge-swipe-drawer")
+        // Le pied du tiroir (Réglages) touche le bas de l'écran : aucune rangée de la liste dessous.
+        let settings = app.buttons["profile.settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "Réglages absent du pied du tiroir")
+        let drawerShot = try XCTUnwrap(app.screenshot().image.cgImage)
+        let scale = CGFloat(drawerShot.width) / app.frame.width
+        let data = try XCTUnwrap(drawerShot.dataProvider?.data)
+        let bytes = try XCTUnwrap(CFDataGetBytePtr(data))
+        var inked = 0
+        // À gauche de l'indicateur d'accueil, sous la rangée Réglages : que du papier.
+        for y in Int((settings.frame.maxY + 8) * scale)..<(drawerShot.height - 2) {
+            for x in Int(16 * scale)..<Int(110 * scale) {
+                let offset = y * drawerShot.bytesPerRow + x * (drawerShot.bitsPerPixel / 8)
+                if Int(bytes[offset]) + Int(bytes[offset + 1]) + Int(bytes[offset + 2]) < 3 * 150 { inked += 1 }
+            }
+        }
+        XCTAssertEqual(inked, 0, "Une rangée du tiroir passe sous Réglages, jusqu'au bas de l'écran")
+        app.buttons["account.close"].firstMatch.tap()
+        XCTAssertTrue(drawer.waitForNonExistence(timeout: 5), "Le tiroir ne se referme pas")
+    }
+
     private func snap(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name

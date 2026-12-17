@@ -678,8 +678,10 @@ struct ProfileView: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.xs)
-        // Liquid Glass (lot 4) : un pied de verre, la liste défile dessous ; sinon le papier.
-        .sqGlassFill(SQColor.bg, in: Rectangle(), interactive: false)
+        // Le papier jusqu'au bas de l'écran, dans les deux apparences : la liste ne passe plus sous
+        // l'indicateur d'accueil (capture du 17/12). En Liquid Glass, seuls les boutons ronds sont
+        // en verre, comme les commandes posées sur une barre d'iOS.
+        .background(SQColor.bg.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) {
             Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true)
         }

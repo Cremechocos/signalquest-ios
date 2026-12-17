@@ -1227,7 +1227,7 @@ struct MainTabView: View {
         let _ = SQRenderProbe.hit("main_tab")
         // « Ton espace » (l'ancien onglet Profil) s'ouvre par l'avatar des en-têtes : la page
         // glisse à droite et laisse voir son bord (refonte de la navigation du 16/12).
-        AccountSpaceDrawer(isPresented: $router.showsAccountSpace) {
+        AccountSpaceDrawer(isPresented: $router.showsAccountSpace, swipe: router.accountSpaceSwipe) {
             tabContainer
         } drawer: {
             accountSpace
@@ -1337,13 +1337,14 @@ struct MainTabView: View {
         NavigationStack {
             SpeedtestView(guestMode: user == nil, user: user,
                           showGuestReceipts: user == nil ? { showGuestReceipts = true } : nil)
+                .sqAccountSpaceEdgeSwipe()
         }
     }
 
     @ViewBuilder
     private var communityTab: some View {
         if user != nil {
-            NavigationStack { FeedView(service: services.feed, location: services.location) }
+            NavigationStack { FeedView(service: services.feed, location: services.location).sqAccountSpaceEdgeSwipe() }
         } else {
             LoginView(context: .community)
         }
@@ -1353,7 +1354,7 @@ struct MainTabView: View {
     @ViewBuilder
     private var messagesTab: some View {
         if user != nil {
-            NavigationStack { MessagesView(service: services.messages, e2ee: services.e2ee) }
+            NavigationStack { MessagesView(service: services.messages, e2ee: services.e2ee).sqAccountSpaceEdgeSwipe() }
         } else {
             LoginView(context: .community)
         }
@@ -1374,7 +1375,7 @@ struct MainTabView: View {
     @available(iOS 26.0, *)
     private var glassTabView: some View {
         TabView(selection: $router.tabBarSelection) {
-            NavigationStack { SignalQuestHomeView(user: user) }
+            NavigationStack { SignalQuestHomeView(user: user).sqAccountSpaceEdgeSwipe() }
                 .tabItem { Label("Accueil", systemImage: "house") }
                 .tag(AppRouter.AppTab.home)
 
@@ -1423,7 +1424,7 @@ struct MainTabView: View {
     /// d'onglet (`sqDockAutoMinimize`, iOS 18+).
     private var dockTabView: some View {
         TabView(selection: $router.tabBarSelection) {
-            NavigationStack { SignalQuestHomeView(user: user).toolbar(.hidden, for: .tabBar) }
+            NavigationStack { SignalQuestHomeView(user: user).toolbar(.hidden, for: .tabBar).sqAccountSpaceEdgeSwipe() }
                 .sqDockSafeArea()
                 .tag(AppRouter.AppTab.home)
 

@@ -206,7 +206,9 @@ struct SQDock: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(isHighlighted ? SQColor.label : SQColor.dockInactive)
             .background {
-                if isHighlighted {
+                // Liquid Glass (choix d'Alexandre du 17/12) : rien derrière les icônes, l'onglet actif
+                // et celui survolé deviennent seulement pleins et noirs ; en Halo, la pastille grise.
+                if isHighlighted && !usesGlass {
                     Capsule()
                         .fill(SQColor.chip)
                         .frame(width: 60, height: 44)

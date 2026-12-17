@@ -265,6 +265,8 @@ final class AppRouter: ObservableObject {
     /// Masquage du dock SignalQuest au défilement. Porté sans `@Published` : seul
     /// le dock l'observe, le routeur ne republie pas à chaque image (IOS-062).
     let dockScroll = SQDockScroll()
+    /// Glissé d'ouverture de « ton espace » depuis le bord gauche (`SQAccountSpaceSwipe`).
+    let accountSpaceSwipe = SQAccountSpaceSwipe()
     /// Pilules d'action des onglets, dessinées avec la barre (`SQTabActionHost`).
     let tabActions = SQTabActionRegistry()
     /// Vrai quand aucune racine d'onglet n'est à l'écran (écran poussé) : la
