@@ -1912,9 +1912,12 @@ struct DriveTestView: View {
             }
         } label: {
             VStack(alignment: .leading, spacing: 1) {
+                // Encre forte et trait moyen : sur la tuile grise, le gris secondaire en 13 pt
+                // était rendu à 4,1:1 (audit du 17/12) ; `ink2` seule, à 5,7:1 sur les pixels,
+                // restait signalée par l'auditeur d'Apple cinq passes sur six.
                 Text(title)
-                    .font(Self.panelCaption)
-                    .foregroundStyle(SQColor.labelSecondary)
+                    .font(SQFont.body(13, .medium, relativeTo: .footnote))
+                    .foregroundStyle(SQColor.ink2)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 4) {
                     Text(options.first { $0.0 == selection.wrappedValue }?.1 ?? "—")

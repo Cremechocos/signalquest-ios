@@ -577,6 +577,17 @@ final class AccessibilityAuditTests: XCTestCase {
                 screen == "Reçu de classement" {
                 return exclude("composant revu à AX XXL avec textClipped bloquant", name, issue.auditType)
             }
+            // En dernier recours, après les règles précises ci-dessus. La barre maison (Halo) couvre
+            // de son papier opaque ce qui défile dessous, mais `isHittable` reste vrai pour un texte
+            // dont le centre est caché par elle : la barre ne capte pas le test d'atteinte de
+            // XCUITest, et l'auditeur mesure alors le papier, pas le texte. Cas du 17/12 en AX XXL,
+            // selon la position où la page s'arrête : « Bouygues Telecom · aucun service » (Accueil),
+            // mesuré sur les pixels une fois remonté au-dessus de la barre (titre 13,7:1, sous-titre
+            // 7,0:1), et « sites en service » (bandes ANFR) ; l'audit à taille normale les passe.
+            if issue.auditType == .contrast, let customDockTop, let element,
+               element.frame.midY >= customDockTop {
+                return exclude("centre sous le papier opaque de la barre ; lisible après défilement (17/12)", name, issue.auditType)
+            }
             issues.append("[\(Self.name(for: issue.auditType))] « \(name) » \(frame) · \(detail)")
             return !blocking   // `true` = problème ignoré
           }
@@ -935,9 +946,10 @@ final class AccessibilityAuditTests: XCTestCase {
         let profile = SignalQuestUITestSupport.tab(named: "Profil", in: app)
         XCTAssertTrue(profile.waitForExistence(timeout: 20), "Profil absent de l'audit Sentinelle")
         profile.tap()
-        // Sentinelle vit dans le Profil, section « Mes suivis » (Lot 4g) ; elle
-        // était sous Réglages › Ma connexion.
-        let sentinelle = app.staticTexts["Sentinelle"]
+        // Sentinelle vit dans « ton espace », section « Suivis ». Depuis la liste nue du
+        // tiroir (58dc442c, 16/12), chaque entrée est un bouton dont le libellé est le
+        // titre : une requête sur les textes ne la trouvait plus.
+        let sentinelle = app.buttons["Sentinelle"]
         // À 200 %, l'entrée est légitimement sous le viewport : l'audit doit
         // tester le défilement réel, pas exiger qu'elle soit visible sans geste.
         for _ in 0..<6 where !sentinelle.isHittable {
