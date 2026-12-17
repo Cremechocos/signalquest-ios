@@ -269,6 +269,34 @@ final class SheetHeaderQATests: XCTestCase {
     }
 
     /// L'écran poussé dans le tiroir peut déjà exister pendant son expansion.
+    /// Retour d'Alexandre du 17/12 : le titre d'un onglet était trop haut au-dessus de son mode
+    /// (« Tester » / « Débit »), et l'avatar tombait entre les deux. Le mode se colle au titre et
+    /// l'avatar se centre sur la ligne du titre ; le mode garde 44 pt au doigt.
+    func testTabTitleSitsRightAboveItsModeWithTheAvatarOnItsLine() {
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-demo-friends"], locale: "fr")
+        defer { app.terminate() }
+        let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+        XCTAssertTrue(dock.waitForExistence(timeout: 20), "Barre absente")
+        for (tab, titleID, modeID) in [("Tester", "speedtest.title", "speedtest.mode"),
+                                       ("Communauté", "feed.header", "feed.mode"),
+                                       ("Messages", "messages.title", "messages.mode")] {
+            dock.buttons[tab].firstMatch.tap()
+            let title = app.descendants(matching: .any)[titleID].firstMatch
+            let mode = app.buttons[modeID].firstMatch
+            let avatar = app.buttons["header.account"].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 10), "Titre absent : \(tab)")
+            XCTAssertTrue(mode.waitForExistence(timeout: 10), "Mode absent : \(tab)")
+            Thread.sleep(forTimeInterval: 0.6)
+            let gap = mode.frame.midY - title.frame.maxY
+            XCTAssertLessThanOrEqual(gap, 16, "\(tab) : le mode flotte sous le titre (\(title.frame) / \(mode.frame))")
+            XCTAssertGreaterThan(gap, 0, "\(tab) : le mode remonte sur le titre")
+            XCTAssertGreaterThanOrEqual(mode.frame.height, 43.99, "\(tab) : le mode doit garder 44 pt au doigt")
+            XCTAssertEqual(avatar.frame.midY, title.frame.midY, accuracy: 2,
+                           "\(tab) : l'avatar n'est pas sur la ligne du titre (\(avatar.frame) / \(title.frame))")
+        }
+    }
+
     private func waitForSettingsPage(_ app: XCUIApplication) {
         let back = app.buttons["settings.back"].firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 10))

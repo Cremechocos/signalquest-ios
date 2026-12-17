@@ -27,6 +27,8 @@ struct SQTabHeader: View {
     var mode: AnyView? = nil
     @EnvironmentObject private var services: AppServices
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Hauteur d'une ligne du mode (Figtree 16 pt, comme `SQTabModeLabel`), à la taille du texte.
+    @ScaledMetric(relativeTo: .subheadline) private var modeLineHeight: CGFloat = 21
 
     private func heading(_ size: CGFloat) -> some View {
         Text(title)
@@ -44,7 +46,15 @@ struct SQTabHeader: View {
                 heading(22).fixedSize()
                 heading(22).fixedSize(horizontal: false, vertical: true)
             }
-            if let mode { mode }
+            // L'avatar et les boutons se calent sur la ligne du titre, pas sur le bloc titre + mode
+            // (ils tombaient entre les deux, retour d'Alexandre du 17/12).
+            .alignmentGuide(.sqTabTitle) { $0[VerticalAlignment.center] }
+            if let mode {
+                // Le bouton garde ses 44 pt au doigt, mais sa marge invisible ne pousse plus la mise
+                // en page : le mode se colle au titre (« Tester » trop haut au-dessus de « Débit »,
+                // retour d'Alexandre du 17/12). La marge suit la taille du texte.
+                mode.padding(.vertical, -max(0, (SQTabModeLabel.touchHeight - modeLineHeight) / 2))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -79,7 +89,7 @@ struct SQTabHeader: View {
                     headingAndMode
                 }
             } else {
-                HStack(spacing: SQSpace.sm) {
+                HStack(alignment: .sqTabTitle, spacing: SQSpace.sm) {
                     SQAccountButton()
                     headingAndMode
                     tools
@@ -348,9 +358,12 @@ struct SQTabModeLabel: View {
         .foregroundStyle(showsChevron ? SQColor.accentInk : SQColor.labelSecondary)
         // Le menu reste à portée sous le titre.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .frame(minHeight: 44)
+        // 44 pt au doigt ; l'en-tête annule la marge invisible pour le coller au titre.
+        .frame(minHeight: SQTabModeLabel.touchHeight)
         .contentShape(Rectangle())
     }
+
+    static let touchHeight: CGFloat = 44
 }
 
 // MARK: - Feuille ajustée
@@ -531,4 +544,13 @@ struct SQSheetRowLabel<Trailing: View>: View {
         }
         .contentShape(Rectangle())
     }
+}
+
+extension VerticalAlignment {
+    private enum SQTabTitle: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+
+    /// Ligne du titre d'un onglet : l'avatar et les boutons de l'en-tête s'y alignent.
+    static let sqTabTitle = VerticalAlignment(SQTabTitle.self)
 }
