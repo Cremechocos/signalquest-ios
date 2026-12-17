@@ -35,6 +35,9 @@ struct ProfileView: View {
     @EnvironmentObject private var versionPolicy: VersionPolicyService
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
+    /// Le pied se cale sur le dock de la page restée à droite (voir `profileFooter`).
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqScreenBottomInset) private var screenBottomInset
     let user: AuthUser
     /// Écrans nourris par l'app Android, montrés seulement avec des données.
     @StateObject private var androidPresence: AndroidDataPresence
@@ -143,9 +146,17 @@ struct ProfileView: View {
         let _ = SQRenderProbe.hit("profile")
         // Le pied possède sa propre ligne, y compris quand son fond laisse
         // voir le verre. Aucune destination ne peut défiler sous ses commandes.
+        // La liste s'estompe juste au-dessus, comme dans le tiroir de Claude : un
+        // masque, pas un aplat, pour rester juste sur le papier comme sur le verre.
         VStack(spacing: 0) {
             profileList
-                .clipped()
+                .mask {
+                    VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: SQSpace.xl)
+                    }
+                }
             profileFooter
         }
         // Push par état, comme Accueil et Communauté : sous iOS 16.7, tout
@@ -658,65 +669,54 @@ struct ProfileView: View {
         }
     }
 
-    /// Pied du tiroir : Réglages à gauche, avec les réponses de l'équipe à tes bugs en compteur,
-    /// l'abonnement à droite (refonte de « ton espace », 16/12).
+    /// Pied du tiroir, façon Claude (choix d'Alexandre du 17/12, après l'avis d'un utilisateur sur
+    /// iPhone 8) : la roue des Réglages, avec les réponses de l'équipe à tes bugs en pastille, la
+    /// recherche en capsule et la couronne de l'abonnement, sur une rangée qui flotte sur le fond du
+    /// tiroir, sans bande ni filet. Ses commandes se centrent sur les icônes du dock de la page restée
+    /// à droite : elles tombaient 4 pt plus bas, et à 4 pt du bord d'un iPhone sans indicateur d'accueil.
     private var profileFooter: some View {
-        let layout = dynamicTypeSize >= .xLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+        // Dès AX3, « Rechercher » ne tient plus entre les deux boutons ronds : empilés, sans jamais
+        // être coupé ni remplacé (audit Dynamic Type d'Apple).
+        let layout = dynamicTypeSize >= .accessibility3
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
             : AnyLayout(HStackLayout(spacing: SQSpace.sm))
+        let lift = SQDock.bottomLift(usesGlass: usesGlass, screenBottomInset: screenBottomInset)
         return layout {
-            Button { push(ProfileDestination.settings) } label: {
-                HStack(spacing: SQSpace.md) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(SQColor.label)
-                        .frame(width: 26)
-                        .accessibilityHidden(true)
-                    Text("Réglages")
-                        .font(SQFont.body(16, .semibold, relativeTo: .body))
-                        .foregroundStyle(SQColor.label)
-                    if unseenBugReplies > 0 {
-                        Text(verbatim: unseenBugReplies.formatted())
-                            .font(SQType.callout(.bold))
-                            .monospacedDigit()
-                            .foregroundStyle(SQColor.accentInk)
-                            .accessibilityLabel(Text("Bugs et idées"))
-                            .accessibilityValue(Text(verbatim: unseenBugReplies.formatted()))
-                    }
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            SQIconButton("gearshape", label: "Réglages", identifier: "profile.settings") {
+                push(ProfileDestination.settings)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("profile.settings")
-            if dynamicTypeSize < .xLarge { Spacer(minLength: 0) }
-            HStack(spacing: SQSpace.sm) {
-                SQIconButton("magnifyingglass", label: "Rechercher", identifier: "profile.search") {
-                    router.openSearch()
+            .accessibilityValue(unseenBugReplies > 0
+                ? Text("Bugs et idées") + Text(verbatim: " : \(unseenBugReplies.formatted())")
+                : Text(verbatim: ""))
+            .overlay(alignment: .topTrailing) {
+                // Le badge du dock, en carmin comme l'était ce compte ; le nombre est lu sur le bouton.
+                if unseenBugReplies > 0 {
+                    SQCountBadge(count: unseenBugReplies, fill: SQColor.accent, ink: SQColor.onAccent)
+                        .offset(x: 6, y: -4)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
-                Button { push(ProfileDestination.subscription) } label: {
-                    Text("Premium")
-                        .font(SQType.chip)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(SQColor.label)
-                        .padding(.horizontal, SQSpace.sm)
-                        .frame(minHeight: 44)
-                        .sqGlassSurface(SQColor.chip, in: Capsule(), interactive: true)
-                }
-                .buttonStyle(SQPressButtonStyle())
-                .accessibilityLabel("Abonnements")
-                .accessibilityIdentifier("profile.subscription")
+            }
+            Button { router.openSearch() } label: {
+                Text("Rechercher")
+                    .font(SQFont.body(16, .regular, relativeTo: .body))
+                    .foregroundStyle(SQColor.chipInk)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.horizontal, SQSpace.lg)
+                    .sqGlassSurface(SQColor.chip, in: Capsule(), interactive: true)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(SQPressButtonStyle())
+            .accessibilityIdentifier("profile.search")
+            // Une couronne plutôt que le mot « Premium » (retour d'Alexandre du 17/12) : la
+            // recherche gagne la place. Même pictogramme que la rangée Premium des Réglages.
+            SQIconButton("crown", label: "Abonnements", identifier: "profile.subscription") {
+                push(ProfileDestination.subscription)
             }
         }
         .padding(.horizontal, SQSpace.lg)
-        .padding(.vertical, SQSpace.xs)
-        // Le papier jusqu'au bas de l'écran, dans les deux apparences : la liste ne passe plus sous
-        // l'indicateur d'accueil (capture du 17/12). En Liquid Glass, seuls les boutons ronds sont
-        // en verre, comme les commandes posées sur une barre d'iOS.
-        .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
-        .overlay(alignment: .top) {
-            Rectangle().fill(SQColor.separator).frame(height: 1).accessibilityHidden(true)
-        }
+        .padding(.top, SQSpace.sm)
+        .padding(.bottom, SQDock.alignedBottomPadding(controlHeight: 44, lift: lift))
     }
 
     /// « Se déconnecter » : une ligne rouge dans sa carte, toujours confirmée.

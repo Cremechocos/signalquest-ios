@@ -58,6 +58,33 @@ struct SQDock: View {
     /// Hauteur de la rangée d'icônes.
     static let rowHeight: CGFloat = 52
 
+    /// Marge entre la rangée d'icônes et le bas de la zone sûre.
+    static let rowBottomPadding: CGFloat = SQSpace.xs
+
+    /// Liquid Glass sur un écran sans indicateur d'accueil (iPhone 8, SE, iPad à bouton) : la
+    /// capsule de verre remonte à 12 pt du bord, comme sur les côtés, au lieu de 4 (choix
+    /// d'Alexandre du 17/12). En Halo, la barre à plat reste posée à ras. Rien tant que le bas
+    /// de l'écran n'est pas mesuré (`sqScreenBottomInset`).
+    static func bottomLift(usesGlass: Bool, screenBottomInset: CGFloat?) -> CGFloat {
+        guard usesGlass, screenBottomInset == 0 else { return 0 }
+        return SQSpace.md - rowBottomPadding
+    }
+
+    /// Place que gardent les écrans d'un onglet sous leur contenu (`sqDockNavigationReserve`) : le
+    /// dock, son fondu, pour que le dernier élément d'une page reste entier au bout du défilement,
+    /// et sa remontée éventuelle.
+    static func reservedHeight(usesGlass: Bool, screenBottomInset: CGFloat?) -> CGFloat {
+        clearance + (usesGlass ? SQDockScrim.glassFadeHeight : SQDockScrim.fadeHeight)
+            + bottomLift(usesGlass: usesGlass, screenBottomInset: screenBottomInset)
+    }
+
+    /// Marge basse d'une rangée de commandes de `controlHeight` posée à côté du dock (le pied de
+    /// « ton espace ») : ses commandes se centrent sur les icônes du dock. Le pied avait ses propres
+    /// marges et tombait 4 pt plus bas (avis d'un utilisateur sur iPhone 8, 17/12).
+    static func alignedBottomPadding(controlHeight: CGFloat, lift: CGFloat) -> CGFloat {
+        lift + rowBottomPadding + max(0, rowHeight - controlHeight) / 2
+    }
+
     struct Item {
         let tab: AppRouter.AppTab
         let label: String
@@ -103,7 +130,7 @@ struct SQDock: View {
         .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: isGlassCollapsed)
         .padding(.horizontal, SQSpace.md)
         .padding(.top, SQSpace.sm)
-        .padding(.bottom, SQSpace.xs)
+        .padding(.bottom, Self.rowBottomPadding)
         // Sur iPad, les onglets restent groupés au centre de la barre.
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
@@ -805,8 +832,8 @@ private struct SQDockRootPresence: UIViewRepresentable {
 
 extension SQDock {
     /// Dégagement bas à réserver pour un contenu FLOTTANT posé sur une carte
-    /// plein écran (légende, notice, contrôles) — pas pour un contenu scrollable,
-    /// qui passe par `sqDockSafeArea()`.
+    /// plein écran (légende, notice, contrôles) — pas pour un contenu scrollable
+    /// d'onglet, dont la pile garde la place du dock (`sqDockNavigationReserve`).
     ///
     /// Avec la barre NATIVE Liquid Glass (iOS 26+), la safe area est DÉJÀ décalée
     /// par la barre : un petit dégagement suffit. Le dock SignalQuest est une
@@ -865,10 +892,9 @@ extension SQDock {
 }
 
 extension View {
-    /// Réserve la place du dock flottant en bas des contenus scrollables.
-    /// À appliquer autour de chaque `NavigationStack` d'onglet : tout l'arbre
-    /// (racine + pushes) hérite du safe area étendu. `active = false` retire
-    /// la réserve (dock masqué, ex. conversation).
+    /// Réserve la place du dock sous un contenu SwiftUI SANS pile de navigation (l'invitation des
+    /// invités). Posée autour d'un `NavigationStack`, elle n'atteint pas son contenu (17/12) : une pile
+    /// passe par `sqDockNavigationReserve`. `active = false` retire la réserve (dock masqué).
     func sqDockSafeArea(_ active: Bool = true) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
             if active {
@@ -880,6 +906,66 @@ extension View {
     /// Le dock suit le défilement (voir `SQDockAutoMinimize`).
     func sqDockAutoMinimize() -> some View {
         modifier(SQDockAutoMinimize())
+    }
+
+    /// Garde la place du dock dans tout le `NavigationStack` d'un onglet, racine ET écrans poussés.
+    /// À poser sur la RACINE, à l'intérieur de la pile (voir `SQDockNavigationReserve`).
+    func sqDockNavigationReserve(_ active: Bool = true) -> some View {
+        modifier(SQDockNavigationReserve(active: active))
+    }
+}
+
+/// La place du dock, gardée par la pile de navigation de l'onglet. Un `safeAreaInset` posé AUTOUR
+/// d'un `NavigationStack` ou de la `TabView` n'atteint pas leur contenu (mesuré sous iOS 27 le
+/// 17/12 : la fin de l'Accueil restait sous la barre, « Modifier l'accueil » caché, sur toutes les
+/// pages) ; la marge sûre additionnelle du `UINavigationController`, elle, descend dans chaque
+/// écran de la pile, sur toutes les versions d'iOS.
+private struct SQDockNavigationReserve: ViewModifier {
+    let active: Bool
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqScreenBottomInset) private var screenBottomInset
+
+    func body(content: Content) -> some View {
+        // Avec la barre native d'iOS 26+ (`glassTabView`), la zone sûre la compte déjà.
+        let reserve = active && SQDock.isInUse
+            ? SQDock.reservedHeight(usesGlass: usesGlass, screenBottomInset: screenBottomInset) : 0
+        content.background(
+            SQNavigationBottomInset(bottom: reserve)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+        )
+    }
+}
+
+/// Pose `bottom` dans la marge sûre additionnelle de la pile de navigation qui l'héberge.
+private struct SQNavigationBottomInset: UIViewControllerRepresentable {
+    let bottom: CGFloat
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.bottom = bottom
+        controller.apply()
+    }
+
+    final class Controller: UIViewController {
+        var bottom: CGFloat = 0
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            apply()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            apply()
+        }
+
+        func apply() {
+            guard let navigation = navigationController,
+                  navigation.additionalSafeAreaInsets.bottom != bottom else { return }
+            navigation.additionalSafeAreaInsets.bottom = bottom
+        }
     }
 }
 
@@ -950,11 +1036,54 @@ private struct SQHasDockKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Vrai sous les onglets, où le dock se pose sous l'écran ; faux dans « ton espace » (le tiroir
-    /// de l'avatar), dont les écrans n'ont pas de dock sous eux.
+    /// Vrai quand un dock se pose sous l'écran SANS que sa pile lui garde la place : l'onglet Carte,
+    /// dont la carte ignore la zone sûre. Faux dans « ton espace » (le tiroir de l'avatar), sans dock,
+    /// et dans les onglets dont la pile garde la place du dock (`sqDockNavigationReserve`) : leurs
+    /// écrans n'ajoutent alors que leur marge habituelle.
     var sqHasDock: Bool {
         get { self[SQHasDockKey.self] }
         set { self[SQHasDockKey.self] = newValue }
+    }
+}
+
+private struct SQScreenBottomInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    /// Zone sûre du bas de l'écran, clavier exclu : 0 sur un iPhone à bouton d'accueil. Mesurée
+    /// par `AccountSpaceDrawer`, à la racine ; nil avant la mesure.
+    var sqScreenBottomInset: CGFloat? {
+        get { self[SQScreenBottomInsetKey.self] }
+        set { self[SQScreenBottomInsetKey.self] = newValue }
+    }
+}
+
+/// Remonte d'un bloc le dock, la réserve des pages, la pilule d'action et les calques posés
+/// au-dessus du dock (voir `SQDock.bottomLift`) : la marge s'ajoute à la zone sûre du conteneur
+/// des onglets, que tous ces éléments respectent déjà. Les fonds, qui ignorent la zone sûre,
+/// descendent toujours jusqu'au bord.
+private struct SQDockBottomLift: ViewModifier {
+    let active: Bool
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqScreenBottomInset) private var screenBottomInset
+
+    func body(content: Content) -> some View {
+        let lift = active ? SQDock.bottomLift(usesGlass: usesGlass, screenBottomInset: screenBottomInset) : 0
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear
+                .frame(height: lift)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    /// À poser sur le conteneur des onglets, AVANT qu'il ignore le clavier ; `active` à faux quand
+    /// le dock est masqué (une conversation garde alors son champ au ras de l'écran).
+    func sqDockBottomLift(_ active: Bool) -> some View {
+        modifier(SQDockBottomLift(active: active))
     }
 }
 

@@ -1409,6 +1409,8 @@ struct DriveTestView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
+    /// Faux sous l'onglet Tester, dont la pile garde déjà la place du dock (`sqDockNavigationReserve`).
+    @Environment(\.sqHasDock) private var hasDock
 
     init(services: AppServices) {
         _model = ObservedObject(wrappedValue: services.driveTest)
@@ -1425,11 +1427,9 @@ struct DriveTestView: View {
                 // Bande du haut laissée aux boutons de la carte : aux grandes
                 // tailles de texte, le panneau défilant passait sous la légende.
                 .padding(.top, 52)
-                // La carte ignore la safe area : le panneau posé dessus retombe au
-                // bas PHYSIQUE de l'écran, où le dock flottant le recouvre. Le
-                // `sqDockSafeArea()` de l'onglet ne l'atteint pas — même cause que
-                // sur Territoires.
-                .padding(.bottom, SQDock.floatingContentInset(subtracting: SQSpace.md))
+                // Le panneau se pose sur la zone sûre, où la pile de l'onglet garde la
+                // place du dock (17/12) ; ailleurs, il ajoute lui-même celle du dock.
+                .padding(.bottom, SQDock.floatingContentInset(subtracting: SQSpace.md, hasDock: hasDock))
                 // Bande des mentions légales d'Apple, posées par MapKit juste
                 // au-dessus du dock : le panneau les recouvrait.
                 .padding(.bottom, Self.mapLegalBand)

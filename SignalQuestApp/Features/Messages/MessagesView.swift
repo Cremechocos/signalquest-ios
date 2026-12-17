@@ -582,6 +582,8 @@ extension EnvironmentValues {
 struct MessagesView: View {
     @State private var continuity = SQConversationContinuity()
     @State private var keyboardCoversDock = false
+    /// Faux sous l'onglet Messages, dont la pile garde déjà la place du dock (`sqDockNavigationReserve`).
+    @Environment(\.sqHasDock) private var hasDock
     @StateObject private var model: MessagesViewModel
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var session: AuthSessionViewModel
@@ -715,8 +717,9 @@ struct MessagesView: View {
                     .navigationSplitViewColumnWidth(min: 340, ideal: 400, max: 460)
             } detail: {
                 splitDetail
-                    // Le détail de NavigationSplitView ignore l’inset placé sur le TabView.
-                    .padding(.bottom, SQDock.isInUse && !keyboardCoversDock ? SQDock.clearance : 0)
+                    // La pile de l'onglet garde la place du dock, détail compris (17/12) ; hors
+                    // d'elle, le détail l'ajoute lui-même.
+                    .padding(.bottom, hasDock && SQDock.isInUse && !keyboardCoversDock ? SQDock.clearance : 0)
                     .background { SQPageSurface().ignoresSafeArea() }
                     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
                         guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
@@ -3344,10 +3347,21 @@ extension View {
                     .padding(SQSpace.md)
                     .background(SQColor.dangerSoft)
                     .background(SQColor.surface)
-                    // Posée sur le bas de la zone sûre, elle tombait derrière le dock.
-                    .padding(.bottom, SQDock.floatingOverlayInset(0))
+                    // Posée sur le bas de la zone sûre, elle tombait derrière le dock ; la pile de
+                    // l'onglet Messages lui garde maintenant sa place (17/12).
+                    .modifier(SQDockOverlayInset())
             }
         }
+    }
+}
+
+/// Marge d'un calque posé sur le bas de la zone sûre : la place du dock seulement quand la pile ne
+/// la garde pas déjà (`sqHasDock`).
+private struct SQDockOverlayInset: ViewModifier {
+    @Environment(\.sqHasDock) private var hasDock
+
+    func body(content: Content) -> some View {
+        content.padding(.bottom, SQDock.floatingOverlayInset(0, hasDock: hasDock))
     }
 }
 

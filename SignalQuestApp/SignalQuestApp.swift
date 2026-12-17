@@ -1328,16 +1328,22 @@ struct MainTabView: View {
         NavigationStack {
             SpeedtestView(guestMode: user == nil, user: user,
                           showGuestReceipts: user == nil ? { showGuestReceipts = true } : nil)
-                .sqAccountSpaceEdgeSwipe()
+                .sqAccountSpaceSwipe()
+                .sqDockNavigationReserve(!router.isDockHidden)
         }
     }
 
     @ViewBuilder
     private var communityTab: some View {
         if user != nil {
-            NavigationStack { FeedView(service: services.feed, location: services.location).sqAccountSpaceEdgeSwipe() }
+            NavigationStack {
+                FeedView(service: services.feed, location: services.location).sqAccountSpaceSwipe()
+                    .sqDockNavigationReserve(!router.isDockHidden)
+            }
         } else {
+            // Sans pile de navigation : la réserve SwiftUI suffit.
             LoginView(context: .community)
+                .sqDockSafeArea(SQDock.isInUse && !router.isDockHidden)
         }
     }
 
@@ -1345,9 +1351,13 @@ struct MainTabView: View {
     @ViewBuilder
     private var messagesTab: some View {
         if user != nil {
-            NavigationStack { MessagesView(service: services.messages, e2ee: services.e2ee).sqAccountSpaceEdgeSwipe() }
+            NavigationStack {
+                MessagesView(service: services.messages, e2ee: services.e2ee).sqAccountSpaceSwipe(rowsHaveSwipeActions: true)
+                    .sqDockNavigationReserve(!router.isDockHidden)
+            }
         } else {
             LoginView(context: .messages)
+                .sqDockSafeArea(SQDock.isInUse && !router.isDockHidden)
         }
     }
 
@@ -1368,7 +1378,7 @@ struct MainTabView: View {
     @available(iOS 26.0, *)
     private var glassTabView: some View {
         TabView(selection: $router.tabBarSelection) {
-            NavigationStack { SignalQuestHomeView(user: user).sqAccountSpaceEdgeSwipe() }
+            NavigationStack { SignalQuestHomeView(user: user).sqAccountSpaceSwipe() }
                 .tabItem { Label("Accueil", systemImage: "house") }
                 .tag(AppRouter.AppTab.home)
 
@@ -1417,8 +1427,13 @@ struct MainTabView: View {
     /// d'onglet (`sqDockAutoMinimize`, iOS 18+).
     private var dockTabView: some View {
         TabView(selection: $router.tabBarSelection) {
-            NavigationStack { SignalQuestHomeView(user: user).toolbar(.hidden, for: .tabBar).sqAccountSpaceEdgeSwipe() }
-                .sqDockSafeArea()
+            // Chaque pile garde la place du dock pour tous ses écrans (`sqDockNavigationReserve`) :
+            // ils n'ont plus à l'ajouter eux-mêmes (`sqHasDock` à faux).
+            NavigationStack {
+                SignalQuestHomeView(user: user).toolbar(.hidden, for: .tabBar).sqAccountSpaceSwipe()
+                    .sqDockNavigationReserve(!router.isDockHidden)
+            }
+                .environment(\.sqHasDock, false)
                 .tag(AppRouter.AppTab.home)
 
             NavigationStack {
@@ -1436,15 +1451,15 @@ struct MainTabView: View {
                 .tag(AppRouter.AppTab.map)
 
             speedtestTab.toolbar(.hidden, for: .tabBar)
-                .sqDockSafeArea()
+                .environment(\.sqHasDock, false)
                 .tag(AppRouter.AppTab.speed)
 
             communityTab.toolbar(.hidden, for: .tabBar)
-                .sqDockSafeArea(!router.isDockHidden)
+                .environment(\.sqHasDock, false)
                 .tag(AppRouter.AppTab.community)
 
             messagesTab.toolbar(.hidden, for: .tabBar)
-                .sqDockSafeArea(!router.isDockHidden)
+                .environment(\.sqHasDock, false)
                 .tag(AppRouter.AppTab.messages)
         }
         .tint(SQColor.brandRed)
@@ -1471,6 +1486,9 @@ struct MainTabView: View {
                 SQTabActionHost(registry: router.tabActions, scroll: router.dockScroll, tab: router.selectedTab)
             }
         }
+        // Liquid Glass sans indicateur d'accueil : la capsule et tout ce qui se cale sur elle
+        // remontent ensemble (`SQDock.bottomLift`).
+        .sqDockBottomLift(!router.isDockHidden)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .sqAnimation(SQMotion.standard, value: router.isDockHidden)
         // Recherche unique (lot 3) : la même feuille depuis l'Accueil, Tester, Communauté et le tiroir.

@@ -892,15 +892,19 @@ struct SQNotice: View {
 /// Compteur Halo (`CountBadge`) : fond d'encre, chiffre couleur papier, 6 pt de coins.
 struct SQCountBadge: View {
     let count: Int
+    /// À l'encre par défaut (dock, cloche) ; carmin sur la roue des Réglages du tiroir, où le
+    /// compte des réponses de l'équipe était déjà rouge (17/12).
+    var fill: Color = SQColor.label
+    var ink: Color = SQColor.bg
 
     var body: some View {
         Text(count > 99 ? "99+" : "\(count)")
             .font(SQType.micro(.bold))
             .monospacedDigit()
-            .foregroundStyle(SQColor.bg)
+            .foregroundStyle(ink)
             .padding(.horizontal, SQSpace.xs2)
             .frame(minWidth: 20, minHeight: 20)
-            .background(SQColor.label, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(fill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             // Posée sur une icône de taille fixe (cloche, dock, boutons d'en-tête) : en AX5 elle la
             // recouvrait entière. Le nombre est lu par VoiceOver sur le bouton porteur.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)

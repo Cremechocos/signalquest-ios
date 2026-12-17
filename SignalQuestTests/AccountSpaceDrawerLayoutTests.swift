@@ -34,6 +34,49 @@ final class AccountSpaceDrawerLayoutTests: XCTestCase {
         XCTAssertEqual(SQDock.floatingOverlayInset(SQSpace.lg, hasDock: true), SQDock.floatingOverlayInset(SQSpace.lg))
     }
 
+    /// Le pied de « ton espace » se centre sur les icônes du dock (avis d'un utilisateur sur iPhone 8,
+    /// 17/12) : ses boutons de 44 pt tombaient 4 pt plus bas, à 4 pt du bord sans indicateur d'accueil.
+    func testDrawerFooterControlsShareTheDockRowCenter() {
+        let dockRowCenter = SQDock.rowBottomPadding + SQDock.rowHeight / 2
+        XCTAssertEqual(SQDock.alignedBottomPadding(controlHeight: 44, lift: 0) + 22, dockRowCenter)
+        XCTAssertEqual(SQDock.alignedBottomPadding(controlHeight: 44, lift: 0), 8,
+                       "à 8 pt du bord d'un iPhone 8, comme la pastille du dock")
+
+        // Liquid Glass sans indicateur d'accueil : la capsule à 12 pt du bas, comme sur les côtés, et
+        // le pied la suit.
+        let lift = SQDock.bottomLift(usesGlass: true, screenBottomInset: 0)
+        XCTAssertEqual(SQDock.rowBottomPadding + lift, SQSpace.md)
+        XCTAssertEqual(SQDock.alignedBottomPadding(controlHeight: 44, lift: lift) + 22, dockRowCenter + lift)
+
+        XCTAssertEqual(SQDock.bottomLift(usesGlass: false, screenBottomInset: 0), 0, "Halo : la barre reste à ras")
+        XCTAssertEqual(SQDock.bottomLift(usesGlass: true, screenBottomInset: 34), 0,
+                       "l'indicateur d'accueil laisse déjà de l'air")
+        XCTAssertEqual(SQDock.bottomLift(usesGlass: true, screenBottomInset: nil), 0, "rien avant la mesure")
+    }
+
+    /// Les pages d'un onglet gardent la place du dock ET de son fondu : le dernier élément reste entier
+    /// au bout du défilement (« Modifier l'accueil » restait sous la barre, 17/12).
+    func testTabPagesReserveTheDockAndItsFade() {
+        XCTAssertEqual(SQDock.reservedHeight(usesGlass: false, screenBottomInset: 34), SQDock.clearance + 28)
+        XCTAssertEqual(SQDock.reservedHeight(usesGlass: false, screenBottomInset: 0), SQDock.clearance + 28,
+                       "Halo : rien de plus sans indicateur d'accueil")
+        XCTAssertEqual(SQDock.reservedHeight(usesGlass: true, screenBottomInset: 34), SQDock.clearance + 44)
+        XCTAssertEqual(SQDock.reservedHeight(usesGlass: true, screenBottomInset: 0), SQDock.clearance + 44 + 8,
+                       "la capsule de verre remontée garde sa place")
+    }
+
+    /// Ouvert, la page passe sous un voile léger qui suit le doigt, comme dans Claude (17/12).
+    func testPageVeilFollowsTheFinger() {
+        typealias Drawer = AccountSpaceDrawer<EmptyView, EmptyView>
+        XCTAssertEqual(Drawer.veilProgress(pageOffset: 0, drawerWidth: 311), 0, "fermé, pas de voile")
+        XCTAssertEqual(Drawer.veilProgress(pageOffset: 155.5, drawerWidth: 311), 0.5, accuracy: 0.001)
+        XCTAssertEqual(Drawer.veilProgress(pageOffset: 311, drawerWidth: 311), 1)
+        XCTAssertEqual(Drawer.veilProgress(pageOffset: 402, drawerWidth: 311), 1, "jamais plus que le voile plein")
+        XCTAssertEqual(Drawer.veilProgress(pageOffset: 100, drawerWidth: 0), 0)
+        XCTAssertEqual(Drawer.veilStrength * 0.55, 0.25, accuracy: 0.01, "environ 25 % de noir en sombre")
+        XCTAssertEqual(Drawer.veilStrength * 0.45, 0.20, accuracy: 0.01, "un peu moins en clair")
+    }
+
     func testEdgeSwipeOpensWhenFarOrFastEnough() {
         XCTAssertFalse(SQAccountSpaceSwipe.opens(translation: 40, predicted: 80))
         XCTAssertTrue(SQAccountSpaceSwipe.opens(translation: 120, predicted: 140), "assez loin")
