@@ -130,7 +130,8 @@ struct SQTabActionLabel: View {
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(SQColor.onInk)
                 .frame(width: 26, height: 26)
-                .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
+                // Fond plein : posé sur la capsule de verre de la pilule, pas de verre dans le verre.
+                .background(SQColor.label, in: Circle())
                 .accessibilityHidden(true)
             Text(title)
                 .font(SQFont.body(15, .semibold, relativeTo: .body))
@@ -245,6 +246,9 @@ struct SQTabActionHost: View {
             SQTabActionButton(title: entry.title, systemImage: entry.systemImage,
                               identifier: entry.identifier, action: entry.action)
                 .padding(.leading, SQSpace.lg)
+                // Sur iPad, dans la colonne centrée du dock (560 pt), et non au bord de l'écran.
+                .frame(maxWidth: 560, alignment: .leading)
+                .frame(maxWidth: .infinity)
                 .padding(.bottom, Self.bottomInset)
                 // En Liquid Glass, la barre se réduit sur place : la pilule ne bouge pas.
                 .offset(y: usesGlass ? 0 : min(scroll.offset, SQDock.clearance))

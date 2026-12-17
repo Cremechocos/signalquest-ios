@@ -931,6 +931,8 @@ struct ANFRMapView: View {
 }
 
 private struct ANFRMapContent: View {
+    /// Faux dans « ton espace », où aucun dock ne se pose sous l'écran (relecture du 17/12).
+    @Environment(\.sqHasDock) private var hasDock
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var session: AuthSessionViewModel
@@ -1261,7 +1263,7 @@ private struct ANFRMapContent: View {
             zone: model.zone,
             showsUserLocation: showsUserLocation,
             isCompactWidth: !isRegularWidth,
-            bottomInset: SQDock.floatingContentInset,
+            bottomInset: SQDock.floatingContentInset(hasDock: hasDock),
             onSelectSite: { site in
                 Haptics.light()
                 selectedSite = model.site(supId: site.supId) ?? site
@@ -1296,7 +1298,7 @@ private struct ANFRMapContent: View {
         }
         .padding(.horizontal, SQSpace.md)
         .padding(.top, SQSpace.sm)
-        .padding(.bottom, SQDock.floatingContentInset)
+        .padding(.bottom, SQDock.floatingContentInset(hasDock: hasDock))
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity, alignment: .top)
     }

@@ -99,25 +99,28 @@ final class DockMinimizeQATests: XCTestCase {
     /// du dock et de son fondu (relevé du 16/12) : accrochés après le fond de page, comme
     /// l'était le crayon, ils se calaient derrière le dock. `--qa-bottom-notices` les affiche
     /// sans retirer ni identifier quoi que ce soit.
-    func testProfileToastsSitAboveTheDock() throws {
+    /// Mes identifications et Logs antennes s'ouvrent dans « ton espace », où aucun dock ne se pose
+    /// sous l'écran (relecture du 17/12) : leur message passager se pose en bas de l'écran, au-dessus
+    /// de l'indicateur d'accueil, sans garder la place d'un dock absent (il flottait ~100 pt plus haut).
+    func testDrawerToastsSitAtTheScreenBottom() throws {
         for (entry, toastID) in [("Mes identifications", "identifications.toast"), ("Logs antennes", "radioLogs.toast")] {
             let app = XCUIApplication()
             SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-legacy-dock", "--qa-tab-profile",
                                                              "--qa-bottom-notices"], locale: "fr")
             let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
             XCTAssertTrue(dock.waitForExistence(timeout: 20), "Dock absent")
-            // Haut du dock déployé, mesuré avant tout défilement : le message doit rester
-            // lisible quand le dock revient.
-            let dockTop = dock.frame.minY
             let row = app.staticTexts[entry].firstMatch
-            XCTAssertTrue(dragUntilHittable(row, in: app), "Entrée « \(entry) » introuvable dans le Profil")
+            XCTAssertTrue(dragUntilHittable(row, in: app), "Entrée « \(entry) » introuvable dans ton espace")
             row.tap()
             let toast = app.descendants(matching: .any)[toastID].firstMatch
             XCTAssertTrue(toast.waitForExistence(timeout: 15), "Message passager absent : \(toastID)")
             Thread.sleep(forTimeInterval: 1)
-            snap(app, "dock-\(toastID)")
-            XCTAssertLessThanOrEqual(toast.frame.maxY, dockTop + 1,
-                                     "\(toastID) sous le dock : \(toast.frame) / haut du dock \(dockTop)")
+            snap(app, "drawer-\(toastID)")
+            let screenBottom = app.frame.maxY
+            XCTAssertLessThanOrEqual(toast.frame.maxY, screenBottom - 34,
+                                     "\(toastID) sur l'indicateur d'accueil : \(toast.frame) / bas \(screenBottom)")
+            XCTAssertGreaterThanOrEqual(toast.frame.maxY, screenBottom - 110,
+                                        "\(toastID) flotte à la place d'un dock absent : \(toast.frame) / bas \(screenBottom)")
             app.terminate()
         }
     }

@@ -1015,7 +1015,7 @@ private struct MapDisplayLimitControl: View {
             .padding(.vertical, SQSpace.xs)
             .frame(minHeight: 44)
             .sqGlassSurface(SQColor.surface, in: Capsule(), interactive: true)
-            .sqShadowSoft()
+            .sqHaloShadowSoft()
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityHint("Consulter les limites des données affichées")
@@ -1367,8 +1367,10 @@ struct MapColorScalePill: View {
             .padding(.leading, SQSpace.md2)
             .padding(.trailing, SQSpace.md)
             .frame(minHeight: 44)
-            .sqGlassSurface(isOpen ? SQColor.chip : SQColor.surface, in: Capsule(style: .continuous), interactive: true)
-            .sqShadowCard()
+            // En verre, l'état ouvert se lit par une teinte grise (en Halo, par le fond plus foncé).
+            .sqGlassSurface(isOpen ? SQColor.chip : SQColor.surface, in: Capsule(style: .continuous), interactive: true,
+                            glassTint: isOpen ? SQColor.chip : nil)
+            .sqHaloShadowCard()
         }
         .buttonStyle(SQPressButtonStyle())
         // À sa largeur propre, plafonnée pour tenir dans la rangée des contrôles d'un iPhone étroit.
@@ -1510,7 +1512,7 @@ struct MapColorScaleCard: View {
         // seuils), au plus celle des bandeaux de l'app sur iPad.
         .frame(maxWidth: 520, alignment: .leading)
         .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .sqShadowCard()
+        .sqHaloShadowCard()
     }
 
     /// Le titre de l'échelle est un menu : les autres mesures de la couche, chacune avec

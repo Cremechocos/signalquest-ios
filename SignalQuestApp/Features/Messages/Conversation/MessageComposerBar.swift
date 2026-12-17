@@ -259,10 +259,13 @@ struct MessageComposerBar: View {
             // Toute la capsule ouvre le clavier, pas seulement la ligne de
             // texte qu'elle entoure : le fond reçoit les touchers autour.
             .background {
-                // Liquid Glass (lot 4) : un champ de verre, comme Messages d'iOS 26.
+                // Le champ garde son fond et son filet Halo dans les deux apparences : il est posé
+                // sur le papier opaque du compositeur, où un verre se confondait avec le fond
+                // (relecture du 17/12). Les boutons ronds, eux, sont en verre.
                 Color.clear
                     .sqGlassFill(SQColor.surface, outline: SQColor.separator,
-                                 in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
+                                 in: RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false,
+                                 glassWhenEnabled: false)
                     .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .onTapGesture { if canSend { fieldFocused = true } }
             }
@@ -296,7 +299,7 @@ struct MessageComposerBar: View {
                     .foregroundStyle(sendable ? SQColor.onInk : SQColor.labelTertiary)
                     .frame(width: 44, height: 44)
                     // Liquid Glass (lot 4) : verre teinté d'encre quand l'envoi est possible.
-                    .sqGlassFill(sendable ? SQColor.label : SQColor.chip, tint: sendable ? SQColor.label : nil,
+                    .sqGlassFill(sendable ? SQColor.label : SQColor.chip, tint: sendable ? SQColor.label : SQColor.chip,
                                  in: Circle())
                     .contentShape(Circle())
             }

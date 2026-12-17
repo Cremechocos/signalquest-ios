@@ -96,6 +96,8 @@ final class GamificationViewModel: ObservableObject {
 }
 
 struct GamificationView: View {
+    /// Faux dans « ton espace », où aucun dock ne se pose sous l'écran (relecture du 17/12).
+    @Environment(\.sqHasDock) private var hasDock
     @StateObject private var model: GamificationViewModel
     @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
@@ -141,7 +143,7 @@ struct GamificationView: View {
             }
             .padding(.horizontal, SQSpace.xl)
             .padding(.top, SQSpace.sm)
-            .padding(.bottom, SQDock.floatingContentInset)
+            .padding(.bottom, SQDock.floatingContentInset(hasDock: hasDock))
             .sqReadableWidth()
         }
         .toolbar(.hidden, for: .navigationBar)

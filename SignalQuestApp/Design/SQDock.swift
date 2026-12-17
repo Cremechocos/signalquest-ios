@@ -117,10 +117,13 @@ struct SQDock: View {
         // Sur la carte, pas de fondu : il recouvrirait la mention légale « Plans »,
         // qu'Apple impose lisible juste au-dessus du dock.
         // Page effacée (glissé, carte d'actions) : pas de fondu, il estompait le bas de la carte.
-        // En Liquid Glass, ni papier ni fondu : la capsule de verre flotte sur la page.
-        .background(SQDockScrim(fades: selection != .map && !scroll.isScrubbing)
-            .padding(.top, selection == .map || scroll.isScrubbing ? 0 : -SQDockScrim.fadeHeight)
-            .opacity(usesGlass ? 0 : 1))
+        // En Liquid Glass, un fondu plus haut vers le papier, sans aplat : la page s'estompe sous la
+        // capsule de verre, comme le bord adouci d'iOS 27 sous sa barre d'onglets (le contenu restait
+        // net dessous, retour d'Alexandre du 17/12). Sur la carte et pendant un glissé, rien.
+        .background(SQDockScrim(fades: selection != .map && !scroll.isScrubbing, glass: usesGlass)
+            .padding(.top, selection == .map || scroll.isScrubbing ? 0
+                     : -(usesGlass ? SQDockScrim.glassFadeHeight : SQDockScrim.fadeHeight))
+            .opacity(usesGlass && (selection == .map || scroll.isScrubbing) ? 0 : 1))
         // En Liquid Glass, la barre se réduit au lieu de descendre (`collapsedRow`).
         .offset(y: usesGlass ? 0 : scroll.offset)
         .opacity(usesGlass ? 1 : 1 - scroll.progress * 0.4)
@@ -827,6 +830,20 @@ extension SQDock {
         max(0, floatingContentInset - existingPadding)
     }
 
+    /// Variantes pour un écran qui peut s'ouvrir depuis « ton espace » (`sqHasDock` faux) : là,
+    /// aucun dock ne se pose sous l'écran, il ne faut pas lui garder sa place.
+    static func floatingContentInset(hasDock: Bool) -> CGFloat {
+        hasDock ? floatingContentInset : SQSpace.lg
+    }
+
+    static func floatingContentInset(subtracting existingPadding: CGFloat, hasDock: Bool) -> CGFloat {
+        max(0, floatingContentInset(hasDock: hasDock) - existingPadding)
+    }
+
+    static func floatingOverlayInset(_ spacing: CGFloat, hasDock: Bool) -> CGFloat {
+        hasDock ? floatingOverlayInset(spacing) : spacing
+    }
+
     /// Le QA peut forcer le dock SignalQuest sur un OS qui aurait la barre native.
     static var usesLegacyDock: Bool {
         #if DEBUG
@@ -875,15 +892,28 @@ extension View {
 private struct SQDockScrim: View {
     /// Hauteur du fondu, posé au-dessus du dock.
     static let fadeHeight: CGFloat = 28
+    /// Liquid Glass : le fondu commence plus haut, la capsule flotte sur une page qui s'estompe.
+    static let glassFadeHeight: CGFloat = 44
     var fades = true
+    var glass = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            if fades {
-                LinearGradient(colors: [SQColor.bg.opacity(0), SQColor.bg], startPoint: .top, endPoint: .bottom)
-                    .frame(height: Self.fadeHeight)
+        Group {
+            if glass {
+                LinearGradient(stops: [
+                    .init(color: SQColor.bg.opacity(0), location: 0),
+                    .init(color: SQColor.bg.opacity(0.88), location: 0.55),
+                    .init(color: SQColor.bg, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+            } else {
+                VStack(spacing: 0) {
+                    if fades {
+                        LinearGradient(colors: [SQColor.bg.opacity(0), SQColor.bg], startPoint: .top, endPoint: .bottom)
+                            .frame(height: Self.fadeHeight)
+                    }
+                    SQColor.bg
+                }
             }
-            SQColor.bg
         }
         .ignoresSafeArea(edges: .bottom)
         .allowsHitTesting(false)
@@ -915,5 +945,18 @@ struct SQDockQuickActions: Equatable {
 
     func item(id: String) -> Item? {
         (recents + actions).first { $0.id == id }
+    }
+}
+
+private struct SQHasDockKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// Vrai sous les onglets, où le dock se pose sous l'écran ; faux dans « ton espace » (le tiroir
+    /// de l'avatar), dont les écrans n'ont pas de dock sous eux.
+    var sqHasDock: Bool {
+        get { self[SQHasDockKey.self] }
+        set { self[SQHasDockKey.self] = newValue }
     }
 }

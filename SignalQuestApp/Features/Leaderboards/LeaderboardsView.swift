@@ -265,6 +265,8 @@ final class LeaderboardsViewModel: ObservableObject {
 // MARK: - Vue principale
 
 struct LeaderboardsView: View {
+    /// Faux dans « ton espace », où aucun dock ne se pose sous l'écran (relecture du 17/12).
+    @Environment(\.sqHasDock) private var hasDock
     @EnvironmentObject private var services: AppServices
     @StateObject private var model: LeaderboardsViewModel
     @Environment(\.dismiss) private var dismiss
@@ -315,7 +317,7 @@ struct LeaderboardsView: View {
                 }
                 .padding(.horizontal, SQSpace.xl)
                 .padding(.top, SQSpace.sm)
-                .padding(.bottom, SQDock.floatingContentInset + (myPlace?.rank == nil ? 0 : myPlaceReserve))
+                .padding(.bottom, SQDock.floatingContentInset(hasDock: hasDock) + (myPlace?.rank == nil ? 0 : myPlaceReserve))
                 .sqReadableWidth()
             }
             .overlay(alignment: .bottom) {
@@ -326,7 +328,7 @@ struct LeaderboardsView: View {
                         }
                     }
                     .padding(.horizontal, SQSpace.lg)
-                    .padding(.bottom, SQDock.floatingContentInset)
+                    .padding(.bottom, SQDock.floatingContentInset(hasDock: hasDock))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }

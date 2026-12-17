@@ -179,6 +179,8 @@ extension MonthlyRecapViewModel {
 /// Bilan mensuel Premium (maquette validée le 16/11) : récit, grands chiffres, cartes,
 /// jours actifs, comparaison avec le mois précédent, et l'image de partage du serveur.
 struct MonthlyRecapView: View {
+    /// Faux dans « ton espace », où aucun dock ne se pose sous l'écran (relecture du 17/12).
+    @Environment(\.sqHasDock) private var hasDock
     @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -200,7 +202,7 @@ struct MonthlyRecapView: View {
             }
             .padding(.horizontal, SQSpace.lg)
             .padding(.top, SQSpace.sm)
-            .padding(.bottom, SQDock.floatingContentInset)
+            .padding(.bottom, SQDock.floatingContentInset(hasDock: hasDock))
             .sqReadableWidth()
         }
         .toolbar(.hidden, for: .navigationBar)

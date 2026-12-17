@@ -1246,6 +1246,8 @@ struct SQTopBar<Trailing: View>: View {
     let backIdentifier: String
     @ObservedObject var state: SQPageBarState
     @ViewBuilder let trailing: Trailing
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqInSheet) private var inSheet
     /// Racine d'une pile présentée en feuille : on ferme, on ne revient pas.
     @State private var closesSheet = false
 
@@ -1283,12 +1285,14 @@ struct SQTopBar<Trailing: View>: View {
         .padding(.top, SQSpace.xs)
         .padding(.bottom, SQSpace.sm)
         .frame(maxWidth: .infinity)
-        .background(SQColor.bg.ignoresSafeArea(edges: .top))
+        // Dans une feuille en Liquid Glass, ni papier ni fondu : le verre de la feuille et le flou
+        // d'iOS au bord haut font la séparation (comme `SQSheetHeader`).
+        .background(SQColor.bg.opacity(usesGlass && inSheet ? 0 : 1).ignoresSafeArea(edges: .top))
         .overlay(alignment: .bottom) {
             LinearGradient(colors: [SQColor.bg, SQColor.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: Self.fadeHeight)
                 .offset(y: Self.fadeHeight)
-                .opacity(showsTitle ? 1 : 0)
+                .opacity(showsTitle && !(usesGlass && inSheet) ? 1 : 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }

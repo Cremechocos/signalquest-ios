@@ -152,8 +152,8 @@ struct ProfileView: View {
         .onChangeCompat(of: pushed != nil) { _, deep in
             accountSpaceExpanded?.wrappedValue = deep
         }
-        // Directement sur le ScrollView (avant le ZStack de signalQuestBackground).
-        .sqDockAutoMinimize()
+        // Pas de `sqDockAutoMinimize` : le Profil vit dans « ton espace », sans dock ; faire
+        // défiler sa liste réduisait le dock de la page restée derrière (relecture du 17/12).
         .toolbar(.hidden, for: .navigationBar)
         .signalQuestBackground()
         .sheet(isPresented: $showEdit) {

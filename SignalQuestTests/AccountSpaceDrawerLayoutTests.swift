@@ -23,6 +23,17 @@ final class AccountSpaceDrawerLayoutTests: XCTestCase {
         XCTAssertEqual(clip.width, 402, "ouvert, la carte garde la largeur de la page")
     }
 
+    /// Les écrans ouverts depuis « ton espace » n'ont pas de dock sous eux : ils ne lui gardent pas
+    /// de place (relecture du 17/12 : ~78 pt de vide en bas, messages passagers qui flottaient).
+    func testScreensOfTheDrawerReserveNoDockSpace() {
+        XCTAssertEqual(SQDock.floatingContentInset(hasDock: false), SQSpace.lg)
+        XCTAssertEqual(SQDock.floatingOverlayInset(SQSpace.lg, hasDock: false), SQSpace.lg)
+        XCTAssertEqual(SQDock.floatingContentInset(subtracting: SQSpace.md, hasDock: false), SQSpace.lg - SQSpace.md)
+        XCTAssertEqual(SQDock.floatingContentInset(hasDock: true), SQDock.floatingContentInset,
+                       "sous un onglet, rien ne change")
+        XCTAssertEqual(SQDock.floatingOverlayInset(SQSpace.lg, hasDock: true), SQDock.floatingOverlayInset(SQSpace.lg))
+    }
+
     func testEdgeSwipeOpensWhenFarOrFastEnough() {
         XCTAssertFalse(SQAccountSpaceSwipe.opens(translation: 40, predicted: 80))
         XCTAssertTrue(SQAccountSpaceSwipe.opens(translation: 120, predicted: 140), "assez loin")

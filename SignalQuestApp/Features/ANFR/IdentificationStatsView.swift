@@ -134,6 +134,8 @@ extension IdentificationStatsMarket {
 // MARK: - Écran
 
 struct IdentificationStatsView: View {
+    /// Faux dans « ton espace », où aucun dock ne se pose sous l'écran (relecture du 17/12).
+    @Environment(\.sqHasDock) private var hasDock
     @StateObject private var model: IdentificationStatsViewModel
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dismiss) private var dismiss
@@ -171,7 +173,7 @@ struct IdentificationStatsView: View {
             }
             .padding(.horizontal, SQSpace.xl)
             .padding(.top, SQSpace.sm)
-            .padding(.bottom, SQDock.floatingContentInset)
+            .padding(.bottom, SQDock.floatingContentInset(hasDock: hasDock))
             .sqReadableWidth()
         }
         .toolbar(.hidden, for: .navigationBar)

@@ -1365,6 +1365,8 @@ struct MainTabView: View {
     private var accountSpace: some View {
         if let user {
             NavigationStack { ProfileView(user: user) }
+                // Pas de dock sous le tiroir : ses écrans ne lui gardent pas de place.
+                .environment(\.sqHasDock, false)
         } else {
             LoginView(context: .profile)
         }

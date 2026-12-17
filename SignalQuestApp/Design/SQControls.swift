@@ -130,6 +130,8 @@ struct SQSlider: View {
                 }
             }
             .tint(SQColor.brandRed)
+            // La hauteur du curseur Halo : basculer le réglage ne change pas la hauteur des rangées.
+            .frame(height: 44)
         } else {
             haloBody
         }

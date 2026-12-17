@@ -85,6 +85,8 @@ final class MyMeasurementsViewModel: ObservableObject {
 }
 
 struct MyMeasurementsView: View {
+    /// Faux dans « ton espace », où aucun dock ne se pose sous l'écran (relecture du 17/12).
+    @Environment(\.sqHasDock) private var hasDock
     /// Coloration courante, basculable Génération ↔ Signal. Défaut génération :
     /// l'iPhone ne mesure pas le signal, seules les mesures Android en portent.
     @State private var coloring: SessionPointColoring
@@ -118,7 +120,7 @@ struct MyMeasurementsView: View {
                             summaryCard
                                 .padding(.horizontal, SQSpace.lg)
                                 // Au-dessus du dock, en laissant visible l'attribution de MapKit.
-                                .padding(.bottom, SQDock.floatingContentInset(subtracting: SQSpace.md) + SQSpace.xl)
+                                .padding(.bottom, SQDock.floatingContentInset(subtracting: SQSpace.md, hasDock: hasDock) + SQSpace.xl)
                                 .sqReadableWidth()
                         }
                     }
@@ -281,7 +283,7 @@ struct MyMeasurementsView: View {
             }
             .padding(.horizontal, SQSpace.xl)
             .padding(.top, SQSpace.sm)
-            .padding(.bottom, SQDock.floatingContentInset)
+            .padding(.bottom, SQDock.floatingContentInset(hasDock: hasDock))
             .sqReadableWidth()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

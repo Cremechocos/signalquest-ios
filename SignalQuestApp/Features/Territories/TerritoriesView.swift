@@ -7,6 +7,8 @@ import MapKit
 /// la « zone blanche » enfin représentable. Avant ce refactor, l'écran aurait
 /// affiché une grille fausse au-delà du quartier.
 struct TerritoriesView: View {
+    /// Faux dans « ton espace », où aucun dock ne se pose sous l'écran (relecture du 17/12).
+    @Environment(\.sqHasDock) private var hasDock
     let service: GamificationServicing
     var marketCode: String?
     var operatorKey: String?
@@ -66,7 +68,7 @@ struct TerritoriesView: View {
             // La carte ignore la safe area et le dock flotte par-dessus : sans ce
             // dégagement, la carte du bas passerait DESSOUS et deviendrait
             // illisible (retour testeur TestFlight, 4 août 2026).
-            .padding(.bottom, SQDock.floatingContentInset(subtracting: SQSpace.md) + SQSpace.xl)
+            .padding(.bottom, SQDock.floatingContentInset(subtracting: SQSpace.md, hasDock: hasDock) + SQSpace.xl)
             .sqReadableWidth()
         }
         .toolbar(.hidden, for: .navigationBar)

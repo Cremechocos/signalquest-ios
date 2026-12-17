@@ -51,12 +51,15 @@ struct SQGlassSurface<S: InsettableShape>: ViewModifier {
     let shape: S
     var interactive = false
     var softShadow = false
+    /// Teinte du verre (un état « ouvert » qui se lisait par le fond Halo plus foncé).
+    var glassTint: Color?
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), usesGlass {
-            content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+            let glass: Glass = glassTint.map { Glass.regular.tint($0) } ?? .regular
+            content.glassEffect(interactive ? glass.interactive() : glass, in: shape)
         } else if softShadow {
             content.sqSurface(fallback, in: shape).sqShadowSoft()
         } else {
@@ -67,8 +70,31 @@ struct SQGlassSurface<S: InsettableShape>: ViewModifier {
 
 extension View {
     nonisolated func sqGlassSurface<S: InsettableShape>(_ fallback: Color, in shape: S, interactive: Bool = false,
-                                            softShadow: Bool = false) -> some View {
-        modifier(SQGlassSurface(fallback: fallback, shape: shape, interactive: interactive, softShadow: softShadow))
+                                            softShadow: Bool = false, glassTint: Color? = nil) -> some View {
+        modifier(SQGlassSurface(fallback: fallback, shape: shape, interactive: interactive, softShadow: softShadow,
+                                glassTint: glassTint))
+    }
+
+    /// Ombre d'une surface posée par `sqGlassSurface` : en Halo, l'ombre carte (ou douce) ; en
+    /// Liquid Glass, aucune, le verre a la sienne (une ombre sur du verre translucide ombrait
+    /// aussi les textes posés dessus). Une valeur, pas deux branches : basculer le réglage ne
+    /// recrée pas le contrôle.
+    nonisolated func sqHaloShadowCard() -> some View {
+        modifier(SQHaloShadow(soft: false))
+    }
+
+    nonisolated func sqHaloShadowSoft() -> some View {
+        modifier(SQHaloShadow(soft: true))
+    }
+}
+
+private struct SQHaloShadow: ViewModifier {
+    let soft: Bool
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+
+    func body(content: Content) -> some View {
+        let color = soft ? SQColor.shadowSoft : SQColor.shadowCard
+        content.shadow(color: usesGlass ? .clear : color, radius: soft ? 4 : 9, x: 0, y: soft ? 2 : 4)
     }
 }
 
@@ -92,6 +118,7 @@ struct SQGlassRowCapsule: ViewModifier {
 /// Fond d'un contrôle (bouton, puce, champ, piste) : en Liquid Glass, un verre, teinté pour un
 /// aplat plein (bouton principal à l'encre, puce choisie) ; sinon le fond Halo et son filet.
 /// `glassWhenEnabled` à faux : le fond Halo reste (bouton fantôme, sans fond à vitrer).
+/// Dans une feuille (déjà en verre), le fond Halo reste aussi : pas de verre dans le verre.
 struct SQGlassFill<S: InsettableShape>: ViewModifier {
     let fallback: AnyShapeStyle
     var tint: Color?
@@ -100,10 +127,11 @@ struct SQGlassFill<S: InsettableShape>: ViewModifier {
     var interactive = true
     var glassWhenEnabled = true
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqInSheet) private var inSheet
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), usesGlass, glassWhenEnabled {
+        if #available(iOS 26.0, *), usesGlass, glassWhenEnabled, !inSheet {
             let glass: Glass = tint.map { Glass.regular.tint($0) } ?? .regular
             content.glassEffect(interactive ? glass.interactive() : glass, in: shape)
         } else {

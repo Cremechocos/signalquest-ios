@@ -18,6 +18,8 @@ private typealias P = RadioLogsPalette
 /// Une `List` plutôt qu'une pile : le journal compte des milliers de sites, et
 /// une carte par opérateur doit rester paresseuse ligne à ligne.
 struct RadioLogsView: View {
+    /// Faux dans « ton espace », où aucun dock ne se pose sous l'écran (relecture du 17/12).
+    @Environment(\.sqHasDock) private var hasDock
     @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: RadioLogsViewModel
@@ -773,7 +775,7 @@ struct RadioLogsView: View {
                 .padding(.vertical, SQSpace.md)
                 .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
                 // Posé après le fond de page, il se calait derrière le dock.
-                .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.xxl))
+                .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.xxl, hasDock: hasDock))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .accessibilityIdentifier("radioLogs.toast")
                 // Un message qui en remplace un autre relance la minuterie.

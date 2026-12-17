@@ -309,6 +309,8 @@ final class MyIdentificationsViewModel: ObservableObject {
 /// « Mes identifications » — les cellules→sites que l'utilisateur a identifiées
 /// (compte partagé : inclut celles faites sur Android). Consultation + retrait.
 struct MyIdentificationsView: View {
+    /// Faux dans « ton espace », où aucun dock ne se pose sous l'écran (relecture du 17/12).
+    @Environment(\.sqHasDock) private var hasDock
     @StateObject private var model: MyIdentificationsViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var pendingWithdraw: MyIdentification?
@@ -557,7 +559,7 @@ struct MyIdentificationsView: View {
                     .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
                     .sqShadowCard()
                     // Posé après le fond de page, il se calait derrière le dock.
-                    .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.lg))
+                    .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.lg, hasDock: hasDock))
                     .accessibilityIdentifier("identifications.toast")
                     // Un message qui en remplace un autre relance la minuterie.
                     .task(id: toast) {
