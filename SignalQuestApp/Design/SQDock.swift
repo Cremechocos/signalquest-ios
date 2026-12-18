@@ -12,7 +12,7 @@ import SwiftUI
 /// l'indicateur home ; les onglets restent au-dessus.
 struct SQDock: View {
     @Binding var selection: AppRouter.AppTab
-    /// Conversations non lues — badge sur l'onglet Communauté.
+    /// Conversations non lues sur l’onglet Messages.
     var messagesBadge: Int = 0
     /// Position de masquage, observée par le dock SEUL (voir `SQDockScroll`).
     @ObservedObject var scroll: SQDockScroll
@@ -115,20 +115,34 @@ struct SQDock: View {
     /// glissé, sinon l'onglet actif.
     private var highlighted: AppRouter.AppTab { scroll.menu?.tab ?? scrubbedTab ?? selection }
 
-    /// Liquid Glass (choix d'Alexandre du 16/12) : au défilement, la barre se réduit à une petite
-    /// capsule de verre avec l'onglet actif, comme celle d'iOS 26, au lieu de descendre hors de
-    /// l'écran. Jamais pendant un glissé ni carte ouverte.
-    private var isGlassCollapsed: Bool {
-        usesGlass && scroll.progress > 0.5 && scroll.menu == nil && scrubbedTab == nil
+    /// L'appui long et le glissé entre onglets utilisent toujours la rangée déployée.
+    private var glassProgress: CGFloat {
+        guard usesGlass, scroll.menu == nil, !scroll.isScrubbing, scrubbedTab == nil else { return 0 }
+        if reduceMotion { return scroll.progress > 0.5 ? 1 : 0 }
+        return scroll.progress
     }
 
     var body: some View {
         let _ = SQRenderProbe.hit("dock")
+        let progress = glassProgress
+        let fades = selection != .map && !scroll.isScrubbing
+        let glassScrim = fades ? 0.78 - 0.5 * Double(progress) : 0
         Group {
-            if isGlassCollapsed { collapsedRow } else { fullRow }
+            if usesGlass {
+                GeometryReader { proxy in
+                    let layout = SQGlassDockLayout(containerWidth: proxy.size.width, progress: progress)
+                    row(glass: layout)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // Le verre suit le doigt, même si un geste rapide saute plusieurs positions.
+                        .animation(reduceMotion ? nil : .interactiveSpring(response: 0.18, dampingFraction: 1),
+                                   value: progress)
+                }
+                .frame(height: Self.rowHeight)
+            } else {
+                row(glass: nil)
+                    .padding(.horizontal, SQSpace.md)
+            }
         }
-        .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: isGlassCollapsed)
-        .padding(.horizontal, SQSpace.md)
         .padding(.top, SQSpace.sm)
         .padding(.bottom, Self.rowBottomPadding)
         // Sur iPad, les onglets restent groupés au centre de la barre.
@@ -140,11 +154,10 @@ struct SQDock: View {
         // En Liquid Glass, un fondu plus haut vers le papier, sans aplat : la page s'estompe sous la
         // capsule de verre, comme le bord adouci d'iOS 27 sous sa barre d'onglets (le contenu restait
         // net dessous, retour d'Alexandre du 17/12). Sur la carte et pendant un glissé, rien.
-        .background(SQDockScrim(fades: selection != .map && !scroll.isScrubbing, glass: usesGlass)
-            .padding(.top, selection == .map || scroll.isScrubbing ? 0
-                     : -(usesGlass ? SQDockScrim.glassFadeHeight : SQDockScrim.fadeHeight))
-            .opacity(usesGlass && (selection == .map || scroll.isScrubbing) ? 0 : 1))
-        // En Liquid Glass, la barre se réduit au lieu de descendre (`collapsedRow`).
+        .background(SQDockScrim(fades: fades, glass: usesGlass)
+            .padding(.top, fades ? -(usesGlass ? SQDockScrim.glassFadeHeight : SQDockScrim.fadeHeight) : 0)
+            .opacity(usesGlass ? glassScrim : 1))
+        // Halo descend avec le contenu. La capsule de verre reste centrée dans sa réserve.
         .offset(y: usesGlass ? 0 : scroll.offset)
         .opacity(usesGlass ? 1 : 1 - scroll.progress * 0.4)
         .accessibilityElement(children: .contain)
@@ -152,48 +165,31 @@ struct SQDock: View {
         .accessibilityIdentifier("main.navigation")
     }
 
-    /// La barre réduite (Liquid Glass) : l'icône de l'onglet actif dans une capsule de verre ; un
-    /// toucher la redéploie.
-    private var collapsedRow: some View {
-        let item = Self.items.first { $0.tab == selection } ?? Self.items[0]
+    /// Le cadre interne garde la largeur de départ pour les gestes. Seuls les symboles et
+    /// les bords du verre se déplacent. L’icône active ne quitte jamais la hiérarchie.
+    private func row(glass: SQGlassDockLayout?) -> some View {
+        let items = Self.items
+        let folding = (glass?.progress ?? 0) > 0
+        let opacity = glass?.inactiveOpacity ?? 1
         return HStack(spacing: 0) {
-            Button {
-                Haptics.light()
-                scroll.reveal(SQMotion.resolve(SQMotion.snappy, reduceMotion))
-            } label: {
-                Image(systemName: item.icon)
-                    .symbolVariant(.fill)
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(SQColor.label)
-                    .frame(width: 60, height: Self.rowHeight)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(SQDockPressStyle())
-            .modifier(SQGlassRowCapsule())
-            .accessibilityLabel(Text(item.label))
-            .accessibilityHint(Text("Affiche la barre"))
-            .accessibilityIdentifier("dock.collapsed")
-            Spacer(minLength: 0)
-        }
-        .frame(height: Self.rowHeight)
-        .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
-    }
-
-    private var fullRow: some View {
-        HStack(spacing: 0) {
-            ForEach(Self.items, id: \.tab) { item in
-                dockItem(item)
+            ForEach(Array(items.enumerated()), id: \.element.tab) { index, item in
+                let active = item.tab == selection
+                dockItem(item, badgeOpacity: opacity)
+                    .scaleEffect(active ? 1 : 0.72 + 0.28 * CGFloat(opacity))
+                    .opacity(active ? 1 : opacity)
+                    .offset(x: glass?.itemOffset(at: index, count: items.count) ?? 0)
             }
         }
-        .frame(height: Self.rowHeight)
-        // La pastille suit l'onglet mis en avant, sans entraîner la page dans l'animation.
+        .frame(width: glass?.expandedContentWidth,
+               height: glass == nil ? Self.rowHeight : SQGlassDockLayout.diameter)
         .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: highlighted)
         .background(frameReader)
+        .frame(width: glass?.width)
         .modifier(SQGlassRowCapsule())
         .overlay(alignment: .topLeading) { scrubLabel }
         .contentShape(Rectangle())
         .overlay {
-            if !dynamicTypeSize.isAccessibilitySize {
+            if !folding && !dynamicTypeSize.isAccessibilitySize {
                 SQDockTouchLayer(onEvent: handleTouch)
                     .accessibilityHidden(true)
             }
@@ -209,10 +205,26 @@ struct SQDock: View {
             }
         }
         .onDisappear { handleTouch(.cancelled) }
-        .transition(.opacity)
+        .allowsHitTesting(!folding)
+        .accessibilityHidden(folding)
+        .overlay {
+            if folding {
+                // Une seule cible tactile, sans second symbole ni deuxième couche de verre.
+                Button {
+                    Haptics.light()
+                    scroll.revealFromTap(SQMotion.resolve(SQMotion.snappy, reduceMotion))
+                } label: {
+                    Color.clear.contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(items.first { $0.tab == selection }?.label ?? items[0].label))
+                .accessibilityHint(Text("Affiche la barre"))
+                .accessibilityIdentifier("dock.collapsed")
+            }
+        }
     }
 
-    private func dockItem(_ item: Item) -> some View {
+    private func dockItem(_ item: Item, badgeOpacity: Double) -> some View {
         let isActive = selection == item.tab
         let isHighlighted = highlighted == item.tab
         let badge = item.tab == .messages ? messagesBadge : 0
@@ -225,10 +237,15 @@ struct SQDock: View {
                     .font(.system(size: 21, weight: isHighlighted ? .semibold : .regular))
                     .frame(width: 30, height: 30)
                 if badge > 0 {
-                    SQCountBadge(count: badge)
+                    SQCountBadge(count: badge, fill: usesGlass ? SQColor.brandRed : SQColor.label,
+                                 ink: usesGlass ? SQColor.onAccent : SQColor.bg)
+                        .fixedSize(horizontal: usesGlass, vertical: usesGlass)
+                        .opacity(badgeOpacity)
                         .offset(x: 12, y: -5)
                 }
             }
+            // Même un « 99+ » plus large que l’image ne décale pas Messages dans le cercle.
+            .frame(width: usesGlass ? 30 : nil, alignment: .trailing)
             .frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(isHighlighted ? SQColor.label : SQColor.dockInactive)
             .background {
@@ -263,7 +280,7 @@ struct SQDock: View {
         if scroll.menu != nil {
             withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
         }
-        // Sans animation : seule la pastille de la barre glisse, par son animation locale (`fullRow`).
+        // Sans animation : seule la pastille de la barre glisse, par son animation locale (`row`).
         // Animer `selection` animait toute la nouvelle page et ce qui en dépend, d'où des changements
         // d'onglet peu fluides (retour d'Alexandre du 17/12) ; une barre d'onglets d'iOS ne le fait pas.
         selection = tab
@@ -462,6 +479,33 @@ struct SQDock: View {
     }
 }
 
+/// Le verre et les cinq symboles convergent vers le même centre sur toute la course.
+struct SQGlassDockLayout {
+    static let diameter: CGFloat = 50
+    private static let sideInset: CGFloat = 23
+    let progress: CGFloat
+    let expandedContentWidth: CGFloat
+    let width: CGFloat
+
+    init(containerWidth: CGFloat, progress: CGFloat) {
+        let expanded = max(Self.diameter, containerWidth - 2 * Self.sideInset)
+        self.progress = min(1, max(0, progress))
+        expandedContentWidth = expanded - 2 * SQSpace.xs
+        width = expanded + (Self.diameter - expanded) * self.progress
+    }
+
+    /// Les autres icônes s’effacent avant de se superposer à l’onglet actif.
+    var inactiveOpacity: Double {
+        let t = min(1, max(0, (Double(progress) - 0.12) / 0.51))
+        return 1 - t * t * (3 - 2 * t)
+    }
+
+    func itemOffset(at index: Int, count: Int) -> CGFloat {
+        let center = (CGFloat(index) + 0.5) / CGFloat(count)
+        return (0.5 - center) * expandedContentWidth * progress
+    }
+}
+
 /// Masquage du dock au défilement, en points (0 = déployé). Objet À PART, que
 /// seul le dock observe : le routeur le porte sans le publier. Publier cette
 /// position sur le routeur ferait recalculer toute l'interface à chaque image
@@ -513,9 +557,22 @@ final class SQDockScroll: ObservableObject {
     /// 0 = déployé, 1 = masqué.
     var progress: CGFloat { offset / Self.hideDistance }
 
+    // Un toucher pendant la décélération garde la barre ouverte jusqu’au geste suivant.
+    private var revealedByTap = false
+
+    func revealFromTap(_ animation: Animation?) {
+        revealedByTap = true
+        reveal(animation)
+    }
+
+    func beginGesture() {
+        revealedByTap = false
+    }
+
     /// Suit le doigt : le dock descend de ce que le contenu défile vers le bas et
     /// remonte d'autant vers le haut, borné entre déployé et masqué.
     func follow(_ delta: CGFloat) {
+        guard !revealedByTap else { return }
         let next = min(max(offset + delta, 0), Self.hideDistance)
         if next != offset { offset = next }
     }
@@ -752,6 +809,9 @@ private struct SQDockAutoMinimize: ViewModifier {
             content.background(rootPresence)
         } else if #available(iOS 18.0, *) {
             content.onScrollPhaseChange { _, newPhase in
+                if newPhase == .tracking || newPhase == .interacting {
+                    router.dockScroll.beginGesture()
+                }
                 followsFinger = newPhase == .interacting || newPhase == .tracking || newPhase == .decelerating
                 if newPhase == .idle {
                     router.dockScroll.settle(SQMotion.resolve(SQMotion.snappy, reduceMotion))

@@ -195,6 +195,62 @@ final class DockFloatingInsetTests: XCTestCase {
 @MainActor
 final class SQDockScrollTests: XCTestCase {
 
+    func testGlassDockShrinksContinuouslyAndReversesAtTheOldThreshold() {
+        let scroll = SQDockScroll()
+        func layout() -> SQGlassDockLayout {
+            SQGlassDockLayout(containerWidth: 393, progress: scroll.progress)
+        }
+        let expanded = layout().width
+        scroll.follow(59)
+        let before = layout().width
+        scroll.follow(1)
+        let middle = layout().width
+        scroll.follow(1)
+        let after = layout().width
+        XCTAssertGreaterThan(expanded, before)
+        XCTAssertGreaterThan(before, middle)
+        XCTAssertGreaterThan(middle, after)
+        XCTAssertLessThan(before - after, 6, "Pas de saut au passage des 60 pt")
+        scroll.follow(-2)
+        XCTAssertEqual(layout().width, before, accuracy: 0.001)
+        scroll.follow(120)
+        XCTAssertEqual(layout().width, SQGlassDockLayout.diameter)
+        XCTAssertEqual(middle, (expanded + layout().width) / 2, accuracy: 0.001)
+    }
+
+    func testGlassDockBringsEveryTabToTheSameCenterWithoutOverlappingVisibleSymbols() {
+        for width: CGFloat in [320, 393, 560] {
+            let open = SQGlassDockLayout(containerWidth: width, progress: 0)
+            let half = SQGlassDockLayout(containerWidth: width, progress: 0.5)
+            let closed = SQGlassDockLayout(containerWidth: width, progress: 1)
+            let slot = open.expandedContentWidth / 5
+            XCTAssertGreaterThanOrEqual(slot, 44)
+            XCTAssertGreaterThanOrEqual(closed.width, 44)
+            XCTAssertEqual(open.inactiveOpacity, 1)
+            XCTAssertLessThan(half.inactiveOpacity, 0.5)
+            XCTAssertEqual(closed.inactiveOpacity, 0)
+            for index in 0..<5 {
+                let x = (CGFloat(index) - 2) * slot
+                XCTAssertEqual(open.itemOffset(at: index, count: 5), 0)
+                XCTAssertEqual(x + half.itemOffset(at: index, count: 5), x / 2, accuracy: 0.001)
+                XCTAssertEqual(x + closed.itemOffset(at: index, count: 5), 0, accuracy: 0.001)
+            }
+        }
+    }
+
+    func testTapKeepsGlassDockOpenThroughInertiaUntilTheNextGesture() {
+        let scroll = SQDockScroll()
+        scroll.follow(120)
+        scroll.revealFromTap(nil)
+        scroll.follow(80)
+        scroll.settle(nil)
+        XCTAssertEqual(scroll.offset, 0, "L’élan du même geste ne doit pas refermer la barre")
+        scroll.beginGesture()
+        scroll.follow(80)
+        scroll.settle(nil)
+        XCTAssertEqual(scroll.progress, 1)
+    }
+
     /// Le dock descend de ce que le contenu défile et remonte d'autant, borné
     /// entre déployé (0) et masqué (`hideDistance`).
     func testFollowsTheFingerWithinBounds() {

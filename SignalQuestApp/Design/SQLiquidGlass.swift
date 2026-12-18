@@ -179,9 +179,7 @@ struct SQGlassRowCapsule: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), usesGlass {
-            content
-                .padding(.horizontal, SQSpace.xs)
-                .glassEffect(.regular.interactive(), in: Capsule())
+            content.glassEffect(.regular.interactive(), in: Capsule())
         } else {
             content
         }
