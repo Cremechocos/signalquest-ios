@@ -289,7 +289,8 @@ final class MapHTTPRuntimeQATests: XCTestCase {
         let app = try launchGuest()
         // `--reset-map` ne remet pas les couches : ne pas hériter de la recette précédente.
         try openLayers(in: app)
-        for layer in ["antenna", "customSite"] { try setLayer(layer, selected: true, in: app) }
+        // « Antennes » montre aussi les sites ajoutés (fusion du 18/12).
+        try setLayer("antenna", selected: true, in: app)
         try closeLayers(in: app)
         let marker = app.descendants(matching: .any)["map.marker"].firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 25), "No fixture marker was exposed by the real map")
@@ -330,7 +331,7 @@ final class MapHTTPRuntimeQATests: XCTestCase {
         let app = try launchGuest()
         defer { app.terminate() }
         try openLayers(in: app)
-        for layer in ["antenna", "customSite", "coverage"] { try setLayer(layer, selected: false, in: app) }
+        for layer in ["antenna", "coverage"] { try setLayer(layer, selected: false, in: app) }
         try setLayer("speedtest", selected: true, in: app)
         try closeLayers(in: app)
         try selectSFR(in: app)

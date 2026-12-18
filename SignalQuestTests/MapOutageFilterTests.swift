@@ -176,15 +176,17 @@ final class MapOutageFilterTests: XCTestCase {
         let fr = markets.first { $0.code == "FR" }
         let ba = markets.first { $0.code == "BA" }
         let all: Set<MapDisplayItem.Kind> = [.antenna, .coverage, .planned, .friend, .customSite, .communitySite]
+        // « Sites ajoutés » n'est plus une couche à part (fusionné dans « Antennes », 18/12) :
+        // même présent dans le jeu, il ne compte pas.
         XCTAssertEqual(MapLayersSheet.countedLayers(all, in: fr, operatorKey: "ALL", signedIn: false),
-                       [.antenna, .planned, .customSite])
+                       [.antenna, .planned])
         XCTAssertEqual(MapLayersSheet.countedLayers(all, in: fr, operatorKey: "ORANGE", signedIn: true),
-                       [.antenna, .coverage, .planned, .friend, .customSite])
+                       [.antenna, .coverage, .planned, .friend])
         XCTAssertEqual(MapLayersSheet.countedLayers(all, in: ba, operatorKey: "all", signedIn: true),
-                       [.antenna, .friend, .customSite, .communitySite])
+                       [.antenna, .friend, .communitySite])
         // Registre pas encore lu : rien n'assure que le pays a des prévus ou des cellules.
         XCTAssertEqual(MapLayersSheet.countedLayers(all, in: nil, operatorKey: "ORANGE", signedIn: true),
-                       [.antenna, .coverage, .friend, .customSite])
+                       [.antenna, .coverage, .friend])
         XCTAssertEqual(MapLayersSheet.countedLayers([.coverage], in: fr, operatorKey: "ALL", signedIn: true), [])
     }
 

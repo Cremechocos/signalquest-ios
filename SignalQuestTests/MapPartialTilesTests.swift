@@ -272,8 +272,9 @@ final class MapPartialTilesTests: XCTestCase {
             harness.fixture.set(failure: .allUnavailable, tileFailureStatus: status, enableFallbacks: true)
             await harness.model.load(bounds: bounds, zoom: 14, filters: [.antenna], refresh: true)
             XCTAssertEqual(harness.model.antennas.map(\.id), ["fallback-antenna"], "HTTP \(status)")
-            XCTAssertNil(harness.model.errorMessage, "HTTP \(status)")
-            XCTAssertTrue(harness.model.hasCurrentResponse, "HTTP \(status)")
+            // « Antennes » charge aussi les sites ajoutés (fusion du 18/12), dont les tuiles n'ont
+            // pas de repli : seule leur couche reste en échec, les antennes viennent du repli.
+            XCTAssertEqual(Set(harness.model.tileLoadIssues.keys), [.customSite], "HTTP \(status)")
             let fallbackRequests = harness.fixture.requests.filter { $0.url?.path == "/api/antennas" }
             XCTAssertEqual(fallbackRequests.count, 1)
             let query = fallbackRequests.first?.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems }

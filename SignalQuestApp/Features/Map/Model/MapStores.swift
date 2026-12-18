@@ -161,28 +161,17 @@ enum MapAzimuthStyleStore {
 enum MapFilterStore {
     static let key = "map.lastFilters.v1"
 
-    /// Drapeau de migration : « la couche Sites ajoutés a été proposée une fois ».
-    private static let customSiteMigrationKey = "map.lastFilters.customSiteAdded.v1"
-
-    /// Couches par défaut : antennes + sites ajoutés à la main + amis. Ces derniers sont
-    /// la SEULE antenne visible dans un pays sans open data — les laisser
-    /// décochés par défaut y donnerait une carte vide. Le calque Amis rend la
-    /// fonctionnalité découvrable ; il ne contourne jamais l'opt-in de partage.
-    static let defaultFilters: Set<MapDisplayItem.Kind> = [.antenna, .customSite, .friend]
+    /// Couches par défaut : antennes + amis. « Antennes » montre aussi les sites ajoutés à la
+    /// main, qui sont la SEULE antenne visible dans un pays sans open data. Le calque Amis rend
+    /// la fonctionnalité découvrable ; il ne contourne jamais l'opt-in de partage.
+    static let defaultFilters: Set<MapDisplayItem.Kind> = [.antenna, .friend]
 
     static func save(_ filters: Set<MapDisplayItem.Kind>) {
-        UserDefaults.standard.set(filters.map(\.rawValue), forKey: key)
-        // Sauvegarder vaut décision de l'utilisateur : ne plus rien réinjecter.
-        UserDefaults.standard.set(true, forKey: customSiteMigrationKey)
+        UserDefaults.standard.set(filters.subtracting([.customSite]).map(\.rawValue), forKey: key)
     }
 
     /// Couches mémorisées (éventuellement vide si tout désactivé), ou `nil` si jamais
     /// enregistrées → l'appelant retombe sur `defaultFilters`.
-    ///
-    /// Un jeu de filtres enregistré par une version antérieure ne peut pas contenir
-    /// `.customSite` : sans réinjection, ces utilisateurs ne verraient jamais la
-    /// nouvelle couche sans aller la cocher. On l'ajoute donc UNE fois, puis le
-    /// drapeau garantit qu'un décochage volontaire est respecté ensuite.
     static func lastFilters() -> Set<MapDisplayItem.Kind>? {
         guard let raw = UserDefaults.standard.array(forKey: key) as? [String] else { return nil }
         var filters = Set(raw.compactMap(MapDisplayItem.Kind.init(rawValue:)))
@@ -190,16 +179,15 @@ enum MapFilterStore {
         // filtres : une sélection ancienne qui les contient ne doit pas déclencher
         // le chargement du snapshot complet, sans moyen de le couper.
         filters.subtract([.validation, .session])
-        if !UserDefaults.standard.bool(forKey: customSiteMigrationKey) {
-            UserDefaults.standard.set(true, forKey: customSiteMigrationKey)
-            filters.insert(.customSite)
-        }
+        // « Sites ajoutés » n'est plus une couche à part : « Antennes » les montre (demande
+        // d'Alexandre du 18/12, comme Android). Une sélection ancienne qui la garde allumée sans
+        // les antennes ne doit pas montrer des sites qu'aucune ligne ne permet plus de masquer.
+        filters.remove(.customSite)
         return filters
     }
 
     static func reset() {
         UserDefaults.standard.removeObject(forKey: key)
-        UserDefaults.standard.removeObject(forKey: customSiteMigrationKey)
     }
 }
 

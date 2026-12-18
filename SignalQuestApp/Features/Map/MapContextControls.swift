@@ -152,9 +152,10 @@ struct MapLayersSheet: View {
     private var plannedAvailable: Bool { selectedEntry?.capabilities.previsionnel == true }
     private var allOperators: Bool { operatorName.uppercased() == "ALL" }
 
-    /// Ordre de lecture des couches, aussi celui de la pastille d'état.
+    /// Ordre de lecture des couches, aussi celui de la pastille d'état. Pas de « Sites ajoutés » :
+    /// « Antennes » les montre (demande d'Alexandre du 18/12, comme Android).
     static let layerOrder: [MapDisplayItem.Kind] = [
-        .antenna, .coverage, .speedtest, .outage, .planned, .friend, .photo, .customSite, .communitySite
+        .antenna, .coverage, .speedtest, .outage, .planned, .friend, .photo, .communitySite
     ]
 
     /// `nonisolated` : fonction pure, aussi lue par l'échelle de couleurs hors du fil principal.

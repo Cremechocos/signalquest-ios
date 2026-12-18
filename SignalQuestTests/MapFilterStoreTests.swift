@@ -9,25 +9,19 @@ final class MapFilterStoreTests: XCTestCase {
     override func setUp() { super.setUp(); MapFilterStore.reset() }
     override func tearDown() { MapFilterStore.reset(); super.tearDown() }
 
-    /// Les sites ajoutés à la main restent visibles dans les pays sans open data,
-    /// et la carte sociale affiche les amis dès son premier lancement.
-    func testDefaultShowsAntennasCustomSitesAndFriends() {
-        XCTAssertEqual(MapFilterStore.defaultFilters, [.antenna, .customSite, .friend])
+    /// « Antennes » montre aussi les sites ajoutés à la main, et la carte sociale affiche
+    /// les amis dès son premier lancement.
+    func testDefaultShowsAntennasAndFriends() {
+        XCTAssertEqual(MapFilterStore.defaultFilters, [.antenna, .friend])
     }
 
-    /// Un jeu enregistré par une version antérieure ne peut pas contenir
-    /// `.customSite` : on l'ajoute une fois, puis on respecte le choix suivant.
-    func testCustomSiteLayerIsInjectedOnceIntoLegacyFilters() {
-        UserDefaults.standard.set([MapDisplayItem.Kind.antenna.rawValue], forKey: MapFilterStore.key)
-        XCTAssertEqual(MapFilterStore.lastFilters(), [.antenna, .customSite])
-        // Deuxième lecture : le drapeau est posé, plus rien n'est réinjecté.
-        UserDefaults.standard.set([MapDisplayItem.Kind.antenna.rawValue], forKey: MapFilterStore.key)
-        XCTAssertEqual(MapFilterStore.lastFilters(), [.antenna])
-    }
-
-    /// Décocher volontairement la couche doit tenir : `save` pose le drapeau.
-    func testExplicitlyDisablingCustomSitesIsHonored() {
-        MapFilterStore.save([.antenna])
+    /// « Sites ajoutés » est fusionné dans « Antennes » (18/12) : une sélection ancienne qui
+    /// garde la couche à part la perd, sinon ses sites resteraient affichés sans antennes et
+    /// sans ligne pour les masquer ; elle n'est plus enregistrée non plus.
+    func testLegacyCustomSiteLayerIsDropped() {
+        UserDefaults.standard.set([MapDisplayItem.Kind.customSite.rawValue], forKey: MapFilterStore.key)
+        XCTAssertEqual(MapFilterStore.lastFilters(), [])
+        MapFilterStore.save([.antenna, .customSite])
         XCTAssertEqual(MapFilterStore.lastFilters(), [.antenna])
     }
 

@@ -982,14 +982,14 @@ final class MapExplorerViewModel: ObservableObject {
         let wantsCommunitySites = (filters.contains(.communitySite) || (communityOnly && filters.contains(.antenna))) && supportsCommunity
         // Sites personnalisés : AUCUNE garde de marché. Ils sont saisis à la main,
         // donc ils existent partout — et dans un pays sans open data (Bosnie,
-        // Portugal…) ils sont la SEULE antenne que la carte puisse montrer. C'est
-        // pourquoi « Antennes » les entraîne sur ces marchés : y demander des
-        // antennes sans les obtenir n'aurait aucun sens.
-        let wantsCustomSites = filters.contains(.customSite) || (communityOnly && filters.contains(.antenna))
-        // COMMUNITY-TILES r2 : avec « Antennes » ET « Sites ajoutés », les sites ajoutés comptent dans
-        // les grappes d'antennes au lieu de former les leurs. Les marchés sans tuiles d'antennes
-        // gardent leur calque (phase 1, comme Android).
-        let communityInAntennaTiles: AntennaTileCommunity = wantsAntenna && filters.contains(.customSite) ? .included : .off
+        // Portugal…) ils sont la SEULE antenne que la carte puisse montrer.
+        // « Antennes » les montre partout : la couche « Sites ajoutés » est fusionnée
+        // dans « Antennes » (demande d'Alexandre du 18/12, comme Android).
+        let wantsCustomSites = filters.contains(.customSite) || filters.contains(.antenna)
+        // COMMUNITY-TILES r2 : avec « Antennes », les sites ajoutés comptent dans les grappes
+        // d'antennes au lieu de former les leurs. Les marchés sans tuiles d'antennes gardent
+        // leur calque (phase 1, comme Android).
+        let communityInAntennaTiles: AntennaTileCommunity = wantsAntenna ? .included : .off
         let wantsSpeedtest = filters.contains(.speedtest)
         // Pannes signalées : chargées AUSSI quand le filtre « Pannes » est éteint,
         // parce qu'elles deviennent alors le badge du point d'antenne. Ne les charger
@@ -5119,10 +5119,8 @@ struct MapExplorerView: View {
     /// data. Sans elle, un pays sans régulateur ouvert (Bosnie, Portugal, Espagne)
     /// affiche une carte vide alors que la donnée existe côté serveur.
     private var customSitePayloads: [MapAnnotationPayload] {
-        // Sur un marché sans open data, « Antennes » entraîne cette couche : c'est
-        // la seule qui puisse répondre à la demande.
-        guard filters.contains(.customSite)
-            || (model.isCommunityOnlyMarket && filters.contains(.antenna)) else { return [] }
+        // « Antennes » entraîne cette couche partout (fusion du 18/12).
+        guard filters.contains(.customSite) || filters.contains(.antenna) else { return [] }
         // Un site posé à la main porte le badge de panne au même titre qu'une antenne officielle,
         // et c'est ce qui rend le modèle vrai partout : dans les 44 marchés sans référentiel
         // public, c'est le SEUL point qui puisse en porter un. La clé est `targetId` — l'id du
