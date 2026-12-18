@@ -18,7 +18,7 @@ final class DockMinimizeQATests: XCTestCase {
         } else {
             app.launchEnvironment["SQ_AUTH_TOKEN"] = token
         }
-        app.launchArguments += ["--qa-legacy-dock"]
+        app.launchArguments += ["--qa-legacy-dock", "-sq_liquidGlass_enabled", "NO"]
         app.sqLaunch()
         SignalQuestUITestSupport.completeOnboardingIfNeeded(in: app)
 
@@ -63,6 +63,52 @@ final class DockMinimizeQATests: XCTestCase {
         SignalQuestUITestSupport.tab(named: "Carte", in: app).tap()
         Thread.sleep(forTimeInterval: 9)
         snap(app, "dock-05-carte-verre")
+    }
+
+    func testGlassDockFoldsLeftAndReopensByTapAndReverseScroll() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Liquid Glass requiert iOS 26") }
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: [
+            "--mock-auth", "--qa-tab-community", "-sq_liquidGlass_enabled", "YES",
+            "-sq_fieldMode_enabled", "NO"
+        ], locale: "fr")
+        defer { app.terminate() }
+        let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+        let community = dock.buttons["Communauté"].firstMatch
+        let home = dock.buttons["Accueil"].firstMatch
+        let collapsed = app.buttons["dock.collapsed"].firstMatch
+        XCTAssertTrue(community.waitForExistence(timeout: 20))
+        XCTAssertTrue(community.isSelected)
+        XCTAssertTrue(SignalQuestUITestSupport.selectFeed("forYou", in: app))
+        XCTAssertTrue(app.descendants(matching: .any)["feed.item.demo-post-1"].firstMatch
+            .waitForExistence(timeout: 15))
+
+        // La colonne des onglets reste centrée sur iPad et mesure au plus 560 pt.
+        let expanded = dock.frame
+        let columnLeft = expanded.midX - min(expanded.width, 560) / 2
+        // Le milieu du fil évite le geste horizontal qui change d'onglet sur la barre.
+        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.64))
+        let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.31))
+        lower.press(forDuration: 0.05, thenDragTo: upper)
+        XCTAssertTrue(collapsed.waitForExistence(timeout: 5))
+        XCTAssertTrue(home.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(collapsed.label, "Communauté")
+        XCTAssertEqual(collapsed.frame.minX, columnLeft + 23, accuracy: 1)
+        XCTAssertEqual(collapsed.frame.width, collapsed.frame.height, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(collapsed.frame.width, 44)
+        snap(app, "glass-gauche")
+
+        // Revenir en arrière libère assez de course même sur un fil court.
+        upper.press(forDuration: 0.05, thenDragTo: lower)
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        XCTAssertTrue(community.isSelected)
+        lower.press(forDuration: 0.05, thenDragTo: upper)
+        XCTAssertTrue(collapsed.waitForExistence(timeout: 5))
+        collapsed.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        XCTAssertTrue(community.isSelected)
+        home.tap()
+        XCTAssertTrue(waitForSelected(home))
     }
 
     /// Le crayon « Créer une publication » de Communauté se pose au-dessus du dock ET de son
