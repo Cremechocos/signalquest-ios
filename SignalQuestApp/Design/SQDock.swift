@@ -132,14 +132,19 @@ struct SQDock: View {
                 GeometryReader { proxy in
                     let layout = SQGlassDockLayout(containerWidth: proxy.size.width, progress: progress)
                     row(glass: layout)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .position(x: layout.centerX, y: proxy.size.height / 2)
                         // Le verre suit le doigt, même si un geste rapide saute plusieurs positions.
                         .animation(reduceMotion ? nil : .interactiveSpring(response: 0.18, dampingFraction: 1),
                                    value: progress)
+                        // Mesurer la rangée déployée hors de l’animation garde les gestes stables.
+                        .background(frameReader
+                            .frame(width: layout.expandedContentWidth, height: SQGlassDockLayout.diameter)
+                            .allowsHitTesting(false))
                 }
                 .frame(height: Self.rowHeight)
             } else {
                 row(glass: nil)
+                    .background(frameReader)
                     .padding(.horizontal, SQSpace.md)
             }
         }
@@ -157,7 +162,7 @@ struct SQDock: View {
         .background(SQDockScrim(fades: fades, glass: usesGlass)
             .padding(.top, fades ? -(usesGlass ? SQDockScrim.glassFadeHeight : SQDockScrim.fadeHeight) : 0)
             .opacity(usesGlass ? glassScrim : 1))
-        // Halo descend avec le contenu. La capsule de verre reste centrée dans sa réserve.
+        // Halo descend avec le contenu. Le verre se rétracte vers la gauche à hauteur constante.
         .offset(y: usesGlass ? 0 : scroll.offset)
         .opacity(usesGlass ? 1 : 1 - scroll.progress * 0.4)
         .accessibilityElement(children: .contain)
@@ -165,8 +170,7 @@ struct SQDock: View {
         .accessibilityIdentifier("main.navigation")
     }
 
-    /// Le cadre interne garde la largeur de départ pour les gestes. Seuls les symboles et
-    /// les bords du verre se déplacent. L’icône active ne quitte jamais la hiérarchie.
+    /// La rangée conserve sa largeur interne. Les symboles rejoignent le centre mobile du verre.
     private func row(glass: SQGlassDockLayout?) -> some View {
         let items = Self.items
         let folding = (glass?.progress ?? 0) > 0
@@ -183,7 +187,6 @@ struct SQDock: View {
         .frame(width: glass?.expandedContentWidth,
                height: glass == nil ? Self.rowHeight : SQGlassDockLayout.diameter)
         .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: highlighted)
-        .background(frameReader)
         .frame(width: glass?.width)
         .modifier(SQGlassRowCapsule())
         .overlay(alignment: .topLeading) { scrubLabel }
@@ -479,13 +482,14 @@ struct SQDock: View {
     }
 }
 
-/// Le verre et les cinq symboles convergent vers le même centre sur toute la course.
+/// Le bord gauche du verre reste fixe, y compris dans la colonne centrée de l’iPad.
 struct SQGlassDockLayout {
     static let diameter: CGFloat = 50
     private static let sideInset: CGFloat = 23
     let progress: CGFloat
     let expandedContentWidth: CGFloat
     let width: CGFloat
+    var centerX: CGFloat { Self.sideInset + width / 2 }
 
     init(containerWidth: CGFloat, progress: CGFloat) {
         let expanded = max(Self.diameter, containerWidth - 2 * Self.sideInset)

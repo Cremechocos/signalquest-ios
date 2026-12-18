@@ -65,7 +65,7 @@ final class DockMinimizeQATests: XCTestCase {
         snap(app, "dock-05-carte-verre")
     }
 
-    func testGlassDockCentersTheActiveTabAndReopensByTapAndReverseScroll() throws {
+    func testGlassDockFoldsLeftAndReopensByTapAndReverseScroll() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Liquid Glass requiert iOS 26") }
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: [
@@ -83,6 +83,9 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["feed.item.demo-post-1"].firstMatch
             .waitForExistence(timeout: 15))
 
+        // La colonne des onglets reste centrée sur iPad et mesure au plus 560 pt.
+        let expanded = dock.frame
+        let columnLeft = expanded.midX - min(expanded.width, 560) / 2
         // Le milieu du fil évite le geste horizontal qui change d'onglet sur la barre.
         let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.64))
         let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.31))
@@ -90,10 +93,10 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(collapsed.waitForExistence(timeout: 5))
         XCTAssertTrue(home.waitForNonExistence(timeout: 5))
         XCTAssertEqual(collapsed.label, "Communauté")
-        XCTAssertEqual(collapsed.frame.midX, dock.frame.midX, accuracy: 1)
+        XCTAssertEqual(collapsed.frame.minX, columnLeft + 23, accuracy: 1)
         XCTAssertEqual(collapsed.frame.width, collapsed.frame.height, accuracy: 1)
         XCTAssertGreaterThanOrEqual(collapsed.frame.width, 44)
-        snap(app, "glass-centre")
+        snap(app, "glass-gauche")
 
         // Revenir en arrière libère assez de course même sur un fil court.
         upper.press(forDuration: 0.05, thenDragTo: lower)

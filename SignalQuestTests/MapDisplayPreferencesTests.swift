@@ -218,22 +218,28 @@ final class SQDockScrollTests: XCTestCase {
         XCTAssertEqual(middle, (expanded + layout().width) / 2, accuracy: 0.001)
     }
 
-    func testGlassDockBringsEveryTabToTheSameCenterWithoutOverlappingVisibleSymbols() {
+    func testGlassDockKeepsItsLeftEdgeFixedAndBringsEveryTabIntoTheCircle() {
         for width: CGFloat in [320, 393, 560] {
             let open = SQGlassDockLayout(containerWidth: width, progress: 0)
             let half = SQGlassDockLayout(containerWidth: width, progress: 0.5)
             let closed = SQGlassDockLayout(containerWidth: width, progress: 1)
             let slot = open.expandedContentWidth / 5
             XCTAssertGreaterThanOrEqual(slot, 44)
-            XCTAssertGreaterThanOrEqual(closed.width, 44)
+            XCTAssertEqual(closed.width, 50)
+            for layout in [open, half, closed] {
+                XCTAssertEqual(layout.centerX - layout.width / 2, 23, accuracy: 0.001)
+            }
             XCTAssertEqual(open.inactiveOpacity, 1)
             XCTAssertLessThan(half.inactiveOpacity, 0.5)
             XCTAssertEqual(closed.inactiveOpacity, 0)
             for index in 0..<5 {
                 let x = (CGFloat(index) - 2) * slot
                 XCTAssertEqual(open.itemOffset(at: index, count: 5), 0)
-                XCTAssertEqual(x + half.itemOffset(at: index, count: 5), x / 2, accuracy: 0.001)
-                XCTAssertEqual(x + closed.itemOffset(at: index, count: 5), 0, accuracy: 0.001)
+                let start = width / 2 + x
+                let midpoint = half.centerX + x + half.itemOffset(at: index, count: 5)
+                let end = closed.centerX + x + closed.itemOffset(at: index, count: 5)
+                XCTAssertEqual(midpoint, (start + 48) / 2, accuracy: 0.001)
+                XCTAssertEqual(end, 48, accuracy: 0.001)
             }
         }
     }
