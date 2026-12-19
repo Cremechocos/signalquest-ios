@@ -434,8 +434,7 @@ struct ProfileView: View {
                 Text(user.displayName)
                     .font(SQFont.display(19, .bold, relativeTo: .title3))
                     .foregroundStyle(SQColor.label)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("profile.displayName")
                     .sqHeader()
                 if user.handle?.isEmpty ?? true {

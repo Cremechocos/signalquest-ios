@@ -7,6 +7,62 @@ import XCTest
 final class ComposerPollQATests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testFloatingComposerRemainsAvailableWhileScrolling() {
+        checkFloatingComposer(largeText: false)
+    }
+
+    func testFloatingComposerRemainsAvailableWithAccessibilityText() {
+        checkFloatingComposer(largeText: true)
+    }
+
+    private func checkFloatingComposer(largeText: Bool) {
+        let app = XCUIApplication()
+        let size = largeText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"] : []
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-demo-friends", "--qa-tab-community"] + size,
+                                        locale: "fr")
+        defer { app.terminate() }
+        let pencil = app.buttons["community.header.action.publish"].firstMatch
+        XCTAssertTrue(pencil.waitForExistence(timeout: 15))
+        let header = app.descendants(matching: .any)["feed.header"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 10))
+        let search = app.buttons["community.header.action.explore"].firstMatch
+        // Les autres onglets peuvent conserver leur cloche en arrière-plan.
+        guard let notifications = app.buttons.matching(identifier: "header.notifications")
+            .allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+            return XCTFail("Cloche absente de Communauté")
+        }
+        for action in [search, notifications, pencil] {
+            XCTAssertTrue(action.isHittable)
+            XCTAssertGreaterThanOrEqual(action.frame.width, 43.99)
+            XCTAssertGreaterThanOrEqual(action.frame.height, 43.99)
+        }
+        XCTAssertEqual(search.frame.midY, notifications.frame.midY, accuracy: 1)
+        XCTAssertLessThanOrEqual(search.frame.maxX, notifications.frame.minX + 1)
+        XCTAssertFalse(header.frame.intersects(search.frame))
+        let headerY = header.frame.minY
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name + (largeText ? "-AX" : "-standard")
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        capture("avant")
+        app.swipeUp()
+        // En défilant, la pilule peut se compacter et suivre le dock Halo.
+        // Elle reste au bas du fil et doit toujours ouvrir le compositeur.
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertTrue(!header.exists || !header.isHittable || header.frame.minY < headerY, "Le fil doit avoir défilé")
+        }
+        XCTAssertTrue(pencil.isHittable)
+        XCTAssertGreaterThan(pencil.frame.midY, app.frame.height * 0.6)
+        XCTAssertGreaterThanOrEqual(pencil.frame.width, 43.99)
+        XCTAssertGreaterThanOrEqual(pencil.frame.height, 43.99)
+        capture("après")
+        pencil.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["feed.composer.text"].firstMatch.waitForExistence(timeout: 10))
+        capture("composition")
+    }
+
     func testRemovingAnOptionWhileTypingDoesNotCrash() {
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-demo-friends"], locale: "fr")

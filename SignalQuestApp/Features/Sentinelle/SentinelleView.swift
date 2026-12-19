@@ -340,10 +340,18 @@ struct SentinelleView: View {
                 }
             } else if let errorMessage = model.errorMessage, model.targets.isEmpty {
                 withActionBar {
-                    ErrorStateView(title: "Sentinelle indisponible", message: errorMessage) {
-                        Task { await model.load() }
+                    // Le retour reste fixe, même si le message et le bouton de relance
+                    // dépassent ensemble la hauteur disponible en très grand texte.
+                    GeometryReader { viewport in
+                        ScrollView {
+                            ErrorStateView(title: "Sentinelle indisponible", message: errorMessage) {
+                                Task { await model.load() }
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(SQSpace.lg)
+                            .frame(minHeight: viewport.size.height)
+                        }
                     }
-                    .padding(SQSpace.lg)
                 }
             } else if model.targets.isEmpty && model.following.isEmpty {
                 ScrollView {

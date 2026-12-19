@@ -9,6 +9,46 @@ import XCTest
 final class ProfileReorgQATests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
 
+    func testDrawerPencilOpensBioEditor() {
+        checkProfileHeader(largeText: false)
+    }
+
+    func testDrawerPencilOpensBioEditorWithAccessibilityText() {
+        checkProfileHeader(largeText: true)
+    }
+
+    private func checkProfileHeader(largeText: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let size = largeText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"] : []
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"] + size, locale: "fr")
+        defer { app.terminate() }
+        let profile = SignalQuestUITestSupport.tab(named: "Profil", in: app)
+        XCTAssertTrue(profile.waitForExistence(timeout: 15))
+        profile.tap()
+
+        let edit = app.buttons["profile.edit"].firstMatch
+        let name = app.descendants(matching: .any)["profile.displayName"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(edit, in: app))
+        snap(app, largeText ? "profil-crayon-AX" : "profil-crayon-standard")
+        XCTAssertFalse(edit.frame.intersects(name.frame))
+        XCTAssertEqual(edit.label, "Modifier le profil")
+        XCTAssertGreaterThanOrEqual(edit.frame.width, 43.99)
+        XCTAssertGreaterThanOrEqual(edit.frame.height, 43.99)
+
+        // La bio se modifie depuis le crayon du tiroir, sans second bouton dans la liste.
+        edit.tap()
+        let close = app.buttons["profile.edit.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let bio = app.descendants(matching: .any)["profile.edit.bio"].firstMatch
+        XCTAssertTrue(bio.waitForExistence(timeout: 5))
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(bio, in: app))
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+    }
+
     func testReorganisedNavigation() throws {
         let app = XCUIApplication()
         let token = ProcessInfo.processInfo.environment["SQ_AUTH_TOKEN"] ?? ""

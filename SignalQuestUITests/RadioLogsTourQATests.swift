@@ -9,6 +9,34 @@ import XCTest
 final class RadioLogsTourQATests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
 
+    func testHeaderSearchAndOptionsInDemo() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: "fr")
+        defer { app.terminate() }
+
+        let profile = SignalQuestUITestSupport.tab(named: "Profil", in: app)
+        XCTAssertTrue(profile.waitForExistence(timeout: 15))
+        profile.tap()
+        let logs = app.buttons["profile.menu.radioLogs"].firstMatch
+        XCTAssertTrue(logs.waitForExistence(timeout: 8))
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(logs, in: app))
+        logs.tap()
+        let search = app.buttons["radioLogs.search"].firstMatch
+        let menu = app.buttons["radioLogs.more"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(menu.isHittable)
+        XCTAssertLessThanOrEqual(search.frame.maxX, menu.frame.minX + 1)
+        snap(app, "logs-actions")
+        search.tap()
+        let field = app.descendants(matching: .any)["radioLogs.searchField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        search.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        menu.tap()
+        XCTAssertTrue(app.buttons["Trier et afficher"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testRadioLogsTour() throws {
         let app = XCUIApplication()
         let token = ProcessInfo.processInfo.environment["SQ_AUTH_TOKEN"] ?? ""
