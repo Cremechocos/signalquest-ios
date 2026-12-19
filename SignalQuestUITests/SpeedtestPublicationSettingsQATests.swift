@@ -474,5 +474,45 @@ final class SpeedtestPreparationQATests: XCTestCase {
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
         XCTAssertFalse(drive.exists)
     }
+
+    func testUnansweredProbeIsAnnouncedAndClearedOnStop() throws {
+        let app = XCUIApplication()
+        let marker = try launchOffline(app, arguments: [
+            "--qa-speedtest-stability-live", "--qa-speedtest-stability-loss", "-speedtest_burst_count", "1"
+        ])
+        defer { app.terminate() }
+        let missing = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'speedtest.stability.summary' AND label CONTAINS '1 sans réponse'"
+        )).firstMatch
+        app.buttons["speedtest.start"].firstMatch.tap()
+        XCTAssertTrue(missing.waitForExistence(timeout: 5))
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "Stabilité - une sonde sans réponse"
+        capture.lifetime = .keepAlways
+        add(capture)
+        app.buttons["speedtest.stop"].firstMatch.tap()
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        XCTAssertFalse(missing.exists)
+    }
+
+    func testLiveLatencySwitchesToThroughputWithoutWaitingForAnimation() throws {
+        let app = XCUIApplication()
+        let marker = try launchOffline(app, arguments: ["--qa-speedtest-stability-live", "-speedtest_burst_count", "1"])
+        defer { app.terminate() }
+        let all = app.descendants(matching: .any)
+        let summary = all["speedtest.stability.summary"].firstMatch
+        app.buttons["speedtest.start"].firstMatch.tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 4))
+        let jitter = all.matching(NSPredicate(
+            format: "identifier == 'speedtest.stability.jitter' AND label != 'Gigue, —'"
+        )).firstMatch
+        XCTAssertTrue(jitter.waitForExistence(timeout: 3))
+        XCTAssertTrue(all["speedtest.scale.2500"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(summary.exists)
+        let stop = app.buttons["speedtest.stop"].firstMatch
+        XCTAssertTrue(stop.isHittable)
+        stop.tap()
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+    }
 }
 #endif

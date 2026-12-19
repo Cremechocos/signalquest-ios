@@ -106,6 +106,7 @@ struct SpeedtestPingSample: Sendable, Equatable {
     let pingMs: Double
     let jitterMs: Double?
     let minimumMs: Double
+    var sentAt: TimeInterval? = nil
 }
 
 /// Live progress emitted by the engine during a run. The UI uses this to drive
@@ -128,6 +129,8 @@ struct SpeedtestLiveProgress: Sendable {
     let pingSampleTarget: Int
     /// Série de la seule phase de latence à vide, hors connexions des flux et sondes sous charge.
     let pingSamples: [SpeedtestPingSample]
+    /// Départs des sondes restées sans réponse après leur délai complet.
+    let pingTimeouts: [TimeInterval]
     let serverName: String?
     /// Message contextuel affichable (ex. serveur manuel injoignable → fallback).
     let notice: String?
@@ -150,6 +153,7 @@ struct SpeedtestLiveProgress: Sendable {
         pingSampleCount: Int = 0,
         pingSampleTarget: Int = 0,
         pingSamples: [SpeedtestPingSample] = [],
+        pingTimeouts: [TimeInterval] = [],
         serverName: String? = nil,
         notice: String? = nil,
         stage: String? = nil,
@@ -170,6 +174,7 @@ struct SpeedtestLiveProgress: Sendable {
         self.pingSampleCount = pingSampleCount
         self.pingSampleTarget = pingSampleTarget
         self.pingSamples = pingSamples
+        self.pingTimeouts = pingTimeouts
         self.serverName = serverName
         self.notice = notice
         self.stage = stage
@@ -177,18 +182,33 @@ struct SpeedtestLiveProgress: Sendable {
         self.totalElapsedSeconds = totalElapsedSeconds ?? SpeedtestTraceScope.current.map { speedtestMonotonicSeconds() - $0.origin }
     }
 
+    static func idleICMP(_ series: ICMPPinger.Series, serverName: String) -> Self {
+        let measured = speedtestIcmpMeasuredSamples(series.samples)
+        let replied = Set(measured.map { Int($0.sequence) })
+        let starts = series.attemptStarts
+        let misses = starts.indices.dropFirst().filter { !replied.contains($0) }
+        return idlePing(
+            values: measured.map(\.rttMs), protocolName: "ICMP", target: SpeedtestIdlePingWindow.target,
+            attempts: series.attempts - SpeedtestIdlePingWindow.warmup,
+            sentAt: measured.map { starts[Int($0.sequence)] },
+            timeouts: misses.map { starts[$0] }, serverName: serverName
+        )
+    }
+
     /// ICMP et TCP transmettent tous deux les réponses valides hors chauffe.
-    /// Chaque rappel contient la série complète (au plus sept réponses), même
+    /// Chaque rappel contient la série complète, même
     /// si SwiftUI regroupe plusieurs rappels ou qu'une tentative a expiré.
     static func idlePing(
-        values: [Double], protocolName: String, target: Int, attempts: Int? = nil, serverName: String
+        values: [Double], protocolName: String, target: Int, attempts: Int? = nil,
+        sentAt: [TimeInterval] = [], timeouts: [TimeInterval] = [], serverName: String
     ) -> Self {
         let samples = values.indices.map { index in
             let prefix = Array(values[...index])
             return SpeedtestPingSample(
                 pingMs: values[index],
                 jitterMs: SpeedMetricCalculator.jitter(prefix),
-                minimumMs: prefix.min() ?? values[index]
+                minimumMs: prefix.min() ?? values[index],
+                sentAt: sentAt.indices.contains(index) ? sentAt[index] : nil
             )
         }
         return Self(
@@ -201,6 +221,7 @@ struct SpeedtestLiveProgress: Sendable {
             pingSampleCount: samples.count,
             pingSampleTarget: target,
             pingSamples: samples,
+            pingTimeouts: timeouts,
             serverName: serverName
         )
     }
@@ -298,6 +319,16 @@ struct NetworkSpeedtestTCPProbe: SpeedtestTCPProbing {
 
 // MARK: - Engine constants (mirrors Android SpeedTestEngine.kt)
 
+/// Fréquence propre à la latence à vide, indépendante du classement Auto
+/// et des mesures sous charge. La première tentative chauffe le chemin.
+enum SpeedtestIdlePingWindow {
+    static let duration: TimeInterval = 3
+    static let interval: TimeInterval = 0.160
+    static let target = Int(duration / interval)
+    static let warmup = 1
+    static let attempts = target + warmup
+}
+
 private enum SpeedtestEngineConfig {
     /// Window length used to compute Mbps samples post-grace. Android uses
     /// 1000 ms and reads the same value for the public p90/p95/peak stats.
@@ -363,24 +394,16 @@ private enum SpeedtestEngineConfig {
     static let iperf3OmitSeconds: Int = 3
     /// Block size for iPerf3 data streams (matches stock iperf3 TCP default).
     static let iperf3BlockSize: Int = 131_072
-    /// PingProbe: maximum 8 total attempts. We use one warmup when possible,
-    /// then up to 7 measured samples at a short cadence so the phase feels instant.
-    static let pingAttemptBudget: Int = 8
-    static let pingWarmupCount: Int = 1
     static let pingMinimumValidSamples: Int = 3
     static let pingIntervalMs: Double = 300
     static let pingTimeoutSeconds: TimeInterval = 1.2
     /// Échos ICMP perdus d'affilée, dès le début, avant de conclure que l'hôte filtre
-    /// l'ICMP : l'écho d'échauffement plus un. Budget total de 1,5 s, puis 0 s
+    /// l'ICMP : l'écho d'échauffement plus un. Deux délais de 600 ms, puis 0 s
     /// pendant 15 min grâce à `IPerfEndpointCache`.
     static let icmpGiveUpAfterLeadingLosses: Int = 2
     /// POPs iPerf3 essayés par run avant le repli Cloudflare (Auto : les candidats
     /// suivants ; manuel : le choix, puis son repli Auto).
     static let iperfMaxServerAttempts: Int = 3
-    /// Probes de rattrapage (cadence rapprochée) quand le budget principal
-    /// n'a pas produit assez d'échantillons valides sur un réseau perdant.
-    static let pingSalvageAttempts: Int = 3
-    static let pingSalvageIntervalMs: Double = 150
     /// Fenêtre fine de la SÉRIE GRAPHE (courbe de partage) : ~4 points/s pour
     /// une courbe détaillée du test entier — les stats publiques (moyenne,
     /// p90/p95, max) restent en fenêtres `publicPeakWindowMs` (1 s).
@@ -1041,16 +1064,16 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         // un deuxième port doit reprendre le transfert après cette étape.
         let latency = OSAllocatedUnfairLock(initialState: (address: String?.none, idle: PingOutcome?.none))
         let streamConnectRtts = SpeedtestLatencyBox()
-        let onReady: @Sendable (String) async throws -> Void = { [self] address in
+        let onReady: @Sendable (String) async throws -> Void = { address in
             try Task.checkCancellation()
             guard latency.withLock({ $0.address == nil }) else { return }
             progress?(SpeedtestLiveProgress(
                 phase: .ping,
-                pingSampleTarget: SpeedtestEngineConfig.pingAttemptBudget - SpeedtestEngineConfig.pingWarmupCount,
+                pingSampleTarget: SpeedtestIdlePingWindow.target,
                 serverName: serverName, notice: notice, stage: notice == nil ? nil : "serverChange"
             ))
             try Task.checkCancellation()
-            let idle = await measureIPerfIdlePings(host: address, serverName: serverName, progress: progress)
+            let idle = await Self.measureIPerfIdlePings(host: address, serverName: serverName, progress: progress)
             try Task.checkCancellation()
             latency.withLock { $0 = (address, idle) }
             progress?(SpeedtestLiveProgress(
@@ -1819,10 +1842,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         progress?(SpeedtestLiveProgress(
             phase: .ping,
             fraction: 0,
-            pingSampleTarget: speedtestPingMeasuredSampleTarget(
-                attemptBudget: SpeedtestEngineConfig.pingAttemptBudget,
-                warmupCount: SpeedtestEngineConfig.pingWarmupCount
-            ),
+            pingSampleTarget: SpeedtestIdlePingWindow.target,
             serverName: serverName,
             notice: notice
         ))
@@ -2214,10 +2234,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
 
         progress?(SpeedtestLiveProgress(
             phase: .ping, fraction: 0,
-            pingSampleTarget: speedtestPingMeasuredSampleTarget(
-                attemptBudget: SpeedtestEngineConfig.pingAttemptBudget,
-                warmupCount: SpeedtestEngineConfig.pingWarmupCount
-            ),
+            pingSampleTarget: SpeedtestIdlePingWindow.target,
             serverName: serverName
         ))
 
@@ -3061,7 +3078,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
 
     // MARK: - Ping
 
-    private struct PingOutcome: Sendable {
+    struct PingOutcome: Sendable {
         let values: [Double]
         let protocolName: String
         var loss: SpeedtestPingLoss? = nil
@@ -3071,11 +3088,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let values: [Double]
         let attemptsUsed: Int
 
-        /// Sonde TCP : la première tentative chauffe le chemin et n'est pas comptée, les suivantes
-        /// (rattrapage compris) sont des échos envoyés ; un échec de série ne dit rien de la perte.
+        /// Seules les tentatives terminées hors chauffe comptent pour la perte.
         var loss: SpeedtestPingLoss? {
             guard !values.isEmpty else { return nil }
-            return speedtestPacketLoss(sent: attemptsUsed - SpeedtestEngineConfig.pingWarmupCount, received: values.count)
+            return speedtestPacketLoss(sent: attemptsUsed - SpeedtestIdlePingWindow.warmup, received: values.count)
         }
     }
 
@@ -3088,45 +3104,39 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
     /// mesure : un démon iPerf3 mono-place prend chacune pour un client et refuse
     /// ensuite le port un court instant — le download suivant tombait dessus. Il
     /// coûtait aussi près de 4 s, après les 12 s d'une série ICMP perdue.
-    private func measureIPerfIdlePings(
+    static func measureIPerfIdlePings(
         host: String,
         serverName: String,
         progress: SpeedtestProgressHandler?
     ) async -> PingOutcome? {
-        let deadline = speedtestMonotonicSeconds() + Self.idleIcmpBudget
-        let target = speedtestPingMeasuredSampleTarget(
-            attemptBudget: SpeedtestEngineConfig.pingAttemptBudget,
-            warmupCount: SpeedtestEngineConfig.pingWarmupCount
-        )
-        guard let series = await Self.idleIcmpSeries(
-            host: host, count: target + 1, deadline: deadline,
-            onSample: { running in
-                let measured = speedtestIcmpMeasuredValues(running)
-                guard !Task.isCancelled, !measured.isEmpty else { return }
-                progress?(.idlePing(values: measured, protocolName: "ICMP", target: target, serverName: serverName))
+        let deadline = speedtestMonotonicSeconds() + SpeedtestIdlePingWindow.duration
+        guard let series = await idleIcmpSeries(
+            host: host, count: SpeedtestIdlePingWindow.attempts, deadline: deadline,
+            startInterval: SpeedtestIdlePingWindow.interval,
+            onAttempt: { running in
+                guard !Task.isCancelled, running.attempts > SpeedtestIdlePingWindow.warmup else { return }
+                progress?(.idleICMP(running, serverName: serverName))
             }
         ) else { return nil }
 
         let values = speedtestIcmpMeasuredValues(series.samples)
         guard values.count >= 2 else { return nil }
-        // La série peut être écourtée par l'échéance de préparation. Ne jamais
-        // publier comme perdus les échos qu'on n'a pas eu le temps d'envoyer.
-        let loss = series.attempts == target + 1
-            ? speedtestPacketLoss(sent: target, received: values.count)
-            : nil
+        // La fenêtre peut se terminer pendant une sonde. Le pinger ne compte
+        // que les échos terminés, y compris les délais individuels écoulés.
+        let loss = speedtestPacketLoss(sent: series.attempts - SpeedtestIdlePingWindow.warmup, received: values.count)
         return PingOutcome(values: values, protocolName: "ICMP", loss: loss)
     }
 
-    // Le contrôle iPerf3 peut déjà occuper l'unique place du démon. Cette borne
-    // inclut la résolution et permet deux essais de 600 ms séparés de 120 ms.
-    private static let idleIcmpBudget: TimeInterval = 1.5
+    // Le classement Auto conserve ses deux essais de 600 ms séparés de 120 ms.
+    private static let candidateIcmpBudget: TimeInterval = 1.5
 
     private static func idleIcmpSeries(
         host: String,
         family: Int32 = AF_UNSPEC,
         count: Int,
         deadline: TimeInterval,
-        onSample: (@Sendable ([ICMPPinger.Sample]) -> Void)? = nil
+        startInterval: TimeInterval? = nil,
+        onAttempt: (@Sendable (ICMPPinger.Series) -> Void)? = nil
     ) async -> ICMPPinger.Series? {
         // Auto reçoit un nom et le contrôle iPerf fournit l'adresse de la
         // session. Partager la mémoire du silence uniquement si elles coïncident.
@@ -3136,8 +3146,9 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let pinger = ICMPPinger(host: host, timeout: 0.6)
         let silenceLimit = SpeedtestEngineConfig.icmpGiveUpAfterLeadingLosses
         guard let series = try? await pinger.pingSeries(
-            count: count, intervalMs: 120, deadline: deadline, resolvedHost: resolved,
-            giveUpAfterLeadingLosses: silenceLimit, onSample: onSample
+            count: count, intervalMs: (startInterval ?? 0.12) * 1_000, deadline: deadline,
+            resolvedHost: resolved, paceFromStart: startInterval != nil,
+            onAttempt: onAttempt, giveUpAfterLeadingLosses: silenceLimit
         ), !Task.isCancelled else { return nil }
         if series.samples.isEmpty, series.attempts >= silenceLimit {
             await IPerfEndpointCache.shared.markICMPSilent(address)
@@ -3148,7 +3159,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
     /// Classement Auto uniquement, sans connexion au démon. Ces deux échos ne
     /// font pas partie de la série de mesure affichée à l'utilisateur.
     static func autoCandidateIcmpLatencyMs(host: String, ipVersion: IPerfIPVersion = .dual) async -> Double? {
-        let deadline = speedtestMonotonicSeconds() + idleIcmpBudget
+        let deadline = speedtestMonotonicSeconds() + candidateIcmpBudget
         let family: Int32 = switch ipVersion {
         case .ipv4: AF_INET
         case .ipv6: AF_INET6
@@ -3239,12 +3250,12 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         await Self.measureIdleTcpSeries(
             host: host, port: port, serverName: serverName,
             progress: progress, minimumValidSamples: minimumValidSamples,
-            tcpProbe: tcpProbe, deadline: speedtestMonotonicSeconds() + 6
+            tcpProbe: tcpProbe
         )
     }
 
-    /// Cloudflare et LibreSpeed partagent la même fenêtre de temps. Une sonde
-    /// de rattrapage ne doit pas à elle seule repousser la fin de la phase.
+    /// Cloudflare et LibreSpeed partagent la même fenêtre. Espacer les départs
+    /// sans ajouter la durée du RTT à la cadence ni superposer les connexions.
     static func measureIdleTcpSeries(
         host: String,
         port: UInt16,
@@ -3252,34 +3263,56 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         progress: SpeedtestProgressHandler?,
         minimumValidSamples: Int,
         tcpProbe: SpeedtestTCPProbing,
-        deadline: TimeInterval
+        deadline outerDeadline: TimeInterval = .infinity
     ) async -> PingAttemptResult {
-        let budget = SpeedtestEngineConfig.pingAttemptBudget
-        let warmup = SpeedtestEngineConfig.pingWarmupCount
-        let target = speedtestPingMeasuredSampleTarget(attemptBudget: budget, warmupCount: warmup)
+        let deadline = min(outerDeadline, speedtestMonotonicSeconds() + SpeedtestIdlePingWindow.duration)
         var values: [Double] = []
+        var sentAt: [TimeInterval] = []
+        var timeouts: [TimeInterval] = []
+        // Le résultat décompte la chauffe même si son ouverture a été refusée.
         var attemptsUsed = 0
-        for index in 0..<(budget + SpeedtestEngineConfig.pingSalvageAttempts) {
-            let salvage = index >= budget
-            if salvage && values.count >= minimumValidSamples { break }
-            if index > 0 {
-                let pause = (salvage ? SpeedtestEngineConfig.pingSalvageIntervalMs : SpeedtestEngineConfig.pingIntervalMs) / 1_000
-                guard !Task.isCancelled, speedtestMonotonicSeconds() + pause < deadline else { break }
-                try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+        var nextStart = speedtestMonotonicSeconds()
+        for index in 0..<SpeedtestIdlePingWindow.attempts {
+            guard !Task.isCancelled, nextStart < deadline else { break }
+            let pause = nextStart - speedtestMonotonicSeconds()
+            if pause > 0 { try? await Task.sleep(for: .seconds(pause), tolerance: .milliseconds(1)) }
+            let started = speedtestMonotonicSeconds()
+            guard !Task.isCancelled, started < deadline else { break }
+            nextStart = started + SpeedtestIdlePingWindow.interval
+            let timeout = min(deadline - started, SpeedtestEngineConfig.pingTimeoutSeconds)
+            let elapsed: Double?
+            do {
+                elapsed = try await tcpProbe.connectLatencyMs(host: host, port: port, timeoutSeconds: timeout)
+            } catch SpeedtestEngineError.pingFailed, URLError.timedOut, NWError.posix(.ETIMEDOUT) {
+                elapsed = nil
+            } catch is CancellationError {
+                return PingAttemptResult(values: [], attemptsUsed: attemptsUsed)
+            } catch {
+                // Refus explicite ou erreur locale : aucun silence à dessiner.
+                if index == 0 { attemptsUsed = 1 }
+                continue
             }
-            let remaining = deadline - speedtestMonotonicSeconds()
-            guard !Task.isCancelled, remaining > 0 else { break }
-            let timeout = min(remaining, SpeedtestEngineConfig.pingTimeoutSeconds)
-            let elapsed = try? await tcpProbe.connectLatencyMs(host: host, port: port, timeoutSeconds: timeout)
             guard !Task.isCancelled, speedtestMonotonicSeconds() < deadline else { break }
+            if index < SpeedtestIdlePingWindow.warmup {
+                attemptsUsed += 1
+                continue
+            }
+            if let elapsed {
+                guard elapsed > 0, elapsed < timeout * 1_000 else { continue }
+            } else if timeout < SpeedtestEngineConfig.pingTimeoutSeconds {
+                // Le reliquat de la fenêtre a limité le délai de cette sonde.
+                break
+            }
             attemptsUsed += 1
-            guard index >= warmup else { continue }
-            if let elapsed, elapsed > 0, elapsed < timeout * 1_000 {
+            if let elapsed {
                 values.append(elapsed)
+                sentAt.append(started)
+            } else {
+                timeouts.append(started)
             }
             progress?(.idlePing(
-                values: values, protocolName: "TCP", target: target,
-                attempts: attemptsUsed - warmup, serverName: serverName
+                values: values, protocolName: "TCP", target: SpeedtestIdlePingWindow.target,
+                attempts: index, sentAt: sentAt, timeouts: timeouts, serverName: serverName
             ))
         }
         let valid = !Task.isCancelled && values.count >= minimumValidSamples
@@ -5508,18 +5541,12 @@ func speedtestPacketLoss(sent: Int, received: Int) -> SpeedtestPingLoss? {
     return SpeedtestPingLoss(percent: (Double(lost) / Double(sent) * 1_000).rounded() / 10, samples: sent)
 }
 
-func speedtestIcmpMeasuredValues(_ samples: [ICMPPinger.Sample]) -> [Double] {
-    samples.compactMap { sample in
-        guard sample.sequence != 0, sample.rttMs.isFinite, sample.rttMs > 0 else { return nil }
-        return sample.rttMs
-    }
+private func speedtestIcmpMeasuredSamples(_ samples: [ICMPPinger.Sample]) -> [ICMPPinger.Sample] {
+    samples.filter { $0.sequence != 0 && $0.rttMs.isFinite && $0.rttMs > 0 }
 }
 
-func speedtestPingMeasuredSampleTarget(attemptBudget: Int, warmupCount: Int) -> Int {
-    let budget = max(0, attemptBudget)
-    guard budget > 0 else { return 0 }
-    let warmups = min(max(0, warmupCount), max(0, budget - 1))
-    return max(0, budget - warmups)
+func speedtestIcmpMeasuredValues(_ samples: [ICMPPinger.Sample]) -> [Double] {
+    speedtestIcmpMeasuredSamples(samples).map(\.rttMs)
 }
 
 private struct SpeedtestRateLimitedError: Error {}
@@ -6649,10 +6676,12 @@ private final class SpeedtestVisibilityMutationRegistry: @unchecked Sendable {
 }
 
 #if DEBUG && targetEnvironment(simulator)
-/// Parcours du cadran sur simulateur, sans sonde, télémétrie ni résultat à enregistrer.
-/// Chaque état reste visible le temps de son contrôle par XCTest. Arrêter reste actif.
+/// Parcours du cadran sur simulateur, sans réseau, télémétrie ni résultat à enregistrer.
 private enum SpeedtestOfflineQA {
     static func replay(_ progress: SpeedtestProgressHandler?) async throws -> Never {
+        if AppEnvironment.hasQAFlag("speedtest-stability-live") {
+            try await replayLiveStability(progress)
+        }
         if AppEnvironment.hasQAFlag("speedtest-fail") {
             try await Task.sleep(for: .milliseconds(350))
             throw SpeedtestEngineError.pingFailed
@@ -6701,6 +6730,55 @@ private enum SpeedtestOfflineQA {
             }
             progress?(state)
             try await Task.sleep(for: .seconds(3))
+        }
+        throw CancellationError()
+    }
+
+    /// La boucle TCP du moteur conserve sa cadence et écarte elle-même la chauffe.
+    private static func replayLiveStability(_ progress: SpeedtestProgressHandler?) async throws -> Never {
+        actor LocalProbe: SpeedtestTCPProbing {
+            private var delays = [28, 19, 17, 15, 14, 16, 19, 17, 15, 13, 12, 14, 18, 16, 14, 13, 15, 14, 16]
+            private let simulateLoss = AppEnvironment.hasQAFlag("speedtest-stability-loss")
+
+            func connectLatencyMs(host: String, port: UInt16, timeoutSeconds: TimeInterval) async throws -> Double {
+                guard !delays.isEmpty else { throw URLError(.timedOut) }
+                let delay = delays.removeFirst()
+                if simulateLoss && delays.count == 12 {
+                    try await Task.sleep(for: .seconds(timeoutSeconds))
+                    throw URLError(.timedOut)
+                }
+                try await Task.sleep(for: .milliseconds(delay))
+                return Double(delay)
+            }
+        }
+
+        let name = "SignalQuest · Démo locale"
+        progress?(.init(phase: .ping, pingSampleTarget: SpeedtestIdlePingWindow.target, serverName: name))
+        let series = await SpeedtestService.measureIdleTcpSeries(
+            host: "127.0.0.1", port: 443, serverName: name, progress: progress,
+            minimumValidSamples: 2, tcpProbe: LocalProbe()
+        )
+        try Task.checkCancellation()
+        progress?(.init(phase: .download, pingFinalMs: series.values.min(),
+                        jitterMs: SpeedMetricCalculator.jitter(series.values), pingProtocol: "TCP",
+                        serverName: name, stage: "preparation", usefulElapsedSeconds: 0))
+        try await Task.sleep(for: .milliseconds(600))
+
+        let rates: [Double] = [
+            96, 237, 461, 606, 726, 814, 788, 842, 842, 842, 842, 842, 842, 842, 842,
+            933, 1_084, 1_238, 1_347, 1_288, 1_378, 1_457, 1_512, 1_488, 1_503, 1_492, 1_506, 1_498, 1_510,
+            1_504, 1_508, 1_498, 1_512, 1_503, 1_514
+        ]
+        var sum = 0.0
+        for (index, rate) in rates.enumerated() {
+            try Task.checkCancellation()
+            let count = Double(index + 1)
+            let elapsed = count * 0.15
+            sum += rate
+            progress?(.init(phase: .download, currentMbps: rate, fraction: elapsed / 10,
+                            downloadLiveMbps: rate, downloadAverageMbps: sum / count, serverName: name,
+                            stage: "measurement", usefulElapsedSeconds: elapsed))
+            try await Task.sleep(for: .milliseconds(150))
         }
         throw CancellationError()
     }

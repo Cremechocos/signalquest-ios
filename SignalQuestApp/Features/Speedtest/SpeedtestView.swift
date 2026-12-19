@@ -586,24 +586,30 @@ struct SpeedtestView: View {
             if let burstProgress {
                 burstRunningPill(index: burstProgress.index, total: burstProgress.total)
             }
-            Group {
-                if liveProgress.showsStability {
-                    SpeedtestStabilityView(progress: liveProgress)
-                } else {
-                    SpeedtestRunRing(
-                        label: liveProgress.displayTitle,
-                        target: liveProgress.gaugeValue,
-                        phase: phase,
-                        glideKey: "\(runGeneration)-\(phase.order)-\(transferGeneration)",
-                        progress: liveProgress.fraction,
-                        elapsedSeconds: liveProgress.stage == "measurement" ? liveProgress.usefulElapsedSeconds : nil,
-                        reduceMotion: reduceMotion
-                    )
+            // Le cadran détermine seulement la hauteur, pour éviter de déplacer
+            // Arrêter à la transition. Les courbes occupent toute la largeur.
+            Color.clear
+                .aspectRatio(428.0 / 404, contentMode: .fit)
+                .frame(maxWidth: 428 * stageScale)
+                .frame(maxWidth: .infinity)
+                .overlay {
+                    if liveProgress.showsStability {
+                        SpeedtestStabilityView(progress: liveProgress)
+                    } else {
+                        SpeedtestRunRing(
+                            label: liveProgress.displayTitle,
+                            target: liveProgress.gaugeValue,
+                            phase: phase,
+                            glideKey: "\(runGeneration)-\(phase.order)-\(transferGeneration)",
+                            progress: liveProgress.fraction,
+                            elapsedSeconds: liveProgress.stage == "measurement" ? liveProgress.usefulElapsedSeconds : nil,
+                            reduceMotion: reduceMotion
+                        )
+                        .frame(maxWidth: 428 * stageScale)
+                    }
                 }
-            }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: liveProgress.showsStability)
-            .frame(maxWidth: 428 * stageScale)
-            .padding(.horizontal, -SQSpace.lg)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: liveProgress.showsStability)
+                .padding(.horizontal, -SQSpace.lg)
 
             // En grand texte, les étapes s'empilent et repoussent l'arrêt sous le dock.
             if dynamicTypeSize.isAccessibilitySize { stopButton }
@@ -1453,10 +1459,19 @@ struct SpeedtestView: View {
         dispatchConfiguredRun(requestLocation: requestLocation)
     }
 
+    private func prepareLatency() {
+        phase = .ping
+        liveProgress = SpeedtestLiveProgress(phase: .ping, stage: "preparation")
+    }
+
     /// Lance le test dans le mode CONFIGURÉ (simple / rafale ×N / continu). Utilisé
     /// aussi par les callbacks du priming localisation, qui appelaient auparavant
     /// `performRun` en dur — ignorant la config rafale/continu au 1er test (UXP-07).
     private func dispatchConfiguredRun(requestLocation: Bool) {
+        guard !isRunning else { return }
+        // Préparer le premier rendu avant la création de la tâche : sinon la
+        // jauge « Prêt » ou le résultat précédent clignote après GO.
+        prepareLatency()
         if burstCount > 1 {
             performBurst(count: burstCount, requestLocation: requestLocation)
         } else {
@@ -1485,11 +1500,10 @@ struct SpeedtestView: View {
         // un tick tardif du test N de repeindre la jauge du test N+1.
         runGeneration &+= 1
         let generation = runGeneration
-        phase = .ping
+        if runIndex > 1 { prepareLatency() }
         result = nil
         lastRunBytes = nil
         resetShareState()
-        liveProgress = SpeedtestLiveProgress(phase: .ping, stage: "preparation")
         // Relit l'opérateur/techno au moment du test, sans dépendre d'un statut
         // potentiellement mis en cache (carrier CoreTelephony lu à la demande).
         services.networkPath.refreshNow()

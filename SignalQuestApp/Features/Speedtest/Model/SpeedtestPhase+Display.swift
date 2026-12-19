@@ -128,6 +128,7 @@ extension SpeedtestLiveProgress {
             pingSampleCount: resetPing || next.pingSampleCount > 0 ? next.pingSampleCount : pingSampleCount,
             pingSampleTarget: resetPing || next.pingSampleTarget > 0 ? next.pingSampleTarget : pingSampleTarget,
             pingSamples: keepSeries ? pingSamples : next.pingSamples,
+            pingTimeouts: keepSeries ? pingTimeouts : next.pingTimeouts,
             serverName: next.serverName ?? serverName,
             notice: next.notice ?? notice,
             stage: next.stage,

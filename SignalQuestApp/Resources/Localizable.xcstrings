@@ -42312,6 +42312,22 @@
         }
       }
     },
+    "%lld sans réponse" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld unanswered"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sans réponse"
+          }
+        }
+      }
+    },
     "%lld secteur%@" : {
       "localizations" : {
         "en" : {

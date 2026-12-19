@@ -258,6 +258,25 @@ final class SpeedtestDetailSheetTests: XCTestCase {
         XCTAssertEqual(transfer.pingSampleCount, 0)
     }
 
+    func testStabilityCurveIsContinuousWithoutOvershootOrFutureSamples() throws {
+        let points = [
+            CGPoint(x: 0, y: 1), CGPoint(x: 18, y: 9), CGPoint(x: 41, y: 13),
+            CGPoint(x: 52, y: 4), CGPoint(x: 100, y: 4)
+        ]
+        for (a, b) in zip(points, points.dropFirst()) {
+            for x in stride(from: a.x, through: b.x, by: 1) {
+                let current = try XCTUnwrap(StabilityPlot.trace(points, through: x).currentPoint)
+                XCTAssertEqual(current.x, x, accuracy: 1e-6)
+                XCTAssertGreaterThanOrEqual(current.y, min(a.y, b.y) - 1e-6)
+                XCTAssertLessThanOrEqual(current.y, max(a.y, b.y) + 1e-6)
+                if x == b.x { XCTAssertEqual(current.y, b.y, accuracy: 1e-6) }
+            }
+        }
+        let line = StabilityPlot.trace(points, through: 100)
+        XCTAssertEqual(line.boundingRect.maxY, 13, accuracy: 1e-6)
+        XCTAssertTrue(StabilityPlot.trace([], through: 0).isEmpty)
+    }
+
     func testStabilityKeepsAnEarlierPeakAndRendersTwoDistinctTraces() throws {
         func sample(_ values: [Double]) -> [SpeedtestPingSample] {
             SpeedtestLiveProgress.idlePing(values: values, protocolName: "ICMP", target: 7, serverName: "QA").pingSamples
@@ -268,7 +287,7 @@ final class SpeedtestDetailSheetTests: XCTestCase {
         let points = sample([19, 15, 14, 18, 12, 13, 14])
         XCTAssertEqual(StabilityPlot.ceiling(points), 20)
         for scheme in [ColorScheme.light, .dark] {
-            let view = StabilityPlot(samples: points, target: 7)
+            let view = StabilityPlot(samples: points, target: 7, protocolName: "ICMP")
                 .frame(width: 360, height: 176)
                 .environment(\.colorScheme, scheme)
             let renderer = ImageRenderer(content: view)
@@ -281,11 +300,14 @@ final class SpeedtestDetailSheetTests: XCTestCase {
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: 360, height: 176))
             let bytes = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
             func pixel(_ column: Int, _ ms: Double) -> (red: Int, green: Int) {
-                let x = 47 + column * 304 / 6
+                let x = 16 + column * 328 / 6
                 let y = 9 + Int((158 * (1 - ms / 20)).rounded())
                 let offset = 4 * (360 * y + x)
                 return (Int(bytes[offset]), Int(bytes[offset + 1]))
             }
+            // Le tracé atteint les marges de 16 pt, sans colonne réservée à un axe.
+            let first = pixel(0, 19)
+            XCTAssertGreaterThan(first.green, first.red)
             let ping = pixel(6, 14)
             let jitter = pixel(6, 2.8)
             XCTAssertGreaterThan(ping.green, ping.red)

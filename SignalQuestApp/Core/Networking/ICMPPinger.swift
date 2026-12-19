@@ -84,7 +84,8 @@ struct ICMPPinger: Sendable {
         var samples: [Sample] = []
         /// Échos terminés, réponse ou délai individuel écoulé. Une interruption
         /// par la fin de la phase ne constitue pas une perte de paquet.
-        var attempts = 0
+        var attemptStarts: [TimeInterval] = []
+        var attempts: Int { attemptStarts.count }
     }
 
     /// Échéance absolue en secondes de systemUptime, résolution et pauses comprises.
@@ -93,6 +94,8 @@ struct ICMPPinger: Sendable {
         intervalMs: Double,
         deadline: TimeInterval,
         resolvedHost: ResolvedHost? = nil,
+        paceFromStart: Bool = false,
+        onAttempt: (@Sendable (Series) -> Void)? = nil,
         giveUpAfterLeadingLosses: Int? = nil,
         onSample: (@Sendable ([Sample]) -> Void)? = nil
     ) async throws -> Series {
@@ -109,6 +112,7 @@ struct ICMPPinger: Sendable {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         for sequence in 0..<limit {
             guard !Task.isCancelled, Self.now < deadline else { break }
+            let started = Self.now
             let sample = try await withTaskCancellationHandler {
                 try await Self.onProbeQueue {
                     handle.roundTrip(
@@ -120,17 +124,25 @@ struct ICMPPinger: Sendable {
                 cancelled.withLock { $0 = true }
             }
             guard !Task.isCancelled, Self.now < deadline else { break }
-            series.attempts += 1
+            // Une erreur de socket avant le délai ne prouve pas une perte.
+            guard sample != nil || Self.now - started >= timeout else { break }
+            series.attemptStarts.append(started)
             if let sample {
                 series.samples.append(sample)
                 onSample?(series.samples)
-            } else if icmpShouldGiveUp(samplesSoFar: series.samples.count, attempts: series.attempts, giveUpAfterLeadingLosses: giveUpAfterLeadingLosses) {
+            }
+            onAttempt?(series)
+            if sample == nil && icmpShouldGiveUp(samplesSoFar: series.samples.count, attempts: series.attempts, giveUpAfterLeadingLosses: giveUpAfterLeadingLosses) {
                 break
             }
             if sequence + 1 < limit {
-                let pause = max(0, intervalMs) / 1_000
+                // À vide, espacer les départs. Une réponse lente ne déclenche
+                // ni pause supplémentaire ni rafale pour rattraper le retard.
+                let elapsed = paceFromStart ? Self.now - started : 0
+                let pause = max(0, intervalMs / 1_000 - elapsed)
+                guard pause > 0 else { continue }
                 guard !Task.isCancelled, Self.now + pause < deadline else { break }
-                try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+                try? await Task.sleep(for: .seconds(pause), tolerance: .milliseconds(1))
             }
         }
         return series

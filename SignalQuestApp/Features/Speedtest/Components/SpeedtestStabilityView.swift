@@ -12,15 +12,16 @@ struct SpeedtestStabilityView: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let compact = proxy.size.height < 330
             VStack(spacing: 0) {
-                HStack(spacing: 24) {
-                    metric(ping: true, number: latest.map { $0.pingMs.rounded().formatted(.number.grouping(.never)) })
-                    metric(ping: false, number: latest?.jitterMs.map { SQUnits.jitterValue($0, locale: locale) })
+                HStack(spacing: SQSpace.xxl) {
+                    metric(ping: true, compact: compact, number: latest.map { $0.pingMs.rounded().formatted(.number.grouping(.never)) })
+                    metric(ping: false, compact: compact, number: latest?.jitterMs.map { SQUnits.jitterValue($0, locale: locale) })
                 }
-                .padding(.horizontal, 6)
-                .padding(.bottom, 22)
+                .padding(.horizontal, SQSpace.lg)
+                .padding(.bottom, compact ? SQSpace.md : SQSpace.xl)
 
-                if samples.isEmpty {
+                if samples.isEmpty && progress.pingTimeouts.isEmpty {
                     HStack(spacing: 10) {
                         if !reduceMotion { ProgressView().accessibilityHidden(true) }
                         Text(verbatim: progress.displayTitle)
@@ -28,40 +29,66 @@ struct SpeedtestStabilityView: View {
                             .foregroundStyle(SQColor.labelSecondary)
                             .accessibilityIdentifier("speedtest.phase")
                     }
-                    .frame(height: 176)
+                    .frame(maxHeight: .infinity)
                 } else {
-                    StabilityPlot(samples: samples, target: progress.pingSampleTarget)
-                        .frame(height: 176)
+                    StabilityPlot(samples: samples, target: progress.pingSampleTarget,
+                                  protocolName: progress.pingProtocol, timeouts: progress.pingTimeouts)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityHidden(true)
                 }
 
-                HStack(spacing: 8) {
-                    Text("Minimum")
-                    Text(verbatim: latest.map { SQUnits.milliseconds($0.minimumMs) } ?? "—")
-                        .foregroundStyle(SQColor.label)
-                    Spacer(minLength: 4)
-                    Text("\(samples.count) réponse")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        minimum
+                        Spacer(minLength: 4)
+                        Text("\(samples.count) réponse")
+                        unanswered
+                    }
+                    HStack(spacing: 6) {
+                        minimum
+                        Spacer(minLength: 4)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("\(samples.count) réponse")
+                            unanswered
+                        }
+                    }
+                    .minimumScaleFactor(0.75)
                 }
                 .font(SQFont.body(14, .semibold))
                 .monospacedDigit()
                 .foregroundStyle(SQColor.labelSecondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .padding(.leading, 6)
-                .padding(.trailing, 10)
-                .padding(.top, 12)
+                .padding(.horizontal, SQSpace.lg)
+                .padding(.top, compact ? SQSpace.sm : SQSpace.md)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("speedtest.stability.summary")
             }
-            .padding(.horizontal, 34)
-            .frame(width: 428, height: 404)
-            .scaleEffect(proxy.size.width / 428, anchor: .topLeading)
+            .padding(.top, compact ? SQSpace.sm : SQSpace.xl)
+            .padding(.bottom, compact ? SQSpace.md : SQSpace.xxl)
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .aspectRatio(428.0 / 404, contentMode: .fit)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    private func metric(ping: Bool, number: String?) -> some View {
+    private var minimum: some View {
+        HStack(spacing: 6) {
+            Text("Minimum")
+            Text(verbatim: latest.map { SQUnits.milliseconds($0.minimumMs) } ?? "—")
+                .foregroundStyle(SQColor.label)
+        }
+    }
+
+    @ViewBuilder private var unanswered: some View {
+        if !progress.pingTimeouts.isEmpty {
+            HStack(spacing: 4) {
+                Image(systemName: "xmark.circle.fill").accessibilityHidden(true)
+                Text("\(progress.pingTimeouts.count) sans réponse")
+            }
+            .foregroundStyle(SQColor.warning)
+        }
+    }
+
+    private func metric(ping: Bool, compact: Bool, number: String?) -> some View {
         let color = ping ? SQColor.brandGreen : SQColor.brandRed
         let title = ping ? String(localized: "Ping") : String(localized: "Gigue")
         let label = ping ? SpeedtestPhase.ping.displayTitle : title
@@ -75,7 +102,7 @@ struct SpeedtestStabilityView: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(verbatim: number ?? "—")
-                    .font(SQFont.displayFixed(64, .bold))
+                    .font(SQFont.displayFixed(compact ? 54 : 64, .bold))
                     .monospacedDigit()
                     .foregroundStyle(number == nil ? SQColor.labelSecondary : color)
                     .minimumScaleFactor(0.38)
@@ -84,7 +111,7 @@ struct SpeedtestStabilityView: View {
                     .fixedSize()
             }
             .lineLimit(1)
-            .frame(height: 80)
+            .frame(height: compact ? 66 : 80)
         }
         .foregroundStyle(SQColor.labelSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -100,6 +127,8 @@ struct SpeedtestStabilityView: View {
 struct StabilityPlot: View {
     let samples: [SpeedtestPingSample]
     let target: Int
+    let protocolName: String?
+    var timeouts: [TimeInterval] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func ceiling(_ samples: [SpeedtestPingSample]) -> Double {
@@ -109,105 +138,145 @@ struct StabilityPlot: View {
         return max(4, multiple * magnitude)
     }
 
+    /// Interpolation cubique monotone. Une pente commune relie deux segments
+    /// de même direction. Elle s'annule aux extrema pour préserver chaque pic.
+    nonisolated static func trace(_ points: [CGPoint], through end: CGFloat) -> Path {
+        var path = Path()
+        guard let first = points.first, first.x <= end else { return path }
+        path.move(to: first)
+
+        func slope(_ i: Int) -> CGFloat {
+            guard i > 0, i + 1 < points.count else { return 0 }
+            let a = points[i - 1], b = points[i], c = points[i + 1]
+            guard a.x < b.x, b.x < c.x else { return 0 }
+            let left = (b.y - a.y) / (b.x - a.x)
+            let right = (c.y - b.y) / (c.x - b.x)
+            guard left * right > 0 else { return 0 }
+            // Faire évoluer la tangente avec le nouveau segment, sans saut.
+            let u = min(1, max(0, (end - b.x) / (c.x - b.x)))
+            return (2 * left * right / (left + right)) * u * u * (3 - 2 * u)
+        }
+
+        for i in points.indices.dropFirst() {
+            let a = points[i - 1], b = points[i]
+            guard a.x < end, b.x > a.x else { break }
+            let dx = b.x - a.x
+            let t = min(1, (end - a.x) / dx)
+            // Subdivision de De Casteljau jusqu'à l'abscisse visible.
+            func mix(_ p: CGFloat, _ q: CGFloat) -> CGFloat { p + (q - p) * t }
+            let p = a.y + slope(i - 1) * dx / 3
+            let q = b.y - slope(i) * dx / 3
+            let y1 = mix(a.y, p)
+            let mid = mix(p, q)
+            let y2 = mix(y1, mid)
+            let y3 = mix(y2, mix(mid, mix(q, b.y)))
+            let width = dx * t
+            path.addCurve(to: CGPoint(x: a.x + width, y: y3),
+                          control1: CGPoint(x: a.x + width / 3, y: y1),
+                          control2: CGPoint(x: a.x + 2 * width / 3, y: y2))
+        }
+        return path
+    }
+
     var body: some View {
         let ceiling = Self.ceiling(samples)
-        let slots = max(2, target, samples.count)
-        HStack(spacing: 0) {
-            VStack(alignment: .trailing, spacing: 0) {
-                Text(verbatim: ceiling.formatted())
-                Spacer()
-                Text(verbatim: (ceiling / 2).formatted())
-                Spacer()
-                Text(verbatim: "0")
-            }
-            .font(SQFont.body(12, .semibold))
-            .dynamicTypeSize(.large)
-            .monospacedDigit()
-            .foregroundStyle(SQColor.labelSecondary)
-            .padding(.vertical, 1)
-            .frame(width: 38, alignment: .trailing)
-            .minimumScaleFactor(0.65)
-            .lineLimit(1)
-
-            StabilityLines(samples: samples, slots: slots, ceiling: ceiling, cursor: Double(samples.count - 1))
-                // Les échos ICMP peuvent se suivre à 120 ms d’intervalle.
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: samples.count)
+        let slots = max(2, target, samples.count + timeouts.count)
+        // Seule une nouvelle réponse ouvre le segment suivant. Pendant un
+        // silence, le tracé s’arrête au dernier point connu. Les chiffres
+        // affichent directement les mesures, sans interpoler les valeurs.
+        let interval = SpeedtestIdlePingWindow.interval
+        let first = min(samples.first?.sentAt ?? .infinity, timeouts.first ?? .infinity)
+        let times = samples.enumerated().map { index, sample -> TimeInterval in
+            if let sent = sample.sentAt { return max(0, sent - first) }
+            return Double(index) * interval
         }
+        let misses = timeouts.map { $0 - first }
+        let end = max(times.last ?? 0, misses.last ?? 0)
+        let span = Double(slots - 1) * interval
+        StabilityLines(samples: samples, times: times, misses: misses, span: span, ceiling: ceiling, cursor: end)
+            .animation(reduceMotion ? nil : .linear(duration: interval), value: samples.count + timeouts.count)
+            .id(protocolName)
     }
 }
 
 private struct StabilityLines: View, Animatable {
     let samples: [SpeedtestPingSample]
-    let slots: Int
-    let ceiling: Double
+    let times: [TimeInterval]
+    let misses: [TimeInterval]
+    let span: TimeInterval
+    nonisolated var ceiling: Double
     nonisolated var cursor: Double
 
-    // Seule l’abscisse avance. L’ordonnée doit toujours correspondre aux graduations.
-    nonisolated var animatableData: Double {
-        get { cursor }
-        set { cursor = newValue }
+    // Les deux séries changent d'échelle ensemble, sans déplacer les chiffres.
+    nonisolated var animatableData: AnimatablePair<Double, Double> {
+        get { .init(cursor, ceiling) }
+        set { (cursor, ceiling) = (newValue.first, newValue.second) }
     }
 
     var body: some View {
         Canvas { context, size in
-            // Laisser les halos des deux extrémités à l’intérieur du Canvas.
-            let inset: CGFloat = 9
-            let width = max(0, size.width - 2 * inset)
-            context.translateBy(x: inset, y: inset)
-            let dx = width / CGFloat(slots - 1)
-            let end = max(0, min(cursor, Double(samples.count - 1))) * dx
-            let baseline = max(0, size.height - 2 * inset)
-            let guide = SQColor.labelSecondary.opacity(0.4)
-            var axis = Path()
-            axis.move(to: CGPoint(x: 0, y: baseline))
-            axis.addLine(to: CGPoint(x: width, y: baseline))
-            context.stroke(axis, with: .color(SQColor.separator))
-            for i in 0..<slots {
-                let tick = CGRect(x: CGFloat(i) * dx - 1.6, y: baseline - 1.6, width: 3.2, height: 3.2)
-                context.fill(Path(ellipseIn: tick), with: .color(guide))
-            }
-            var marker = Path()
-            marker.move(to: CGPoint(x: end, y: 0))
-            marker.addLine(to: CGPoint(x: end, y: baseline))
-            context.stroke(marker, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+            // Aligner les centres des extrémités sur les marges du contenu.
+            // Les halos et les valeurs nulles restent entièrement visibles.
+            let width = max(0, size.width - 2 * SQSpace.lg)
+            let baseline = max(0, size.height - 18)
+            context.translateBy(x: SQSpace.lg, y: 9)
+            let scale = width / max(span, cursor)
+            let end = max(0, cursor) * scale
 
-            func drawLine(ping: Bool, color: Color) {
-                let points = samples.enumerated().compactMap { i, sample -> CGPoint? in
-                    guard let ms = ping ? sample.pingMs : sample.jitterMs else { return nil }
-                    return CGPoint(x: CGFloat(i) * dx, y: baseline * (1 - min(1, ms / ceiling)))
-                }
-                guard let first = points.first, let last = points.last else { return }
-                var line = Path()
-                line.move(to: first)
-                for (a, b) in zip(points, points.dropFirst()) {
-                    // Les contrôles restent entre les deux mesures, sans pic inventé.
-                    line.addCurve(to: b, control1: CGPoint(x: a.x + dx * 0.38, y: a.y),
-                                  control2: CGPoint(x: b.x - dx * 0.38, y: b.y))
-                }
+            func drawSegment(_ points: [CGPoint], ping: Bool, color: Color, active: Bool) {
+                guard let first = points.first, end >= first.x else { return }
+                let line = StabilityPlot.trace(points, through: end)
+                guard let tip = line.currentPoint else { return }
                 var fill = line
-                fill.addLine(to: CGPoint(x: last.x, y: baseline))
+                fill.addLine(to: CGPoint(x: tip.x, y: baseline))
                 fill.addLine(to: CGPoint(x: first.x, y: baseline))
                 fill.closeSubpath()
-                var layer = context
-                layer.clip(to: Path(CGRect(x: -3, y: -3, width: end + 4, height: baseline + 6)))
                 let top = points.map(\.y).min() ?? 0
-                layer.fill(fill, with: .linearGradient(Gradient(colors: [color.opacity(0.20), color.opacity(0.015)]),
-                           startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: baseline + 1)))
-                layer.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
-                for point in points where point.x <= end + 0.01 {
-                    let current = point == last
-                    let side: CGFloat = current ? 9 : 5
-                    func symbol(_ size: CGFloat) -> Path {
-                        let rect = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
-                        return ping ? Path(ellipseIn: rect) : Path(roundedRect: rect, cornerRadius: size * 0.22)
-                    }
-                    if current { context.fill(symbol(18), with: .color(color.opacity(0.17))) }
-                    context.fill(symbol(side), with: .color(current ? color : SQColor.bg))
-                    context.stroke(symbol(side), with: .color(color), lineWidth: 1.5)
+                context.fill(fill, with: .linearGradient(Gradient(colors: [color.opacity(0.20), color.opacity(0.015)]),
+                             startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: baseline + 1)))
+                context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
+
+                func symbol(at point: CGPoint, size: CGFloat) -> Path {
+                    let rect = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
+                    return ping ? Path(ellipseIn: rect) : Path(roundedRect: rect, cornerRadius: size * 0.22)
                 }
+                // Le trait suffit. Seuls une mesure isolée et le bout du
+                // tracé encore actif ont un repère discret, sans halo.
+                if active || points.count == 1 {
+                    context.fill(symbol(at: tip, size: points.count == 1 ? 5.6 : 4.1), with: .color(color))
+                }
+            }
+
+            // Une expiration interrompt les deux tracés. Garder la zone vide
+            // entre la dernière réponse et la reprise, y compris sous le trait.
+            func drawLine(ping: Bool, color: Color) {
+                var points: [CGPoint] = []
+                var loss = 0
+                for (i, sample) in samples.enumerated() {
+                    while loss < misses.count, misses[loss] < times[i] {
+                        drawSegment(points, ping: ping, color: color, active: false)
+                        points.removeAll(keepingCapacity: true)
+                        loss += 1
+                    }
+                    guard let ms = ping ? sample.pingMs : sample.jitterMs else { continue }
+                    points.append(CGPoint(x: times[i] * scale, y: baseline * (1 - min(1, ms / ceiling))))
+                }
+                drawSegment(points, ping: ping, color: color, active: loss == misses.count)
             }
             drawLine(ping: true, color: SQColor.brandGreen)
             drawLine(ping: false, color: SQColor.brandRed)
+            for miss in misses {
+                let x = miss * scale
+                let y = baseline - 1
+                let halo = Path(ellipseIn: CGRect(x: x - 8, y: y - 8, width: 16, height: 16))
+                context.fill(halo, with: .color(SQColor.warning.opacity(0.16)))
+                var cross = Path()
+                cross.move(to: CGPoint(x: x - 3.2, y: y - 3.2))
+                cross.addLine(to: CGPoint(x: x + 3.2, y: y + 3.2))
+                cross.move(to: CGPoint(x: x - 3.2, y: y + 3.2))
+                cross.addLine(to: CGPoint(x: x + 3.2, y: y - 3.2))
+                context.stroke(cross, with: .color(SQColor.warning), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            }
         }
     }
 }
