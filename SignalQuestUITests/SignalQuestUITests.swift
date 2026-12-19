@@ -251,21 +251,29 @@ final class BugReportVideoQATests: XCTestCase {
         open("settings.bugs")
         open("bugs.new")
         let fields = app.descendants(matching: .any)
+        let send = button("bugs.composer.send")
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        // Le bouton fixe peut recouvrir un champ que XCTest estime encore
+        // touchable. Faire défiler depuis la marge, au-dessus du clavier.
+        func reveal(_ target: XCUIElement) {
+            for _ in 0..<4 {
+                if target.isHittable && target.frame.midY < send.frame.minY { return }
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.49))
+                    .press(forDuration: 0.06, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.25)),
+                           withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTAssertTrue(target.isHittable)
+            XCTAssertLessThan(target.frame.midY, send.frame.minY)
+        }
         for (id, value) in [("bugs.composer.title", "Recette locale"), ("bugs.composer.details", "Animation de test")] {
             let field = fields[id].firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 5))
+            reveal(field)
             field.tap()
             field.typeText(value)
         }
-        let send = button("bugs.composer.send")
         XCTAssertTrue(send.isEnabled)
-        // Le clavier couvre la zone de départ d’un swipe de plein écran.
-        // Faire défiler le formulaire depuis sa marge, au-dessus du clavier.
-        for _ in 0..<4 where !button("bugs.composer.addVideo").isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.49))
-                .press(forDuration: 0.06, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.25)),
-                       withVelocity: .slow, thenHoldForDuration: 0.1)
-        }
+        reveal(button("bugs.composer.addVideo"))
         func chooseClip(_ duration: String) {
             open("bugs.composer.addVideo")
             let clip = app.images.matching(NSPredicate(
