@@ -182,6 +182,12 @@ final class DriveTestViewModel: ObservableObject {
     private let services: AppServices
     private var sessionTask: Task<Void, Never>?
     private var measurementRunID = UUID()
+    // Une pause annule la tentative mais conserve le groupe du trajet.
+    private var activeAttempt: UUID?
+
+    nonisolated static func acceptsResult(_ attempt: UUID, active: UUID?) -> Bool {
+        !Task.isCancelled && attempt == active
+    }
     private var accumulator = ContinuousSessionAccumulator()
 
     // MARK: Cadence et plafond de données
@@ -501,6 +507,7 @@ final class DriveTestViewModel: ObservableObject {
     }
 
     func stop() {
+        activeAttempt = nil
         sessionTask?.cancel()
         sessionTask = nil
         pathCancellable?.cancel()
@@ -582,6 +589,7 @@ final class DriveTestViewModel: ObservableObject {
 
     private func pauseForWiFi() {
         isPausedForWiFi = true
+        activeAttempt = nil
         sessionTask?.cancel()
         sessionTask = nil
         liveMbps = 0
@@ -937,7 +945,7 @@ final class DriveTestViewModel: ObservableObject {
 
     private func runLoop() async {
         while !Task.isCancelled {
-            guard await waitUntilNextTestIsDue() else { break }
+            guard await waitUntilNextTestIsDue(), !Task.isCancelled else { break }
             if !canStartNextTest() { stopForDataCap(); return }
 
             testCount += 1
@@ -947,6 +955,7 @@ final class DriveTestViewModel: ObservableObject {
             lastTestCoordinate = services.location.cachedLocation()?.coordinate
             do {
                 let result = try await runOneTest()
+                try Task.checkCancellation()
                 if let measuredCoordinate = result.coordinate {
                     lastTestCoordinate = CLLocationCoordinate2D(
                         latitude: measuredCoordinate.latitude,
@@ -965,7 +974,7 @@ final class DriveTestViewModel: ObservableObject {
             } catch {
                 // Session arrêtée pendant le test (plafond) : l'erreur d'annulation
                 // ne doit pas remplacer l'explication de l'arrêt.
-                guard isRunning else { break }
+                guard isRunning, !Task.isCancelled else { break }
                 // Un test raté n'interrompt pas la session : on note et on continue.
                 errorMessage = error.userFacingMessage
             }
@@ -1194,6 +1203,9 @@ final class DriveTestViewModel: ObservableObject {
     }
 
     private func runOneTest() async throws -> SpeedtestRunResult {
+        let attempt = UUID()
+        activeAttempt = attempt
+        defer { if activeAttempt == attempt { activeAttempt = nil } }
         let groupID = measurementRunID
         let index = testCount
         // Réinitialise les valeurs du test PRÉCÉDENT au démarrage de ce test.
@@ -1224,10 +1236,13 @@ final class DriveTestViewModel: ObservableObject {
             location: location,
             settings: settings,
             progress: { [weak self] live in
-                Task { @MainActor in self?.applyLiveProgress(live, testIndex: index) }
+                Task { @MainActor in
+                    guard let self, Self.acceptsResult(attempt, active: self.activeAttempt) else { return }
+                    self.applyLiveProgress(live, testIndex: index)
+                }
             }
         )
-        try Task.checkCancellation()
+        guard Self.acceptsResult(attempt, active: activeAttempt) else { throw CancellationError() }
         let measured = rawMeasurement.withDriveTestContext(runID: groupID)
         // La mesure peut observer un nouvel ASN sans changement de type d'accès
         // ou de PLMN SIM. Ne pas laisser l'ancien opérateur sur la carte/le bandeau.
@@ -1252,11 +1267,14 @@ final class DriveTestViewModel: ObservableObject {
                 driveSessionId: nil
             )
         } catch {
+            guard Self.acceptsResult(attempt, active: activeAttempt) else { throw CancellationError() }
             // `save` met déjà la mesure en file d'attente locale (rejeu ultérieur) ;
             // on rend la cause visible au lieu de l'avaler silencieusement.
             errorMessage = Self.uploadFailureMessage(error, subject: "speedtest")
             Self.log.error("drive speedtest save ÉCHEC (en file d'attente) : \(error.localizedDescription, privacy: .public)")
         }
+        // La soumission durable survit à l’annulation de son appelant.
+        guard Self.acceptsResult(attempt, active: activeAttempt) else { throw CancellationError() }
         tripSpeedtestIds.append(measured.id)
         tripNetworks.append(resolvedSim.map { "\($0.market)|\($0.operatorKey)" })
         // Valeurs finales du test (restent affichées jusqu'au test suivant).
