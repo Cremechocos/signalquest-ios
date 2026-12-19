@@ -10,6 +10,16 @@ import XCTest
 final class CarPlayMapLayersTests: XCTestCase {
     private let grenoble = CLLocation(latitude: 45.19, longitude: 5.72)
 
+    func testCacheRequiresSameMarketOperatorTimeAndArea() {
+        typealias Selection = CarPlayCoordinator.MapSelection
+        let cached = Selection(market: "FR", operatorKey: "Orange")
+        XCTAssertTrue(cached.canReuse(for: cached, age: 119, distance: 999))
+        XCTAssertFalse(cached.canReuse(for: cached, age: 120, distance: 0))
+        XCTAssertFalse(cached.canReuse(for: cached, age: 1, distance: 1000))
+        XCTAssertFalse(cached.canReuse(for: Selection(market: "FR", operatorKey: "ALL"), age: 1, distance: 0))
+        XCTAssertFalse(cached.canReuse(for: Selection(market: "BE", operatorKey: "Orange"), age: 1, distance: 0))
+    }
+
     // MARK: - Couches disponibles
 
     /// Pannes, projets et relevés ANFR n'existent qu'en France : ailleurs,
