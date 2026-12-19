@@ -1444,7 +1444,8 @@ final class PaywallRenderingHarness: XCTestCase {
             throw XCTSkip("Une scène UIKit active est nécessaire pour les rendus")
         }
         let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
-        let controller = UIHostingController(rootView: view.environment(\.locale, Locale(identifier: "fr_FR")))
+        // Respect the test plan language for SwiftUI and String(localized:) alike.
+        let controller = UIHostingController(rootView: view)
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
         window.rootViewController = controller
