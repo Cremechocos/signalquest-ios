@@ -331,8 +331,8 @@ final class SpeedtestGlide {
     }
 }
 
-/// Bouton GO du repos : disque à l'encre de 150 pt, trois ondes décalées de
-/// 1,2 s sur 3,6 s et un libellé qui respire. « Réduire les animations » les retire.
+/// Bouton GO du repos : disque à l'encre de 162 pt, trois ondes décalées de
+/// 0,9 s sur 2,7 s et un libellé qui respire. « Réduire les animations » les retire.
 struct SpeedtestGoButton: View {
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -340,16 +340,21 @@ struct SpeedtestGoButton: View {
 
     var body: some View {
         ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [SQColor.brandGreen.opacity(0.10), SQColor.brandGreen.opacity(0)],
+                                     center: .center, startRadius: 70, endRadius: 150))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             if !reduceMotion {
                 ForEach(0..<3, id: \.self) { index in
                     Circle()
-                        .strokeBorder(SQColor.label.opacity(0.22), lineWidth: 1.5)
-                        .frame(width: 150, height: 150)
-                        .scaleEffect(animating ? 2.1 : 1)
-                        .opacity(animating ? 0 : 0.5)
+                        .strokeBorder(SQColor.brandGreen, lineWidth: 1)
+                        .frame(width: 162, height: 162)
+                        .scaleEffect(animating ? 1.85 : 1)
+                        .opacity(animating ? 0 : 0.22)
                         .animation(
-                            SQMotion.repeating(.timingCurve(0.2, 0.6, 0.3, 1, duration: 3.6), autoreverses: false,
-                                               delay: Double(index) * 1.2, active: animating, reduceMotion: reduceMotion),
+                            SQMotion.repeating(.linear(duration: 2.7), autoreverses: false,
+                                               delay: Double(index) * 0.9, active: animating, reduceMotion: reduceMotion),
                             value: animating
                         )
                 }
@@ -360,13 +365,13 @@ struct SpeedtestGoButton: View {
                 action()
             } label: {
                 Text(verbatim: "GO")
-                    .font(SQFont.displayFixed(32, .heavy))
-                    .tracking(32 * 0.04)
+                    .font(SQFont.displayFixed(35, .heavy))
+                    .tracking(-1.7)
                     .foregroundStyle(SQColor.onInk)
-                    .scaleEffect(animating ? 1.025 : 1)
+                    .scaleEffect(animating && !reduceMotion ? 1.025 : 1)
                     .animation(SQMotion.repeating(.easeInOut(duration: 1.8), active: animating, reduceMotion: reduceMotion),
                                value: animating)
-                    .frame(width: 150, height: 150)
+                    .frame(width: 162, height: 162)
                     .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
                     .contentShape(Circle())
                     .shadow(color: SQColor.shadowCard.opacity(0.9), radius: 17, y: 14)
@@ -668,8 +673,8 @@ struct SpeedtestRunRing: View {
     }
 }
 
-/// Les trois étapes sous l'anneau : point carmin pour la phase en cours, encre
-/// une fois mesurée (avec sa valeur), creux pour celles qui restent.
+/// Les trois colonnes conservent leur place à l'arrivée des mesures.
+/// En très grand texte, l'ordre de lecture devient vertical.
 struct SpeedtestRunSteps: View {
     struct Step: Identifiable {
         enum State { case pending, active, done }
@@ -680,40 +685,51 @@ struct SpeedtestRunSteps: View {
     }
 
     let steps: [Step]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        // Trois étapes sur une ligne, empilées en très grand texte.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { items }
-            VStack(alignment: .leading, spacing: SQSpace.xs) { items }
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var items: some View {
-        ForEach(steps) { step in
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(step.state == .active ? SQColor.brandRed : step.state == .done ? SQColor.label : SQColor.chip)
-                    .overlay {
-                        if step.state == .pending { Circle().strokeBorder(SQColor.label.opacity(0.22), lineWidth: 1) }
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
+            ForEach(steps) { step in
+                VStack(spacing: 6) {
+                    Text(verbatim: step.title)
+                        .font(SQFont.body(12.5, .semibold, relativeTo: .caption))
+                        .foregroundStyle(step.state == .active ? SQColor.brandRed : SQColor.labelSecondary)
+                    Text(verbatim: step.value ?? "—")
+                        .font(SQFont.body(17, .bold, relativeTo: .callout))
+                        .monospacedDigit()
+                        .foregroundStyle(SQColor.label)
+                    Capsule()
+                        .fill(SQColor.brandRed)
+                        .frame(width: 20, height: 3)
+                        .opacity(step.state == .active ? 1 : 0)
+                        .accessibilityHidden(true)
+                }
+                .lineLimit(stacked ? nil : 1)
+                .allowsTightening(true)
+                .minimumScaleFactor(stacked ? 0.8 : 0.55)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 4)
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .overlay(alignment: .leading) {
+                    if !stacked && step.id != steps.first?.id {
+                        Rectangle().fill(SQColor.separator)
+                            .frame(width: 1)
+                            .padding(.bottom, 9)
+                            .accessibilityHidden(true)
                     }
-                    .frame(width: 8, height: 8)
-                    .accessibilityHidden(true)
-                Text(verbatim: step.value.map { "\(step.title) · \($0)" } ?? step.title)
-                    .font(SQFont.body(12, .semibold, relativeTo: .caption))
-                    .monospacedDigit()
-                    .foregroundStyle(step.state == .pending ? SQColor.labelSecondary : step.state == .done ? SQColor.ink2 : SQColor.label)
-                    .fixedSize()
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(step.state == .active ? .isSelected : [])
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// Tracé de la phase en cours, à l'encre, sur une ligne de base. Chaque point
-/// est posé à la progression de la phase (0…1) : le tracé avance avec le temps au
-/// lieu de s'étirer. Sans valeur, seule la ligne de base reste.
+/// La courbe occupe la fraction réellement mesurée de la phase. Une reprise
+/// sans échantillon garde son espace, sans dessiner de valeur fictive.
 struct SpeedtestSparkline: View {
     struct Point: Equatable {
         let progress: Double
@@ -721,30 +737,47 @@ struct SpeedtestSparkline: View {
     }
 
     let points: [Point]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        GeometryReader { proxy in
-            let size = proxy.size
-            let peak = max(points.map(\.value).max() ?? 0, 1)
-            ZStack {
-                Path { path in
-                    path.move(to: CGPoint(x: 0, y: size.height - 0.5))
-                    path.addLine(to: CGPoint(x: size.width, y: size.height - 0.5))
+        let end = points.last?.progress ?? 0
+        let peak = max(1, points.map(\.value).max() ?? 0)
+        Trace(points: points, cursor: end, peak: peak)
+            .animation(reduceMotion ? nil : .linear(duration: 0.14), value: end)
+            .id(points.first?.progress)
+            .frame(height: 52)
+            .accessibilityHidden(true)
+    }
+
+    private struct Trace: View, Animatable {
+        let points: [Point]
+        nonisolated var cursor: Double
+        nonisolated var peak: Double
+
+        nonisolated var animatableData: AnimatablePair<Double, Double> {
+            get { .init(cursor, peak) }
+            set { (cursor, peak) = (newValue.first, newValue.second) }
+        }
+
+        var body: some View {
+            Canvas { context, size in
+                guard points.count > 1 else { return }
+                let base = size.height - 2
+                let samples = points.map { point in
+                    CGPoint(x: size.width * min(1, max(0, point.progress)),
+                            y: base - (size.height - 8) * min(1, max(0, point.value / peak)))
                 }
-                .stroke(SQColor.separator, lineWidth: 1)
-                if points.count > 1 {
-                    Path { path in
-                        for (index, point) in points.enumerated() {
-                            let x = size.width * CGFloat(max(0, min(1, point.progress)))
-                            let y = size.height - 2 - CGFloat(min(1, point.value / (peak * 1.1))) * (size.height - 6)
-                            index == 0 ? path.move(to: CGPoint(x: x, y: y)) : path.addLine(to: CGPoint(x: x, y: y))
-                        }
-                    }
-                    .stroke(SQColor.label, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                }
+                let line = StabilityPlot.trace(samples, through: size.width * cursor)
+                guard let tip = line.currentPoint, let first = samples.first, tip.x > first.x else { return }
+                var area = line
+                area.addLine(to: CGPoint(x: tip.x, y: base))
+                area.addLine(to: CGPoint(x: first.x, y: base))
+                area.closeSubpath()
+                let color = SQColor.brandGreen
+                context.fill(area, with: .linearGradient(Gradient(colors: [color.opacity(0.21), color.opacity(0)]),
+                             startPoint: .zero, endPoint: CGPoint(x: 0, y: base)))
+                context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
         }
-        .frame(height: 52)
-        .accessibilityHidden(true)
     }
 }

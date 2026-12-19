@@ -64,6 +64,16 @@ final class SpeedtestDetailSheetTests: XCTestCase {
         )
     }
 
+    func testSummaryCurveExcludesWarmupFromLegacySeries() throws {
+        let run = sample()
+        let values = try XCTUnwrap(run.downloadSeriesMbps)
+        let segments = SpeedtestResultFigures(result: run).downloadSegments
+        XCTAssertEqual(segments.count, 1)
+        let curve = try XCTUnwrap(segments.first)
+        XCTAssertEqual(curve.map { $0.mbps }, Array(values.dropFirst(4)))
+        XCTAssertEqual(curve.first?.elapsedMs, 0)
+    }
+
     /// IOS-033 : dès la méthodologie 6, la tuile montre le minimum et le dit, comme
     /// l'écran de résultat ; avant, ou sans minimum servi, elle reste « Latence ».
     func testLatencyTileSaysMinimumFromMethodologySix() {

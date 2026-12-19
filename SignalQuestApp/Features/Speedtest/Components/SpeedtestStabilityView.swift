@@ -39,13 +39,13 @@ struct SpeedtestStabilityView: View {
 
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
-                        minimum
+                        idleLabel
                         Spacer(minLength: 4)
                         Text("\(samples.count) réponse")
                         unanswered
                     }
                     HStack(spacing: 6) {
-                        minimum
+                        idleLabel
                         Spacer(minLength: 4)
                         VStack(alignment: .trailing, spacing: 2) {
                             Text("\(samples.count) réponse")
@@ -70,12 +70,10 @@ struct SpeedtestStabilityView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    private var minimum: some View {
-        HStack(spacing: 6) {
-            Text("Minimum")
-            Text(verbatim: latest.map { SQUnits.milliseconds($0.minimumMs) } ?? "—")
-                .foregroundStyle(SQColor.label)
-        }
+    // La valeur minimale figure déjà dans la première colonne sous le tracé.
+    private var idleLabel: some View {
+        Text("Latence à vide")
+            .accessibilityLabel(Text("Minimum") + Text(verbatim: " " + (latest.map { SQUnits.milliseconds($0.minimumMs) } ?? "—")))
     }
 
     @ViewBuilder private var unanswered: some View {
@@ -277,6 +275,35 @@ private struct StabilityLines: View, Animatable {
                 cross.addLine(to: CGPoint(x: x + 3.2, y: y - 3.2))
                 context.stroke(cross, with: .color(SQColor.warning), style: StrokeStyle(lineWidth: 2, lineCap: .round))
             }
+        }
+    }
+}
+
+/// Le temps avance pendant l'attente, sans jamais prolonger la mesure.
+struct SpeedtestIdleTimer: View {
+    let start: TimeInterval
+    let end: TimeInterval?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: reduceMotion ? 0.1 : 1.0 / 30, paused: end != nil)) { _ in
+            let duration = SpeedtestIdlePingWindow.duration
+            let elapsed = min(duration, max(0, (end ?? ProcessInfo.processInfo.systemUptime) - start))
+            let time = elapsed.formatted(.number.precision(.fractionLength(1)))
+            VStack(spacing: 6) {
+                Text("\(time) s")
+                    .monospacedDigit()
+                    .font(SQFont.body(14, .semibold))
+                ProgressView(value: elapsed, total: duration)
+                    .tint(SQColor.label)
+            }
+            .frame(width: 110)
+            .foregroundStyle(SQColor.label)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Latence à vide")
+            .accessibilityValue(Text("\(time) s"))
+            .accessibilityIdentifier("speedtest.pingElapsed")
+            .accessibilityAddTraits(.updatesFrequently)
         }
     }
 }

@@ -386,12 +386,14 @@ final class SpeedtestPreparationQATests: XCTestCase {
         }
         app.buttons["speedtest.start"].firstMatch.tap()
         checkPing(19, jitterValue: "—", shot: "Stabilité - première réponse")
+        let initialY = stop.frame.midY
         checkPing(14, jitterValue: "2,8 ms", shot: "Stabilité - série complète")
         XCTAssertTrue(summary.label.contains("12 ms"), summary.label)
         XCTAssertTrue(summary.label.contains("7 réponses"), summary.label)
         XCTAssertTrue(jitter.waitForNonExistence(timeout: 6))
         XCTAssertFalse(summary.exists)
         XCTAssertTrue(all["speedtest.scale.1000"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertEqual(stop.frame.midY, initialY, accuracy: 3, "Arrêter doit rester fixe entre ping et débit")
         stop.tap()
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
     }
@@ -409,6 +411,13 @@ final class SpeedtestPreparationQATests: XCTestCase {
         close.tap()
         let details = app.buttons["speedtest.result.details"].firstMatch
         XCTAssertTrue(details.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["speedtest.share"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["speedtest.result.latency"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["speedtest.result.saved"].firstMatch.exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Essentiel - résultat"
+        shot.lifetime = .keepAlways
+        add(shot)
         let settings = app.buttons["speedtest.settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app))

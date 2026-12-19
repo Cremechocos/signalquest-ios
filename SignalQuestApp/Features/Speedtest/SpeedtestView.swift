@@ -77,7 +77,7 @@ struct SpeedtestView: View {
     @State private var accountHasMore = false
     @State private var loadingMoreAccountHistory = false
     @State private var selectedAccountTest: SocialShareableSpeedtest?
-    @State private var errorMessage: String?
+    @State private var failedSaveID: UUID?
     @State private var isRetryingPendingSave = false
     /// Échec du MOTEUR de test (≠ échec de synchronisation) : carte dédiée
     /// dont le bouton relance le test au lieu de re-envoyer l'historique.
@@ -97,6 +97,8 @@ struct SpeedtestView: View {
     /// Tracé de la phase de débit en cours, sous l'anneau.
     @State private var sparkPoints: [SpeedtestSparkline.Point] = []
     @State private var sparkPhase = -1
+    @State private var idlePingStart: TimeInterval?
+    @State private var idlePingEnd: TimeInterval?
     @State private var runTask: Task<Void, Never>?
     /// Identité de la session propriétaire de l'état partagé. Une tâche annulée
     /// peut terminer après qu'une nouvelle session a démarré ; elle ne doit alors
@@ -348,7 +350,7 @@ struct SpeedtestView: View {
     }
 
     /// Un seul état à l'écran, comme signalquest.fr/speedtest et Android (piste A) :
-    /// le GO au repos, les courbes puis la jauge pendant la mesure, deux grands chiffres à la fin.
+    /// le GO au repos, les courbes puis la jauge pendant la mesure, la réception moyenne à la fin.
     /// L'historique reste dessous, visible en faisant défiler.
     private func content(scrollProxy: ScrollViewProxy) -> some View {
         VStack(spacing: SQSpace.xl) {
@@ -363,7 +365,7 @@ struct SpeedtestView: View {
             case .driveTest:
                 SpeedtestDriveTestPanel(model: services.driveTest)
             case .throughput:
-                throughputContent
+                throughputContent(scrollProxy: scrollProxy)
             }
         }
         .padding(.horizontal, SQSpace.lg)
@@ -374,7 +376,7 @@ struct SpeedtestView: View {
 
     /// Le speedtest : GO, mesure, résultat, puis l'historique.
     @ViewBuilder
-    private var throughputContent: some View {
+    private func throughputContent(scrollProxy: ScrollViewProxy) -> some View {
         if isVPNActive {
             alertCard(
                 title: "VPN actif",
@@ -384,9 +386,7 @@ struct SpeedtestView: View {
             )
         }
 
-        stage
-
-        if result != nil, !isRunning { settingsLine }
+        stage(scrollProxy: scrollProxy)
 
         if let burstSummary {
             burstSummaryCard(burstSummary)
@@ -401,7 +401,7 @@ struct SpeedtestView: View {
 
         // Le message brut du serveur (« not found »…) ne dit rien à
         // l'utilisateur : la carte dit ce qui arrive au résultat.
-        if errorMessage != nil {
+        if failedSaveID != nil {
             alertCard(
                 title: "Speedtest non synchronisé",
                 message: String(localized: "Le résultat est gardé sur ton iPhone. Il partira dès que le serveur répondra."),
@@ -417,9 +417,9 @@ struct SpeedtestView: View {
                     defer { isRetryingPendingSave = false }
                     do {
                         try await services.speedtest.retryPendingSavesReporting()
-                        self.errorMessage = nil
+                        failedSaveID = nil
                     } catch {
-                        self.errorMessage = error.userFacingMessage
+                        // La file reste en attente, garder la possibilité de réessayer.
                     }
                     history = await services.speedtest.history()
                     pendingHistoryIds = await services.speedtest.pendingClientIds()
@@ -468,8 +468,10 @@ struct SpeedtestView: View {
 
     /// GO au repos, courbes puis jauge pendant la mesure, résultat une fois le test fini.
     @ViewBuilder
-    private var stage: some View {
-        if isRunning {
+    private func stage(scrollProxy: ScrollViewProxy) -> some View {
+        // Dès que la mesure simple est disponible, garder ses chiffres à
+        // l'écran pendant la sauvegarde. Une rafale reste arrêtable entre tests.
+        if isRunning && (burstProgress != nil || result == nil || (phase != .saving && phase != .finished)) {
             runStage
                 .transition(.opacity)
         } else if let result {
@@ -485,13 +487,18 @@ struct SpeedtestView: View {
                 onShare: {
                     Haptics.light()
                     sharePreviewResult = result
-                }
+                },
+                onSettings: openSettings,
+                settingsSummary: settingsSummary,
+                saving: isRunning && phase == .saving,
+                pending: pendingHistoryIds.contains(result.id) || failedSaveID == result.id,
+                compact: stageScale < 0.84
             )
             // Une apparition par test, pas à chaque retour sur l'onglet.
             .id(result.id)
             .transition(.opacity)
         } else {
-            idleStage
+            idleStage(scrollProxy: scrollProxy)
                 .transition(.opacity)
         }
     }
@@ -504,49 +511,74 @@ struct SpeedtestView: View {
 
     // MARK: - Repos
 
-    private var idleStage: some View {
+    private func idleStage(scrollProxy: ScrollViewProxy) -> some View {
         VStack(spacing: SQSpace.sm2) {
+            networkLine
             SpeedtestGoButton(action: start)
                 .scaleEffect(stageScale)
                 .frame(width: 300 * stageScale, height: 300 * stageScale)
-            networkLine
             settingsLine
             if let last = history.first {
+                HStack {
+                    Text("Dernier test")
+                        .font(SQFont.body(16, .bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if !olderTests.isEmpty || !accountOnlyHistory.isEmpty || accountHasMore
+                        || !services.experienceHistory.source.items.isEmpty {
+                        Button("Historique") {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                                scrollProxy.scrollTo(Self.historyAnchor, anchor: .top)
+                            }
+                        }
+                        .font(SQFont.body(14, .semibold))
+                        .foregroundStyle(SQColor.brandRed)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("speedtest.openHistory")
+                    }
+                }
+                .padding(.top, SQSpace.sm)
                 SpeedtestLastTestCard(result: last) { detailResult = last }
-                    .padding(.top, SQSpace.sm)
             }
         }
         .frame(maxWidth: .infinity)
     }
 
-    /// « ● Orange · 5G NSA » : le lien mesuré, puis son fournisseur. Le point est
-    /// vert en ligne, rouge hors ligne.
+    /// Sur la ligne du haut, garder la largeur du serveur flexible. Le changement
+    /// de cible ne doit pas décaler le cadran et le bouton d'arrêt.
     private var networkLine: some View {
-        let operatorName = headerOperatorName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let network = AppEnvironment.runsOfflineSpeedtestQA ? "QA hors ligne" : currentNetworkStatus.displayName
-        let parts = [operatorName, network].compactMap { $0 }.filter { !$0.isEmpty }
+        let label = [headerOperatorName, network].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let idle = downloadTarget == .hybridAuto ? String(localized: "Auto") : idleServerLabel
+        let server = isRunning ? liveProgress.serverName ?? idleServerLabel : idle
+        let symbol = currentNetworkStatus.connection == .wifi ? "wifi" : "cellularbars"
         return HStack(spacing: 7) {
-            Circle()
-                .fill(services.networkPath.isOnline ? SQColor.success : SQColor.danger)
-                .frame(width: 8, height: 8)
+            Image(systemName: services.networkPath.isOnline ? symbol : "wifi.slash")
+                .foregroundStyle(services.networkPath.isOnline ? SQColor.success : SQColor.danger)
                 .accessibilityHidden(true)
-            Text(verbatim: parts.joined(separator: " · "))
-                .font(SQFont.body(13, .semibold, relativeTo: .footnote))
-                .foregroundStyle(SQColor.ink2)
-                .multilineTextAlignment(.center)
+            Text(verbatim: label)
+                .accessibilityIdentifier(isRunning ? "speedtest.network" : "speedtest.networkLine")
+                .layoutPriority(1)
+            Text(verbatim: "/").foregroundStyle(SQColor.labelTertiary).accessibilityHidden(true)
+            Text(verbatim: server)
+                .accessibilityIdentifier(isRunning ? "speedtest.server" : "speedtest.idleServer")
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("speedtest.networkLine")
+        .font(SQFont.body(13, .semibold, relativeTo: .footnote))
+        .foregroundStyle(SQColor.ink2)
+        .lineLimit(1)
+        .minimumScaleFactor(0.78)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .frame(maxWidth: .infinity)
     }
 
-    /// « 1 test · Serveur auto · 10 s par sens » : la configuration du prochain test, qui ouvre
-    /// ses réglages (nombre de tests, serveur, durée). Remplace la pastille du serveur et les
-    /// entrées du menu ⋯ (refonte de la navigation du 16/12).
+    private func openSettings() {
+        guard !isRunning else { return }
+        Haptics.selection()
+        showSettings = true
+    }
+
     private var settingsLine: some View {
-        Button {
-            Haptics.selection()
-            showSettings = true
-        } label: {
+        Button(action: openSettings) {
             HStack(spacing: 6) {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 12, weight: .semibold))
@@ -582,7 +614,8 @@ struct SpeedtestView: View {
     // MARK: - Mesure
 
     private var runStage: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: stageScale < 0.8 ? 6 : 12) {
+            networkLine
             if let burstProgress {
                 burstRunningPill(index: burstProgress.index, total: burstProgress.total)
             }
@@ -616,64 +649,86 @@ struct SpeedtestView: View {
 
             SpeedtestRunSteps(steps: runSteps)
 
-            Text(verbatim: liveProgress.serverName ?? " ")
-                .font(SQType.caption)
-                .foregroundStyle(SQColor.labelSecondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .accessibilityHidden(liveProgress.serverName == nil)
-                .accessibilityIdentifier("speedtest.server")
-
-            // Réserver la hauteur du tracé de débit pour garder l’arrêt à la
-            // même place, sans dessiner une deuxième ligne de base sous le ping.
-            if liveProgress.showsStability {
-                Color.clear.frame(height: 52).accessibilityHidden(true)
-            } else {
-                SpeedtestSparkline(points: sparkPoints)
+            // Une même hauteur pour le temps à vide, le tracé du débit et
+            // les messages de préparation. L'arrêt ne change pas de place.
+            Group {
+                if let notice = liveProgress.notice,
+                   liveProgress.isSelectingServer || liveProgress.resetsTransfer {
+                    runNotice(notice)
+                } else if liveProgress.showsStability {
+                    if let idlePingStart {
+                        SpeedtestIdleTimer(start: idlePingStart, end: idlePingEnd)
+                    } else {
+                        Color.clear.accessibilityHidden(true)
+                    }
+                } else {
+                    SpeedtestSparkline(points: sparkPoints)
+                }
             }
-
-            if let notice = liveProgress.notice {
-                Label(notice, systemImage: "arrow.triangle.swap")
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.warning)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("speedtest.notice")
-                    .transition(.opacity)
-            }
+            .frame(height: 52)
 
             if !dynamicTypeSize.isAccessibilitySize { stopButton }
+            if let notice = liveProgress.notice, !liveProgress.isSelectingServer, !liveProgress.resetsTransfer {
+                runNotice(notice)
+            }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func runNotice(_ notice: String) -> some View {
+        Label(notice, systemImage: "arrow.triangle.swap")
+            .font(SQType.caption)
+            .foregroundStyle(SQColor.warning)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.8)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("speedtest.notice")
+            .transition(.opacity)
     }
 
     private var stopButton: some View {
         // L'encre reste réservée à l'action principale : « Arrêter » est discret.
         Button(action: stop) {
-            Text(burstProgress == nil ? "Arrêter" : "Arrêter la rafale")
-                .font(SQFont.body(14, .bold, relativeTo: .subheadline))
-                .foregroundStyle(SQColor.label)
-                .padding(.horizontal, 26)
-                .frame(minHeight: 48)
-                .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
-                .contentShape(Capsule(style: .continuous))
+            HStack(spacing: 9) {
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .fill(SQColor.brandRed)
+                    .frame(width: 10, height: 10)
+                    .accessibilityHidden(true)
+                Text(burstProgress == nil ? "Arrêter" : "Arrêter la rafale")
+                    .font(SQFont.body(15, .bold, relativeTo: .subheadline))
+                    .foregroundStyle(SQColor.label)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .padding(.horizontal, 26)
+            .frame(minWidth: 130, minHeight: 48)
+            .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
+            .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityIdentifier("speedtest.stop")
     }
 
     private var runSteps: [SpeedtestRunSteps.Step] {
-        let current = liveProgress.isSelectingServer ? 0 : phase.order
+        let current = liveProgress.showsStability ? SpeedtestPhase.ping.order : phase.order
         func state(_ step: SpeedtestPhase) -> SpeedtestRunSteps.Step.State {
             current > step.order ? .done : current == step.order ? .active : .pending
         }
-        let ping = liveProgress.pingFinalMs.map { SQUnits.milliseconds($0) } ?? "—"
-        let down = liveProgress.downloadAverageMbps.flatMap { $0 > 0 ? SQUnits.throughput(mbps: $0) : nil }
+        let ping = (liveProgress.pingFinalMs ?? liveProgress.pingLiveMs).map(SQUnits.milliseconds)
+        func transfer(_ step: SpeedtestPhase, title: String, average: Double?) -> SpeedtestRunSteps.Step {
+            let status = state(step)
+            let measured = status != .pending && !(status == .active && liveProgress.stage == "warmup")
+            let value = measured ? average.flatMap { $0.isFinite && $0 > 0 ? SQUnits.throughput(mbps: $0) : nil } : nil
+            let caption = status == .active && value != nil ? String(localized: "Moyenne") : title
+            return .init(id: step.order - 1, title: caption, value: value, state: status)
+        }
         return [
-            .init(id: 0, title: String(localized: "Latence"), value: state(.ping) == .done ? ping : nil, state: state(.ping)),
-            .init(id: 1, title: String(localized: "Réception"), value: state(.download) == .done ? down : nil, state: state(.download)),
-            .init(id: 2, title: String(localized: "Envoi"), value: nil, state: state(.upload))
+            .init(id: 0, title: String(localized: "Latence min."), value: ping, state: state(.ping)),
+            transfer(.download, title: String(localized: "Réception"), average: liveProgress.downloadAverageMbps),
+            transfer(.upload, title: String(localized: "Envoi"), average: liveProgress.uploadAverageMbps)
         ]
     }
 
@@ -1162,6 +1217,15 @@ struct SpeedtestView: View {
 
     // MARK: - History
 
+    /// Ne pas répéter le dernier test juste sous sa propre carte. Garder les
+    /// actions des envois en attente et les listes filtrées de l'historique.
+    private var olderTests: [SpeedtestRunResult] {
+        guard !isRunning, let last = history.first, !pendingHistoryIds.contains(last.id),
+              result == nil || result?.id == last.id,
+              services.experienceHistory.source.items.isEmpty else { return history }
+        return Array(history.dropFirst())
+    }
+
     private var accountOnlyHistory: [SocialShareableSpeedtest] {
         SpeedtestAccountHistory.accountOnly(accountHistory, local: history)
     }
@@ -1190,23 +1254,26 @@ struct SpeedtestView: View {
     }
 
     private func speedtestHistory(accountOnly accountOnlyHistory: [SocialShareableSpeedtest]) -> some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
+        let previous = olderTests
+        return VStack(alignment: .leading, spacing: SQSpace.md) {
             if !guestMode, !history.isEmpty, !mapPublicationNoticeSeen {
                 mapPublicationNotice
             }
             if history.isEmpty && accountOnlyHistory.isEmpty {
-                EmptyStateView(
-                    title: "Aucun test",
-                    message: "Lance ton premier speedtest.",
-                    systemImage: "clock",
-                    messageColor: SQColor.label
-                )
+                if !isRunning && result == nil {
+                    EmptyStateView(
+                        title: "Aucun test",
+                        message: "Lance ton premier speedtest.",
+                        systemImage: "clock",
+                        messageColor: SQColor.label
+                    )
+                }
             } else {
-                if !history.isEmpty {
+                if !previous.isEmpty {
                     VStack(alignment: .leading, spacing: SQSpace.sm) {
                         historyKicker("Tes tests")
                         VStack(spacing: 0) {
-                            ForEach(Array(history.enumerated()), id: \.element.id) { index, item in
+                            ForEach(Array(previous.enumerated()), id: \.element.id) { index, item in
                                 if index > 0 { historyDivider }
                                 Button {
                                     Haptics.selection()
@@ -1460,6 +1527,8 @@ struct SpeedtestView: View {
     }
 
     private func prepareLatency() {
+        idlePingStart = nil
+        idlePingEnd = nil
         phase = .ping
         liveProgress = SpeedtestLiveProgress(phase: .ping, stage: "preparation")
     }
@@ -1545,6 +1614,18 @@ struct SpeedtestView: View {
                 // le premier échantillon du nouveau serveur.
                 DispatchQueue.main.async {
                     guard generation == runGeneration, runSessionID == sessionID, result == nil else { return }
+                    if update.phase == .ping {
+                        // Cloudflare annonce le repli avant de chercher son site.
+                        // iPerf annonce le changement au départ réel de ses sondes.
+                        if update.isSelectingServer && update.pingSampleTarget == 0 {
+                            idlePingStart = nil
+                        } else if idlePingStart == nil || phase != .ping || update.stage == "serverChange" {
+                            idlePingStart = ProcessInfo.processInfo.systemUptime
+                        }
+                        idlePingEnd = nil
+                    } else if phase == .ping {
+                        idlePingEnd = ProcessInfo.processInfo.systemUptime
+                    }
                     phase = update.phase
                     let merged = liveProgress.merging(update)
                     liveProgress = merged
@@ -1587,7 +1668,7 @@ struct SpeedtestView: View {
             throw CancellationError()
         } catch {
             try ensureActiveRunSession(sessionID)
-            errorMessage = error.userFacingMessage
+            failedSaveID = measured.id
         }
         try ensureActiveRunSession(sessionID)
         history = await services.speedtest.history()
@@ -1617,7 +1698,7 @@ struct SpeedtestView: View {
 
     private func performRun(requestLocation: Bool) {
         Haptics.light()
-        errorMessage = nil
+        failedSaveID = nil
         runErrorMessage = nil
         networkAbortMessage = nil
         burstProgress = nil
@@ -1670,7 +1751,7 @@ struct SpeedtestView: View {
     /// et continue en arrière-plan tant que le système l'autorise.
     private func performBurst(count: Int, requestLocation: Bool) {
         Haptics.light()
-        errorMessage = nil
+        failedSaveID = nil
         runErrorMessage = nil
         networkAbortMessage = nil
         burstSummary = nil
