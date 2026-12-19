@@ -30,7 +30,10 @@ final class FakeCarPlayInterface: CarPlayInterfaceControlling {
 
     var templateCount: Int { stack.count }
 
+    var deferTabs = false
+    var pendingTabs: CarPlayNavigationCompletion?
     func setRoot(_ template: CPTemplate, animated: Bool, completion: CarPlayNavigationCompletion?) {
+        if deferTabs, template is CPTabBarTemplate { pendingTabs = completion; return }
         stack = [template]
         completion?(true, nil)
     }
@@ -227,5 +230,101 @@ extension CarPlayCoordinatorTests {
         // Le réglage des alertes est suivi pendant le trajet.
         XCTAssertTrue(coordinator.contains("forName: UserDefaults.didChangeNotification"))
         XCTAssertTrue(coordinator.contains("syncCoverageAlertObserver()"))
+    }
+}
+
+/// La session de la voiture peut dépasser celle du compte iPhone.
+@MainActor
+final class CarPlaySessionLifecycleTests: XCTestCase {
+    private func settle() async {
+        for _ in 0..<6 {
+            await withCheckedContinuation { c in RunLoop.main.perform { c.resume() } }
+        }
+    }
+    func testTripObservationAfterAccountReset() async throws {
+        let initial = CarPlayAlertSettings.coverageAlertsEnabled
+        UserDefaults.standard.set(false, forKey: CarPlayAlertSettings.coverageAlertsKey)
+        defer { UserDefaults.standard.set(initial, forKey: CarPlayAlertSettings.coverageAlertsKey) }
+        let services = AppServices(config: .test, location: LocationService(manager: LocationTestDriver(), makeOneShotManager: { LocationTestDriver() }))
+        let auth = MockAuthService()
+        let session = AuthSessionViewModel(service: auth)
+        let ui = FakeCarPlayInterface()
+        let vehicle = CarPlayCoordinator(interface: ui, services: services, session: session)
+        vehicle.start()
+        defer { vehicle.stop() }
+        await services.bootstrapIfNeeded(session: session)
+        await settle()
+        auth.storedCredentials = true
+        await session.bootstrap()
+        services.resetAccountPresentationState()
+        await settle()
+        guard let tabs = ui.stack.first as? CPTabBarTemplate, tabs.templates.count >= 3,
+              let trip = tabs.templates[2] as? CPInformationTemplate else { return XCTFail("Missing trip tab") }
+        let path = services.networkPath.status.connection
+        guard path == .wifi || path == .wired else { throw XCTSkip("Requires paused network") }
+        services.driveTest.startFromCarPlay()
+        defer { if services.driveTest.isRunning { services.driveTest.stop() } }
+        await settle()
+        XCTAssertTrue(services.driveTest.isRunning)
+        XCTAssertTrue(services.driveTest.isPausedForWiFi)
+        XCTAssertTrue(vehicle.isObservingCoverageAlerts, "Missing observation after account reset")
+        XCTAssertTrue(trip.actions.contains { $0.title == String(localized: "Arrêter") })
+        services.driveTest.stop()
+        await settle()
+        XCTAssertFalse(vehicle.isObservingCoverageAlerts)
+        XCTAssertFalse(trip.actions.contains { $0.title == String(localized: "Arrêter") })
+    }
+
+    func testLateFallbackAfterDisconnect() async throws {
+        let auth = MockAuthService()
+        let session = AuthSessionViewModel(service: auth)
+        let services = AppServices(config: .test, location: LocationService(manager: LocationTestDriver(), makeOneShotManager: { LocationTestDriver() }))
+        let ui = FakeCarPlayInterface()
+        ui.deferTabs = true
+        let car = CarPlayCoordinator(interface: ui, services: services, session: session)
+        car.start()
+        await services.bootstrapIfNeeded(session: session)
+        await settle()
+        auth.storedCredentials = true
+        await session.bootstrap()
+        await settle()
+        let completion = try XCTUnwrap(ui.pendingTabs)
+        car.stop()
+        let before = ui.stack.first
+        completion(false, FakeCarPlayInterface.Failure.depthExceeded)
+        XCTAssertTrue(before === ui.stack.first, "A late failure replaced the root after disconnect")
+    }
+
+
+    func testOnlyCurrentTabRejectionCanInstallFallback() async throws {
+        let auth = MockAuthService()
+        let session = AuthSessionViewModel(service: auth)
+        let services = AppServices(config: .test, location: LocationService(
+            manager: LocationTestDriver(), makeOneShotManager: { LocationTestDriver() }))
+        let ui = FakeCarPlayInterface()
+        ui.deferTabs = true
+        let car = CarPlayCoordinator(interface: ui, services: services, session: session)
+        car.start()
+        defer { car.stop() }
+        await services.bootstrapIfNeeded(session: session)
+        await settle()
+        auth.storedCredentials = true
+        await session.bootstrap()
+        await settle()
+        let obsolete = try XCTUnwrap(ui.pendingTabs)
+        ui.pendingTabs = nil
+        auth.storedCredentials = false
+        await session.logout()
+        await settle()
+        let signedOut = try XCTUnwrap(ui.stack.first)
+        obsolete(false, FakeCarPlayInterface.Failure.depthExceeded)
+        XCTAssertTrue(ui.stack.first === signedOut)
+        auth.storedCredentials = true
+        await session.bootstrap()
+        await settle()
+        let current = try XCTUnwrap(ui.pendingTabs)
+        current(false, FakeCarPlayInterface.Failure.depthExceeded)
+        XCTAssertTrue(ui.stack.first is CPListTemplate)
+        XCTAssertFalse(ui.stack.first === signedOut)
     }
 }
