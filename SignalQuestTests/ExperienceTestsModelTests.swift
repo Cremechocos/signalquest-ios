@@ -171,13 +171,17 @@ final class ExperienceTestsModelTests: XCTestCase {
 
     func testGoingToTheBackgroundStopsTheRunningEngine() async throws {
         let recorder = Recorder()
+        let entered = expectation(description: "Moteur en cours")
+        let gate = AsyncStream<Void>.makeStream()
         let model = model(recorder: recorder, onRun: {
-            await MainActor.run { }
+            entered.fulfill()
+            for await _ in gate.stream {}
         })
         model.update(status: status(.wifi), online: true)
         let task = Task { await model.start() }
-        while recorder.engines.isEmpty { await Task.yield() }
+        await fulfillment(of: [entered], timeout: 3)
         model.setForeground(false)
+        gate.continuation.finish()
         await task.value
         XCTAssertEqual(recorder.engines.first?.stopReasons, [.background])
     }
