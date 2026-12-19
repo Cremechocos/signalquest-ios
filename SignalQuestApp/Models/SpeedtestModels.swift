@@ -347,7 +347,10 @@ enum SpeedtestDownloadTarget: String, Codable, CaseIterable, Identifiable {
 struct SpeedtestRunSettings: Codable, Equatable {
     var downloadTarget: SpeedtestDownloadTarget
     var durationSeconds: Int
+    /// 0 sélectionne Auto. Les anciens profils à valeur unique gardent
+    /// leur plafond commun et leur échelle de repli en envoi (nil).
     var streams: Int
+    var uploadStreams: Int?
     var reliabilityMode: Bool
     /// Serveur LibreSpeed choisi manuellement (hostname du catalogue). `nil` =
     /// le plus proche automatiquement. Ignoré si `downloadTarget != .libreSpeed`.
@@ -362,12 +365,13 @@ struct SpeedtestRunSettings: Codable, Equatable {
     // avant l'ajout du choix manuel LibreSpeed, `iperfServerId` avant le catalogue
     // distant. Les deux se décodent donc en optionnel.
     enum CodingKeys: String, CodingKey {
-        case downloadTarget, durationSeconds, streams, reliabilityMode, libreSpeedHost, iperfServerId
+        case downloadTarget, durationSeconds, streams, uploadStreams, reliabilityMode, libreSpeedHost, iperfServerId
     }
     init(
         downloadTarget: SpeedtestDownloadTarget,
         durationSeconds: Int,
         streams: Int,
+        uploadStreams: Int? = nil,
         reliabilityMode: Bool,
         libreSpeedHost: String? = nil,
         iperfServerId: String? = nil
@@ -375,6 +379,7 @@ struct SpeedtestRunSettings: Codable, Equatable {
         self.downloadTarget = downloadTarget
         self.durationSeconds = durationSeconds
         self.streams = streams
+        self.uploadStreams = uploadStreams
         self.reliabilityMode = reliabilityMode
         self.libreSpeedHost = libreSpeedHost
         self.iperfServerId = iperfServerId
@@ -384,6 +389,7 @@ struct SpeedtestRunSettings: Codable, Equatable {
         downloadTarget = try c.decode(SpeedtestDownloadTarget.self, forKey: .downloadTarget)
         durationSeconds = try c.decode(Int.self, forKey: .durationSeconds)
         streams = try c.decode(Int.self, forKey: .streams)
+        uploadStreams = try c.decodeIfPresent(Int.self, forKey: .uploadStreams)
         reliabilityMode = try c.decode(Bool.self, forKey: .reliabilityMode)
         libreSpeedHost = try c.decodeIfPresent(String.self, forKey: .libreSpeedHost)
         iperfServerId = try c.decodeIfPresent(String.self, forKey: .iperfServerId)
@@ -643,6 +649,8 @@ struct SpeedtestRunResult: Codable, Identifiable, Equatable {
     var pingSampleCount: Int? = nil
     /// Connexions parallèles du test, servies par la fiche (comme Android « Connexions parallèles »).
     var streamCount: Int? = nil
+    /// Profil du transfert montant réussi, uniquement dans l’historique local.
+    var uploadStreamCount: Int? = nil
     // « >= 6 » et jamais « == 6 » : la v7 ne change que la gigue.
     var primaryPingMs: Double? { (methodologyVersion ?? 0) >= 6 ? pingMinMs : pingMs }
 
@@ -1165,7 +1173,7 @@ struct SpeedtestSubmission: Encodable, Equatable {
             // envoyée arrondie, la durée est la même des deux côtés (séance iPhone du 24/11).
             testDuration: result.durationSeconds.rounded(),
             // Les connexions réellement ouvertes ; le réglage seulement pour un ancien résultat.
-            streams: result.streamCount ?? streams,
+            streams: result.streamCount ?? (streams > 0 ? streams : 16),
             connectionType: result.speedtestConnectionType,
             networkType: result.connectionType.rawValue,
             coordinates: shareExactLocation ? result.coordinate : minimizedCoordinates(result.coordinate),
@@ -1500,6 +1508,8 @@ struct SpeedtestDetail: Decodable, Identifiable, Equatable {
     /// détail, jusqu'ici non lus (revue du détail, choix d'Alexandre du 22/11).
     let city: String?
     let engine: String?
+    let engineFallbackReason: String?
+    let requestedServerId: String?
     let downloadServerHost: String?
     let downloadServerPort: Int?
     /// Porteuses de la cellule servante (QA-045), la principale d'abord. Absent
@@ -1519,7 +1529,7 @@ struct SpeedtestDetail: Decodable, Identifiable, Equatable {
     enum CodingKeys: String, CodingKey {
         case uploadServerName, wifiSsid, transportChangedDuringTest, radioTechChangedDuringTest
         case bufferbloatGrade, bufferbloatDeltaMs, packetLossPct, pingSampleCount
-        case city, engine, downloadServerHost, downloadServerPort, carriers
+        case city, engine, engineFallbackReason, requestedServerId, downloadServerHost, downloadServerPort, carriers
         case measurementTrace, methodologyVersion, pingServerHost, pingServerPort, uploadServerHost, uploadServerPort, uploadMeasurementSource
         case id, timestamp, measuredAt, createdAt, downloadSpeed, maxSpeed, averageSpeed, downloadAvg, downloadP90, downloadP95, downloadMax, downloadPeakMbps, testDuration, streams, uploadSpeed, uploadAvg, uploadMax, uploadP90, uploadP95, uploadPeakMbps, ping, pingAvg, pingMedian, pingMin, pingMax, pingProtocol, jitter, server, downloadServerId, downloadServerName, connectionType, connectionKind, networkType, mobileOperator, operatorDisplay, mcc, mnc, latitude, longitude, address, locationBlurred, deviceType, deviceModel, isPublic, isVisibleOnMap, shareExactLocation, isOwner, rsrp, rsrq, snr, timingAdvance
         case pingDl, jitterDl, pingUl, jitterUl, marketCode
@@ -1527,6 +1537,8 @@ struct SpeedtestDetail: Decodable, Identifiable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        engineFallbackReason = try? c.decodeIfPresent(String.self, forKey: .engineFallbackReason)
+        requestedServerId = try? c.decodeIfPresent(String.self, forKey: .requestedServerId)
         pingServerHost = try c.decodeIfPresent(String.self, forKey: .pingServerHost)
         pingServerPort = try c.decodeIfPresent(Int.self, forKey: .pingServerPort)
         uploadServerHost = try c.decodeIfPresent(String.self, forKey: .uploadServerHost)

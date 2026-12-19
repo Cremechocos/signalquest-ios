@@ -306,3 +306,80 @@ private final class SpeedtestHTTPHarness {
         return value
     }
 }
+
+/// Callbacks de progression puis verdicts HTTP simulés, sans requête ni profil de charge.
+extension SpeedtestBackendInteropTests {
+    func testHTTPLoadedLatencyNeedsAUsableTransferAndRealSamples() {
+        func outcome(bytes: Int, pings: [Double]) -> SpeedtestService.HTTPTransferOutcome {
+            .init(bytes: bytes, duration: 5, samples: SpeedtestSamplesBox(), loadedPings: pings)
+        }
+        let rejected = outcome(bytes: 0, pings: [8, 8])
+        XCTAssertNil(rejected.loadedPingMs)
+        XCTAssertNil(rejected.loadedJitterMs)
+        let silent = outcome(bytes: 750_000, pings: [])
+        XCTAssertNil(silent.loadedPingMs)
+        XCTAssertNil(silent.loadedJitterMs)
+        let stable = outcome(bytes: 750_000, pings: [8, 8])
+        XCTAssertEqual(stable.loadedPingMs, 8)
+        XCTAssertEqual(stable.loadedJitterMs, 0)
+    }
+
+    func testHTTPDeadlineRequiresCancellationAtTheActualDeadline() {
+        let cancelled = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
+        XCTAssertFalse(speedtestHTTPDeadlineReached(error: cancelled, now: 3, deadline: 5))
+        XCTAssertTrue(speedtestHTTPDeadlineReached(error: cancelled, now: 5, deadline: 5))
+        XCTAssertFalse(speedtestHTTPDeadlineReached(error: URLError(.timedOut), now: 5, deadline: 5))
+        XCTAssertFalse(speedtestHTTPDeadlineReached(
+            error: NSError(domain: "other", code: NSURLErrorCancelled), now: 5, deadline: 5
+        ))
+    }
+
+    func testHTTPUploadRejectsAllProvisionalBytesAfterFailures() {
+        let upload = SpeedtestHTTPUpload()
+        for stream in 0..<4 {
+            upload.sent(750_000, stream: stream)
+        }
+        XCTAssertEqual(upload.tick(elapsedMs: 3_100), 0)
+        for (stream, status) in [413, 429, 503, nil].enumerated() {
+            XCTAssertFalse(upload.complete(stream: stream, status: status))
+        }
+        XCTAssertEqual(upload.samples(endMs: 5_000).snapshotIntervals().map(\.bytes), [0, 0])
+    }
+
+    func testHTTPUploadKeepsSuccessfulIntervalsAndExcludesRejectedStream() {
+        let upload = SpeedtestHTTPUpload()
+        upload.sent(125_000, stream: 0)
+        upload.sent(750_000, stream: 1)
+        XCTAssertEqual(upload.tick(elapsedMs: 1_000), 0)
+        upload.sent(250_000, stream: 0)
+        XCTAssertTrue(upload.complete(stream: 0, status: 204))
+        XCTAssertFalse(upload.complete(stream: 1, status: 413))
+        XCTAssertEqual(upload.tick(elapsedMs: 2_000), 375_000)
+        upload.sent(500_000, stream: 0)
+        XCTAssertFalse(upload.complete(stream: 0, status: 500, atDeadline: true))
+        let samples = upload.samples(endMs: 3_000)
+        XCTAssertEqual(samples.snapshotIntervals().map(\.bytes), [125_000, 250_000, 0])
+        XCTAssertEqual(samples.publicStats(windowMs: 1_000, graceMs: 0, endMs: 3_000).seriesMbps, [1, 2, 0])
+    }
+
+    func testHTTPUploadProbeResponsesAloneCannotProduceAResult() {
+        let upload = SpeedtestHTTPUpload()
+        for stream in 0..<16 {
+            upload.sent(16_384, stream: stream)
+            XCTAssertTrue(upload.complete(stream: stream, status: 204, isProbe: true))
+        }
+        XCTAssertEqual(upload.tick(elapsedMs: 1_000), 0)
+        XCTAssertEqual(upload.samples(endMs: 5_000).snapshotIntervals().map(\.bytes), [0, 0])
+    }
+
+    func testHTTPUploadDeadlineNeedsPriorAcceptanceOnThatStream() {
+        let upload = SpeedtestHTTPUpload()
+        upload.sent(16_384, stream: 1)
+        XCTAssertTrue(upload.complete(stream: 1, status: 200, isProbe: true))
+        upload.sent(125_000, stream: 0)
+        upload.sent(250_000, stream: 1)
+        XCTAssertFalse(upload.complete(stream: 0, status: nil, atDeadline: true))
+        XCTAssertTrue(upload.complete(stream: 1, status: nil, atDeadline: true))
+        XCTAssertEqual(upload.samples(endMs: 1_000).snapshotIntervals().map(\.bytes), [250_000])
+    }
+}

@@ -75,8 +75,20 @@ enum AppEnvironment {
         #endif
     }
 
+    /// Réservé au simulateur avec les deux origines API et app neutralisées.
+    static var runsOfflineSpeedtestQA: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        usesDemoData && hasQAFlag("speedtest-offline") &&
+            AppConfig.current.apiBaseURL.absoluteString == "http://127.0.0.1:9" &&
+            AppConfig.current.appBaseURL.absoluteString == "http://127.0.0.1:9"
+        #else
+        false
+        #endif
+    }
+
     #if DEBUG
     static var runsSpeedtestQA: Bool {
+        runsOfflineSpeedtestQA ||
         ProcessInfo.processInfo.arguments.contains("--qa-speedtest-run") ||
         boolEnvironmentValue("SQ_QA_SPEEDTEST_AUTORUN")
     }

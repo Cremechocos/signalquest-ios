@@ -122,6 +122,8 @@ extension SpeedtestAccountHistory {
             downloadServerHost: detail.downloadServerHost,
             downloadServerPort: detail.downloadServerPort,
             engine: detail.engine,
+            engineFallbackReason: detail.engineFallbackReason,
+            requestedServerId: detail.requestedServerId,
             createdAt: detail.measuredAt ?? detail.timestamp ?? detail.createdAt ?? Date(),
             uploadMeasurementSource: detail.uploadMeasurementSource,
             deviceModel: includesPrivateDetails ? detail.deviceModel : nil,

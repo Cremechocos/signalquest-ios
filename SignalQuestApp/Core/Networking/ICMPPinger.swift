@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 /// Écho ICMP — la mesure de latence de référence.
 ///
@@ -73,28 +74,90 @@ struct ICMPPinger: Sendable {
         giveUpAfterLeadingLosses: Int? = nil,
         onSample: (@Sendable ([Sample]) -> Void)? = nil
     ) async throws -> [Sample] {
-        let host = self.host
-        let timeout = self.timeout
-        let resolved = try await Self.onProbeQueue { try Self.resolve(host: host) }
+        try await pingSeries(
+            count: count, intervalMs: intervalMs, deadline: .infinity,
+            giveUpAfterLeadingLosses: giveUpAfterLeadingLosses, onSample: onSample
+        ).samples
+    }
+
+    struct Series: Sendable {
+        var samples: [Sample] = []
+        /// Échos terminés, réponse ou délai individuel écoulé. Une interruption
+        /// par la fin de la phase ne constitue pas une perte de paquet.
+        var attempts = 0
+    }
+
+    /// Échéance absolue en secondes de systemUptime, résolution et pauses comprises.
+    func pingSeries(
+        count: Int,
+        intervalMs: Double,
+        deadline: TimeInterval,
+        resolvedHost: ResolvedHost? = nil,
+        giveUpAfterLeadingLosses: Int? = nil,
+        onSample: (@Sendable ([Sample]) -> Void)? = nil
+    ) async throws -> Series {
+        var series = Series()
+        let limit = UInt16(clamping: count)
+        guard limit > 0, !Task.isCancelled, Self.now < deadline else { return series }
+        let resolved: ResolvedHost
+        if let resolvedHost { resolved = resolvedHost }
+        else { resolved = try await Self.resolve(host: host, deadline: deadline) }
+        guard !Task.isCancelled, Self.now < deadline else { return series }
         let handle = try ICMPSocketHandle(family: resolved.family)
         defer { handle.close() }
 
-        var samples: [Sample] = []
-        for sequence in 0..<UInt16(max(0, min(count, Int(UInt16.max)))) {
-            if Task.isCancelled { break }
-            if let sample = try await Self.onProbeQueue({
-                handle.roundTrip(to: resolved, sequence: sequence, timeout: timeout)
-            }) {
-                samples.append(sample)
-                onSample?(samples)
-            } else if icmpShouldGiveUp(samplesSoFar: samples.count, attempts: Int(sequence) + 1, giveUpAfterLeadingLosses: giveUpAfterLeadingLosses) {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        for sequence in 0..<limit {
+            guard !Task.isCancelled, Self.now < deadline else { break }
+            let sample = try await withTaskCancellationHandler {
+                try await Self.onProbeQueue {
+                    handle.roundTrip(
+                        to: resolved, sequence: sequence, timeout: timeout,
+                        deadline: deadline, cancelled: cancelled
+                    )
+                }
+            } onCancel: {
+                cancelled.withLock { $0 = true }
+            }
+            guard !Task.isCancelled, Self.now < deadline else { break }
+            series.attempts += 1
+            if let sample {
+                series.samples.append(sample)
+                onSample?(series.samples)
+            } else if icmpShouldGiveUp(samplesSoFar: series.samples.count, attempts: series.attempts, giveUpAfterLeadingLosses: giveUpAfterLeadingLosses) {
                 break
             }
-            if sequence + 1 < UInt16(count) {
-                try? await Task.sleep(nanoseconds: UInt64(max(0, intervalMs) * 1_000_000))
+            if sequence + 1 < limit {
+                let pause = max(0, intervalMs) / 1_000
+                guard !Task.isCancelled, Self.now + pause < deadline else { break }
+                try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
             }
         }
-        return samples
+        return series
+    }
+
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// getaddrinfo peut rester bloqué dans le résolveur système. À l'échéance
+    /// ou à l'annulation, arrêter de l'attendre sans ouvrir de socket ensuite.
+    static func resolve(
+        host: String, family: Int32 = AF_UNSPEC, deadline: TimeInterval
+    ) async throws -> ResolvedHost {
+        try Task.checkCancellation()
+        let remaining = deadline - now
+        guard remaining > 0 else { throw Failure.timedOut }
+        let results = AsyncStream<Result<ResolvedHost, Error>> { continuation in
+            probeQueue.async {
+                continuation.yield(Result { try resolve(host: host, family: family) })
+                continuation.finish()
+            }
+            if remaining.isFinite {
+                probeQueue.asyncAfter(deadline: .now() + remaining) { continuation.finish() }
+            }
+        }
+        for await result in results { return try result.get() }
+        try Task.checkCancellation()
+        throw Failure.timedOut
     }
 
     /// Les appels bloquants (résolution, `recvfrom`) tournent sur leur propre file
@@ -138,9 +201,9 @@ struct ICMPPinger: Sendable {
     /// Résout l'hôte UNE fois pour toute la série. C'est ce qui sort le DNS de la
     /// mesure : la sonde TCP repassait un nom d'hôte à chaque échantillon, donc chaque
     /// échantillon pouvait payer une résolution.
-    static func resolve(host: String) throws -> ResolvedHost {
+    static func resolve(host: String, family: Int32 = AF_UNSPEC) throws -> ResolvedHost {
         var hints = addrinfo()
-        hints.ai_family = AF_UNSPEC
+        hints.ai_family = family
         hints.ai_socktype = SOCK_DGRAM
         var result: UnsafeMutablePointer<addrinfo>?
         guard getaddrinfo(host, nil, &hints, &result) == 0, let first = result else {
@@ -192,14 +255,17 @@ private struct ICMPSocketHandle {
     func roundTrip(
         to target: ICMPPinger.ResolvedHost,
         sequence: UInt16,
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        deadline: TimeInterval,
+        cancelled: OSAllocatedUnfairLock<Bool>
     ) -> ICMPPinger.Sample? {
+        guard !cancelled.withLock({ $0 }), ProcessInfo.processInfo.systemUptime < deadline else { return nil }
         let packet = ICMPPacket.echoRequest(family: family, sequence: sequence)
         var storage = target.storage
         let sent: Int = withUnsafePointer(to: &storage) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
                 packet.withUnsafeBytes { buffer in
-                    sendto(descriptor, buffer.baseAddress, buffer.count, 0, address, target.length)
+                    sendto(descriptor, buffer.baseAddress, buffer.count, MSG_DONTWAIT, address, target.length)
                 }
             }
         }
@@ -208,21 +274,18 @@ private struct ICMPSocketHandle {
         // Le chronomètre démarre ICI, une fois le paquet parti : tout ce qui précède
         // (résolution, ouverture de socket) est hors mesure.
         let start = DispatchTime.now()
-        let deadline = Date().addingTimeInterval(timeout)
+        let end = min(deadline, ProcessInfo.processInfo.systemUptime + timeout)
 
         var buffer = [UInt8](repeating: 0, count: 1_024)
         // Une réponse d'un autre écho (autre séquence, ou trafic ICMP concurrent) ne
         // doit pas être comptée : on relit jusqu'à trouver LA nôtre ou expirer.
-        while Date() < deadline {
-            // Chaque relecture n'attend que le temps RESTANT : l'écho d'un autre hôte
-            // réveille `recvfrom`, et un délai complet à chaque fois repoussait
-            // l'abandon bien au-delà de `timeout`.
-            let remaining = max(0.001, deadline.timeIntervalSinceNow)
-            var tv = timeval(
-                tv_sec: Int(remaining),
-                tv_usec: Int32((remaining - floor(remaining)) * 1_000_000)
-            )
-            setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        while !cancelled.withLock({ $0 }) {
+            // Relire régulièrement le drapeau d'annulation sans fermer le descripteur
+            // depuis une autre file pendant un recvfrom.
+            let remaining = min(0.05, end - ProcessInfo.processInfo.systemUptime)
+            guard remaining > 0 else { return nil }
+            var tv = timeval(tv_sec: 0, tv_usec: max(1, Int32(remaining * 1_000_000)))
+            guard setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size)) == 0 else { return nil }
             var sender = sockaddr_storage()
             var senderLength = socklen_t(MemoryLayout<sockaddr_storage>.size)
             let received = buffer.withUnsafeMutableBytes { raw in
@@ -232,7 +295,8 @@ private struct ICMPSocketHandle {
                     }
                 }
             }
-            guard received > 0 else { return nil }
+            if received < 0, errno == EAGAIN || errno == EINTR { continue }
+            guard received > 0, ProcessInfo.processInfo.systemUptime < end else { return nil }
             let elapsedNs = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
             let payload = Data(buffer[0..<received])
             if ICMPPacket.isEchoReply(payload, family: family, sequence: sequence),

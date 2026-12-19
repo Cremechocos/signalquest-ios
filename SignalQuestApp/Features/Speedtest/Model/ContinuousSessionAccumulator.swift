@@ -9,7 +9,7 @@ struct ContinuousSessionAccumulator {
     var maxDownload = 0.0
     var sumUpload = 0.0
     var uploadCount = 0
-    var minPing = Double.greatestFiniteMagnitude
+    private var minPing: Double?
 
     mutating func add(_ result: SpeedtestRunResult) {
         count += 1
@@ -20,7 +20,7 @@ struct ContinuousSessionAccumulator {
             uploadCount += 1
         }
         if let ping = result.primaryPingMs {
-            minPing = min(minPing, ping)
+            minPing = min(minPing ?? ping, ping)
         }
     }
 
@@ -30,7 +30,7 @@ struct ContinuousSessionAccumulator {
             avgDownload: count == 0 ? 0 : sumDownload / Double(count),
             maxDownload: maxDownload,
             avgUpload: uploadCount == 0 ? 0 : sumUpload / Double(uploadCount),
-            minPing: minPing == .greatestFiniteMagnitude ? 0 : minPing,
+            minPing: minPing,
             truncatedAt: truncatedAt
         )
     }

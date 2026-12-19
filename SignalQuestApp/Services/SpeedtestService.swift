@@ -198,56 +198,59 @@ struct NetworkSpeedtestTCPProbe: SpeedtestTCPProbing {
             }
         }
 
-        return try await withCheckedThrowingContinuation { continuation in
-            let gate = ResumeGate()
-            let queue = Self.probeQueue
-            let connection = NWConnection(
-                host: NWEndpoint.Host(host),
-                port: NWEndpoint.Port(rawValue: port) ?? .https,
-                using: .tcp
-            )
-            // Le chronomètre démarre au plus près de `start()`. Il englobait auparavant
-            // la construction de `NWConnection` ET la création d'une `DispatchQueue`
-            // neuve à chaque sonde — quelques millisecondes ajoutées à CHAQUE
-            // échantillon, sur une grandeur qui en vaut vingt.
-            let start = speedtestMonotonicSeconds()
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    let elapsed = (speedtestMonotonicSeconds() - start) * 1_000
-                    gate.run {
-                        connection.cancel()
-                        continuation.resume(returning: elapsed)
-                    }
-                case .failed(let error):
-                    gate.run {
-                        connection.cancel()
-                        continuation.resume(throwing: error)
-                    }
-                case .cancelled:
-                    break
-                case .waiting(let error):
-                    if isImmediateConnectRefusal(error) {
-                        // Le temps du refus est gardé : seule la sonde sous charge
-                        // iPerf3 s'en sert (`SpeedtestTCPRefusal`), les autres
-                        // appelants y voient un échec comme avant.
+        try Task.checkCancellation()
+        guard let endpoint = NWEndpoint.Port(rawValue: port) else { throw IPerf3Error.invalidPort }
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: endpoint, using: .tcp)
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                let gate = ResumeGate()
+                let queue = Self.probeQueue
+                // Le chronomètre démarre au plus près de `start()`. Il englobait auparavant
+                // la construction de `NWConnection` ET la création d'une `DispatchQueue`
+                // neuve à chaque sonde — quelques millisecondes ajoutées à CHAQUE
+                // échantillon, sur une grandeur qui en vaut vingt.
+                let start = speedtestMonotonicSeconds()
+                connection.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready:
                         let elapsed = (speedtestMonotonicSeconds() - start) * 1_000
                         gate.run {
                             connection.cancel()
-                            continuation.resume(throwing: SpeedtestTCPRefusal(elapsedMs: elapsed))
+                            continuation.resume(returning: elapsed)
                         }
+                    case .failed(let error):
+                        gate.run {
+                            connection.cancel()
+                            continuation.resume(throwing: error)
+                        }
+                    case .cancelled:
+                        gate.run { continuation.resume(throwing: CancellationError()) }
+                    case .waiting(let error):
+                        if isImmediateConnectRefusal(error) {
+                            // Le temps du refus est gardé : seule la sonde sous charge
+                            // iPerf3 s'en sert (`SpeedtestTCPRefusal`), les autres
+                            // appelants y voient un échec comme avant.
+                            let elapsed = (speedtestMonotonicSeconds() - start) * 1_000
+                            gate.run {
+                                connection.cancel()
+                                continuation.resume(throwing: SpeedtestTCPRefusal(elapsedMs: elapsed))
+                            }
+                        }
+                    default:
+                        break
                     }
-                default:
-                    break
                 }
-            }
-            queue.asyncAfter(deadline: .now() + timeoutSeconds) {
-                gate.run {
-                    connection.cancel()
-                    continuation.resume(throwing: SpeedtestEngineError.pingFailed)
+                queue.asyncAfter(deadline: .now() + timeoutSeconds) {
+                    gate.run {
+                        connection.cancel()
+                        continuation.resume(throwing: SpeedtestEngineError.pingFailed)
+                    }
                 }
+                connection.start(queue: queue)
             }
-            connection.start(queue: queue)
+        } onCancel: {
+            connection.cancel()
         }
     }
 }
@@ -327,7 +330,7 @@ private enum SpeedtestEngineConfig {
     static let pingIntervalMs: Double = 300
     static let pingTimeoutSeconds: TimeInterval = 1.2
     /// Échos ICMP perdus d'affilée, dès le début, avant de conclure que l'hôte filtre
-    /// l'ICMP : l'écho d'échauffement plus un. Coût du constat : ~2,7 s, puis 0 s
+    /// l'ICMP : l'écho d'échauffement plus un. Budget total de 1,5 s, puis 0 s
     /// pendant 15 min grâce à `IPerfEndpointCache`.
     static let icmpGiveUpAfterLeadingLosses: Int = 2
     /// POPs iPerf3 essayés par run avant le repli Cloudflare (Auto : les candidats
@@ -341,6 +344,42 @@ private enum SpeedtestEngineConfig {
     /// une courbe détaillée du test entier — les stats publiques (moyenne,
     /// p90/p95, max) restent en fenêtres `publicPeakWindowMs` (1 s).
     static let graphWindowMs: Double = 250
+}
+
+struct SpeedtestHTTPStreams: Equatable, Sendable {
+    let download: Int
+    let upload: Int
+    /// Le même pool sert les deux sens et les requêtes de latence.
+    var connectionLimit: Int { max(download, upload) + 2 }
+}
+
+extension SpeedtestRunSettings {
+    var resolvedDownloadStreams: Int {
+        let cap = SpeedtestEngineConfig.hardMaxStreams
+        return streams > 0 ? min(streams, cap) : cap
+    }
+
+    private var resolvedUploadStreams: Int {
+        guard let uploadStreams else { return resolvedDownloadStreams }
+        let cap = SpeedtestEngineConfig.hardMaxUploadStreams
+        return uploadStreams > 0 ? min(uploadStreams, cap) : cap
+    }
+
+    var iperfUploadAttempts: [Int] {
+        // Un choix manuel de 16 est distinct d’Auto démarrant à 16.
+        if let uploadStreams, uploadStreams > 0 { return [resolvedUploadStreams] }
+        return SpeedtestEngineConfig.uploadStreamLadder(requested: resolvedUploadStreams)
+    }
+
+    var cloudflareStreams: SpeedtestHTTPStreams {
+        .init(download: min(resolvedDownloadStreams, CloudflareSpeedtestConfig.maxStreams),
+              upload: min(resolvedUploadStreams, CloudflareSpeedtestConfig.maxUploadStreams))
+    }
+
+    var libreSpeedStreams: SpeedtestHTTPStreams {
+        .init(download: min(resolvedDownloadStreams, LibreSpeedConfig.maxStreams),
+              upload: min(resolvedUploadStreams, LibreSpeedConfig.maxUploadStreams))
+    }
 }
 
 extension SpeedtestServicing {
@@ -534,9 +573,59 @@ final class SpeedtestRadioTechnologyLog: @unchecked Sendable {
     }
 }
 
+/// Même budget pour tous les POP et tous les ports d'un sens. Seul le
+/// classement et l'établissement du contrôle le consomment, jamais la mesure.
+struct IPerfSetupBudget {
+    private(set) var seconds: TimeInterval = 6
+    private(set) var attempts = 6
+
+    var available: Bool { attempts > 0 && seconds >= 0.05 }
+
+    mutating func beginAttempt() throws -> TimeInterval {
+        try Task.checkCancellation()
+        guard available else { throw IPerf3Error.timeout }
+        attempts -= 1
+        return min(1.5, seconds)
+    }
+
+    mutating func charge(_ elapsed: TimeInterval) {
+        seconds = max(0, seconds - max(0, elapsed))
+    }
+}
+
+/// Une seule sonde par transfert utile. La fermeture de la fenêtre précède
+/// l'échange de résultats. Un dernier tick tardif ne peut pas la relancer.
+final class SpeedtestLoadedWindow: Sendable {
+    private struct State: Sendable {
+        var task: Task<[Double], Never>?
+        var ended = false
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    func startIfNeeded(bytes: Int, collect: @escaping @Sendable () async -> [Double]) {
+        guard bytes > 0, !Task.isCancelled else { return }
+        state.withLock {
+            guard $0.task == nil, !$0.ended else { return }
+            $0.task = Task(priority: .utility) { await collect() }
+        }
+    }
+
+    func cancel() {
+        let task = state.withLock { $0.ended = true; return $0.task }
+        task?.cancel()
+    }
+
+    func finish() async -> [Double] {
+        cancel()
+        let task = state.withLock { $0.task }
+        return await task?.value ?? []
+    }
+}
+
 final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
     /// Verrou du test en cours (CAR-05).
     private let runGate = SpeedtestRunGate()
+    @TaskLocal private static var radioLog: SpeedtestRadioTechnologyLog?
     var isRunning: Bool { runGate.isBusy }
     private let api: APIClient
     private let markets: MarketRegistryServicing
@@ -639,6 +728,9 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         settings: SpeedtestRunSettings,
         progress: SpeedtestProgressHandler?
     ) async throws -> SpeedtestRunResult {
+        #if DEBUG && targetEnvironment(simulator)
+        if AppEnvironment.runsOfflineSpeedtestQA { try await SpeedtestOfflineQA.replay(progress) }
+        #endif
         guard runGate.tryAcquire() else { throw SpeedtestBusyError.alreadyRunning }
         defer { runGate.release() }
         let recorder = SpeedtestTraceRecorder()
@@ -655,7 +747,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         // IOS-063 : la génération suivie pendant le téléchargement et l'envoi.
         let radio = SpeedtestRadioTechnologyLog(read: radioTechnology)
         let tracked: SpeedtestProgressHandler = { update in
-            probe.reach(update.phase)
+            if update.phase != .ping || update.stage != "preparation" { probe.reach(update.phase) }
             if pathStatus.connection == .cellular { radio.observe(update.phase) }
             progress?(update)
         }
@@ -664,12 +756,14 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             let result = try await SpeedtestFailureProbe.$current.withValue(probe) {
                 try await IPerfAttemptScope.$current.withValue(attempts) {
                     try await SpeedtestTraceScope.$current.withValue(recorder) {
-                        try await runScoped(pathStatus: pathStatus, location: location, settings: settings, progress: tracked)
+                        try await Self.$radioLog.withValue(radio) {
+                            try await runScoped(pathStatus: pathStatus, location: location, settings: settings, progress: tracked)
+                        }
                     }
                 }
             }
             _ = SpeedtestFailureReporter.noteRunEnded()
-            return radio.applied(to: result)
+            return result
         } catch {
             let stop = SpeedtestFailureReporter.noteRunEnded()
             recordFailure(error, cancelled: Task.isCancelled, stop: stop, probe: probe, pathStatus: pathStatus)
@@ -702,6 +796,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
 
     private func runScoped(pathStatus: NetworkPathStatus, location: Coordinates?, settings: SpeedtestRunSettings,
                            progress: SpeedtestProgressHandler?) async throws -> SpeedtestRunResult {
+        var plan = IPerfRunPlan(servers: activeIPerfServers)
         let forceIPerfForCloudflareFallback =
             settings.downloadTarget.migrated == .hybridAuto &&
             cloudflareFallbackPolicy.shouldAvoidCloudflare()
@@ -711,11 +806,13 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 location: location,
                 settings: settings,
                 progress: progress,
-                forceIPerfForCloudflareFallback: forceIPerfForCloudflareFallback
+                forceIPerfForCloudflareFallback: forceIPerfForCloudflareFallback,
+                plan: &plan
             )
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as CloudflareSpeedtestFailure {
+            try Task.checkCancellation()
             cloudflareFallbackPolicy.recordTemporaryFailure()
             // Le mode Auto est le seul que l'on réoriente sans demander : un
             // serveur Cloudflare choisi explicitement reste un choix explicite.
@@ -729,7 +826,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 location: location,
                 settings: settings,
                 progress: progress,
-                forceIPerfForCloudflareFallback: true
+                forceIPerfForCloudflareFallback: true,
+                plan: &plan
             )
         }
     }
@@ -742,25 +840,25 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         settings: SpeedtestRunSettings,
         progress: SpeedtestProgressHandler?,
         forceIPerfForCloudflareFallback: Bool,
-        iperfServerAttempt: Int = 0
+        plan: inout IPerfRunPlan
     ) async throws -> SpeedtestRunResult {
+        try Task.checkCancellation()
         let startedAt = SpeedtestTraceScope.current?.startedAt ?? Date()
         // Vide la mémoire des sondages de ports si le réseau n'est plus le même :
         // un serveur injoignable en 4G peut répondre en WiFi, et inversement.
         await IPerfEndpointCache.shared.invalidateIfNetworkChanged(
-            "\(pathStatus.connection.rawValue)|\(pathStatus.operatorName ?? "?")|\(pathStatus.operatorMcc ?? 0)"
+            "\(pathStatus.connection.rawValue)|\(pathStatus.operatorName ?? "?")|\(pathStatus.operatorMcc ?? 0)|\(pathStatus.operatorMnc ?? 0)|\(vpnIsActive())"
         )
         let durationSeconds = max(5, min(settings.durationSeconds, 30))
         // Omit adaptatif 2-3 s (jamais plus que `iperf3OmitSeconds`, jamais moins
         // de 2 s) : écarte la rampe TCP/BBR sans raccourcir la fenêtre mesurée.
         let omitSeconds = min(SpeedtestEngineConfig.iperf3OmitSeconds, max(2, durationSeconds / 4))
-        // Multi-stream is required to saturate 5G / fibre : un seul flux TCP
-        // plafonne souvent sous le débit réel du lien.
-        let parallelStreams = min(max(settings.streams, 4), SpeedtestEngineConfig.hardMaxStreams)
+        let parallelStreams = settings.resolvedDownloadStreams
 
         // 1. Résoudre la cible : mesure de plusieurs candidats en Auto, choix exact
         // en manuel, puis repli explicite si la cible demandée est indisponible.
-        progress?(SpeedtestLiveProgress(phase: .ping, fraction: 0, serverName: nil))
+        progress?(SpeedtestLiveProgress(phase: .ping, stage: "preparation"))
+        try Task.checkCancellation()
 
         // Cible « Cloudflare » : moteur HTTPS anycast directement (pas d'iPerf3).
         if settings.downloadTarget == .cloudflare {
@@ -768,7 +866,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 pathStatus: pathStatus,
                 location: location,
                 durationSeconds: durationSeconds,
-                parallelStreams: parallelStreams,
+                streams: settings.cloudflareStreams,
                 startedAt: startedAt,
                 progress: progress,
                 notice: nil
@@ -784,7 +882,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                     pathStatus: pathStatus,
                     location: location,
                     durationSeconds: durationSeconds,
-                    parallelStreams: parallelStreams,
+                    streams: settings.libreSpeedStreams,
                     startedAt: startedAt,
                     preferredHost: settings.libreSpeedHost,
                     progress: progress
@@ -808,7 +906,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                     pathStatus: pathStatus,
                     location: location,
                     durationSeconds: durationSeconds,
-                    parallelStreams: parallelStreams,
+                    streams: settings.cloudflareStreams,
                     startedAt: startedAt,
                     progress: progress,
                     notice: String(localized: "Serveur LibreSpeed injoignable — test via Cloudflare"),
@@ -819,7 +917,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
 
         // Snapshot immuable pour tout le run : un refresh API qui termine pendant
         // le ping ne peut changer ni l'hôte mesuré ni l'id ensuite publié.
-        let runCatalogSnapshot = activeIPerfServers
+        let runCatalogSnapshot = plan.servers
         let migratedTarget = settings.downloadTarget.migrated
         let isAutomatic = migratedTarget == .hybridAuto
         let manualRequestedServerId: String? = {
@@ -832,160 +930,103 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             return migratedTarget.rawValue
         }()
 
+        let requested = isAutomatic ? nil : selectableIPerfServer(
+            for: migratedTarget, location: location, catalogId: settings.iperfServerId, servers: runCatalogSnapshot
+        )
         let resolvedCandidate: ResolvedIPerfCandidate
-        var requestedServerIdForResult: String? = nil
-        var manualFallbackNotice: String? = nil
-
-        if isAutomatic {
-            // Mesurer plusieurs POPs plausibles et Cloudflare en parallèle évite de
-            // confondre proximité géographique et proximité réseau réelle.
-            async let candidateTask = resolveAutoIPerfCandidate(
-                location: location,
-                servers: runCatalogSnapshot
-            )
-            let cloudflareProbe = forceIPerfForCloudflareFallback ? nil : Task<Double?, Never> {
-                try? await tcpProbe.connectLatencyMs(
-                    host: CloudflareSpeedtestConfig.host,
-                    port: 443,
-                    timeoutSeconds: SpeedtestEngineConfig.pingTimeoutSeconds
+        if let requested, plan.tried.isEmpty {
+            // Une indisponibilité passée en Auto n'annule jamais un choix explicite.
+            let endpoint = await resolveIPerfEndpoint(for: requested) ?? IPerfEndpoint(port: requested.portPreferred)
+            resolvedCandidate = .init(server: requested, endpoint: endpoint, latencyMs: nil)
+        } else {
+            if plan.ranked == nil, plan.budget.available {
+                let start = speedtestMonotonicSeconds()
+                let compareEdge = isAutomatic && !forceIPerfForCloudflareFallback && plan.tried.isEmpty
+                async let edge = cloudflareCandidateLatency(enabled: compareEdge)
+                let candidates = await resolveAutoIPerfCandidates(
+                    location: location, servers: runCatalogSnapshot, excludingHostnames: plan.tried
                 )
-            }
-            let candidate = await candidateTask
-            let cloudflareMs = await cloudflareProbe?.value
-
-            guard let candidate else {
-                if forceIPerfForCloudflareFallback {
-                    throw SpeedtestEngineError.noServerReachable
+                let cloudflareMs = await edge
+                try Task.checkCancellation()
+                plan.budget.charge(speedtestMonotonicSeconds() - start)
+                plan.ranked = candidates
+                if let candidate = candidates.first, let cloudflareMs, let candidateMs = candidate.latencyMs,
+                   cloudflareMs + CloudflareSpeedtestConfig.autoAdvantageMs < candidateMs {
+                    return try await runCloudflareTest(
+                        pathStatus: pathStatus, location: location, durationSeconds: durationSeconds,
+                        streams: settings.cloudflareStreams, startedAt: startedAt, progress: progress,
+                        notice: nil, fallbackReason: "auto_latency", requestedServerId: candidate.server.id
+                    )
                 }
-                return try await runCloudflareTest(
-                    pathStatus: pathStatus,
-                    location: location,
-                    durationSeconds: durationSeconds,
-                    parallelStreams: parallelStreams,
-                    startedAt: startedAt,
-                    progress: progress,
-                    notice: String(localized: "Serveurs iPerf3 injoignables — test via Cloudflare"),
-                    fallbackReason: "no_iperf_pop"
-                )
             }
-            // Sans écho ICMP (tous les POP Bouygues), la latence du candidat est
-            // inconnue, pas infinie : Cloudflare ne gagne alors pas d'office.
-            if let cloudflareMs, let candidateMs = candidate.latencyMs,
-               cloudflareMs + CloudflareSpeedtestConfig.autoAdvantageMs < candidateMs {
+            try Task.checkCancellation()
+            guard plan.budget.available, plan.tried.count < SpeedtestEngineConfig.iperfMaxServerAttempts,
+                  let candidate = plan.ranked?.first(where: { !plan.tried.contains($0.server.hostname) }) else {
+                if forceIPerfForCloudflareFallback { throw SpeedtestEngineError.noServerReachable }
                 return try await runCloudflareTest(
-                    pathStatus: pathStatus,
-                    location: location,
-                    durationSeconds: durationSeconds,
-                    parallelStreams: parallelStreams,
-                    startedAt: startedAt,
-                    progress: progress,
-                    notice: nil,
-                    fallbackReason: "auto_latency",
-                    requestedServerId: candidate.server.id
+                    pathStatus: pathStatus, location: location, durationSeconds: durationSeconds,
+                    streams: settings.cloudflareStreams, startedAt: startedAt, progress: progress,
+                    notice: String(localized: "Serveurs iPerf3 injoignables — test via Cloudflare"),
+                    fallbackReason: plan.tried.isEmpty ? "no_iperf_pop" : "dl_incomplete",
+                    requestedServerId: manualRequestedServerId ?? plan.firstServerId
                 )
             }
             resolvedCandidate = candidate
-        } else {
-            let requestedServer = selectableIPerfServer(
-                for: migratedTarget,
-                location: location,
-                catalogId: settings.iperfServerId,
-                servers: runCatalogSnapshot
-            )
-            if let requestedServer,
-               let requestedEndpoint = await resolveIPerfEndpoint(for: requestedServer) {
-                resolvedCandidate = ResolvedIPerfCandidate(
-                    server: requestedServer,
-                    endpoint: requestedEndpoint,
-                    latencyMs: nil
-                )
-            } else {
-                let fallback = await resolveAutoIPerfCandidate(
-                    location: location,
-                    servers: runCatalogSnapshot,
-                    excludingHostnames: Set(requestedServer.map { [$0.hostname] } ?? [])
-                )
-                guard let fallback else {
-                    return try await runCloudflareTest(
-                        pathStatus: pathStatus,
-                        location: location,
-                        durationSeconds: durationSeconds,
-                        parallelStreams: parallelStreams,
-                        startedAt: startedAt,
-                        progress: progress,
-                        notice: String(localized: "Serveur iPerf3 sélectionné indisponible — test via Cloudflare"),
-                        fallbackReason: "no_iperf_pop",
-                        requestedServerId: manualRequestedServerId
-                    )
-                }
-                resolvedCandidate = fallback
-                requestedServerIdForResult = manualRequestedServerId
-                let requestedLabel = requestedServer?.name ?? String(localized: "Serveur sélectionné")
-                manualFallbackNotice = String(localized: "\(requestedLabel) injoignable — test sur \(fallback.server.name)")
-            }
         }
-
+        try Task.checkCancellation()
         let iperfServer = resolvedCandidate.server
         let endpoint = resolvedCandidate.endpoint
         var port = endpoint.port
         let serverName = iperfServer.name
-
-        if let manualFallbackNotice {
-            progress?(SpeedtestLiveProgress(
-                phase: .ping,
-                fraction: 0,
-                serverName: serverName,
-                notice: manualFallbackNotice
-            ))
-        }
+        let requestedServerIdForResult = !isAutomatic && requested?.id != iperfServer.id
+            ? manualRequestedServerId : plan.firstServerId
+        let notice: String?
         if forceIPerfForCloudflareFallback {
+            notice = String(localized: "Cloudflare temporairement indisponible — test via \(serverName)")
+        } else if !isAutomatic && requested?.id != iperfServer.id {
+            let requestedLabel = requested?.name ?? String(localized: "Serveur sélectionné")
+            notice = String(localized: "\(requestedLabel) indisponible — test sur \(serverName)")
+        } else if !plan.tried.isEmpty {
+            notice = String(localized: "Changement de serveur — test sur \(serverName)")
+        } else {
+            notice = nil
+        }
+        if plan.firstServerId == nil { plan.firstServerId = iperfServer.id }
+        plan.tried.insert(iperfServer.hostname)
+
+        // CREATE_STREAMS confirme la disponibilité iPerf et l'acceptation des
+        // paramètres de la vraie session DL. Le même contrôle reste ouvert
+        // pendant la courte série ICMP. Une seule série par adresse, même si
+        // un deuxième port doit reprendre le transfert après cette étape.
+        let latency = OSAllocatedUnfairLock(initialState: (address: String?.none, idle: PingOutcome?.none))
+        let streamConnectRtts = SpeedtestLatencyBox()
+        let onReady: @Sendable (String) async throws -> Void = { [self] address in
+            try Task.checkCancellation()
+            guard latency.withLock({ $0.address == nil }) else { return }
             progress?(SpeedtestLiveProgress(
                 phase: .ping,
-                fraction: 0,
-                serverName: serverName,
-                notice: String(localized: "Cloudflare temporairement indisponible — test via \(serverName)")
+                pingSampleTarget: SpeedtestEngineConfig.pingAttemptBudget - SpeedtestEngineConfig.pingWarmupCount,
+                serverName: serverName, notice: notice, stage: notice == nil ? nil : "serverChange"
+            ))
+            try Task.checkCancellation()
+            let idle = await measureIPerfIdlePings(host: address, serverName: serverName, progress: progress)
+            try Task.checkCancellation()
+            latency.withLock { $0 = (address, idle) }
+            progress?(SpeedtestLiveProgress(
+                phase: .download, pingFinalMs: idle?.values.min(), jitterMs: idle.flatMap { SpeedMetricCalculator.jitter($0.values) },
+                pingProtocol: idle?.protocolName, serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0
             ))
         }
-
-        // 2. Latence à vide : ICMP, sinon RTT de connexion des flux du download (pas
-        // de fallback HTTP : ATS bloquerait les hosts Bouygues/OVH en clair, et le
-        // port iPerf n'est pas un serveur HTTP).
-        progress?(SpeedtestLiveProgress(
-            phase: .ping,
-            fraction: 0,
-            pingSampleTarget: SpeedtestEngineConfig.pingAttemptBudget,
-            serverName: serverName
-        ))
-
-        let idlePing = await measureIPerfIdlePings(
-            host: iperfServer.hostname,
-            serverName: serverName,
-            progress: progress
-        )
-        try Task.checkCancellation()
-        // Sans ICMP : chaque flux du download ouvre sa connexion avant que les données
-        // ne circulent — son temps d'établissement est un RTT TCP à vide, la même
-        // grandeur que l'ancien repli, sans connexion vide en plus.
-        let streamConnectRtts = SpeedtestLatencyBox()
-        let onStreamConnect: (@Sendable (Double) -> Void)? = idlePing != nil ? nil : { @Sendable rtt in
+        let onStreamConnect: @Sendable (Double) -> Void = { rtt in
+            guard latency.withLock({ $0.idle == nil }) else { return }
             let values = streamConnectRtts.append(rtt)
             progress?(SpeedtestLiveProgress(
-                phase: .download,
-                fraction: 0,
-                pingLiveMs: values.min(),
-                pingFinalMs: values.min(),
-                jitterMs: SpeedMetricCalculator.jitter(values),
-                pingProtocol: "TCP",
-                pingSampleCount: values.count,
-                pingSampleTarget: parallelStreams,
-                serverName: serverName,
-                stage: "preparation",
-                usefulElapsedSeconds: 0
+                phase: .download, pingLiveMs: values.min(), pingFinalMs: values.min(),
+                jitterMs: SpeedMetricCalculator.jitter(values), pingProtocol: "TCP",
+                pingSampleCount: values.count, pingSampleTarget: parallelStreams,
+                serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0
             ))
         }
-
-        // 3. Download measurement (iPerf3 reverse) — démarre immédiatement après le ping.
-        progress?(SpeedtestLiveProgress(phase: .download, fraction: 0, serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0))
 
         let dlSamplesBox = SpeedtestSamplesBox()
         let dlLiveSampler = SpeedtestPhaseLiveSampler(showsWarmupRate: true)
@@ -998,36 +1039,9 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let dlGraphWarmupState = ProgressState()
         let omitMs = Double(omitSeconds) * 1_000
 
-        // Ping / jitter en charge pendant le DL, vers le serveur de test : ICMP s'il
-        // répond, sinon connexions TCP sur le HAUT de la plage, jamais sur le port
-        // actif (choix d'Alexandre du 09/11, méthode d'Android : `computeLoadedLatencyProbePort`).
-        // Avant, sans écho ICMP, il n'y avait aucune latence sous charge (15 tests iPerf3
-        // sur 21 en prod).
         let dlActivePort = SpeedtestPortBox(port)
-        let loadedProbe = tcpProbe
-        let probeMin = iperfServer.portMin, probeMax = iperfServer.portMax
-        let dlLoadedHost = iperfServer.hostname
-        let dlLoadedOmit = omitSeconds
-        let dlLoadedStart = speedtestMonotonicSeconds()
-        let dlLoadedDeadline = dlLoadedStart + (Double(omitSeconds + durationSeconds) + 2)
-        let dlLoadedPingsTask = Task.detached(priority: .utility) {
-            let wait = Double(dlLoadedOmit) - (speedtestMonotonicSeconds() - dlLoadedStart)
-            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
-            guard !Task.isCancelled else { return [Double]() }
-            if await IPerfEndpointCache.shared.isICMPSilent(dlLoadedHost) {
-                return await SpeedtestService.collectIPerfLoadedTcpPings(
-                    host: dlLoadedHost, deadline: dlLoadedDeadline, tcpProbe: loadedProbe,
-                    port: { iperfLoadedProbePort(active: dlActivePort.value, min: probeMin, max: probeMax) }
-                )
-            }
-            return await SpeedtestService.collectIPerfLoadedIcmpPings(
-                host: dlLoadedHost,
-                deadline: dlLoadedDeadline
-            )
-        }
-        // Sur les chemins d'erreur du DL, la sonde continuait à pinger jusqu'à
-        // sa deadline ; le defer la coupe quoi qu'il arrive (no-op sinon).
-        defer { dlLoadedPingsTask.cancel() }
+        let dlLoaded = SpeedtestLoadedWindow()
+        defer { dlLoaded.cancel() }
 
         let dlResult: IPerf3Result
         let dlPort: UInt16
@@ -1043,6 +1057,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             omitSeconds: omitSeconds,
             isDownload: true,
             knownOpenPorts: endpoint.openPorts,
+            budget: &plan.budget,
+            pinnedHost: { latency.withLock { $0.address } },
+            onReady: onReady,
+            onMeasurementEnd: { dlLoaded.cancel() },
             onStreamConnect: onStreamConnect,
             onProgress: { @Sendable bytes, elapsed in
                 let elapsedMs = elapsed * 1000.0
@@ -1051,6 +1069,13 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 if let interval = dlState.interval(bytes: bytes, time: elapsedMs) {
                     dlSamplesBox.append(start: interval.start, end: interval.end, bytes: interval.bytes)
                     dlGraphBox.append(start: omitMs + interval.start, end: omitMs + interval.end, bytes: interval.bytes)
+                }
+                guard bytes > 0, !Task.isCancelled else { return }
+                dlLoaded.startIfNeeded(bytes: bytes) { [self] in
+                    let target = latency.withLock { $0 }
+                    return await loadedPings(server: iperfServer, host: target.address ?? iperfServer.hostname,
+                                             activePort: dlActivePort.value, icmp: target.idle != nil,
+                                             deadline: speedtestMonotonicSeconds() + usefulDuration - elapsed)
                 }
                 progress?(SpeedtestLiveProgress(
                     phase: .download,
@@ -1068,99 +1093,49 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 if let interval = dlGraphWarmupState.interval(bytes: rawBytes, time: wallMs) {
                     dlGraphBox.append(start: interval.start, end: interval.end, bytes: interval.bytes)
                 }
+                guard rawBytes > 0, !Task.isCancelled else { return }
                 let needleMbps = dlLiveSampler.observeWarmup(totalBytes: rawBytes, elapsedMs: wallMs)
                 progress?(SpeedtestLiveProgress(
                     phase: .download,
                     currentMbps: needleMbps,
                     fraction: 0,
                     downloadLiveMbps: needleMbps,
-                    downloadAverageMbps: 0,
                     serverName: serverName,
                     stage: "warmup", usefulElapsedSeconds: 0
                 ))
             },
             onPortAttempt: { @Sendable activePort, attempt in
                 dlActivePort.value = activePort
+                streamConnectRtts.reset()
                 dlSamplesBox.reset(); dlGraphBox.reset(); dlState.reset(); dlGraphWarmupState.reset()
                 dlLiveSampler.reset()
-                progress?(SpeedtestLiveProgress(phase: .download, fraction: 0, serverName: serverName, stage: attempt > 0 ? "reconnecting" : "preparation", usefulElapsedSeconds: 0))
+                if attempt > 0, latency.withLock({ $0.address != nil }) {
+                    progress?(SpeedtestLiveProgress(phase: .download, serverName: serverName,
+                                                    stage: "portChange", usefulElapsedSeconds: 0))
+                }
             }
             )
-        } catch is CancellationError {
-            throw CancellationError()
+            try Task.checkCancellation()
         } catch {
-            // Sauvetage : DL iPerf3 impossible sur toute la plage → moteur
-            // Cloudflare (résultat complet plutôt qu'une erreur sèche).
-            // Sauf si l'utilisateur a arrêté : l'annulation ferme les connexions et
-            // remonte ici une erreur qui n'est pas une `CancellationError`.
-            if Task.isCancelled { throw CancellationError() }
-            // Aucun port n'a mesuré : le POP est retenu indisponible (15 min), ce qui
-            // l'écarte du tour suivant. Auto passe ainsi au candidat suivant, un choix
-            // manuel à son repli Auto, avant tout repli Cloudflare. Borné : chaque POP
-            // essayé peut coûter quelques secondes.
-            await IPerfEndpointCache.shared.store(nil, for: iperfServer)
-            if iperfServerAttempt + 1 < SpeedtestEngineConfig.iperfMaxServerAttempts {
-                sqDebugLog("[SpeedtestService] DL iPerf3 KO sur \(iperfServer.id) (\(error)) — POP suivant")
-                return try await runAttempt(
-                    pathStatus: pathStatus,
-                    location: location,
-                    settings: settings,
-                    progress: progress,
-                    forceIPerfForCloudflareFallback: forceIPerfForCloudflareFallback,
-                    iperfServerAttempt: iperfServerAttempt + 1
-                )
-            }
-            if forceIPerfForCloudflareFallback { throw error }
-            sqDebugLog("[SpeedtestService] DL iPerf3 KO (\(error)) — bascule Cloudflare")
-            return try await runCloudflareTest(
-                pathStatus: pathStatus,
-                location: location,
-                durationSeconds: durationSeconds,
-                parallelStreams: parallelStreams,
-                startedAt: startedAt,
-                progress: progress,
-                notice: String(localized: "\(serverName) indisponible — test via Cloudflare"),
-                fallbackReason: "dl_incomplete",
-                requestedServerId: requestedServerIdForResult ?? iperfServer.id
+            dlLoaded.cancel()
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            // L'exclusion vaut pour ce run. Un refus, un BUSY ou quelques ports
+            // échantillonnés ne condamnent jamais tout le POP pendant 15 min.
+            await IPerfEndpointCache.shared.invalidate(iperfServer.hostname)
+            return try await runAttempt(
+                pathStatus: pathStatus, location: location, settings: settings, progress: progress,
+                forceIPerfForCloudflareFallback: forceIPerfForCloudflareFallback, plan: &plan
             )
         }
         port = dlPort
-        // Le port qui a mesuré est essayé juste après `portPreferred` au test suivant.
         await IPerfEndpointCache.shared.store(IPerfEndpoint(port: dlPort), for: iperfServer)
-        let pingOutcome = idlePing ?? PingOutcome(values: streamConnectRtts.values, protocolName: "TCP")
-        let pingValue = SpeedMetricCalculator.average(pingOutcome.values)
-        let pingMedianValue = SpeedMetricCalculator.median(pingOutcome.values)
-        let pingMinValue = pingOutcome.values.min()
-        let pingMaxValue = pingOutcome.values.max()
-        let jitterValue = SpeedMetricCalculator.jitter(pingOutcome.values)
-        dlLoadedPingsTask.cancel()
-        let downloadPings = await dlLoadedPingsTask.value
+        let target = latency.withLock { $0 }
+        let host = target.address ?? iperfServer.hostname
+        let pingOutcome = target.idle ?? PingOutcome(values: streamConnectRtts.values, protocolName: "TCP")
+        let idleStats = IdleLatencySummary(pingOutcome.values)
+        let downloadPings = await dlLoaded.finish()
         let pingDlMs = downloadPings.isEmpty ? nil : SpeedMetricCalculator.average(downloadPings)
-        let jitterDlMs = downloadPings.isEmpty ? nil : SpeedMetricCalculator.jitter(downloadPings)
-
-        guard dlResult.measuredBytes > 100_000, dlResult.measuredDuration >= 1.0 else {
-            // Même sauvetage : un DL quasi vide (POP saturé) vaut une bascule,
-            // pas un échec du test.
-            // Piège : un DL ARRÊTÉ par l'utilisateur est lui aussi « quasi vide ». Sans
-            // cette garde, appuyer sur « Arrêter » pendant le download déclenchait un
-            // run Cloudflare complet — exactement l'inverse de ce qui est demandé.
-            if Task.isCancelled { throw CancellationError() }
-            if forceIPerfForCloudflareFallback {
-                throw SpeedtestEngineError.noServerReachable
-            }
-            sqDebugLog("[SpeedtestService] DL iPerf3 incomplet (\(dlResult.measuredBytes) octets) — bascule Cloudflare")
-            return try await runCloudflareTest(
-                pathStatus: pathStatus,
-                location: location,
-                durationSeconds: durationSeconds,
-                parallelStreams: parallelStreams,
-                startedAt: startedAt,
-                progress: progress,
-                notice: String(localized: "\(serverName) indisponible — test via Cloudflare"),
-                fallbackReason: "dl_incomplete",
-                requestedServerId: requestedServerIdForResult ?? iperfServer.id
-            )
-        }
+        let jitterDlMs = SpeedMetricCalculator.jitter(downloadPings)
 
         // Les samples live sont déjà post-omit (progress ne pousse que la phase utile).
         let dlStats = dlSamplesBox.publicStats(
@@ -1192,14 +1167,16 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         // a souvent besoin d'un court délai + d'un **autre port** de la plage
         // (un process par port). Les RST immédiats sur le même port étaient
         // avalés sans retry → UL systématiquement vide.
-        progress?(SpeedtestLiveProgress(phase: .upload, fraction: 0, serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0))
+        progress?(SpeedtestLiveProgress(phase: .upload, downloadAverageMbps: dlAverageMbps,
+                                        serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0))
 
         // Contexte de résultat (géocodage inverse, SSID, opérateur) résolu EN
         // PARALLÈLE de l'upload — jusqu'à ~2-3 s de gagnés avant `.finished`.
         let contextTask = resultContextTask(pathStatus: pathStatus, location: location)
+        defer { contextTask.cancel() }
 
         let ulSamplesBox = SpeedtestSamplesBox()
-        let ulLiveSampler = SpeedtestPhaseLiveSampler(showsWarmupRate: false)
+        let ulLiveSampler = SpeedtestPhaseLiveSampler(showsWarmupRate: false, smoothBatchedWrites: true)
         let ulState = ProgressState()
         let ulGraphBox = SpeedtestSamplesBox()
         let ulGraphWarmupState = ProgressState()
@@ -1214,7 +1191,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         var jitterUlMs: Double?
 
         // Pause courte : laisse le serveur fermer proprement la session reverse.
-        try? await Task.sleep(nanoseconds: UInt64(SpeedtestEngineConfig.interPhaseDelayMs * 1_000_000))
+        try await Task.sleep(nanoseconds: UInt64(SpeedtestEngineConfig.interPhaseDelayMs * 1_000_000))
 
         // Port UL : de préférence le dernier port qui a mesuré (≠ port DL, occupé
         // côté démon, et refusé 5-6 s après un test terminé chez OVH).
@@ -1224,38 +1201,26 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 min: iperfServer.portMin,
                 max: iperfServer.portMax
             )
-        let ulStreamAttempts = SpeedtestEngineConfig.uploadStreamLadder(requested: parallelStreams)
-        // Latence sous charge comme pendant le DL : ICMP, sinon TCP sur le haut de la plage.
+        let ulStreamAttempts = settings.iperfUploadAttempts
+        var successfulUploadStreams: Int?
+        var ulBudget = IPerfSetupBudget()
         let ulActivePort = SpeedtestPortBox(ulPreferredPort)
-        let ulLoadedHost = iperfServer.hostname
-        let ulLoadedOmit = omitSeconds
-        let ulLoadedDeadline = speedtestMonotonicSeconds() + (Double(omitSeconds + durationSeconds) + 3)
-        let ulLoadedPingsTask = Task.detached(priority: .utility) {
-            try? await Task.sleep(nanoseconds: UInt64(ulLoadedOmit) * 1_000_000_000)
-            guard !Task.isCancelled else { return [Double]() }
-            if await IPerfEndpointCache.shared.isICMPSilent(ulLoadedHost) {
-                return await SpeedtestService.collectIPerfLoadedTcpPings(
-                    host: ulLoadedHost, deadline: ulLoadedDeadline, tcpProbe: loadedProbe,
-                    port: { iperfLoadedProbePort(active: ulActivePort.value, min: probeMin, max: probeMax) }
-                )
-            }
-            return await SpeedtestService.collectIPerfLoadedIcmpPings(
-                host: ulLoadedHost,
-                deadline: ulLoadedDeadline
-            )
-        }
-        defer { ulLoadedPingsTask.cancel() }
+        var uploadPings: [Double] = []
 
         do {
             var lastULError: Error?
             var didUpload = false
             for (attemptIndex, ulStreams) in ulStreamAttempts.enumerated() {
                 // 1er essai : port voisin ; 2e essai : port du DL (souvent libre).
+                try Task.checkCancellation()
+                guard ulBudget.available else { break }
                 let preferred = attemptIndex == 0 ? ulPreferredPort : port
+                let ulLoaded = SpeedtestLoadedWindow()
+                defer { ulLoaded.cancel() }
                 do {
                     let (ulResult, ulPort) = try await runIPerf3WithPortFallback(
                         serverId: iperfServer.id,
-                        hostname: iperfServer.hostname,
+                        hostname: host,
                         preferredPort: preferred,
                         portMin: iperfServer.portMin,
                         portMax: iperfServer.portMax,
@@ -1263,7 +1228,9 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                         durationSeconds: durationSeconds,
                         omitSeconds: omitSeconds,
                         isDownload: false,
-                        knownOpenPorts: endpoint.openPorts,
+                        knownOpenPorts: [port] + endpoint.openPorts,
+                        budget: &ulBudget,
+                        onMeasurementEnd: { ulLoaded.cancel() },
                         onProgress: { @Sendable bytes, elapsed in
                             let elapsedMs = elapsed * 1000.0
                             let needleMbps = ulLiveSampler.observeUseful(totalBytes: bytes, elapsedMs: elapsedMs)
@@ -1271,6 +1238,12 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                             if let interval = ulState.interval(bytes: bytes, time: elapsedMs) {
                                 ulSamplesBox.append(start: interval.start, end: interval.end, bytes: interval.bytes)
                                 ulGraphBox.append(start: omitMs + interval.start, end: omitMs + interval.end, bytes: interval.bytes)
+                            }
+                            guard bytes > 0, !Task.isCancelled else { return }
+                            ulLoaded.startIfNeeded(bytes: bytes) { [self] in
+                                await loadedPings(server: iperfServer, host: host, activePort: ulActivePort.value,
+                                                  icmp: target.idle != nil,
+                                                  deadline: speedtestMonotonicSeconds() + usefulDuration - elapsed)
                             }
                             progress?(SpeedtestLiveProgress(
                                 phase: .upload,
@@ -1287,76 +1260,79 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                             if let interval = ulGraphWarmupState.interval(bytes: rawBytes, time: wallMs) {
                                 ulGraphBox.append(start: interval.start, end: interval.end, bytes: interval.bytes)
                             }
+                            guard rawBytes > 0, !Task.isCancelled else { return }
                             let needleMbps = ulLiveSampler.observeWarmup(totalBytes: rawBytes, elapsedMs: wallMs)
                             progress?(SpeedtestLiveProgress(
                                 phase: .upload,
                                 currentMbps: needleMbps,
                                 fraction: 0,
                                 uploadLiveMbps: needleMbps,
-                                uploadAverageMbps: 0,
                                 serverName: serverName,
                                 stage: "warmup", usefulElapsedSeconds: 0
                             ))
                         },
                         onPortAttempt: { @Sendable activePort, attempt in
+                            let changed = ulActivePort.value != activePort
                             ulActivePort.value = activePort
                             ulSamplesBox.reset(); ulGraphBox.reset(); ulState.reset(); ulGraphWarmupState.reset()
                             ulLiveSampler.reset()
-                            progress?(SpeedtestLiveProgress(phase: .upload, fraction: 0, serverName: serverName, stage: attempt > 0 ? "reconnecting" : "preparation", usefulElapsedSeconds: 0))
+                            if attempt > 0 || attemptIndex > 0 {
+                                progress?(SpeedtestLiveProgress(phase: .upload, downloadAverageMbps: dlAverageMbps,
+                                    serverName: serverName, stage: changed ? "portChange" : "reconnecting",
+                                    usefulElapsedSeconds: 0))
+                            }
                         }
                     )
                     port = ulPort
-                    if ulResult.measuredBytes > 100_000, ulResult.measuredDuration >= 1.0 {
-                        ulStats = ulSamplesBox.publicStats(
-                            windowMs: SpeedtestEngineConfig.publicPeakWindowMs,
-                            graceMs: 0,
-                            endMs: max(ulResult.clientDuration, 0.001) * 1_000
-                        )
-                        let ulGraceSeries = ulGraphBox.publicStats(
-                            windowMs: SpeedtestEngineConfig.graphWindowMs,
-                            graceMs: 0,
-                            endMs: omitMs
-                        ).seriesMbps
-                        let ulUsefulSeries = ulGraphBox.publicStats(
-                            windowMs: SpeedtestEngineConfig.graphWindowMs,
-                            graceMs: omitMs,
-                            endMs: omitMs + max(ulResult.clientDuration, 0.001) * 1_000
-                        ).seriesMbps
-                        ulGraphSeries = ulGraceSeries + ulUsefulSeries
-                        ulGraceCount = ulGraceSeries.count
-                        ulAverageMbps = ulResult.averageMbps
-                        ulPeakMbps = ulSamplesBox.nperfPeakMbps(
-                            usefulDurationMs: max(ulResult.clientDuration, 0.001) * 1_000,
-                            flooredAt: SpeedMetricCalculator.mbps(bytes: ulResult.clientBytes, seconds: ulResult.clientDuration)
-                        )
-                        uploadSource = ulResult.serverBytesUsed ? "server-received" : "client-written"
-                        didUpload = true
-                        break
-                    }
-                    lastULError = NSError(
-                        domain: "iPerfClient",
-                        code: -8,
-                        userInfo: [NSLocalizedDescriptionKey: String(localized: "Upload incomplet (\(ulResult.measuredBytes) octets)")]
+                    ulAverageMbps = ulResult.averageMbps
+                    uploadSource = ulResult.serverBytesUsed ? "server-received" : "client-written"
+                    didUpload = true
+                    successfulUploadStreams = ulStreams
+                    // Le serveur peut mesurer les octets drainés après la chauffe
+                    // sans nouveau rappel d'écriture client. Seule sa moyenne existe.
+                    guard ulResult.clientBytes > 0 else { break }
+                    ulStats = ulSamplesBox.publicStats(
+                        windowMs: SpeedtestEngineConfig.publicPeakWindowMs,
+                        graceMs: 0,
+                        endMs: max(ulResult.clientDuration, 0.001) * 1_000
                     )
+                    let ulGraceSeries = ulGraphBox.publicStats(
+                        windowMs: SpeedtestEngineConfig.graphWindowMs,
+                        graceMs: 0,
+                        endMs: omitMs
+                    ).seriesMbps
+                    let ulUsefulSeries = ulGraphBox.publicStats(
+                        windowMs: SpeedtestEngineConfig.graphWindowMs,
+                        graceMs: omitMs,
+                        endMs: omitMs + max(ulResult.clientDuration, 0.001) * 1_000
+                    ).seriesMbps
+                    ulGraphSeries = ulGraceSeries + ulUsefulSeries
+                    ulGraceCount = ulGraceSeries.count
+                    ulPeakMbps = ulSamplesBox.nperfPeakMbps(
+                        usefulDurationMs: max(ulResult.clientDuration, 0.001) * 1_000,
+                        flooredAt: SpeedMetricCalculator.mbps(bytes: ulResult.clientBytes, seconds: ulResult.clientDuration)
+                    )
+                    uploadPings = await ulLoaded.finish()
+                    break
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
                     lastULError = error
                     sqDebugLog("[SpeedtestService] Upload attempt \(attemptIndex + 1) failed (streams=\(ulStreams) portPref=\(preferred)): \(error)")
                     // Court backoff avant le second essai (RST / busy).
-                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    if attemptIndex + 1 < ulStreamAttempts.count && ulBudget.available {
+                        try await Task.sleep(nanoseconds: 350_000_000)
+                    }
                 }
             }
             if !didUpload, let lastULError {
                 sqDebugLog("[SpeedtestService] Upload failed (best-effort, DL only): \(lastULError)")
             }
         } catch is CancellationError {
-            ulLoadedPingsTask.cancel()
             throw CancellationError()
         }
 
-        ulLoadedPingsTask.cancel()
-        let uploadPings = await ulLoadedPingsTask.value
+        try Task.checkCancellation()
         if !uploadPings.isEmpty {
             pingUlMs = SpeedMetricCalculator.average(uploadPings)
             jitterUlMs = SpeedMetricCalculator.jitter(uploadPings)
@@ -1383,11 +1359,11 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 ? SpeedtestDownloadTarget.cloudflare.rawValue
                 : requestedServerIdForResult,
             pingProtocol: pingOutcome.protocolName,
-            pingMs: pingValue,
-            pingMedianMs: pingMedianValue,
-            pingMinMs: pingMinValue,
-            pingMaxMs: pingMaxValue,
-            jitterMs: jitterValue,
+            pingMs: idleStats.averageMs,
+            pingMedianMs: idleStats.medianMs,
+            pingMinMs: idleStats.minMs,
+            pingMaxMs: idleStats.maxMs,
+            jitterMs: idleStats.jitterMs,
             downloadAverageMbps: dlAverageMbps,
             downloadMaxMbps: dlPeakMbps,
             downloadP90Mbps: dlStats.p90,
@@ -1414,7 +1390,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         )
         measurements.pingLoss = pingOutcome.loss
         measurements.streamCount = parallelStreams
-        return await finalizeRun(
+        measurements.uploadStreamCount = successfulUploadStreams
+        return try await finalizeRun(
             measurements,
             startedAt: startedAt,
             pathStatus: pathStatus,
@@ -1422,6 +1399,29 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             context: contextTask,
             progress: progress
         )
+    }
+
+    private struct IPerfRunPlan {
+        let servers: [IPerfPublicServer]
+        var budget = IPerfSetupBudget()
+        var ranked: [ResolvedIPerfCandidate]?
+        var tried = Set<String>()
+        var firstServerId: String?
+    }
+
+    private func cloudflareCandidateLatency(enabled: Bool) async -> Double? {
+        guard enabled, !Task.isCancelled else { return nil }
+        return try? await tcpProbe.connectLatencyMs(host: CloudflareSpeedtestConfig.host, port: 443,
+                                                   timeoutSeconds: SpeedtestEngineConfig.pingTimeoutSeconds)
+    }
+
+    private func loadedPings(server: IPerfPublicServer, host: String, activePort: UInt16?,
+                             icmp: Bool, deadline: TimeInterval) async -> [Double] {
+        if icmp {
+            return await Self.collectIPerfLoadedIcmpPings(host: host, deadline: deadline)
+        }
+        guard let port = iperfLoadedProbePort(active: activePort, min: server.portMin, max: server.portMax) else { return [] }
+        return await Self.collectIPerfLoadedTcpPings(host: host, deadline: deadline, tcpProbe: tcpProbe, port: { port })
     }
 
     private struct ResolvedIPerfCandidate: Sendable {
@@ -1437,18 +1437,18 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
 
     /// Classe quatre POPs au plus, sans aucune connexion à leurs démons iPerf3 : la
     /// distance d'abord, l'ICMP là où il répond (`rankIPerfAutoCandidates`).
-    private func resolveAutoIPerfCandidate(
+    private func resolveAutoIPerfCandidates(
         location: Coordinates?,
         servers: [IPerfPublicServer],
         excludingHostnames: Set<String> = []
-    ) async -> ResolvedIPerfCandidate? {
+    ) async -> [ResolvedIPerfCandidate] {
         let shortlist = iperfAutoCandidateShortlist(
             from: location,
             servers: servers,
             limit: 4,
             excludingHostnames: excludingHostnames
         )
-        guard !shortlist.isEmpty else { return nil }
+        guard !shortlist.isEmpty, !Task.isCancelled else { return [] }
 
         let reachable = await withTaskGroup(of: ReachableIPerfObservation?.self) { group in
             for (index, server) in shortlist.enumerated() {
@@ -1456,7 +1456,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                     guard let endpoint = await resolveIPerfEndpoint(for: server) else {
                         return nil
                     }
-                    let latency = await SpeedtestService.autoCandidateIcmpLatencyMs(host: server.hostname)
+                    let latency = await SpeedtestService.autoCandidateIcmpLatencyMs(host: server.hostname, ipVersion: server.ipVersion)
                     return ReachableIPerfObservation(
                         candidate: IPerfLatencyCandidate(
                             server: server,
@@ -1479,23 +1479,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         for observation in reachable {
             endpointByServer[observation.candidate.server.id] = observation.endpoint
         }
-        for observation in rankIPerfAutoCandidates(reachable.map(\.candidate)) {
-            guard !Task.isCancelled else { return nil }
-            let server = observation.server
-            guard let endpoint = endpointByServer[server.id] else { continue }
-            let measuredLatency = observation.latencyMs
-            let latencyLabel = measuredLatency.map { String(format: "%.1f", $0) } ?? "--"
-            sqDebugLog(
-                "SQ_SPEEDTEST Auto candidat \(server.id): " +
-                    "latence=\(latencyLabel) ms, port=\(endpoint.port)"
-            )
-            return ResolvedIPerfCandidate(
-                server: server,
-                endpoint: endpoint,
-                latencyMs: measuredLatency
-            )
+        return rankIPerfAutoCandidates(reachable.map(\.candidate)).compactMap { candidate in
+            guard let endpoint = endpointByServer[candidate.server.id] else { return nil }
+            return ResolvedIPerfCandidate(server: candidate.server, endpoint: endpoint, latencyMs: candidate.latencyMs)
         }
-        return nil
     }
 
     /// Sorties communes des moteurs de mesure (iPerf3 / Cloudflare),
@@ -1550,6 +1537,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         /// Connexions parallèles RÉELLEMENT ouvertes pour le download (iPerf3 en ouvre au moins
         /// 4, Cloudflare et LibreSpeed au moins 2), et non le réglage demandé.
         var streamCount: Int? = nil
+        var uploadStreamCount: Int? = nil
     }
 
     /// Contexte de résultat (lieu, SSID, opérateur) — résolu en tâche
@@ -1579,16 +1567,14 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         location: Coordinates?,
         context: Task<RunContextInfo, Never>? = nil,
         progress: SpeedtestProgressHandler?
-    ) async -> SpeedtestRunResult {
+    ) async throws -> SpeedtestRunResult {
+        try Task.checkCancellation()
         let duration = SpeedtestTraceScope.current.map { speedtestMonotonicSeconds() - $0.origin } ?? Date().timeIntervalSince(startedAt)
         progress?(SpeedtestLiveProgress(phase: .saving, downloadAverageMbps: m.downloadAverageMbps,
             uploadAverageMbps: m.uploadAverageMbps, serverName: m.serverName, stage: "finalizing"))
-        let info: RunContextInfo
-        if let context {
-            info = await context.value
-        } else {
-            info = await resultContextTask(pathStatus: pathStatus, location: location).value
-        }
+        let task = context ?? resultContextTask(pathStatus: pathStatus, location: location)
+        let info = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        try Task.checkCancellation()
         let resolvedPlace = info.place
         let wifiSSID = info.wifiSSID
         let operatorContext = info.operatorContext
@@ -1660,10 +1646,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             requestedServerId: m.requestedServerId,
             createdAt: startedAt,
             downloadSeriesMbps: trace?.phases.first(where: { $0.phase == "download" })?.recentSeries.map(\.mbps) ?? m.downloadSeriesMbps,
-            uploadSeriesMbps: trace?.phases.first(where: { $0.phase == "upload" })?.recentSeries.map(\.mbps) ?? m.uploadSeriesMbps,
+            uploadSeriesMbps: trace?.phases.first(where: { $0.phase == "upload" && !$0.samples.isEmpty })?.recentSeries.map(\.mbps) ?? m.uploadSeriesMbps,
             downloadGraceWindowCount: trace == nil && m.downloadGraceWindowCount > 0 ? m.downloadGraceWindowCount : nil,
             uploadGraceWindowCount: trace == nil && m.uploadGraceWindowCount > 0 ? m.uploadGraceWindowCount : nil,
-            uploadMeasurementSource: m.uploadMeasurementSource,
+            uploadMeasurementSource: m.uploadAverageMbps == nil ? nil : m.uploadMeasurementSource,
             deviceModel: AppleDeviceDescriptor.currentShareModelName,
             osVersion: AppleDeviceDescriptor.currentOSVersionLabel,
             measurementTrace: trace,
@@ -1678,7 +1664,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         result.packetLossPct = m.pingLoss?.percent
         result.pingSampleCount = m.pingLoss?.samples
         result.streamCount = m.streamCount
+        result.uploadStreamCount = m.uploadStreamCount
 
+        if let log = Self.radioLog { result = log.applied(to: result) }
+        try Task.checkCancellation()
         do {
             try await appendHistory(result)
         } catch {
@@ -1702,11 +1691,16 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
 
     // MARK: - Moteur Cloudflare (mesures)
 
-    private enum CloudflareTransferDirection: Sendable { case download, upload }
+    private enum HTTPTransferDirection: Sendable { case download, upload }
 
-    private struct CloudflareTransferOutcome: Sendable {
+    struct HTTPTransferOutcome: Sendable {
         let bytes: Int
         let duration: Double
+        let samples: SpeedtestSamplesBox
+        let loadedPings: [Double]
+        var isUsable: Bool { bytes > 100_000 && duration >= 1 }
+        var loadedPingMs: Double? { isUsable && !loadedPings.isEmpty ? SpeedMetricCalculator.average(loadedPings) : nil }
+        var loadedJitterMs: Double? { isUsable ? SpeedMetricCalculator.jitter(loadedPings) : nil }
 
         var averageMbps: Double {
             guard bytes > 0, duration > 0 else { return 0 }
@@ -1715,7 +1709,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         }
     }
 
-    /// Test complet via l'edge anycast Cloudflare — ping (TTFB), download
+    /// Test complet via l'edge anycast Cloudflare — ping TCP, download
     /// `__down`, upload `__up` et pings chargés sur le MÊME edge. HTTPS pur
     /// (ATS OK), utilisé comme cible manuelle, choix Auto hors zone iPerf3,
     /// et filet de secours quand les serveurs iPerf3 sont injoignables.
@@ -1723,20 +1717,25 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         pathStatus: NetworkPathStatus,
         location: Coordinates?,
         durationSeconds: Int,
-        parallelStreams: Int,
+        streams: SpeedtestHTTPStreams,
         startedAt: Date,
         progress: SpeedtestProgressHandler?,
         notice: String?,
         fallbackReason: String? = nil,
         requestedServerId: String? = nil
     ) async throws -> SpeedtestRunResult {
+        try Task.checkCancellation()
+        if notice != nil {
+            progress?(SpeedtestLiveProgress(phase: .ping, serverName: "Cloudflare", notice: notice, stage: "serverChange"))
+            try Task.checkCancellation()
+        }
         SpeedtestFailureProbe.current?.use(engine: "cloudflare")
         do {
             return try await runCloudflareTestAttempt(
                 pathStatus: pathStatus,
                 location: location,
                 durationSeconds: durationSeconds,
-                parallelStreams: parallelStreams,
+                streams: streams,
                 startedAt: startedAt,
                 progress: progress,
                 notice: notice,
@@ -1754,7 +1753,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         pathStatus: NetworkPathStatus,
         location: Coordinates?,
         durationSeconds: Int,
-        parallelStreams: Int,
+        streams: SpeedtestHTTPStreams,
         startedAt: Date,
         progress: SpeedtestProgressHandler?,
         notice: String?,
@@ -1764,29 +1763,34 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         /// Cible demandée AVANT bascule : `downloadServerId` porte celle obtenue.
         requestedServerId: String? = nil
     ) async throws -> SpeedtestRunResult {
-        let dlStreams = min(max(2, parallelStreams), CloudflareSpeedtestConfig.maxStreams)
-        let ulStreams = min(dlStreams, CloudflareSpeedtestConfig.maxUploadStreams)
+        let dlStreams = streams.download
+        let ulStreams = streams.upload
         let session = makeMeasurementSession(
-            maxConnectionsPerHost: dlStreams + 2,
+            maxConnectionsPerHost: streams.connectionLimit,
             requestTimeout: Double(durationSeconds) + 15
         )
         defer { session.finishTasksAndInvalidate() }
 
         let colo = await fetchCloudflareColo(session: session)
+        try Task.checkCancellation()
         let serverName = cloudflareServerName(colo: colo)
 
         progress?(SpeedtestLiveProgress(
             phase: .ping,
             fraction: 0,
-            pingSampleTarget: SpeedtestEngineConfig.pingAttemptBudget,
+            pingSampleTarget: speedtestPingMeasuredSampleTarget(
+                attemptBudget: SpeedtestEngineConfig.pingAttemptBudget,
+                warmupCount: SpeedtestEngineConfig.pingWarmupCount
+            ),
             serverName: serverName,
             notice: notice
         ))
 
-        // 1. Ping HTTPS (TTFB sur __down?bytes=0). Facultatif : un réseau qui
+        // 1. Ping TCP facultatif sur :443. Un réseau qui
         // bloque ces sondes garde son débit, sans latence (jamais 0 ms) ni
         // latence sous charge, comme Android.
         let cloudflarePings = await measureCloudflarePings(serverName: serverName, progress: progress)
+        try Task.checkCancellation()
         let idleLatency = IdleLatencySummary(cloudflarePings.values)
         let pingValue = idleLatency.averageMs
         let pingMedianValue = idleLatency.medianMs
@@ -1796,36 +1800,23 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let measuresLoadedLatency = idleLatency.averageMs != nil
 
         // 2. Download.
-        progress?(SpeedtestLiveProgress(phase: .download, fraction: 0, serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0))
+        progress?(SpeedtestLiveProgress(
+            phase: .download, pingFinalMs: pingMinValue, jitterMs: jitterValue,
+            pingProtocol: pingMinValue == nil ? nil : "TCP", serverName: serverName,
+            stage: "preparation", usefulElapsedSeconds: 0
+        ))
         let usefulDuration = Double(durationSeconds)
-        let dlSamplesBox = SpeedtestSamplesBox()
         let dlLiveSampler = SpeedtestLiveSampler()
-        let dlState = ProgressState()
-        let dlLoadedDeadline = speedtestMonotonicSeconds() + (usefulDuration + 1)
-        let cfLoadedProbe = tcpProbe
-        let dlLoadedTask = Task.detached(priority: .utility) {
-            guard measuresLoadedLatency else { return [Double]() }
-            return await SpeedtestService.collectIPerfLoadedPings(
-                host: CloudflareSpeedtestConfig.host,
-                port: CloudflareSpeedtestConfig.httpsPort,
-                deadline: dlLoadedDeadline,
-                tcpProbe: cfLoadedProbe
-            )
-        }
-        defer { dlLoadedTask.cancel() }
-
-        let dlOutcome = await measureCloudflareTransfer(
+        let dlOutcome = await measureHTTPTransfer(
             direction: .download,
             session: session,
             streams: dlStreams,
             duration: usefulDuration,
+            measuresLoadedLatency: measuresLoadedLatency,
             onProgress: { @Sendable bytes, elapsed in
                 let elapsedMs = elapsed * 1000.0
                 let needleMbps = dlLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
                 let averageMbps = (Double(bytes) * 8.0 / 1_000_000.0) / max(0.1, elapsed)
-                if let interval = dlState.interval(bytes: bytes, time: elapsedMs) {
-                    dlSamplesBox.append(start: interval.start, end: interval.end, bytes: interval.bytes)
-                }
                 progress?(SpeedtestLiveProgress(
                     phase: .download,
                     currentMbps: needleMbps,
@@ -1837,13 +1828,9 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 ))
             }
         )
-        dlLoadedTask.cancel()
-        let downloadPings = await dlLoadedTask.value
-        let pingDlMs = downloadPings.isEmpty ? nil : SpeedMetricCalculator.average(downloadPings)
-        let jitterDlMs = downloadPings.isEmpty ? nil : SpeedMetricCalculator.jitter(downloadPings)
-
+        let dlSamplesBox = dlOutcome.samples
         try Task.checkCancellation()
-        guard dlOutcome.bytes > 100_000, dlOutcome.duration >= 1.0 else {
+        guard dlOutcome.isUsable else {
             sqDebugLog("SQ_CLOUDFLARE DL insuffisant : \(dlOutcome.bytes) octets en \(String(format: "%.1f", dlOutcome.duration))s (edge \(colo ?? "?"))")
             throw SpeedtestEngineError.noServerReachable
         }
@@ -1866,43 +1853,29 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         )
 
         // 3. Upload — best effort, le DL seul reste un résultat valide.
-        progress?(SpeedtestLiveProgress(phase: .upload, fraction: 0, serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0))
+        progress?(SpeedtestLiveProgress(
+            phase: .upload, downloadAverageMbps: dlAverageMbps, serverName: serverName,
+            stage: "preparation", usefulElapsedSeconds: 0
+        ))
 
         // Contexte (géocodage/SSID/opérateur) en parallèle de l'upload.
         let contextTask = resultContextTask(pathStatus: pathStatus, location: location)
-        let ulSamplesBox = SpeedtestSamplesBox()
-        let ulLiveSampler = SpeedtestLiveSampler()
-        let ulState = ProgressState()
+        defer { contextTask.cancel() }
+        let ulLiveSampler = SpeedtestLiveSampler(countsTraffic: false)
         var ulAverageMbps: Double?
         var ulPeakMbps: Double?
         var ulStats = SpeedtestSamplesBox.PublicStats(p90: nil, p95: nil, peak: 0, windowCount: 0, seriesMbps: [])
-        var pingUlMs: Double?
-        var jitterUlMs: Double?
 
-        let ulLoadedDeadline = speedtestMonotonicSeconds() + (usefulDuration + 1)
-        let ulLoadedTask = Task.detached(priority: .utility) {
-            guard measuresLoadedLatency else { return [Double]() }
-            return await SpeedtestService.collectIPerfLoadedPings(
-                host: CloudflareSpeedtestConfig.host,
-                port: CloudflareSpeedtestConfig.httpsPort,
-                deadline: ulLoadedDeadline,
-                tcpProbe: cfLoadedProbe
-            )
-        }
-        defer { ulLoadedTask.cancel() }
-
-        let ulOutcome = await measureCloudflareTransfer(
+        let ulOutcome = await measureHTTPTransfer(
             direction: .upload,
             session: session,
             streams: ulStreams,
             duration: usefulDuration,
+            measuresLoadedLatency: measuresLoadedLatency,
             onProgress: { @Sendable bytes, elapsed in
                 let elapsedMs = elapsed * 1000.0
                 let needleMbps = ulLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
                 let averageMbps = (Double(bytes) * 8.0 / 1_000_000.0) / max(0.1, elapsed)
-                if let interval = ulState.interval(bytes: bytes, time: elapsedMs) {
-                    ulSamplesBox.append(start: interval.start, end: interval.end, bytes: interval.bytes)
-                }
                 progress?(SpeedtestLiveProgress(
                     phase: .upload,
                     currentMbps: needleMbps,
@@ -1914,15 +1887,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 ))
             }
         )
-        ulLoadedTask.cancel()
-        let uploadPings = await ulLoadedTask.value
-        if !uploadPings.isEmpty {
-            pingUlMs = SpeedMetricCalculator.average(uploadPings)
-            jitterUlMs = SpeedMetricCalculator.jitter(uploadPings)
-        }
+        let ulSamplesBox = ulOutcome.samples
         try Task.checkCancellation()
         var ulGraphSeries: [Double] = []
-        if ulOutcome.bytes > 100_000, ulOutcome.duration >= 1.0 {
+        if ulOutcome.isUsable {
             ulStats = ulSamplesBox.publicStats(
                 windowMs: SpeedtestEngineConfig.publicPeakWindowMs,
                 graceMs: 0,
@@ -1970,10 +1938,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             downloadGraceWindowCount: 0,
             uploadGraceWindowCount: 0,
             uploadMeasurementSource: "client-written",
-            pingDlMs: pingDlMs,
-            jitterDlMs: jitterDlMs,
-            pingUlMs: pingUlMs,
-            jitterUlMs: jitterUlMs,
+            pingDlMs: dlOutcome.loadedPingMs,
+            jitterDlMs: dlOutcome.loadedJitterMs,
+            pingUlMs: ulOutcome.loadedPingMs,
+            jitterUlMs: ulOutcome.loadedJitterMs,
             pingServerHost: CloudflareSpeedtestConfig.host,
             pingServerPort: Int(CloudflareSpeedtestConfig.httpsPort),
             uploadServerHost: ulAverageMbps == nil ? nil : CloudflareSpeedtestConfig.host,
@@ -1981,7 +1949,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         )
         measurements.pingLoss = cloudflarePings.loss
         measurements.streamCount = dlStreams
-        return await finalizeRun(
+        measurements.uploadStreamCount = ulAverageMbps == nil ? nil : ulStreams
+        return try await finalizeRun(
             measurements,
             startedAt: startedAt,
             pathStatus: pathStatus,
@@ -1996,7 +1965,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         var request = URLRequest(url: CloudflareSpeedtestConfig.traceURL)
         request.timeoutInterval = 5
         guard let (data, response) = try? await session.data(for: request),
-              let http = response as? HTTPURLResponse, (200..<400).contains(http.statusCode),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let text = String(data: data, encoding: .utf8) else {
             return nil
         }
@@ -2024,18 +1993,21 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
     }
 
 
-    /// Transfert borné par une deadline : N flux concurrents qui enchaînent
-    /// les requêtes `__down`/`__up` jusqu'à la fin de la fenêtre ; les octets
-    /// sont comptés au fil de l'eau par les delegates de streaming.
-    private func measureCloudflareTransfer(
-        direction: CloudflareTransferDirection,
+    /// Même échéance, validation HTTP et calcul des intervalles pour les deux moteurs.
+    private func measureHTTPTransfer(
+        server: LibreSpeedServer? = nil,
+        direction: HTTPTransferDirection,
         session: URLSession,
         streams: Int,
         duration: Double,
+        measuresLoadedLatency: Bool = true,
         onProgress: @escaping @Sendable (_ bytes: Int, _ elapsedSeconds: Double) -> Void
-    ) async -> CloudflareTransferOutcome {
+    ) async -> HTTPTransferOutcome {
         let recorder = SpeedtestTraceScope.current
         let counter = SafeCounter(onDelta: { bytes in
+            // Les POST refusés et les requêtes de validation consomment aussi
+            // le forfait Drive Test, même si le bilan utile les écarte.
+            if direction == .upload { SpeedtestDataMeter.shared.add(bytes) }
             recorder?.recordTraffic(phase: direction == .download ? "download" : "upload", bytes: bytes)
         })
         let start = counter.timedSnapshot().timestamp
@@ -2043,8 +2015,16 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let traceState = ProgressState()
         let attemptId = UUID().uuidString
         let deadline = start + duration
-        // Corps UL partagé (Data immuable, copy-on-write → 1 seule allocation).
-        let uploadBody = direction == .upload ? Data(count: CloudflareSpeedtestConfig.uploadBytesPerRequest) : Data()
+        let downURL = server?.downloadURL(ckSizeMiB: LibreSpeedConfig.downloadCkSizeMiB)
+            ?? CloudflareSpeedtestConfig.downURL(bytes: CloudflareSpeedtestConfig.downloadBytesPerRequest)
+        let upURL = server?.uploadURL ?? CloudflareSpeedtestConfig.upURL
+        let bodySize = server == nil ? CloudflareSpeedtestConfig.uploadBytesPerRequest : LibreSpeedConfig.uploadBytesPerRequest
+        let uploadBody = direction == .upload ? Data(count: bodySize) : Data()
+        let upload = direction == .upload ? SpeedtestHTTPUpload() : nil
+        let loadedWindow = SpeedtestLoadedWindow()
+        defer { loadedWindow.cancel() }
+        let host = server?.hostname ?? CloudflareSpeedtestConfig.host
+        let probe = tcpProbe
 
         let ticker = Task {
             while !Task.isCancelled {
@@ -2052,11 +2032,20 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 guard !Task.isCancelled else { break }
                 let snapshot = counter.timedSnapshot()
                 let elapsed = snapshot.timestamp - start
-                if let interval = traceState.interval(bytes: snapshot.bytes, time: elapsed * 1000) {
+                if elapsed >= duration { _ = counter.close(); break }
+                if upload == nil, let interval = traceState.interval(bytes: snapshot.bytes, time: elapsed * 1000) {
                     traceSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
                 }
-                onProgress(snapshot.bytes, elapsed)
-                if elapsed >= duration { _ = counter.close(); break }
+                let bytes = upload?.tick(elapsedMs: elapsed * 1000) ?? snapshot.bytes
+                guard bytes > 0 else { continue }
+                if measuresLoadedLatency {
+                    loadedWindow.startIfNeeded(bytes: bytes) {
+                        await SpeedtestService.collectIPerfLoadedPings(
+                            host: host, port: 443, deadline: deadline, tcpProbe: probe
+                        )
+                    }
+                }
+                onProgress(bytes, elapsed)
             }
         }
         defer { ticker.cancel() }
@@ -2067,33 +2056,47 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let didLogFailure = AtomicBool(false)
 
         await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<max(1, streams) {
+            for stream in 0..<max(1, streams) {
                 group.addTask { [counter, uploadBody, didLogFailure] in
+                    var validated = false
                     while speedtestMonotonicSeconds() < deadline, !Task.isCancelled {
                         do {
                             switch direction {
                             case .download:
-                                var request = URLRequest(url: CloudflareSpeedtestConfig.downURL(bytes: CloudflareSpeedtestConfig.downloadBytesPerRequest))
+                                var request = URLRequest(url: downURL)
                                 request.timeoutInterval = duration + 10
                                 let delegate = SpeedtestDownloadDelegate(deadline: deadline, onBytes: { counter.add($0) })
                                 let task = session.dataTask(with: request)
                                 task.delegate = delegate
                                 try await delegate.run(task: task)
                             case .upload:
-                                var request = URLRequest(url: CloudflareSpeedtestConfig.upURL)
+                                var request = URLRequest(url: upURL)
                                 request.httpMethod = "POST"
                                 request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
                                 request.timeoutInterval = duration + 10
-                                let delegate = SpeedtestUploadDelegate(deadline: deadline, onBytesSent: { counter.add($0) })
-                                let task = session.uploadTask(with: request, from: uploadBody)
+                                guard let upload else { return }
+                                let delegate = SpeedtestUploadDelegate(deadline: deadline) { bytes in
+                                    counter.add(bytes)
+                                    if speedtestMonotonicSeconds() < deadline { upload.sent(bytes, stream: stream) }
+                                }
+                                // Premier POST court pour obtenir un 2xx même sur une liaison
+                                // qui ne peut envoyer les 32 Mo de Cloudflare avant l'échéance.
+                                let body = validated ? uploadBody : uploadBody.prefix(16_384)
+                                let task = session.uploadTask(with: request, from: body)
                                 task.delegate = delegate
-                                _ = try await delegate.run(task: task)
+                                let result = try await delegate.run(task: task)
+                                guard upload.complete(stream: stream, status: result.httpStatusCode,
+                                                      atDeadline: result.atDeadline && !Task.isCancelled,
+                                                      isProbe: !validated) else { return }
+                                validated = true
                             }
                         } catch {
+                            upload?.complete(stream: stream, status: nil)
+                            validated = false
                             if Task.isCancelled || speedtestMonotonicSeconds() >= deadline { break }
                             if !didLogFailure.value {
                                 didLogFailure.value = true
-                                sqDebugLog("SQ_CLOUDFLARE \(direction == .download ? "DL" : "UL") requête échouée : \(error.localizedDescription)")
+                                sqDebugLog("SQ_HTTPS \(direction == .download ? "DL" : "UL") requête échouée : \(error.localizedDescription)")
                             }
                             // Requête ratée : court répit puis nouvel essai
                             // dans la fenêtre restante.
@@ -2106,15 +2109,20 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         ticker.cancel()
         await ticker.value
         let final = counter.close()
-        if let interval = traceState.interval(bytes: final.bytes, time: (final.timestamp - start) * 1000) {
+        let elapsed = max(0.001, final.timestamp - start)
+        let loadedPings = await loadedWindow.finish()
+        if upload == nil, let interval = traceState.interval(bytes: final.bytes, time: elapsed * 1000) {
             traceSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
         }
+        let samples = upload?.samples(endMs: elapsed * 1000) ?? traceSamples
+        let intervals = samples.snapshotIntervals()
+        let bytes = upload == nil ? final.bytes : intervals.reduce(0) { $0 + Int($1.bytes) }
         recorder?.retain(phase: direction == .download ? "download" : "upload", id: attemptId,
-            start: start, baseline: start, end: final.timestamp, measuredBytes: final.bytes,
+            start: start, baseline: start, end: final.timestamp, measuredBytes: bytes,
             totalBytes: counter.trafficValue, source: direction == .download ? "client-received" : "client-written",
-            samples: traceSamples.snapshotIntervals())
-        onProgress(final.bytes, final.timestamp - start)
-        return CloudflareTransferOutcome(bytes: final.bytes, duration: max(0.001, final.timestamp - start))
+            samples: intervals)
+        if bytes > 0, !Task.isCancelled { onProgress(bytes, elapsed) }
+        return HTTPTransferOutcome(bytes: bytes, duration: elapsed, samples: samples, loadedPings: loadedPings)
     }
 
     // MARK: - Moteur LibreSpeed (HTTPS, POP le plus proche)
@@ -2126,7 +2134,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         pathStatus: NetworkPathStatus,
         location: Coordinates?,
         durationSeconds: Int,
-        parallelStreams: Int,
+        streams: SpeedtestHTTPStreams,
         startedAt: Date,
         preferredHost: String? = nil,
         progress: SpeedtestProgressHandler?
@@ -2136,10 +2144,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let server = (preferredHost.flatMap { host in libreSpeedServers.first { $0.hostname == host } })
             ?? nearestLibreSpeedServer(to: location)
         let serverName = server.name
-        let dlStreams = min(max(2, parallelStreams), LibreSpeedConfig.maxStreams)
-        let ulStreams = min(dlStreams, LibreSpeedConfig.maxUploadStreams)
+        let dlStreams = streams.download
+        let ulStreams = streams.upload
         let session = makeMeasurementSession(
-            maxConnectionsPerHost: dlStreams + 2,
+            maxConnectionsPerHost: streams.connectionLimit,
             requestTimeout: Double(durationSeconds) + 15
         )
         defer { session.finishTasksAndInvalidate() }
@@ -2158,13 +2166,17 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 throw SpeedtestEngineError.noServerReachable
             }
         } catch {
+            try Task.checkCancellation()
             sqDebugLog("SQ_LIBRESPEED pré-vol échoué (\(server.hostname)) : \(error.localizedDescription)")
             throw SpeedtestEngineError.noServerReachable
         }
 
         progress?(SpeedtestLiveProgress(
             phase: .ping, fraction: 0,
-            pingSampleTarget: SpeedtestEngineConfig.pingAttemptBudget,
+            pingSampleTarget: speedtestPingMeasuredSampleTarget(
+                attemptBudget: SpeedtestEngineConfig.pingAttemptBudget,
+                warmupCount: SpeedtestEngineConfig.pingWarmupCount
+            ),
             serverName: serverName
         ))
 
@@ -2173,39 +2185,29 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             host: server.hostname, port: LibreSpeedConfig.httpsPort,
             serverName: serverName, progress: progress, minimumValidSamples: 2
         )
+        try Task.checkCancellation()
         guard !pingResult.values.isEmpty else { throw SpeedtestEngineError.pingFailed }
         let pingValues = pingResult.values
+        let pingMinValue = pingValues.min()
         let pingValue = SpeedMetricCalculator.average(pingValues)
         let pingMedianValue = SpeedMetricCalculator.median(pingValues)
         let jitterValue = SpeedMetricCalculator.jitter(pingValues)
 
         // 2. Download.
-        progress?(SpeedtestLiveProgress(phase: .download, fraction: 0, serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0))
+        progress?(SpeedtestLiveProgress(
+            phase: .download, pingFinalMs: pingMinValue, jitterMs: jitterValue,
+            pingProtocol: pingMinValue == nil ? nil : "TCP", serverName: serverName,
+            stage: "preparation", usefulElapsedSeconds: 0
+        ))
         let usefulDuration = Double(durationSeconds)
-        let dlSamplesBox = SpeedtestSamplesBox()
         let dlLiveSampler = SpeedtestLiveSampler()
-        let dlState = ProgressState()
-        let lsLoadedProbe = tcpProbe
-        let lsHost = server.hostname
-        let dlLoadedDeadline = speedtestMonotonicSeconds() + (usefulDuration + 1)
-        let dlLoadedTask = Task.detached(priority: .utility) {
-            await SpeedtestService.collectIPerfLoadedPings(
-                host: lsHost, port: LibreSpeedConfig.httpsPort,
-                deadline: dlLoadedDeadline, tcpProbe: lsLoadedProbe
-            )
-        }
-        defer { dlLoadedTask.cancel() }
-
-        let dlOutcome = await measureLibreSpeedTransfer(
+        let dlOutcome = await measureHTTPTransfer(
             server: server, direction: .download, session: session,
             streams: dlStreams, duration: usefulDuration,
             onProgress: { @Sendable bytes, elapsed in
                 let elapsedMs = elapsed * 1000.0
                 let needleMbps = dlLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
                 let averageMbps = (Double(bytes) * 8.0 / 1_000_000.0) / max(0.1, elapsed)
-                if let interval = dlState.interval(bytes: bytes, time: elapsedMs) {
-                    dlSamplesBox.append(start: interval.start, end: interval.end, bytes: interval.bytes)
-                }
                 progress?(SpeedtestLiveProgress(
                     phase: .download, currentMbps: needleMbps,
                     fraction: min(1, elapsed / usefulDuration),
@@ -2215,13 +2217,9 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 ))
             }
         )
-        dlLoadedTask.cancel()
-        let downloadPings = await dlLoadedTask.value
-        let pingDlMs = downloadPings.isEmpty ? nil : SpeedMetricCalculator.average(downloadPings)
-        let jitterDlMs = downloadPings.isEmpty ? nil : SpeedMetricCalculator.jitter(downloadPings)
-
+        let dlSamplesBox = dlOutcome.samples
         try Task.checkCancellation()
-        guard dlOutcome.bytes > 100_000, dlOutcome.duration >= 1.0 else {
+        guard dlOutcome.isUsable else {
             sqDebugLog("SQ_LIBRESPEED DL insuffisant : \(dlOutcome.bytes) octets en \(String(format: "%.1f", dlOutcome.duration))s (\(server.hostname))")
             throw SpeedtestEngineError.noServerReachable
         }
@@ -2240,36 +2238,24 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         )
 
         // 3. Upload — best effort.
-        progress?(SpeedtestLiveProgress(phase: .upload, fraction: 0, serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0))
+        progress?(SpeedtestLiveProgress(
+            phase: .upload, downloadAverageMbps: dlAverageMbps, serverName: serverName,
+            stage: "preparation", usefulElapsedSeconds: 0
+        ))
         let contextTask = resultContextTask(pathStatus: pathStatus, location: location)
-        let ulSamplesBox = SpeedtestSamplesBox()
-        let ulLiveSampler = SpeedtestLiveSampler()
-        let ulState = ProgressState()
+        defer { contextTask.cancel() }
+        let ulLiveSampler = SpeedtestLiveSampler(countsTraffic: false)
         var ulAverageMbps: Double?
         var ulPeakMbps: Double?
         var ulStats = SpeedtestSamplesBox.PublicStats(p90: nil, p95: nil, peak: 0, windowCount: 0, seriesMbps: [])
-        var pingUlMs: Double?
-        var jitterUlMs: Double?
 
-        let ulLoadedDeadline = speedtestMonotonicSeconds() + (usefulDuration + 1)
-        let ulLoadedTask = Task.detached(priority: .utility) {
-            await SpeedtestService.collectIPerfLoadedPings(
-                host: lsHost, port: LibreSpeedConfig.httpsPort,
-                deadline: ulLoadedDeadline, tcpProbe: lsLoadedProbe
-            )
-        }
-        defer { ulLoadedTask.cancel() }
-
-        let ulOutcome = await measureLibreSpeedTransfer(
+        let ulOutcome = await measureHTTPTransfer(
             server: server, direction: .upload, session: session,
             streams: ulStreams, duration: usefulDuration,
             onProgress: { @Sendable bytes, elapsed in
                 let elapsedMs = elapsed * 1000.0
                 let needleMbps = ulLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
                 let averageMbps = (Double(bytes) * 8.0 / 1_000_000.0) / max(0.1, elapsed)
-                if let interval = ulState.interval(bytes: bytes, time: elapsedMs) {
-                    ulSamplesBox.append(start: interval.start, end: interval.end, bytes: interval.bytes)
-                }
                 progress?(SpeedtestLiveProgress(
                     phase: .upload, currentMbps: needleMbps,
                     fraction: min(1, elapsed / usefulDuration),
@@ -2279,15 +2265,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 ))
             }
         )
-        ulLoadedTask.cancel()
-        let uploadPings = await ulLoadedTask.value
-        if !uploadPings.isEmpty {
-            pingUlMs = SpeedMetricCalculator.average(uploadPings)
-            jitterUlMs = SpeedMetricCalculator.jitter(uploadPings)
-        }
+        let ulSamplesBox = ulOutcome.samples
         try Task.checkCancellation()
         var ulGraphSeries: [Double] = []
-        if ulOutcome.bytes > 100_000, ulOutcome.duration >= 1.0 {
+        if ulOutcome.isUsable {
             ulStats = ulSamplesBox.publicStats(
                 windowMs: SpeedtestEngineConfig.publicPeakWindowMs, graceMs: 0,
                 endMs: max(ulOutcome.duration, 0.001) * 1_000
@@ -2315,7 +2296,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             pingProtocol: "TCP",
             pingMs: pingValue,
             pingMedianMs: pingMedianValue,
-            pingMinMs: pingValues.min(),
+            pingMinMs: pingMinValue,
             pingMaxMs: pingValues.max(),
             jitterMs: jitterValue,
             downloadAverageMbps: dlAverageMbps,
@@ -2333,10 +2314,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             downloadGraceWindowCount: 0,
             uploadGraceWindowCount: 0,
             uploadMeasurementSource: "client-written",
-            pingDlMs: pingDlMs,
-            jitterDlMs: jitterDlMs,
-            pingUlMs: pingUlMs,
-            jitterUlMs: jitterUlMs,
+            pingDlMs: dlOutcome.loadedPingMs,
+            jitterDlMs: dlOutcome.loadedJitterMs,
+            pingUlMs: ulOutcome.loadedPingMs,
+            jitterUlMs: ulOutcome.loadedJitterMs,
             pingServerHost: server.hostname,
             pingServerPort: Int(LibreSpeedConfig.httpsPort),
             uploadServerHost: ulAverageMbps == nil ? nil : server.hostname,
@@ -2344,114 +2325,15 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         )
         measurements.pingLoss = pingResult.loss
         measurements.streamCount = dlStreams
-        return await finalizeRun(
+        measurements.uploadStreamCount = ulAverageMbps == nil ? nil : ulStreams
+        return try await finalizeRun(
             measurements, startedAt: startedAt, pathStatus: pathStatus,
             location: location, context: contextTask, progress: progress
         )
     }
 
-    /// Transfert LibreSpeed borné par une deadline : N flux concurrents qui
-    /// enchaînent `garbage.php` (DL) ou des POST `empty.php` (UL, blocs de 4 Mo
-    /// car les gros POST sont refusés en 413). Octets comptés au fil de l'eau.
-    private func measureLibreSpeedTransfer(
-        server: LibreSpeedServer,
-        direction: CloudflareTransferDirection,
-        session: URLSession,
-        streams: Int,
-        duration: Double,
-        onProgress: @escaping @Sendable (_ bytes: Int, _ elapsedSeconds: Double) -> Void
-    ) async -> CloudflareTransferOutcome {
-        let recorder = SpeedtestTraceScope.current
-        let counter = SafeCounter(onDelta: { bytes in
-            recorder?.recordTraffic(phase: direction == .download ? "download" : "upload", bytes: bytes)
-        })
-        let start = counter.timedSnapshot().timestamp
-        let traceSamples = SpeedtestSamplesBox()
-        let traceState = ProgressState()
-        let attemptId = UUID().uuidString
-        let deadline = start + duration
-        let downURL = server.downloadURL(ckSizeMiB: LibreSpeedConfig.downloadCkSizeMiB)
-        let upURL = server.uploadURL
-        let uploadBody = direction == .upload ? Data(count: LibreSpeedConfig.uploadBytesPerRequest) : Data()
-
-        let ticker = Task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 150_000_000)
-                guard !Task.isCancelled else { break }
-                let snapshot = counter.timedSnapshot()
-                let elapsed = snapshot.timestamp - start
-                if let interval = traceState.interval(bytes: snapshot.bytes, time: elapsed * 1000) {
-                    traceSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
-                }
-                onProgress(snapshot.bytes, elapsed)
-                if elapsed >= duration { _ = counter.close(); break }
-            }
-        }
-        defer { ticker.cancel() }
-
-        let didLogFailure = AtomicBool(false)
-        await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<max(1, streams) {
-                group.addTask { [counter, uploadBody, didLogFailure] in
-                    while speedtestMonotonicSeconds() < deadline, !Task.isCancelled {
-                        do {
-                            switch direction {
-                            case .download:
-                                var request = URLRequest(url: downURL)
-                                request.timeoutInterval = duration + 10
-                                let delegate = SpeedtestDownloadDelegate(deadline: deadline, onBytes: { counter.add($0) })
-                                let task = session.dataTask(with: request)
-                                task.delegate = delegate
-                                try await delegate.run(task: task)
-                            case .upload:
-                                var request = URLRequest(url: upURL)
-                                request.httpMethod = "POST"
-                                request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-                                request.timeoutInterval = duration + 10
-                                let delegate = SpeedtestUploadDelegate(deadline: deadline, onBytesSent: { counter.add($0) })
-                                let task = session.uploadTask(with: request, from: uploadBody)
-                                task.delegate = delegate
-                                _ = try await delegate.run(task: task)
-                            }
-                        } catch {
-                            if Task.isCancelled || speedtestMonotonicSeconds() >= deadline { break }
-                            if !didLogFailure.value {
-                                didLogFailure.value = true
-                                sqDebugLog("SQ_LIBRESPEED \(direction == .download ? "DL" : "UL") requête échouée : \(error.localizedDescription)")
-                            }
-                            try? await Task.sleep(nanoseconds: 250_000_000)
-                        }
-                    }
-                }
-            }
-        }
-        ticker.cancel()
-        await ticker.value
-        let final = counter.close()
-        if let interval = traceState.interval(bytes: final.bytes, time: (final.timestamp - start) * 1000) {
-            traceSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
-        }
-        recorder?.retain(phase: direction == .download ? "download" : "upload", id: attemptId,
-            start: start, baseline: start, end: final.timestamp, measuredBytes: final.bytes,
-            totalBytes: counter.trafficValue, source: direction == .download ? "client-received" : "client-written",
-            samples: traceSamples.snapshotIntervals())
-        onProgress(final.bytes, final.timestamp - start)
-        return CloudflareTransferOutcome(bytes: final.bytes, duration: max(0.001, final.timestamp - start))
-    }
-
-    /// Lance iPerf3 en essayant la plage de ports du serveur si le port préféré
-    /// est occupé (ACCESS_DENIED) ou refuse la connexion.
-    ///
-    /// **Fast path** : le `preferredPort` est tenté **immédiatement** (sans
-    /// re-scan TCP de toute la plage). C’est critique entre DL et UL : le port
-    /// qui a réussi le download est déjà connu — un probe 1.5 s bloquait
-    /// artificiellement le démarrage de l’upload.
-    ///
-    /// **Fallback** : seulement si le preferred échoue, les ports déjà connus puis
-    /// les voisins de la plage, chacun par un VRAI test — jamais de connexion vide :
-    /// un démon iPerf3 mono-place la prend pour un client et refuse ensuite le port.
-    /// Un refus coûte un RTT, un port occupé un échange, un port muet 3 s
-    /// (`iperfFirstControlStateTimeoutSeconds`).
+    /// Chaque essai est une vraie connexion de contrôle. Aucun pré-scan TCP,
+    /// ni fermeture/réouverture entre le choix du port et la mesure.
     private func runIPerf3WithPortFallback(
         serverId: String,
         hostname: String,
@@ -2463,111 +2345,66 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         omitSeconds: Int,
         isDownload: Bool,
         knownOpenPorts: [UInt16] = [],
+        budget: inout IPerfSetupBudget,
+        pinnedHost: @Sendable () -> String? = { nil },
+        onReady: (@Sendable (String) async throws -> Void)? = nil,
+        onMeasurementEnd: (@Sendable () -> Void)? = nil,
         onStreamConnect: (@Sendable (_ connectMs: Double) -> Void)? = nil,
         onProgress: (@Sendable (_ bytesTransferred: Int, _ elapsedSeconds: Double) -> Void)?,
         onWarmup: (@Sendable (_ rawTotalBytes: Int, _ wallSeconds: Double) -> Void)? = nil,
         onPortAttempt: (@Sendable (_ port: UInt16, _ attempt: Int) -> Void)? = nil
     ) async throws -> (IPerf3Result, UInt16) {
         SpeedtestFailureProbe.current?.use(engine: "iperf3")
-        let lo = min(portMin, portMax)
-        let hi = max(portMin, portMax)
-        let siblingPorts = iperfSiblingCandidatePorts(
-            preferred: preferredPort,
-            min: lo,
-            max: hi
-        )
-
-        var lastError: Error?
-        var attempt = 0
-        // Connexion TCP jamais établie, sans refus : le pare-feu jette les paquets,
-        // et il jettera ceux des autres ports. Un port sans démon répond, lui, RST.
-        var hostDropsConnects = false
-
-        // Chaque port essayé devient une tentative du lot IPERF-2. Un « Arrêter »
-        // n'en est pas une : ni le port ni le serveur n'y sont pour rien.
+        let ports = iperfSessionPorts(preferred: preferredPort, known: knownOpenPorts, min: portMin, max: portMax)
         let attemptLog = IPerfAttemptScope.current
-        func runPort(_ port: UInt16) async throws -> IPerf3Result {
+        var lastError: Error?
+        for (index, port) in ports.prefix(isDownload ? 3 : 2).enumerated() {
+            let timeout = try budget.beginAttempt()
+            onPortAttempt?(port, index)
+            try Task.checkCancellation()
             let progress = IPerfAttemptProgress()
             let start = speedtestMonotonicSeconds()
+            let readyAt = OSAllocatedUnfairLock(initialState: TimeInterval?.none)
             func note(_ error: Error?) {
-                guard let attemptLog else { return }
                 let state = progress.snapshot
                 let (stage, outcome, code) = IPerfAttempt.classify(
                     error, reached: state.reached, sawBytes: state.sawBytes, isDownload: isDownload)
                 let ms = Int(((speedtestMonotonicSeconds() - start) * 1_000).rounded())
-                attemptLog.append(IPerfAttempt(serverId: serverId, port: Int(port), stage: stage, outcome: outcome,
+                attemptLog?.append(IPerfAttempt(serverId: serverId, port: Int(port), stage: stage, outcome: outcome,
                                                code: code, durationMs: min(max(0, ms), 120_000)))
             }
+            defer {
+                let end = readyAt.withLock { $0 } ?? speedtestMonotonicSeconds()
+                budget.charge(end - start)
+            }
             let runner = IPerf3Runner(
-                hostname: hostname,
-                port: port,
-                streams: streams,
-                durationSeconds: durationSeconds,
-                omitSeconds: omitSeconds,
-                isDownload: isDownload,
-                onStreamConnect: onStreamConnect,
-                onProgress: onProgress,
-                onWarmup: onWarmup,
-                attemptProgress: progress
+                hostname: pinnedHost() ?? hostname, port: port, streams: streams,
+                durationSeconds: durationSeconds, omitSeconds: omitSeconds, isDownload: isDownload,
+                controlTimeout: timeout,
+                onReady: { address in
+                    readyAt.withLock { $0 = speedtestMonotonicSeconds() }
+                    try await onReady?(address)
+                },
+                onStreamConnect: onStreamConnect, onProgress: onProgress, onWarmup: onWarmup,
+                onMeasurementEnd: onMeasurementEnd, attemptProgress: progress
             )
             do {
                 let result = try await runner.run()
+                try Task.checkCancellation()
+                guard result.measuredBytes > 100_000, result.measuredDuration >= 1 else { throw IPerf3Error.incomplete }
                 note(nil)
-                return result
+                return (result, port)
             } catch {
-                if !(Task.isCancelled || error is CancellationError) {
-                    note(error)
-                    let state = progress.snapshot
-                    let (stage, _, code) = IPerfAttempt.classify(
-                        error, reached: state.reached, sawBytes: state.sawBytes, isDownload: isDownload)
-                    if stage == .connect, code == .timeout { hostDropsConnects = true }
-                }
-                throw error
-            }
-        }
-
-        // 1) Preferred d’abord — zéro latence de discovery (cas UL après DL).
-        onPortAttempt?(preferredPort, attempt)
-        attempt += 1
-        do {
-            return (try await runPort(preferredPort), preferredPort)
-        } catch {
-            // Un « Arrêter » utilisateur ne doit JAMAIS déclencher le re-scan
-            // de la plage : l'erreur .cancelled est retryable côté serveur,
-            // pas côté tâche annulée.
-            if Task.isCancelled || error is CancellationError {
-                throw CancellationError()
-            }
-            if isRetryableIPerfTransportError(error) {
+                if Task.isCancelled || error is CancellationError { throw CancellationError() }
+                note(error)
+                let state = progress.snapshot
+                // Après le démarrage, rejouer une mesure entière sur chaque
+                // port multiplierait la charge. L'appelant décide du repli.
+                guard state.reached != .running else { throw error }
+                if case .dns? = error as? NWError { throw error }
+                if state.reached == .none, case .timeout? = error as? IPerf3Error { throw error }
+                guard isRetryableIPerfTransportError(error) || state.reached == .connected else { throw error }
                 lastError = error
-            } else {
-                throw error
-            }
-        }
-
-        // 2) Preferred KO → dernier port qui a mesuré, puis les voisins.
-        try Task.checkCancellation()
-        let orderedPorts = iperfFallbackPortOrder(
-            preferred: preferredPort,
-            known: knownOpenPorts,
-            siblings: siblingPorts
-        )
-
-        for candidatePort in orderedPorts where !hostDropsConnects {
-            try Task.checkCancellation()
-            onPortAttempt?(candidatePort, attempt)
-            attempt += 1
-            do {
-                return (try await runPort(candidatePort), candidatePort)
-            } catch {
-                if Task.isCancelled || error is CancellationError {
-                    throw CancellationError()
-                }
-                if isRetryableIPerfTransportError(error) {
-                    lastError = error
-                    continue
-                }
-                throw error
             }
         }
         throw lastError ?? SpeedtestEngineError.noServerReachable
@@ -2782,7 +2619,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let pending = PendingSpeedtestSave(
             id: result.id.uuidString,
             result: result,
-            streams: streams,
+            streams: result.streamCount ?? (streams > 0 ? streams : SpeedtestEngineConfig.hardMaxStreams),
             deviceModel: await UIDevice.current.modelName,
             createdAt: Date(),
             isVisibleOnMap: requestsPublication,
@@ -3189,7 +3026,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         var loss: SpeedtestPingLoss? = nil
     }
 
-    private struct PingAttemptResult: Sendable {
+    struct PingAttemptResult: Sendable {
         let values: [Double]
         let attemptsUsed: Int
 
@@ -3215,44 +3052,18 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         serverName: String,
         progress: SpeedtestProgressHandler?
     ) async -> PingOutcome? {
-        guard await !IPerfEndpointCache.shared.isICMPSilent(host) else { return nil }
-        if let icmp = await measureIcmpPings(host: host, serverName: serverName, progress: progress) {
-            return icmp
-        }
-        if !Task.isCancelled { await IPerfEndpointCache.shared.markICMPSilent(host) }
-        return nil
-    }
-
-    /// Série ICMP. `nil` — et non une erreur — quand l'ICMP n'aboutit pas : c'est le
-    /// signal que le repli TCP doit prendre la main, pas que le test a échoué.
-    ///
-    /// Le seuil de 2 échantillons est le même que pour le TCP : une valeur unique ne
-    /// permet ni médiane ni gigue honnêtes.
-    private func measureIcmpPings(
-        host: String,
-        serverName: String,
-        progress: SpeedtestProgressHandler?
-    ) async -> PingOutcome? {
+        let deadline = speedtestMonotonicSeconds() + Self.idleIcmpBudget
         let target = speedtestPingMeasuredSampleTarget(
             attemptBudget: SpeedtestEngineConfig.pingAttemptBudget,
             warmupCount: SpeedtestEngineConfig.pingWarmupCount
         )
-        let pinger = ICMPPinger(host: host, timeout: SpeedtestEngineConfig.pingTimeoutSeconds)
-        // Un échantillon d'échauffement en plus, écarté ensuite : le premier écho paie
-        // souvent la mise en route du chemin radio.
-        guard let samples = try? await pinger.ping(
-            count: target + 1,
-            intervalMs: SpeedtestEngineConfig.pingIntervalMs,
-            giveUpAfterLeadingLosses: SpeedtestEngineConfig.icmpGiveUpAfterLeadingLosses,
-            onSample: { [weak self] running in
-                // Même `dropFirst()` que le résultat final ci-dessous : le premier
-                // écho paie la mise en route du chemin radio et sera écarté. Afficher
-                // une latence qui ne sera PAS celle retenue serait pire que d'attendre
-                // un tour de plus.
+        guard let series = await Self.idleIcmpSeries(
+            host: host, count: target + 1, deadline: deadline,
+            onSample: { running in
                 let measured = speedtestIcmpMeasuredValues(running)
-                guard !measured.isEmpty else { return }
-                self?.emitPingProgress(
-                    values: Array(measured),
+                guard !Task.isCancelled, !measured.isEmpty else { return }
+                Self.emitPingProgress(
+                    values: measured,
                     protocolName: "ICMP",
                     target: target,
                     serverName: serverName,
@@ -3261,52 +3072,69 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             }
         ) else { return nil }
 
-        let values = speedtestIcmpMeasuredValues(samples)
+        let values = speedtestIcmpMeasuredValues(series.samples)
         guard values.count >= 2 else { return nil }
-        emitPingProgress(
-            values: Array(values),
-            protocolName: "ICMP",
-            target: target,
-            serverName: serverName,
-            progress: progress
-        )
-        // Écho 0 = chauffe ; une série qui aboutit a envoyé tous ses échos (l'abandon ne
-        // survient que si rien n'est revenu au début).
-        let measuredReplies = samples.filter { $0.sequence != 0 }.count
-        return PingOutcome(values: Array(values), protocolName: "ICMP",
-                           loss: speedtestPacketLoss(sent: target, received: measuredReplies))
+        // La série peut être écourtée par l'échéance de préparation. Ne jamais
+        // publier comme perdus les échos qu'on n'a pas eu le temps d'envoyer.
+        let loss = series.attempts == target + 1
+            ? speedtestPacketLoss(sent: target, received: values.count)
+            : nil
+        return PingOutcome(values: values, protocolName: "ICMP", loss: loss)
     }
 
-    /// Latence ICMP d'un candidat Auto : la seule sonde qui ne touche pas au démon
-    /// iPerf3. `nil` sans écho, l'hôte étant alors retenu muet (15 min) — ce qui
-    /// épargne aussi la série à vide si ce POP est choisi.
-    static func autoCandidateIcmpLatencyMs(host: String) async -> Double? {
-        guard await !IPerfEndpointCache.shared.isICMPSilent(host) else { return nil }
-        let pinger = ICMPPinger(host: host, timeout: SpeedtestEngineConfig.pingTimeoutSeconds)
-        // Deux échos : le plus court des deux écarte la mise en route du chemin radio,
-        // et chaque écho de plus retarde tout le run Auto.
-        let samples = (try? await pinger.ping(
-            count: 2,
-            intervalMs: SpeedtestEngineConfig.pingIntervalMs,
-            giveUpAfterLeadingLosses: SpeedtestEngineConfig.icmpGiveUpAfterLeadingLosses
-        )) ?? []
-        guard let best = samples.map(\.rttMs).filter({ $0 > 0 }).min() else {
-            if !Task.isCancelled { await IPerfEndpointCache.shared.markICMPSilent(host) }
-            return nil
+    // Le contrôle iPerf3 peut déjà occuper l'unique place du démon. Cette borne
+    // inclut la résolution et permet deux essais de 600 ms séparés de 120 ms.
+    private static let idleIcmpBudget: TimeInterval = 1.5
+
+    private static func idleIcmpSeries(
+        host: String,
+        family: Int32 = AF_UNSPEC,
+        count: Int,
+        deadline: TimeInterval,
+        onSample: (@Sendable ([ICMPPinger.Sample]) -> Void)? = nil
+    ) async -> ICMPPinger.Series? {
+        // Auto reçoit un nom et le contrôle iPerf fournit l'adresse de la
+        // session. Partager la mémoire du silence uniquement si elles coïncident.
+        guard let resolved = try? await ICMPPinger.resolve(host: host, family: family, deadline: deadline),
+              let address = resolved.addressText,
+              await !IPerfEndpointCache.shared.isICMPSilent(address) else { return nil }
+        let pinger = ICMPPinger(host: host, timeout: 0.6)
+        let silenceLimit = SpeedtestEngineConfig.icmpGiveUpAfterLeadingLosses
+        guard let series = try? await pinger.pingSeries(
+            count: count, intervalMs: 120, deadline: deadline, resolvedHost: resolved,
+            giveUpAfterLeadingLosses: silenceLimit, onSample: onSample
+        ), !Task.isCancelled else { return nil }
+        if series.samples.isEmpty, series.attempts >= silenceLimit {
+            await IPerfEndpointCache.shared.markICMPSilent(address)
         }
-        return best
+        return series
+    }
+
+    /// Classement Auto uniquement, sans connexion au démon. Ces deux échos ne
+    /// font pas partie de la série de mesure affichée à l'utilisateur.
+    static func autoCandidateIcmpLatencyMs(host: String, ipVersion: IPerfIPVersion = .dual) async -> Double? {
+        let deadline = speedtestMonotonicSeconds() + idleIcmpBudget
+        let family: Int32 = switch ipVersion {
+        case .ipv4: AF_INET
+        case .ipv6: AF_INET6
+        case .dual: AF_UNSPEC
+        }
+        guard let series = await idleIcmpSeries(host: host, family: family, count: 2, deadline: deadline) else { return nil }
+        return series.samples.map(\.rttMs).filter { $0 > 0 }.min()
     }
 
     /// RTT ICMP sous charge (pendant DL/UL iPerf), pour peupler pingDl/Ul +
     /// jitterDl/Ul. Vide quand l'hôte filtre l'ICMP.
-    private static func collectIPerfLoadedIcmpPings(host: String, deadline: TimeInterval) async -> [Double] {
+    static func collectIPerfLoadedIcmpPings(host: String, deadline: TimeInterval) async -> [Double] {
         guard await !IPerfEndpointCache.shared.isICMPSilent(host) else { return [] }
         let interval = SpeedtestEngineConfig.pingIntervalMs
         let remainingMs = (deadline - speedtestMonotonicSeconds()) * 1_000
-        let count = Int(remainingMs / (interval + SpeedtestEngineConfig.pingTimeoutSeconds * 1_000 / 4))
+        // La deadline borne les RTT lents. Réserver d'office 300 ms de RTT
+        // par écho arrêtait la série à mi-transfert sur les accès rapides.
+        let count = Int(ceil(remainingMs / interval))
         guard count > 0 else { return [] }
         let pinger = ICMPPinger(host: host, timeout: SpeedtestEngineConfig.pingTimeoutSeconds)
-        let samples = (try? await pinger.ping(count: count, intervalMs: interval)) ?? []
+        let samples = (try? await pinger.pingSeries(count: count, intervalMs: interval, deadline: deadline))?.samples ?? []
         return samples.map(\.rttMs).filter { $0 > 0 && $0 < SpeedtestEngineConfig.pingTimeoutSeconds * 1_000 }
     }
 
@@ -3322,17 +3150,20 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         var values: [Double] = []
         // Adresse résolue une fois : un nom ferait entrer la résolution DNS dans la
         // fenêtre chronométrée (cf. `NetworkSpeedtestTCPProbe`).
-        let address = (try? ICMPPinger.resolve(host: host).addressText) ?? host
-        while speedtestMonotonicSeconds() < deadline && !Task.isCancelled {
-            if let target = port(),
-               let elapsed = await iperfLoadedConnectRttMs(
-                   tcpProbe: tcpProbe, host: address, port: target
-               ),
-               !Task.isCancelled, elapsed > 0, elapsed < SpeedtestEngineConfig.pingTimeoutSeconds * 1_000 {
+        guard let address = try? await ICMPPinger.resolve(host: host, deadline: deadline).addressText else { return [] }
+        while !Task.isCancelled {
+            let remaining = deadline - speedtestMonotonicSeconds()
+            guard remaining > 0, let target = port() else { break }
+            if let elapsed = await iperfLoadedConnectRttMs(
+                tcpProbe: tcpProbe, host: address, port: target,
+                timeoutSeconds: min(remaining, SpeedtestEngineConfig.pingTimeoutSeconds)
+            ), !Task.isCancelled, speedtestMonotonicSeconds() < deadline,
+               port() == target, elapsed > 0, elapsed < SpeedtestEngineConfig.pingTimeoutSeconds * 1_000 {
                 values.append(elapsed)
             }
-            if Task.isCancelled || speedtestMonotonicSeconds() >= deadline { break }
-            try? await Task.sleep(nanoseconds: UInt64(SpeedtestEngineConfig.pingIntervalMs * 1_000_000))
+            let pause = SpeedtestEngineConfig.pingIntervalMs / 1_000
+            guard speedtestMonotonicSeconds() + pause < deadline else { break }
+            try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
         }
         return values
     }
@@ -3346,23 +3177,19 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         tcpProbe: SpeedtestTCPProbing
     ) async -> [Double] {
         var values: [Double] = []
-        while speedtestMonotonicSeconds() < deadline && !Task.isCancelled {
-            do {
-                let elapsed = try await tcpProbe.connectLatencyMs(
-                    host: host,
-                    port: port,
-                    timeoutSeconds: SpeedtestEngineConfig.pingTimeoutSeconds
-                )
-                if !Task.isCancelled,
-                   elapsed > 0,
-                   elapsed < SpeedtestEngineConfig.pingTimeoutSeconds * 1_000 {
-                    values.append(elapsed)
-                }
-            } catch {
-                // Échantillon raté sous charge : on continue.
+        while !Task.isCancelled {
+            let remaining = deadline - speedtestMonotonicSeconds()
+            guard remaining > 0 else { break }
+            if let elapsed = try? await tcpProbe.connectLatencyMs(
+                host: host, port: port,
+                timeoutSeconds: min(remaining, SpeedtestEngineConfig.pingTimeoutSeconds)
+            ), !Task.isCancelled, speedtestMonotonicSeconds() < deadline,
+               elapsed > 0, elapsed < SpeedtestEngineConfig.pingTimeoutSeconds * 1_000 {
+                values.append(elapsed)
             }
-            if Task.isCancelled || speedtestMonotonicSeconds() >= deadline { break }
-            try? await Task.sleep(nanoseconds: UInt64(SpeedtestEngineConfig.pingIntervalMs * 1_000_000))
+            let pause = SpeedtestEngineConfig.pingIntervalMs / 1_000
+            guard speedtestMonotonicSeconds() + pause < deadline else { break }
+            try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
         }
         return values
     }
@@ -3374,125 +3201,70 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         progress: SpeedtestProgressHandler?,
         minimumValidSamples: Int = SpeedtestEngineConfig.pingMinimumValidSamples
     ) async -> PingAttemptResult {
+        await Self.measureIdleTcpSeries(
+            host: host, port: port, serverName: serverName,
+            progress: progress, minimumValidSamples: minimumValidSamples,
+            tcpProbe: tcpProbe, deadline: speedtestMonotonicSeconds() + 6
+        )
+    }
+
+    /// Cloudflare et LibreSpeed partagent la même fenêtre de temps. Une sonde
+    /// de rattrapage ne doit pas à elle seule repousser la fin de la phase.
+    static func measureIdleTcpSeries(
+        host: String,
+        port: UInt16,
+        serverName: String,
+        progress: SpeedtestProgressHandler?,
+        minimumValidSamples: Int,
+        tcpProbe: SpeedtestTCPProbing,
+        deadline: TimeInterval
+    ) async -> PingAttemptResult {
+        let budget = SpeedtestEngineConfig.pingAttemptBudget
+        let warmup = SpeedtestEngineConfig.pingWarmupCount
+        let target = speedtestPingMeasuredSampleTarget(attemptBudget: budget, warmupCount: warmup)
         var values: [Double] = []
         var attemptsUsed = 0
-        let measuredTarget = speedtestPingMeasuredSampleTarget(
-            attemptBudget: SpeedtestEngineConfig.pingAttemptBudget,
-            warmupCount: SpeedtestEngineConfig.pingWarmupCount
-        )
-
-        // ⚠️ Annulation : les `try? await Task.sleep` ci-dessous retournent
-        // INSTANTANÉMENT sur une tâche annulée. Sans les gardes explicites, appuyer
-        // sur « Arrêter » pendant la phase ping ne stoppait pas la boucle — elle
-        // s'emballait au contraire à pleine vitesse, en continuant d'émettre des
-        // ticks de progression qui repeignaient le cadran.
-        if Task.isCancelled { return PingAttemptResult(values: [], attemptsUsed: attemptsUsed) }
-
-        // Warm-up (non compté) — un échec n'abandonne pas tout le run iPerf.
-        do {
+        for index in 0..<(budget + SpeedtestEngineConfig.pingSalvageAttempts) {
+            let salvage = index >= budget
+            if salvage && values.count >= minimumValidSamples { break }
+            if index > 0 {
+                let pause = (salvage ? SpeedtestEngineConfig.pingSalvageIntervalMs : SpeedtestEngineConfig.pingIntervalMs) / 1_000
+                guard !Task.isCancelled, speedtestMonotonicSeconds() + pause < deadline else { break }
+                try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+            }
+            let remaining = deadline - speedtestMonotonicSeconds()
+            guard !Task.isCancelled, remaining > 0 else { break }
+            let timeout = min(remaining, SpeedtestEngineConfig.pingTimeoutSeconds)
+            let elapsed = try? await tcpProbe.connectLatencyMs(host: host, port: port, timeoutSeconds: timeout)
+            guard !Task.isCancelled, speedtestMonotonicSeconds() < deadline else { break }
             attemptsUsed += 1
-            _ = try await tcpProbe.connectLatencyMs(
-                host: host,
-                port: port,
-                timeoutSeconds: SpeedtestEngineConfig.pingTimeoutSeconds
+            guard index >= warmup else { continue }
+            if let elapsed, elapsed > 0, elapsed < timeout * 1_000 {
+                values.append(elapsed)
+            }
+            emitPingProgress(
+                values: values, protocolName: "TCP", target: target,
+                attempts: attemptsUsed - warmup, serverName: serverName, progress: progress
             )
-        } catch {
-            // Continuer : le premier connect peut échouer (DNS / cold start).
         }
-
-        try? await Task.sleep(nanoseconds: UInt64(SpeedtestEngineConfig.pingIntervalMs * 1_000_000))
-        for _ in 0..<measuredTarget where attemptsUsed < SpeedtestEngineConfig.pingAttemptBudget {
-            if Task.isCancelled { break }
-            do {
-                attemptsUsed += 1
-                let elapsed = try await tcpProbe.connectLatencyMs(
-                    host: host,
-                    port: port,
-                    timeoutSeconds: SpeedtestEngineConfig.pingTimeoutSeconds
-                )
-                // Filtre les outliers aberrants (timeout partiel → latence saturée).
-                if elapsed > 0, elapsed < SpeedtestEngineConfig.pingTimeoutSeconds * 1_000 {
-                    values.append(elapsed)
-                    emitPingProgress(
-                        values: values,
-                        protocolName: "TCP",
-                        target: measuredTarget,
-                        serverName: serverName,
-                        progress: progress
-                    )
-                } else {
-                    emitPingAttemptTick(attemptsUsed: attemptsUsed, values: values, target: measuredTarget, serverName: serverName, progress: progress)
-                }
-            } catch {
-                // Échantillon raté : on continue pour maximiser le nombre de mesures,
-                // mais la barre avance quand même (réseau perdant ≠ UI figée).
-                emitPingAttemptTick(attemptsUsed: attemptsUsed, values: values, target: measuredTarget, serverName: serverName, progress: progress)
-            }
-            try? await Task.sleep(nanoseconds: UInt64(SpeedtestEngineConfig.pingIntervalMs * 1_000_000))
-        }
-        // Salvage : sur réseau perdant, quelques probes rapprochées valent
-        // mieux qu'un run entier avorté faute d'échantillons.
-        var salvageUsed = 0
-        while values.count < minimumValidSamples,
-              salvageUsed < SpeedtestEngineConfig.pingSalvageAttempts,
-              !Task.isCancelled {
-            salvageUsed += 1
-            attemptsUsed += 1
-            do {
-                let elapsed = try await tcpProbe.connectLatencyMs(
-                    host: host,
-                    port: port,
-                    timeoutSeconds: SpeedtestEngineConfig.pingTimeoutSeconds
-                )
-                if elapsed > 0, elapsed < SpeedtestEngineConfig.pingTimeoutSeconds * 1_000 {
-                    values.append(elapsed)
-                    emitPingProgress(values: values, protocolName: "TCP", target: measuredTarget, serverName: serverName, progress: progress)
-                }
-            } catch {
-                // Dernier recours déjà : rien d'autre à faire.
-            }
-            try? await Task.sleep(nanoseconds: UInt64(SpeedtestEngineConfig.pingSalvageIntervalMs * 1_000_000))
-        }
-        if values.count < minimumValidSamples {
-            return PingAttemptResult(values: [], attemptsUsed: attemptsUsed)
-        }
-        return PingAttemptResult(values: values, attemptsUsed: attemptsUsed)
+        let valid = !Task.isCancelled && values.count >= minimumValidSamples
+        return PingAttemptResult(values: valid ? values : [], attemptsUsed: attemptsUsed)
     }
 
-    /// Tick de progression émis sur tentative ratée : la fraction suit les
-    /// tentatives consommées pour que la phase ping ne paraisse jamais figée.
-    private func emitPingAttemptTick(
-        attemptsUsed: Int,
-        values: [Double],
-        target: Int,
-        serverName: String,
-        progress: SpeedtestProgressHandler?
-    ) {
-        let budget = SpeedtestEngineConfig.pingAttemptBudget
-        progress?(SpeedtestLiveProgress(
-            phase: .ping,
-            fraction: budget > 0 ? min(1, Double(attemptsUsed) / Double(budget)) : 0,
-            pingLiveMs: values.min(),
-            pingProtocol: "TCP",
-            pingSampleCount: values.count,
-            pingSampleTarget: target,
-            serverName: serverName
-        ))
-    }
-
-    private func emitPingProgress(
+    private static func emitPingProgress(
         values: [Double],
         protocolName: String,
         target: Int,
+        attempts: Int? = nil,
         serverName: String,
         progress: SpeedtestProgressHandler?
     ) {
         let sampleCount = values.count
         progress?(SpeedtestLiveProgress(
             phase: .ping,
-            fraction: target > 0 ? min(1, Double(sampleCount) / Double(target)) : 0,
+            fraction: target > 0 ? min(1, Double(attempts ?? sampleCount) / Double(target)) : 0,
             pingLiveMs: values.min(),
-            pingFinalMs: values.min(),
+            pingFinalMs: sampleCount >= 2 ? values.min() : nil,
             jitterMs: SpeedMetricCalculator.jitter(values),
             pingProtocol: protocolName,
             pingSampleCount: sampleCount,
@@ -3511,7 +3283,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         config.urlCache = nil
         config.httpMaximumConnectionsPerHost = max(1, maxConnectionsPerHost)
         config.timeoutIntervalForRequest = requestTimeout
-        return URLSession(configuration: config)
+        return URLSession(configuration: config, delegate: SpeedtestHTTPTaskDelegate(), delegateQueue: nil)
     }
 
     struct ResolvedPlace: Sendable {
@@ -3857,6 +3629,8 @@ final class SpeedtestLatencyBox: @unchecked Sendable {
         return storage
     }
 
+    func reset() { lock.withLock { storage.removeAll(keepingCapacity: true) } }
+
     var values: [Double] {
         lock.lock(); defer { lock.unlock() }
         return storage
@@ -4125,7 +3899,7 @@ actor IPerfEndpointCache {
     /// réutiliser alors l'ancien résultat ferait mesurer (ou déclarer indisponible)
     /// un endpoint qui n'appartient plus à la révision active.
     private static func key(for server: IPerfPublicServer) -> String {
-        "\(server.hostname.lowercased())|\(server.portMin)-\(server.portMax)|\(server.portPreferred)"
+        "\(server.hostname.lowercased())|\(server.portMin)-\(server.portMax)|\(server.portPreferred)|\(server.ipVersion.rawValue)"
     }
 
     /// Le réseau a changé (cellulaire ↔ WiFi, changement d'opérateur, itinérance) :
@@ -4213,6 +3987,17 @@ func iperfFallbackPortOrder(preferred: UInt16, known: [UInt16], siblings: [UInt1
     return (known + siblings).filter { seen.insert($0).inserted }
 }
 
+/// Les voisins immédiats priment sur le début d'une très grande plage.
+/// Les ports connus restent prioritaires, y compris pour l'envoi après le DL.
+func iperfSessionPorts(preferred: UInt16, known: [UInt16], min lo: UInt16, max hi: UInt16) -> [UInt16] {
+    guard lo > 0, lo <= hi, (lo...hi).contains(preferred) else { return [] }
+    let neighbors = [Int(preferred) + 1, Int(preferred) - 1].compactMap { UInt16(exactly: $0) }
+    let siblings = iperfSiblingCandidatePorts(preferred: preferred, min: lo, max: hi)
+    return [preferred] + iperfFallbackPortOrder(
+        preferred: preferred, known: known, siblings: neighbors + siblings
+    ).filter { (lo...hi).contains($0) }
+}
+
 private let iperfPortSamplingThreshold = 15
 private let iperfPortSampleMax = 18
 private let iperfPortNeighborRadius = 4
@@ -4297,11 +4082,12 @@ struct SpeedtestTCPRefusal: Error {
 /// n'a pas de démon et refuse en 7,6 ms médians quand 9200 accepte en 7,4 ms
 /// (10 essais depuis le Mac, 09/11). Sans ça, ce POP ne donnait aucune latence
 /// sous charge. Un port refusé n'occupe en plus aucun démon.
-func iperfLoadedConnectRttMs(tcpProbe: SpeedtestTCPProbing, host: String, port: UInt16) async -> Double? {
+func iperfLoadedConnectRttMs(
+    tcpProbe: SpeedtestTCPProbing, host: String, port: UInt16,
+    timeoutSeconds: TimeInterval = SpeedtestEngineConfig.pingTimeoutSeconds
+) async -> Double? {
     do {
-        return try await tcpProbe.connectLatencyMs(
-            host: host, port: port, timeoutSeconds: SpeedtestEngineConfig.pingTimeoutSeconds
-        )
+        return try await tcpProbe.connectLatencyMs(host: host, port: port, timeoutSeconds: timeoutSeconds)
     } catch let refusal as SpeedtestTCPRefusal {
         return refusal.elapsedMs
     } catch {
@@ -4524,10 +4310,10 @@ final class SpeedtestPhaseLiveSampler: Sendable {
     private let usefulSampler: SpeedtestLiveSampler
     private let showsWarmupRate: Bool
 
-    init(showsWarmupRate: Bool, smoothing: Double = 0.35) {
+    init(showsWarmupRate: Bool, smoothing: Double = 0.35, smoothBatchedWrites: Bool = false) {
         self.showsWarmupRate = showsWarmupRate
         warmupSampler = SpeedtestLiveSampler(smoothing: smoothing)
-        usefulSampler = SpeedtestLiveSampler(smoothing: smoothing)
+        usefulSampler = SpeedtestLiveSampler(smoothing: smoothing, smoothBatchedWrites: smoothBatchedWrites)
     }
 
     func reset() { warmupSampler.reset(); usefulSampler.reset() }
@@ -4783,35 +4569,92 @@ struct IPerf3ServerMeasurement: Equatable, Sendable {
     let duration: Double
 }
 
-/// ESnet EXCHANGE_RESULTS streams carry their own post-omit start_time/end_time.
-/// Never divide a server byte counter by the client's clock or nominal duration.
-func iperf3ExtractServerMeasurement(from json: [String: Any]?) -> IPerf3ServerMeasurement? {
+private func iperf3Number(_ value: Any?) -> Double? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+          number.doubleValue.isFinite, number.doubleValue >= 0 else { return nil }
+    return number.doubleValue
+}
+
+/// Compteur reçu, même pour les anciens serveurs sans horloge. Un flux
+/// manquant ou illisible invalide la somme au lieu de la sous-estimer.
+func iperf3ExtractStreamBytes(from json: [String: Any]?) -> Int? {
     func count(_ value: Any?) -> Int? {
-        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
-        let value = number.doubleValue
-        guard value.isFinite, value >= 0, value <= 9_007_199_254_740_991,
+        guard let value = iperf3Number(value), value <= 9_007_199_254_740_991,
               value.rounded(.down) == value else { return nil }
         return Int(value)
     }
+    if let raw = json?["streams"] {
+        guard let streams = raw as? [[String: Any]], !streams.isEmpty else { return nil }
+        var total = 0
+        for stream in streams {
+            guard let bytes = count(stream["bytes"]), total <= 9_007_199_254_740_991 - bytes else { return nil }
+            total += bytes
+        }
+        return total
+    }
+    let end = json?["end"] as? [String: Any]
+    let received = end?["sum_received"] as? [String: Any]
+    return count(received?["bytes"])
+}
+
+/// ESnet EXCHANGE_RESULTS streams carry their own post-omit start_time/end_time.
+/// Never divide a server byte counter by the client's clock or nominal duration.
+func iperf3ExtractServerMeasurement(from json: [String: Any]?) -> IPerf3ServerMeasurement? {
+    guard let bytes = iperf3ExtractStreamBytes(from: json) else { return nil }
     if let streams = json?["streams"] as? [[String: Any]], !streams.isEmpty {
-        var bytes = 0
         var start = Double.infinity, end = -Double.infinity
         for stream in streams {
-            guard let value = count(stream["bytes"]),
-                  let lower = stream["start_time"] as? Double, lower.isFinite, lower >= 0,
-                  let upper = stream["end_time"] as? Double, upper.isFinite, upper > lower,
-                  bytes <= 9_007_199_254_740_991 - value else { return nil }
-            bytes += value; start = min(start, lower); end = max(end, upper)
+            guard let lower = iperf3Number(stream["start_time"]),
+                  let upper = iperf3Number(stream["end_time"]), upper > lower else { return nil }
+            start = min(start, lower)
+            end = max(end, upper)
         }
         guard end - start >= 0.001, (end - start) * 1000 <= 9_007_199_254_740_991 else { return nil }
         return .init(bytes: bytes, duration: end - start)
     }
     if let end = json?["end"] as? [String: Any], let received = end["sum_received"] as? [String: Any],
-       let bytes = count(received["bytes"]), let seconds = received["seconds"] as? Double,
-       seconds.isFinite, seconds >= 0.001, seconds * 1000 <= 9_007_199_254_740_991 {
+       let seconds = iperf3Number(received["seconds"]), seconds >= 0.001, seconds * 1000 <= 9_007_199_254_740_991 {
         return .init(bytes: bytes, duration: seconds)
     }
     return nil
+}
+
+/// Un envoi traité par la pile locale ne confirme aucune réception. Le repli
+/// « client-written » exige un reçu positif d'un ancien serveur sans horloge.
+func iperf3UploadReceipt(from json: [String: Any], expectedStreams: Int) throws -> IPerf3ServerMeasurement? {
+    guard json["error"] == nil, let received = iperf3ExtractStreamBytes(from: json),
+          received > 0 else { throw IPerf3Error.incomplete }
+    if let streams = json["streams"] as? [[String: Any]] {
+        guard streams.count == expectedStreams else { throw IPerf3Error.incomplete }
+        if streams.contains(where: { $0["id"] != nil }) {
+            var ids = Set<Double>()
+            for stream in streams {
+                guard let id = iperf3Number(stream["id"]), id.rounded() == id,
+                      ids.insert(id).inserted else { throw IPerf3Error.invalidJSON }
+            }
+        }
+        if streams.allSatisfy({ $0["start_time"] == nil && $0["end_time"] == nil }) { return nil }
+    } else if let end = json["end"] as? [String: Any], let sum = end["sum_received"] as? [String: Any],
+              sum["seconds"] == nil {
+        return nil
+    }
+    guard let server = iperf3ExtractServerMeasurement(from: json) else { throw IPerf3Error.invalidJSON }
+    return server
+}
+
+/// Sur un lien montant lent, les écritures de chauffe peuvent encore être
+/// reçues durant la fenêtre utile. Seul un reçu chronométré peut alors
+/// établir un débit. Le client conserve zéro octet utile, sans courbe.
+func iperf3ExchangeResult(clientBytes: Int, totalBytes: Int, clientDuration: Double, wallDuration: Double,
+                          isDownload: Bool, streams: Int, serverResults: [String: Any]) throws -> IPerf3Result {
+    let receipt = isDownload
+        ? iperf3ExtractServerMeasurement(from: serverResults)
+        : try iperf3UploadReceipt(from: serverResults, expectedStreams: streams)
+    guard clientBytes > 0 || (!isDownload && totalBytes > 0 && receipt != nil) else {
+        throw IPerf3Error.incomplete
+    }
+    return iperf3SelectMeasurement(clientBytes: clientBytes, clientDuration: clientDuration,
+                                   wallDuration: wallDuration, isDownload: isDownload, server: receipt)
 }
 
 func iperf3SelectMeasurement(clientBytes: Int, clientDuration: Double, wallDuration: Double,
@@ -4824,34 +4667,6 @@ func iperf3SelectMeasurement(clientBytes: Int, clientDuration: Double, wallDurat
     return .init(measuredBytes: clientBytes, clientBytes: clientBytes, serverBytes: server?.bytes,
         measuredDuration: clientDuration, wallDuration: wallDuration, serverBytesUsed: false,
         clientMeasuredDuration: clientDuration)
-}
-
-/// Somme les `bytes` de chaque entrée du tableau `streams` renvoyé à EXCHANGE_RESULTS.
-func iperf3ExtractStreamBytes(from json: [String: Any]?) -> Int? {
-    guard let json,
-          let streams = json["streams"] as? [[String: Any]],
-          !streams.isEmpty else {
-        // Ancien format éventuel end.sum_*
-        if let end = json?["end"] as? [String: Any] {
-            for key in ["sum_received", "sum_sent", "sum"] {
-                if let sum = end[key] as? [String: Any] {
-                    if let b = sum["bytes"] as? Int { return b }
-                    if let b = sum["bytes"] as? Double { return Int(b) }
-                }
-            }
-        }
-        return nil
-    }
-    var total = 0
-    var any = false
-    for stream in streams {
-        if let b = stream["bytes"] as? Int {
-            total += b; any = true
-        } else if let b = stream["bytes"] as? Double {
-            total += Int(b); any = true
-        }
-    }
-    return any ? total : nil
 }
 
 // MARK: - Moteur Cloudflare (HTTPS anycast, couverture mondiale)
@@ -5117,6 +4932,24 @@ final class IPerf3ConnectionBag: @unchecked Sendable {
 let iperfFirstControlStateTimeoutSeconds: TimeInterval = 3
 let iperfSubsequentControlStateTimeoutSeconds: TimeInterval = 60
 
+/// Un seul test iPerf3, un cookie commun et exactement les flux négociés.
+/// À l'envoi, limiter le coût de 16 connexions en série sans lancer les 16
+/// à la fois. En réception les RTT d'ouverture servent de latence au repos.
+func iperf3StreamBatches(count: Int, isDownload: Bool) -> [Range<Int>] {
+    let width = isDownload ? 1 : 4
+    return stride(from: 0, to: count, by: width).map { $0..<min($0 + width, count) }
+}
+
+/// Ne pas amputer la fenêtre utile si la chauffe vaut zéro, ni dépasser
+/// l'échéance de presque un tick si la durée n'est pas un multiple de 150 ms.
+func iperf3NextTickDelay(now: TimeInterval, deadline: TimeInterval) -> TimeInterval? {
+    now < deadline ? min(0.150, deadline - now) : nil
+}
+
+/// Taille de lecture du récepteur iPerf3 en UL, indépendante des écritures
+/// locales. Un flux lent peut mettre plusieurs secondes à livrer 128 Kio.
+let iperf3UploadReceiveBlockSize = 16_384
+
 actor IPerf3Runner {
     let hostname: String
     let port: UInt16
@@ -5124,6 +4957,8 @@ actor IPerf3Runner {
     let durationSeconds: Int
     let omitSeconds: Int
     let isDownload: Bool
+    let controlTimeout: TimeInterval
+    let onReady: (@Sendable (String) async throws -> Void)?
     /// Temps d'établissement de chaque connexion de flux (ms), mesuré avant que les
     /// données ne circulent : sert de latence à vide quand l'hôte filtre l'ICMP.
     let onStreamConnect: (@Sendable (_ connectMs: Double) -> Void)?
@@ -5132,9 +4967,11 @@ actor IPerf3Runner {
     /// avec les octets bruts cumulés et le temps mural. Permet au cadran de
     /// montrer le débit dès le début du transfert sans attendre la fin de l'omit.
     let onWarmup: (@Sendable (_ rawTotalBytes: Int, _ wallSeconds: Double) -> Void)?
+    let onMeasurementEnd: (@Sendable () -> Void)?
     /// Étape atteinte, pour classer la tentative si elle échoue (IPERF-2).
     let attemptProgress: IPerfAttemptProgress?
 
+    private var samplingTask: Task<Void, Never>?
     private var activeSenders: [StreamSender] = []
     private var activeReceivers: [StreamReceiver] = []
 
@@ -5145,11 +4982,16 @@ actor IPerf3Runner {
         durationSeconds: Int,
         omitSeconds: Int = SpeedtestEngineConfig.iperf3OmitSeconds,
         isDownload: Bool,
+        controlTimeout: TimeInterval = iperfFirstControlStateTimeoutSeconds,
+        onReady: (@Sendable (String) async throws -> Void)? = nil,
         onStreamConnect: (@Sendable (_ connectMs: Double) -> Void)? = nil,
         onProgress: (@Sendable (_ bytesTransferred: Int, _ elapsedSeconds: Double) -> Void)? = nil,
         onWarmup: (@Sendable (_ rawTotalBytes: Int, _ wallSeconds: Double) -> Void)? = nil,
+        onMeasurementEnd: (@Sendable () -> Void)? = nil,
         attemptProgress: IPerfAttemptProgress? = nil
     ) {
+        self.controlTimeout = controlTimeout
+        self.onReady = onReady
         self.attemptProgress = attemptProgress
         self.hostname = hostname
         self.port = port
@@ -5160,6 +5002,7 @@ actor IPerf3Runner {
         self.onStreamConnect = onStreamConnect
         self.onProgress = onProgress
         self.onWarmup = onWarmup
+        self.onMeasurementEnd = onMeasurementEnd
     }
 
     private func makeCookie() -> Data {
@@ -5184,9 +5027,20 @@ actor IPerf3Runner {
         // continuait d'émettre pendant que le repli Cloudflare pilotait déjà
         // l'aiguille et la Live Activity : deux sources concurrentes sur le même
         // cadran. Le `defer` couvre succès, échec et annulation.
-        defer { isTestRunning.value = false }
+        defer {
+            isTestRunning.value = false
+            stopSampling()
+            bag.cancelAll()
+        }
         return try await withTaskCancellationHandler {
-            try await runInternal(portEndpoint: portEndpoint, bag: bag, isTestRunning: isTestRunning)
+            do {
+                try Task.checkCancellation()
+                return try await runInternal(portEndpoint: portEndpoint, bag: bag, isTestRunning: isTestRunning)
+            } catch {
+                try Task.checkCancellation()
+                if bag.isCancelled { throw IPerf3Error.timeout }
+                throw error
+            }
         } onCancel: {
             // Stoppe l'ender-task et coupe toutes les connexions : les
             // receive/send en vol échouent → la boucle de contrôle se déroule.
@@ -5210,15 +5064,33 @@ actor IPerf3Runner {
         }
         let traceSamples = SpeedtestSamplesBox()
         let traceState = ProgressState()
-        let host = NWEndpoint.Host(hostname)
         let queue = DispatchQueue(label: "fr.signalquest.iperf.client.\(port)", qos: .userInitiated)
         let params = iperfTCPParameters()
 
-        let controlConnection = NWConnection(host: host, port: portEndpoint, using: params)
+        // Le même délai couvre DNS, TCP, cookie et acceptation des paramètres.
+        // Couper aussi les envois en vol, qui n'ont pas de délai intégré.
+        let handshake = ConcurrencyGate()
+        let connectingStreams = ConcurrencyGate()
+        defer {
+            _ = handshake.testAndSet()
+            _ = connectingStreams.testAndSet()
+        }
+        queue.asyncAfter(deadline: .now() + controlTimeout) {
+            if !handshake.testAndSet() { bag.cancelAll() }
+        }
+        let controlConnection = NWConnection(host: NWEndpoint.Host(hostname), port: portEndpoint, using: params)
         bag.register(controlConnection)
-        try await connectNW(controlConnection, queue: queue, timeoutSeconds: 5)
-        defer { controlConnection.cancel() }
+        try await connectNW(controlConnection, queue: queue, timeoutSeconds: controlTimeout)
+        try Task.checkCancellation()
         attemptProgress?.reach(.connected)
+        // Épingler aussi bien les flux que l'ICMP à l'adresse retenue par
+        // Network.framework (dont IPv6 / NAT64), sans la publier.
+        let host: NWEndpoint.Host
+        if case .hostPort(let remote, _)? = controlConnection.currentPath?.remoteEndpoint {
+            host = remote
+        } else {
+            host = NWEndpoint.Host(hostname)
+        }
 
         let cookieData = makeCookie()
         let cookieString = String(data: cookieData.prefix(36), encoding: .ascii) ?? ""
@@ -5235,28 +5107,23 @@ actor IPerf3Runner {
             recorder?.recordTraffic(phase: phaseName, bytes: bytes)
             if bytes > 0 { progressOfAttempt?.sawBytes() }
         })
-        let omitBytesCounter = SafeCounter()
         var startTestTime: TimeInterval?
-        var transferEndTime: TimeInterval?
-        let serverEnded = AtomicBool(false)
         var finishedResult: IPerf3Result?
         var enderStarted = false
 
-        var hasReceivedControlState = false
+        var setupDeadline = attemptStart + controlTimeout
+        var sentParameters = false
         while finishedResult == nil {
-            let controlStateTimeout = hasReceivedControlState
-                ? iperfSubsequentControlStateTimeoutSeconds
-                : iperfFirstControlStateTimeoutSeconds
-            let raw = try await readExactNW(
-                controlConnection,
-                count: 1,
-                timeoutSeconds: controlStateTimeout
-            )
-            hasReceivedControlState = true
+            try Task.checkCancellation()
+            let timeout = enderStarted
+                ? min(iperfSubsequentControlStateTimeoutSeconds, Double(durationSeconds + omitSeconds + 5))
+                : setupDeadline - speedtestMonotonicSeconds()
+            let raw = try await readExactNW(controlConnection, count: 1, timeoutSeconds: timeout)
             let signed = Int8(bitPattern: raw[0])
-
             switch signed {
             case 9: // PARAM_EXCHANGE
+                guard !sentParameters else { throw IPerf3Error.unexpectedState(signed) }
+                sentParameters = true
                 var paramsJSON: [String: Any] = [
                     "client_version": "3.17.1",
                     "omit": omitSeconds,
@@ -5266,7 +5133,7 @@ actor IPerf3Runner {
                     "num": 0,
                     "blockcount": 0,
                     "tcp": true,
-                    "len": SpeedtestEngineConfig.iperf3BlockSize,
+                    "len": isDownload ? SpeedtestEngineConfig.iperf3BlockSize : iperf3UploadReceiveBlockSize,
                     "cookie": cookieString
                 ]
                 if isDownload {
@@ -5275,25 +5142,61 @@ actor IPerf3Runner {
                 try await sendJSON(controlConnection, paramsJSON)
 
             case 10: // CREATE_STREAMS
-                for _ in 0..<streams {
-                    let dataConn = NWConnection(host: host, port: portEndpoint, using: params)
-                    bag.register(dataConn)
-                    let connectStart = speedtestMonotonicSeconds()
-                    try await connectNW(dataConn, queue: queue, timeoutSeconds: 5)
-                    onStreamConnect?((speedtestMonotonicSeconds() - connectStart) * 1_000)
-                    dataConnections.append(dataConn)
-                    try await sendNW(dataConn, cookieData)
+                guard sentParameters, dataConnections.isEmpty else { throw IPerf3Error.unexpectedState(signed) }
+                guard !handshake.testAndSet(), speedtestMonotonicSeconds() < setupDeadline else { throw IPerf3Error.timeout }
+                try Task.checkCancellation()
+                let address: String
+                if case .ipv4(let v4) = host {
+                    // getaddrinfo ne comprend pas le suffixe d'interface IPv4.
+                    address = IPv4Address(v4.rawValue)?.debugDescription ?? hostname
+                } else {
+                    address = String(describing: host)
+                }
+                try await onReady?(address)
+                try Task.checkCancellation()
+                setupDeadline = speedtestMonotonicSeconds() + 5
+                queue.asyncAfter(deadline: .now() + 5) {
+                    if !connectingStreams.testAndSet() { bag.cancelAll() }
+                }
+                let report = onStreamConnect
+                let deadline = setupDeadline
+                for batch in iperf3StreamBatches(count: streams, isDownload: isDownload) {
+                    try Task.checkCancellation()
+                    try await withThrowingTaskGroup(of: Void.self) { group in
+                        for _ in batch {
+                            let connection = NWConnection(host: host, port: portEndpoint, using: params)
+                            bag.register(connection)
+                            dataConnections.append(connection)
+                            group.addTask {
+                                try await withTaskCancellationHandler {
+                                    try Task.checkCancellation()
+                                    let start = speedtestMonotonicSeconds()
+                                    guard start < deadline else { throw IPerf3Error.timeout }
+                                    try await connectNW(connection, queue: queue, timeoutSeconds: deadline - start)
+                                    try Task.checkCancellation()
+                                    report?((speedtestMonotonicSeconds() - start) * 1_000)
+                                    try await sendNW(connection, cookieData)
+                                } onCancel: {
+                                    connection.cancel()
+                                }
+                            }
+                        }
+                        while try await group.next() != nil {}
+                    }
                 }
 
             case 1: // TEST_START
-                break
+                guard dataConnections.count == streams, !enderStarted else { throw IPerf3Error.unexpectedState(signed) }
 
             case 2: // TEST_RUNNING
-                guard !enderStarted else { break }
+                guard dataConnections.count == streams, !enderStarted else { throw IPerf3Error.unexpectedState(signed) }
+                guard !connectingStreams.testAndSet() else { throw IPerf3Error.timeout }
                 enderStarted = true
                 attemptProgress?.reach(.running)
                 isTestRunning.value = true
-                startTestTime = speedtestMonotonicSeconds()
+                let start = speedtestMonotonicSeconds()
+                startTestTime = start
+                if omitSeconds == 0 { _ = totalBytesCounter.markMeasurementStart() }
 
                 for conn in dataConnections {
                     if isDownload {
@@ -5317,77 +5220,60 @@ actor IPerf3Runner {
                     }
                 }
 
-                // Client always ends the test after omit + duration (both directions).
-                let progressHandler = onProgress
-                let warmupHandler = onWarmup
-                let omitCap = omitSeconds
-                let measureCap = durationSeconds
-                let phaseStart = startTestTime ?? speedtestMonotonicSeconds()
-                Task {
-                    let omit = Double(omitCap)
-                    let measure = Double(measureCap)
-                    let start = phaseStart
-                    // Phase omit — feedback live pour l'aiguille du cadran.
-                    while isTestRunning.value {
-                        try? await Task.sleep(nanoseconds: 150_000_000)
-                        guard isTestRunning.value, !Task.isCancelled else { break }
-                        let wall = speedtestMonotonicSeconds() - start
-                        if wall >= omit { break }
-                        warmupHandler?(totalBytesCounter.value, wall)
+                samplingTask = Task {
+                    let warmupEnd = start + Double(omitSeconds)
+                    while let delay = iperf3NextTickDelay(now: speedtestMonotonicSeconds(), deadline: warmupEnd) {
+                        try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
+                        guard isTestRunning.value, !Task.isCancelled else { return }
+                        let snapshot = totalBytesCounter.timedSnapshot()
+                        if snapshot.timestamp >= warmupEnd { break }
+                        onWarmup?(snapshot.bytes, snapshot.timestamp - start)
                     }
                     guard isTestRunning.value, !Task.isCancelled else { return }
-                    let omitSnapshot = totalBytesCounter.markMeasurementStart()
-                    // Warmup traffic includes the actual byte/time boundary, not just the previous tick.
-                    warmupHandler?(omitSnapshot.bytes, omitSnapshot.timestamp - start)
-                    let bytesAtOmit = omitSnapshot.bytes
-                    if omitBytesCounter.value == 0, bytesAtOmit > 0 {
-                        omitBytesCounter.add(bytesAtOmit)
-                    }
-                    // Phase de mesure utile.
+                    let baseline = totalBytesCounter.markMeasurementStart()
+                    if omitSeconds > 0 { onWarmup?(baseline.bytes, baseline.timestamp - start) }
+                    let end = baseline.timestamp + Double(durationSeconds)
                     while isTestRunning.value {
-                        try? await Task.sleep(nanoseconds: 150_000_000)
-                        guard isTestRunning.value, !Task.isCancelled else { break }
-                        let current = totalBytesCounter.timedSnapshot()
-                        let usefulElapsed = max(0, current.timestamp - omitSnapshot.timestamp)
-                        let usefulBytes = max(0, current.bytes - omitSnapshot.bytes)
-                        if let interval = traceState.interval(bytes: usefulBytes, time: usefulElapsed * 1000) {
+                        if let delay = iperf3NextTickDelay(now: speedtestMonotonicSeconds(), deadline: end) {
+                            try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
+                        }
+                        guard isTestRunning.value, !Task.isCancelled else { return }
+                        let finished = speedtestMonotonicSeconds() >= end
+                        let current = finished ? totalBytesCounter.close() : totalBytesCounter.timedSnapshot()
+                        let elapsed = current.timestamp - baseline.timestamp
+                        let bytes = current.bytes - baseline.bytes
+                        if let interval = traceState.interval(bytes: bytes, time: elapsed * 1000) {
                             traceSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
                         }
-                        progressHandler?(usefulBytes, usefulElapsed)
-                        if usefulElapsed >= measure { break }
+                        onProgress?(bytes, elapsed)
+                        if finished { break }
                     }
-                    _ = totalBytesCounter.close()
+                    guard isTestRunning.value, !Task.isCancelled, !bag.isCancelled else { return }
                     isTestRunning.value = false
-                    // Inutile (et parfois RST) si le serveur a déjà clos le
-                    // test, ou si le run a été annulé (connexions coupées).
-                    if !serverEnded.value, !bag.isCancelled {
-                        try? await sendCommand(controlConnection, 4) // TEST_END
-                    }
+                    samplingTask = nil
+                    onMeasurementEnd?()
+                    try? await sendCommand(controlConnection, 4) // TEST_END
                 }
 
             case 4: // TEST_END (server-initiated)
-                serverEnded.value = true
+                guard isTestRunning.value else { throw IPerf3Error.unexpectedState(signed) }
                 isTestRunning.value = false
-                if transferEndTime == nil { transferEndTime = totalBytesCounter.close().timestamp }
+                _ = totalBytesCounter.close()
+                stopSampling()
 
             case 13: // EXCHANGE_RESULTS
-                serverEnded.value = true
                 isTestRunning.value = false
-                if transferEndTime == nil { transferEndTime = totalBytesCounter.close().timestamp }
+                let frozen = totalBytesCounter.close()
+                stopSampling()
                 for conn in dataConnections { conn.cancel() }
                 dataConnections.removeAll()
                 activeSenders.removeAll()
                 activeReceivers.removeAll()
 
-                let frozen = totalBytesCounter.close()
                 let wall = frozen.timestamp - (startTestTime ?? frozen.timestamp)
                 guard let baseline = totalBytesCounter.measurementStart else { throw IPerf3Error.incomplete }
                 let measuredDuration = max(0.001, frozen.timestamp - baseline.timestamp)
-                let clientTotal = totalBytesCounter.value
-                let omitBytes = omitBytesCounter.value > 0
-                    ? omitBytesCounter.value
-                    : 0
-                let clientUseful = max(0, clientTotal - omitBytes)
+                let clientUseful = max(0, frozen.bytes - baseline.bytes)
 
                 // Un seul stream id=1 avec le total : accepté par le serveur
                 // (évite le quirk d'IDs 1,3,4… et l'erreur « invalid id »).
@@ -5408,29 +5294,26 @@ actor IPerf3Runner {
                         "end_time": measuredDuration
                     ]]
                 ]
-                try await sendJSON(controlConnection, clientResults)
-
-                let serverResults = try? await readJSON(controlConnection)
-                let receipt = iperf3ExtractServerMeasurement(from: serverResults)
-                finishedResult = iperf3SelectMeasurement(clientBytes: clientUseful, clientDuration: measuredDuration,
-                    wallDuration: max(measuredDuration, wall), isDownload: isDownload, server: receipt)
-
-            case 14: // DISPLAY_RESULTS
-                try? await sendCommand(controlConnection, 16) // IPERF_DONE
-                if finishedResult == nil {
-                    let frozen = totalBytesCounter.close()
-                let wall = frozen.timestamp - (startTestTime ?? frozen.timestamp)
-                    guard let baseline = totalBytesCounter.measurementStart else { throw IPerf3Error.incomplete }
-                    let measuredDuration = max(0.001, frozen.timestamp - baseline.timestamp)
-                    let useful = max(0, totalBytesCounter.value - omitBytesCounter.value)
-                    finishedResult = IPerf3Result(
-                        measuredBytes: useful,
-                        clientBytes: useful,
-                        serverBytes: nil,
-                        measuredDuration: measuredDuration,
-                        wallDuration: max(measuredDuration, wall)
-                    )
+                // Le serveur attend IPERF_DONE après DISPLAY_RESULTS. Fermer dès
+                // le reçu peut laisser le démon occupé pour la phase suivante.
+                let exchange = ConcurrencyGate()
+                let deadline = speedtestMonotonicSeconds() + 4
+                defer { _ = exchange.testAndSet() }
+                queue.asyncAfter(deadline: .now() + 4) {
+                    if !exchange.testAndSet() { bag.cancelAll() }
                 }
+                try await sendJSON(controlConnection, clientResults)
+                let serverResults = try await readJSON(controlConnection, deadline: deadline)
+                let display = try await readExactNW(controlConnection, count: 1,
+                                                    timeoutSeconds: deadline - speedtestMonotonicSeconds())
+                guard display[0] == 14 else { throw IPerf3Error.unexpectedState(Int8(bitPattern: display[0])) }
+                try await sendCommand(controlConnection, 16) // IPERF_DONE
+                try Task.checkCancellation()
+                finishedResult = try iperf3ExchangeResult(
+                    clientBytes: clientUseful, totalBytes: frozen.bytes, clientDuration: measuredDuration,
+                    wallDuration: max(measuredDuration, wall), isDownload: isDownload,
+                    streams: streams, serverResults: serverResults
+                )
 
             case -1: // ACCESS_DENIED (busy)
                 throw IPerf3Error.accessDenied
@@ -5456,15 +5339,22 @@ actor IPerf3Runner {
             if let interval = traceState.interval(bytes: bytes, time: durationMs) {
                 traceSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
             }
-            onProgress?(bytes, durationMs / 1000)
             recorder?.retain(phase: isDownload ? "download" : "upload", id: attemptId,
                 start: attemptStart, baseline: baseline.timestamp, end: final.timestamp,
                 measuredBytes: result.clientBytes, totalBytes: totalBytesCounter.trafficValue,
                 source: isDownload ? "client-received" : "client-written",
-                samples: traceSamples.snapshotIntervals(), finalMeasurement: result.finalServerMeasurement)
+                samples: result.clientBytes > 0 ? traceSamples.snapshotIntervals() : [],
+                finalMeasurement: result.finalServerMeasurement)
             retained = true
         }
         return result
+    }
+
+    private func stopSampling() {
+        guard let samplingTask else { return }
+        self.samplingTask = nil
+        samplingTask.cancel()
+        onMeasurementEnd?()
     }
 
     private func sendCommand(_ connection: NWConnection, _ cmd: UInt8) async throws {
@@ -5480,15 +5370,15 @@ actor IPerf3Runner {
         try await sendNW(connection, packet)
     }
 
-    private func readJSON(_ connection: NWConnection) async throws -> [String: Any] {
-        let lengthData = try await readExactNW(connection, count: 4, timeoutSeconds: 15)
+    private func readJSON(_ connection: NWConnection, deadline: TimeInterval) async throws -> [String: Any] {
+        let lengthData = try await readExactNW(connection, count: 4, timeoutSeconds: deadline - speedtestMonotonicSeconds())
         // `load(as:)` EXIGE un pointeur aligné sur 4 octets pour UInt32 et trappe
         // sinon (« load from misaligned raw pointer »). `lengthData` est
         // reconstruite depuis des buffers réseau : son adresse de base n'offre
         // aucune garantie d'alignement. `loadUnaligned` (iOS 16+) est l'idiome sûr.
         let length = UInt32(bigEndian: lengthData.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
         guard length > 0, length < 16_000_000 else { throw IPerf3Error.invalidJSON }
-        let jsonData = try await readExactNW(connection, count: Int(length), timeoutSeconds: 15)
+        let jsonData = try await readExactNW(connection, count: Int(length), timeoutSeconds: deadline - speedtestMonotonicSeconds())
         guard let json = try JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any] else {
             throw IPerf3Error.invalidJSON
         }
@@ -5606,7 +5496,10 @@ func speedtestPacketLoss(sent: Int, received: Int) -> SpeedtestPingLoss? {
 }
 
 func speedtestIcmpMeasuredValues(_ samples: [ICMPPinger.Sample]) -> [Double] {
-    samples.dropFirst().map(\.rttMs).filter { $0 > 0 }
+    samples.compactMap { sample in
+        guard sample.sequence != 0, sample.rttMs.isFinite, sample.rttMs > 0 else { return nil }
+        return sample.rttMs
+    }
 }
 
 func speedtestPingMeasuredSampleTarget(attemptBudget: Int, warmupCount: Int) -> Int {
@@ -5618,32 +5511,111 @@ func speedtestPingMeasuredSampleTarget(attemptBudget: Int, warmupCount: Int) -> 
 
 private struct SpeedtestRateLimitedError: Error {}
 
+/// Un POST refusé a pu signaler des octets dans plusieurs intervalles. On les
+/// conserve par flux jusqu'au verdict HTTP pour les retirer aussi de la courbe,
+/// du pic et des centiles. Le compteur de trafic reste, lui, exhaustif.
+final class SpeedtestHTTPUpload: Sendable {
+    private struct State {
+        var starts: [Double] = [0]
+        var accepted: [Int] = [0]
+        var pending: [Int: [Int: Int]] = [:]
+        var validated: Set<Int> = []
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    func sent(_ bytes: Int, stream: Int) {
+        guard bytes > 0 else { return }
+        state.withLock { s in
+            let index = s.accepted.count - 1
+            s.pending[stream, default: [:]][index, default: 0] += bytes
+        }
+    }
+
+    /// À l'échéance du test, l'envoi en cours est une mesure côté client
+    /// seulement si ce flux a déjà reçu un 2xx. Un refus explicite prime toujours.
+    @discardableResult
+    func complete(stream: Int, status: Int?, atDeadline: Bool = false, isProbe: Bool = false) -> Bool {
+        state.withLock { s in
+            let pending = s.pending.removeValue(forKey: stream) ?? [:]
+            guard (200..<300).contains(status ?? 0)
+                    || (atDeadline && status == nil && s.validated.contains(stream)) else {
+                s.validated.remove(stream)
+                return false
+            }
+            if !pending.isEmpty { s.validated.insert(stream) }
+            // Le POST initial consomme des données, mais ne qualifie à lui seul ni
+            // un débit, ni la fenêtre de latence en charge.
+            if isProbe { return true }
+            for (index, bytes) in pending { s.accepted[index] += bytes }
+            return true
+        }
+    }
+
+    /// L'aiguille peut suivre un envoi en cours après validation du flux.
+    func tick(elapsedMs: Double) -> Int {
+        state.withLock { s in
+            if elapsedMs > (s.starts.last ?? 0) {
+                s.starts.append(elapsedMs)
+                s.accepted.append(0)
+            }
+            var bytes = s.accepted.reduce(0, +)
+            for (stream, pending) in s.pending where s.validated.contains(stream) {
+                bytes += pending.values.reduce(0, +)
+            }
+            return bytes
+        }
+    }
+
+    func samples(endMs: Double) -> SpeedtestSamplesBox {
+        let result = SpeedtestSamplesBox()
+        state.withLock { s in
+            for (i, start) in s.starts.enumerated() {
+                let end = i + 1 < s.starts.count ? s.starts[i + 1] : endMs
+                result.append(start: start, end: end, bytes: s.accepted[i])
+            }
+        }
+        return result
+    }
+}
+
 private struct SpeedtestUploadTaskResult: Sendable {
-    let data: Data
     let httpStatusCode: Int?
-    let receivedResponse: Bool
-    let sentBytes: Int
+    let atDeadline: Bool
 }
 
 private final class SpeedtestURLSessionTaskBox: @unchecked Sendable {
     private let lock = NSLock()
     private var task: URLSessionTask?
+    private var cancelled = false
 
     func set(_ task: URLSessionTask) {
         lock.lock()
         self.task = task
+        let cancelNow = cancelled
         lock.unlock()
+        if cancelNow { task.cancel() }
     }
 
     func cancel() {
         lock.lock()
+        cancelled = true
         let task = task
         lock.unlock()
         task?.cancel()
     }
 }
 
-private final class SpeedtestDownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+/// Une redirection pourrait transformer le POST en GET ou changer la cible
+/// après la phase de latence. Seul le verdict de la route mesurée fait foi.
+private class SpeedtestHTTPTaskDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+private final class SpeedtestDownloadDelegate: SpeedtestHTTPTaskDelegate, URLSessionDataDelegate, @unchecked Sendable {
     private let deadline: TimeInterval
     private let onBytes: @Sendable (Int) -> Void
     private let lock = NSLock()
@@ -5690,7 +5662,7 @@ private final class SpeedtestDownloadDelegate: NSObject, URLSessionDataDelegate,
             completionHandler(.allow)
             return
         }
-        guard (200..<400).contains(http.statusCode) else {
+        guard (200..<300).contains(http.statusCode) else {
             lock.lock()
             responseError = http.statusCode == 429
                 ? SpeedtestRateLimitedError()
@@ -5730,7 +5702,7 @@ private final class SpeedtestDownloadDelegate: NSObject, URLSessionDataDelegate,
             return
         }
         if let error {
-            if isCancellation(error), speedtestMonotonicSeconds() >= deadline, byteCount > 0 {
+            if speedtestHTTPDeadlineReached(error: error, now: speedtestMonotonicSeconds(), deadline: deadline), byteCount > 0 {
                 finish(.success(()))
             } else {
                 finish(.failure(error))
@@ -5757,15 +5729,12 @@ private final class SpeedtestDownloadDelegate: NSObject, URLSessionDataDelegate,
     }
 }
 
-private final class SpeedtestUploadDelegate: NSObject, URLSessionDataDelegate, URLSessionTaskDelegate, @unchecked Sendable {
+private final class SpeedtestUploadDelegate: SpeedtestHTTPTaskDelegate, URLSessionDataDelegate, @unchecked Sendable {
     private let deadline: TimeInterval
     private let onBytesSent: @Sendable (Int) -> Void
     private let lock = NSLock()
     private var continuation: CheckedContinuation<SpeedtestUploadTaskResult, Error>?
-    private var responseData = Data()
     private var httpStatusCode: Int?
-    private var receivedResponse = false
-    private var sentBytes = 0
 
     init(deadline: TimeInterval, onBytesSent: @escaping @Sendable (Int) -> Void) {
         self.deadline = deadline
@@ -5802,18 +5771,11 @@ private final class SpeedtestUploadDelegate: NSObject, URLSessionDataDelegate, U
         didReceive response: URLResponse,
         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
+        let status = (response as? HTTPURLResponse)?.statusCode
         lock.lock()
-        receivedResponse = true
-        httpStatusCode = (response as? HTTPURLResponse)?.statusCode
+        httpStatusCode = status
         lock.unlock()
-        completionHandler(.allow)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard !data.isEmpty else { return }
-        lock.lock()
-        responseData.append(data)
-        lock.unlock()
+        completionHandler((200..<300).contains(status ?? 0) ? .allow : .cancel)
     }
 
     func urlSession(
@@ -5825,31 +5787,19 @@ private final class SpeedtestUploadDelegate: NSObject, URLSessionDataDelegate, U
     ) {
         let count = max(0, Int(bytesSent))
         guard count > 0 else { return }
-        lock.lock()
-        sentBytes += count
-        lock.unlock()
         onBytesSent(count)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let result = snapshotResult()
-        if let error, !(isCancellation(error) && speedtestMonotonicSeconds() >= deadline && result.sentBytes > 0) {
+        lock.lock()
+        let status = httpStatusCode ?? (task.response as? HTTPURLResponse)?.statusCode
+        lock.unlock()
+        let expired = speedtestHTTPDeadlineReached(error: error, now: speedtestMonotonicSeconds(), deadline: deadline)
+        if let error, !expired, (status == nil || (200..<300).contains(status ?? 0)) {
             finish(.failure(error))
             return
         }
-        finish(.success(result))
-    }
-
-    private func snapshotResult() -> SpeedtestUploadTaskResult {
-        lock.lock()
-        let result = SpeedtestUploadTaskResult(
-            data: responseData,
-            httpStatusCode: httpStatusCode,
-            receivedResponse: receivedResponse,
-            sentBytes: sentBytes
-        )
-        lock.unlock()
-        return result
+        finish(.success(.init(httpStatusCode: status, atDeadline: expired)))
     }
 
     private func finish(_ result: Result<SpeedtestUploadTaskResult, Error>) {
@@ -5869,8 +5819,12 @@ private final class SpeedtestUploadDelegate: NSObject, URLSessionDataDelegate, U
     }
 }
 
-private func isCancellation(_ error: Error) -> Bool {
-    (error as? CancellationError) != nil || (error as? URLError)?.code == .cancelled
+func speedtestHTTPDeadlineReached(error: Error?, now: TimeInterval, deadline: TimeInterval) -> Bool {
+    guard now >= deadline, let error else { return false }
+    if error is CancellationError { return true }
+    // URLSession peut remettre un NSError qui ne se convertit pas en URLError.
+    let nsError = error as NSError
+    return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
 }
 
 /// Collected (start, end, bytes) samples used to derive p90 / p95 / peak via
@@ -5971,9 +5925,8 @@ final class SpeedtestSamplesBox: @unchecked Sendable {
 /// 300 Mb/s sur 10 s. Sans compteur, une session pouvait engloutir plusieurs
 /// dizaines de gigaoctets du forfait de l'utilisateur sans que rien ne l'indique.
 ///
-/// Le comptage se fait ICI, dans l'échantillonneur, et non dans chacun des trois
-/// moteurs : ils lui passent tous des totaux cumulés monotones, donc la somme des
-/// deltas par instance vaut exactement le volume transféré — rampe comprise.
+/// Le comptage utilise les deltas des échantillonneurs, sauf pour les envois
+/// HTTPS où le compteur de trafic inclut aussi les requêtes invalidées.
 final class SpeedtestDataMeter: @unchecked Sendable {
     static let shared = SpeedtestDataMeter()
 
@@ -6009,13 +5962,18 @@ final class SpeedtestLiveSampler: @unchecked Sendable {
 
     private let windowMs: Double
     private let smoothing: Double
+    private let smoothBatchedWrites: Bool
+    private let countsTraffic: Bool
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     func reset() { state.withLock { $0 = State() } }
 
     var lastInstantMbps: Double { state.withLock { $0.lastInstantMbps } }
 
-    init(windowMs: Double = 1_000, smoothing: Double = 0.35) {
+    init(windowMs: Double = 1_000, smoothing: Double = 0.35,
+         smoothBatchedWrites: Bool = false, countsTraffic: Bool = true) {
+        self.smoothBatchedWrites = smoothBatchedWrites
+        self.countsTraffic = countsTraffic
         self.windowMs = max(1, windowMs)
         self.smoothing = min(1, max(0.01, smoothing))
     }
@@ -6029,7 +5987,7 @@ final class SpeedtestLiveSampler: @unchecked Sendable {
             // Comptabilise le volume AVANT toute sortie anticipée : les premiers
             // ticks repartent par `guard s.points.count >= 2` et leurs octets
             // seraient sinon perdus du compteur.
-            SpeedtestDataMeter.shared.add(totalBytes - s.lastCountedTotal)
+            if countsTraffic { SpeedtestDataMeter.shared.add(totalBytes - s.lastCountedTotal) }
             s.lastCountedTotal = max(s.lastCountedTotal, totalBytes)
             guard elapsedMs.isFinite, elapsedMs > 0, totalBytes >= 0 else { return s.emaMbps }
             if s.points.isEmpty { s.points.append(Point(elapsedMs: 0, totalBytes: 0)) }
@@ -6053,7 +6011,14 @@ final class SpeedtestLiveSampler: @unchecked Sendable {
             if s.emaMbps == 0 {
                 s.emaMbps = instant
             } else {
-                let alpha = 1 - pow(1 - smoothing, tickMs / 150)
+                // En UL les écritures peuvent être confirmées par rafales.
+                // Amortir uniquement l'aiguille en cas de palier dans la fenêtre.
+                // Le débit initial, les intervalles et le bilan restent bruts.
+                let gap = smoothBatchedWrites && zip(s.points, s.points.dropFirst()).contains { a, b in
+                    a.elapsedMs > 0 && a.elapsedMs >= lower && a.totalBytes == b.totalBytes
+                }
+                let weight = gap ? min(0.20, smoothing) : smoothing
+                let alpha = 1 - pow(1 - weight, tickMs / 150)
                 s.emaMbps = (alpha * instant) + ((1 - alpha) * s.emaMbps)
             }
             return s.emaMbps
@@ -6669,6 +6634,34 @@ private final class SpeedtestVisibilityMutationRegistry: @unchecked Sendable {
     func end(_ id: UUID) { lock.withLock { _ = active.removeValue(forKey: id) } }
     func isActive(key: String) -> Bool { lock.withLock { active.values.contains(key) } }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+/// Parcours du cadran sur simulateur, sans sonde, télémétrie ni résultat à enregistrer.
+/// Chaque état reste visible le temps de son contrôle par XCTest. Arrêter reste actif.
+private enum SpeedtestOfflineQA {
+    static func replay(_ progress: SpeedtestProgressHandler?) async throws -> Never {
+        let name = "Laboratoire B"
+        let states: [SpeedtestLiveProgress] = [
+            .init(phase: .ping, stage: "preparation"),
+            .init(phase: .ping, serverName: name, notice: "Laboratoire A occupé — test sur Laboratoire B",
+                  stage: "serverChange"),
+            .init(phase: .ping, pingLiveMs: 12, pingFinalMs: 12, jitterMs: 0, pingProtocol: "ICMP",
+                  pingSampleCount: 7, pingSampleTarget: 7, serverName: name),
+            .init(phase: .download, serverName: name, stage: "portChange"),
+            .init(phase: .download, currentMbps: 40, fraction: 0.6, downloadLiveMbps: 40,
+                  downloadAverageMbps: 40, serverName: name, stage: "measurement"),
+            .init(phase: .upload, currentMbps: 20, fraction: 0.5, downloadAverageMbps: 40,
+                  uploadLiveMbps: 20, uploadAverageMbps: 20, serverName: name, stage: "measurement")
+        ]
+        for state in states {
+            try Task.checkCancellation()
+            progress?(state)
+            try await Task.sleep(for: .seconds(3))
+        }
+        throw CancellationError()
+    }
+}
+#endif
 
 /// Démo (`--demo-data`) : les trois tests « Sur ton compte » et leur détail, à Lyon, ville neutre
 /// de la démo. Les dates suivent l'heure du lancement.

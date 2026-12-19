@@ -11603,6 +11603,23 @@
         }
       }
     },
+    "%@ indisponible — test sur %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ unavailable — testing on %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ indisponible — test sur %@"
+          }
+        }
+      }
+    },
     "%@ injoignable — test sur %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21397,6 +21414,57 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "Changement de port" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changing port"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changement de port"
+          }
+        }
+      }
+    },
+    "Changement de serveur" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changing server"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changement de serveur"
+          }
+        }
+      }
+    },
+    "Changement de serveur — test sur %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changing server — testing on %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changement de serveur — test sur %@"
+          }
+        }
+      }
     },
     "Changements" : {
       "localizations" : {
@@ -39832,6 +39900,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En attente de la clé de cette conversation chiffrée."
+          }
+        }
+      }
+    },
+    "Auto" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto"
+          }
+        }
+      }
+    },
+    "Flux en réception" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download streams"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flux en réception"
+          }
+        }
+      }
+    },
+    "Flux en envoi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload streams"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flux en envoi"
+          }
+        }
+      }
+    },
+    "Sur iPerf3, Auto lance jusqu’à 16 flux et peut en réduire le nombre pour relancer un envoi. Un choix manuel reste fixe." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On iPerf3, Auto starts up to 16 streams and can retry an upload with fewer streams. A manual selection stays fixed."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur iPerf3, Auto lance jusqu’à 16 flux et peut en réduire le nombre pour relancer un envoi. Un choix manuel reste fixe."
+          }
+        }
+      }
+    },
+    "L’app limite Cloudflare à 6 flux en réception et 4 en envoi, et LibreSpeed à 6 par sens." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app limits Cloudflare to 6 download and 4 upload streams, and LibreSpeed to 6 in each direction."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’app limite Cloudflare à 6 flux en réception et 4 en envoi, et LibreSpeed à 6 par sens."
           }
         }
       }
@@ -83570,6 +83723,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Serveur de latence"
+          }
+        }
+      }
+    },
+    "Serveur de repli" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fallback server"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveur de repli"
           }
         }
       }

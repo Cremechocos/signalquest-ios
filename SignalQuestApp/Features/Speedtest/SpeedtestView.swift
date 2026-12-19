@@ -23,7 +23,8 @@ struct SpeedtestView: View {
     // (`drive_test_duration_seconds`), sinon 30 s ici triplaient le volume de
     // chaque test du trajet (MES-26).
     @AppStorage("speedtest_duration_seconds") private var durationSeconds = 10
-    @AppStorage("speedtest_streams") private var streams = 16
+    @AppStorage("speedtest_download_streams") private var downloadStreams = 0
+    @AppStorage("speedtest_upload_streams") private var uploadStreams = 0
     @AppStorage("speedtest_reliability_mode") private var reliabilityMode = true
     /// Serveur LibreSpeed choisi manuellement (hostname). Vide = le plus proche.
     @AppStorage("speedtest_librespeed_host") private var libreSpeedHost = ""
@@ -45,7 +46,7 @@ struct SpeedtestView: View {
     @State private var viewportHeight: CGFloat = 0
     @State private var result: SpeedtestRunResult?
     @State private var liveProgress = SpeedtestLiveProgress(phase: .idle)
-    @State private var liveMbps: Double = 0
+    @State private var transferGeneration = 0
     @State private var liveActivity = SpeedtestLiveActivityController()
     @State private var background = BackgroundTaskScope()
     /// Progression d'une rafale (test courant, total) — nil hors rafale.
@@ -101,13 +102,7 @@ struct SpeedtestView: View {
     /// peut terminer après qu'une nouvelle session a démarré ; elle ne doit alors
     /// ni vider `runTask`, ni arrêter la Live Activity de la nouvelle mesure.
     @State private var runSessionID: UUID?
-    /// Génération de la mesure en cours. Le puits de progression du moteur est un
-    /// `Task { @MainActor }` NON structuré : il n'hérite pas de l'annulation de
-    /// `runTask`, et les ticks déjà émis s'exécutent donc APRÈS un `stop()`. Sans
-    /// ce jeton, ils réécrivaient `phase`, `liveProgress` et `liveMbps` par-dessus
-    /// l'état « arrêté » — d'où l'aiguille qui continuait de monter alors que le
-    /// bouton était déjà repassé sur « Relancer ». Incrémenté à chaque run ET à
-    /// chaque arrêt : tout tick d'une génération périmée est ignoré.
+    /// Invalide les mises à jour déjà en file à chaque mesure et chaque arrêt.
     @State private var runGeneration: Int = 0
     @State private var showSettings = false
     @State private var showNotifications = false
@@ -171,6 +166,7 @@ struct SpeedtestView: View {
     /// Résout l'opérateur via IP (ASN) côté backend, en transmettant l'état VPN
     /// détecté localement. Silencieux en cas d'échec (repli sur l'API device).
     private func resolveDetectedOperator() async {
+        guard !AppEnvironment.runsOfflineSpeedtestQA else { return }
         detectedOperator = await services.networkOperator.resolve(viaVpn: VPNDetector.isActive())
     }
 
@@ -299,6 +295,8 @@ struct SpeedtestView: View {
         .sqAnimation(.snappy(duration: 0.28), value: result)
         .task(id: result?.id) { await loadTypicalNearby(for: result) }
         .task {
+            // Le scénario hors ligne attend le bouton GO, sans autorun ni synchronisation.
+            guard !AppEnvironment.runsOfflineSpeedtestQA else { return }
             DriveTestViewModel.migrateLegacyDataCap()
             // Ancienne option « Trajet » (0) : un test simple désormais.
             if burstCount < 1 { burstCount = 1 }
@@ -522,7 +520,7 @@ struct SpeedtestView: View {
     /// vert en ligne, rouge hors ligne.
     private var networkLine: some View {
         let operatorName = headerOperatorName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let network = currentNetworkStatus.displayName
+        let network = AppEnvironment.runsOfflineSpeedtestQA ? "QA hors ligne" : currentNetworkStatus.displayName
         let parts = [operatorName, network].compactMap { $0 }.filter { !$0.isEmpty }
         return HStack(spacing: 7) {
             Circle()
@@ -586,11 +584,11 @@ struct SpeedtestView: View {
                 burstRunningPill(index: burstProgress.index, total: burstProgress.total)
             }
             SpeedtestRunRing(
-                label: ringLabel,
-                target: ringTarget,
+                label: liveProgress.displayTitle,
+                target: liveProgress.gaugeValue,
                 unit: phase == .ping ? "ms" : String(localized: "Mbit/s"),
                 glides: phase == .download || phase == .upload,
-                glideKey: "\(runGeneration)-\(phase.order)",
+                glideKey: "\(runGeneration)-\(phase.order)-\(transferGeneration)",
                 progress: ringProgress,
                 donePill: donePill
             )
@@ -600,15 +598,24 @@ struct SpeedtestView: View {
 
             SpeedtestRunSteps(steps: runSteps)
 
+            Text(verbatim: liveProgress.serverName ?? " ")
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .accessibilityHidden(liveProgress.serverName == nil)
+                .accessibilityIdentifier("speedtest.server")
+
             SpeedtestSparkline(points: phase == .download || phase == .upload ? sparkPoints : [])
 
             if let notice = liveProgress.notice {
                 Label(notice, systemImage: "arrow.triangle.swap")
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.warning)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("speedtest.notice")
                     .transition(.opacity)
             }
 
@@ -628,42 +635,12 @@ struct SpeedtestView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var ringLabel: String {
-        switch liveProgress.stage {
-        case "reconnecting": return String(localized: "Reconnexion")
-        case "preparation": return String(localized: "Préparation")
-        default: break
-        }
-        switch phase {
-        case .ping: return String(localized: "Latence")
-        case .download: return String(localized: "Réception")
-        case .upload: return String(localized: "Envoi")
-        default: return phase.dialTitle
-        }
-    }
-
-    /// Chiffre visé par l'anneau : la latence telle que mesurée, le débit
-    /// instantané pendant les phases de débit (il y glisse).
-    private var ringTarget: Double? {
-        switch phase {
-        case .ping:
-            return liveProgress.pingLiveMs ?? liveProgress.pingFinalMs
-        case .download:
-            return liveProgress.downloadLiveMbps ?? liveProgress.downloadAverageMbps ?? (liveMbps > 0 ? liveMbps : nil)
-        case .upload:
-            return liveProgress.uploadLiveMbps ?? liveProgress.uploadAverageMbps ?? (liveMbps > 0 ? liveMbps : nil)
-        case .saving, .finished:
-            return liveProgress.uploadAverageMbps ?? liveProgress.downloadAverageMbps
-        default:
-            return nil
-        }
-    }
-
     private var ringProgress: Double {
         switch phase {
         case .ping:
+            guard !liveProgress.isSelectingServer else { return 0 }
             guard liveProgress.pingSampleTarget > 0 else { return liveProgress.fraction }
-            return Double(liveProgress.pingSampleCount) / Double(liveProgress.pingSampleTarget)
+            return max(liveProgress.fraction, Double(liveProgress.pingSampleCount) / Double(liveProgress.pingSampleTarget))
         case .download, .upload:
             return liveProgress.fraction
         case .saving, .finished:
@@ -681,11 +658,11 @@ struct SpeedtestView: View {
     }
 
     private var runSteps: [SpeedtestRunSteps.Step] {
-        let current = phase.order
+        let current = liveProgress.isSelectingServer ? 0 : phase.order
         func state(_ step: SpeedtestPhase) -> SpeedtestRunSteps.Step.State {
             current > step.order ? .done : current == step.order ? .active : .pending
         }
-        let ping = liveProgress.pingFinalMs.map { SQUnits.milliseconds($0) }
+        let ping = liveProgress.pingFinalMs.map { SQUnits.milliseconds($0) } ?? "—"
         let down = liveProgress.downloadAverageMbps.flatMap { $0 > 0 ? SQUnits.throughput(mbps: $0) : nil }
         return [
             .init(id: 0, title: String(localized: "Latence"), value: state(.ping) == .done ? ping : nil, state: state(.ping)),
@@ -697,21 +674,16 @@ struct SpeedtestView: View {
     /// Tracé de la phase de débit en cours : un point par mise à jour, posé à sa
     /// progression ; il repart de zéro à chaque phase ou reprise.
     private func recordSparkPoint(_ update: SpeedtestLiveProgress) {
-        let value: Double?
-        switch update.phase {
-        case .download: value = update.downloadLiveMbps ?? update.currentMbps
-        case .upload: value = update.uploadLiveMbps ?? update.currentMbps
-        default: value = nil
-        }
         let key = update.phase.order
-        if key != sparkPhase || (sparkPoints.last.map { update.fraction < $0.progress - 0.05 } ?? false) {
+        if key != sparkPhase || update.resetsTransfer || (sparkPoints.last.map { update.fraction < $0.progress - 0.05 } ?? false) {
             sparkPhase = key
             sparkPoints = []
+            transferGeneration &+= 1
         }
         // La chauffe arrive à la progression 0 : la garder dessinait un trait
         // vertical depuis la ligne de base au début du tracé.
-        guard let value, value.isFinite, value >= 0, update.fraction > 0,
-              update.stage != "warmup", update.stage != "preparation" else { return }
+        guard update.phase == .download || update.phase == .upload,
+              let value = update.gaugeValue, update.fraction > 0, update.stage != "warmup" else { return }
         if let last = sparkPoints.last, update.fraction - last.progress < 0.004 { return }
         sparkPoints.append(.init(progress: update.fraction, value: value))
     }
@@ -968,15 +940,14 @@ struct SpeedtestView: View {
                 detailItem(label: "Réception (moyenne)", value: speed(s.avgDownload), highlight: true)
                 detailItem(label: "Réception (pic)", value: speed(s.maxDownload), highlight: true)
                 detailItem(label: "Envoi (moyenne)", value: speed(s.avgUpload))
-                // Aucun ping valide dans la rafale : le cumul vaut 0, pas « 0 ms ».
-                detailItem(label: "Latence (minimum)", value: ms(s.minPing > 0 ? s.minPing : nil))
+                detailItem(label: "Latence (minimum)", value: ms(s.minPing))
             }
         }
         .padding(SQSpace.cardPadding)
         .sqCardBackground()
     }
 
-    // MARK: - Settings sheet (unchanged behaviour)
+    // MARK: - Réglages du test
 
     private var settingsSheet: some View {
         NavigationStack {
@@ -1065,6 +1036,25 @@ struct SpeedtestView: View {
                     }
                     .padding(.vertical, 2)
                     .sqCardBackground()
+
+                    settingsKicker("Flux simultanés")
+                        .padding(.top, SQSpace.sm)
+                    VStack(spacing: 0) {
+                        streamPicker("Réception", icon: "arrow.down", selection: $downloadStreams,
+                                     accessibilityTitle: "Flux en réception", identifier: "speedtest.downloadStreams")
+                        Rectangle()
+                            .fill(SQColor.separator)
+                            .frame(height: 1)
+                            .padding(.leading, SQSpace.cardPadding + 34 + SQSpace.md)
+                        streamPicker("Envoi", icon: "arrow.up", selection: $uploadStreams,
+                                     accessibilityTitle: "Flux en envoi", identifier: "speedtest.uploadStreams")
+                    }
+                    .sqCardBackground()
+                    VStack(alignment: .leading, spacing: SQSpace.xs) {
+                        settingsFootnote("Sur iPerf3, Auto lance jusqu’à 16 flux et peut en réduire le nombre pour relancer un envoi. Un choix manuel reste fixe.")
+                        settingsFootnote("L’app limite Cloudflare à 6 flux en réception et 4 en envoi, et LibreSpeed à 6 par sens.")
+                    }
+
                     settingsFootnote("Tes speedtests en réseau mobile apparaissent sur la carte à l’endroit où tu les as faits, sauf dans tes zones privées.")
                 }
                 .padding(.horizontal, SQSpace.lg)
@@ -1079,6 +1069,36 @@ struct SpeedtestView: View {
         }
         .presentationDetents([.large, .medium])
         .presentationDragIndicator(.visible)
+    }
+
+    private func streamPicker(
+        _ title: LocalizedStringKey, icon: String, selection: Binding<Int>,
+        accessibilityTitle: LocalizedStringKey, identifier: String
+    ) -> some View {
+        HStack(spacing: SQSpace.md) {
+            SQIconPastille(systemImage: icon, size: 34, font: .system(size: 14, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(title)
+                .font(SQFont.body(15, .semibold))
+                .foregroundStyle(SQColor.label)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
+            Picker(title, selection: selection) {
+                Text("Auto").tag(0)
+                ForEach([1, 2, 4, 8, 16], id: \.self) { count in
+                    Text(verbatim: String(count)).tag(count)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .tint(SQColor.accentInk)
+            .frame(minWidth: 64, minHeight: 44, alignment: .trailing)
+            .accessibilityLabel(Text(accessibilityTitle))
+            .accessibilityValue(Text(verbatim: selection.wrappedValue == 0 ? String(localized: "Auto") : String(selection.wrappedValue)))
+            .accessibilityIdentifier(identifier)
+        }
+        .padding(.horizontal, SQSpace.cardPadding)
+        .frame(minHeight: 56)
     }
 
     private var serverPage: some View {
@@ -1358,7 +1378,8 @@ struct SpeedtestView: View {
         SpeedtestRunSettings(
             downloadTarget: downloadTarget,
             durationSeconds: durationSeconds.clamped(to: 5...30),
-            streams: streams.clamped(to: 1...16),
+            streams: downloadStreams.clamped(to: 0...16),
+            uploadStreams: uploadStreams.clamped(to: 0...16),
             reliabilityMode: reliabilityMode,
             libreSpeedHost: libreSpeedHost.isEmpty ? nil : libreSpeedHost,
             iperfServerId: iperfServerId.isEmpty ? nil : iperfServerId
@@ -1459,8 +1480,7 @@ struct SpeedtestView: View {
         result = nil
         lastRunBytes = nil
         resetShareState()
-        liveProgress = SpeedtestLiveProgress(phase: .ping)
-        liveMbps = 0
+        liveProgress = SpeedtestLiveProgress(phase: .ping, stage: "preparation")
         // Relit l'opérateur/techno au moment du test, sans dépendre d'un statut
         // potentiellement mis en cache (carrier CoreTelephony lu à la demande).
         services.networkPath.refreshNow()
@@ -1498,20 +1518,20 @@ struct SpeedtestView: View {
             location: location,
             settings: settings,
             progress: { update in
-                Task { @MainActor in
-                    // Tick d'une mesure déjà arrêtée ou remplacée : on le laisse tomber.
-                    guard generation == runGeneration, runSessionID == sessionID else { return }
+                // Garder l'ordre des événements, notamment l'invalidation avant
+                // le premier échantillon du nouveau serveur.
+                DispatchQueue.main.async {
+                    guard generation == runGeneration, runSessionID == sessionID, result == nil else { return }
                     phase = update.phase
-                    let merged = mergeProgress(current: liveProgress, new: update)
+                    let merged = liveProgress.merging(update)
                     liveProgress = merged
-                    liveMbps = update.currentMbps
                     recordSparkPoint(update)
                     liveActivity.update(
-                        phaseLabel: liveActivityPhaseLabel(update.phase, runIndex: runIndex, runTotal: runTotal),
+                        phaseLabel: liveActivityPhaseLabel(merged, runIndex: runIndex, runTotal: runTotal),
                         downloadMbps: merged.downloadAverageMbps ?? merged.downloadLiveMbps ?? (update.phase == .download ? update.currentMbps : 0),
                         uploadMbps: merged.uploadAverageMbps ?? merged.uploadLiveMbps ?? (update.phase == .upload ? update.currentMbps : 0),
                         pingMs: merged.pingFinalMs ?? merged.pingLiveMs ?? 0,
-                        progress: liveActivityFraction(update.phase),
+                        progress: merged.isSelectingServer ? 0.05 : liveActivityFraction(update.phase),
                         runIndex: runIndex, runTotal: runTotal
                     )
                 }
@@ -1536,7 +1556,7 @@ struct SpeedtestView: View {
             // Sous VPN : jamais de publication carte (opérateur du tunnel non fiable).
             try await services.speedtest.save(
                 measured,
-                streams: settings.streams,
+                streams: measured.streamCount ?? settings.resolvedDownloadStreams,
                 publishToMap: !isVPNActive,
                 shareExactLocation: !isVPNActive
             )
@@ -1697,7 +1717,7 @@ struct SpeedtestView: View {
                 liveActivity.end(
                     downloadMbps: summary.avgDownload,
                     uploadMbps: summary.avgUpload,
-                    pingMs: summary.minPing,
+                    pingMs: summary.minPing ?? 0,
                     runIndex: total, runTotal: total
                 )
                 Haptics.success()
@@ -1730,8 +1750,8 @@ struct SpeedtestView: View {
         }
     }
 
-    private func liveActivityPhaseLabel(_ phase: SpeedtestPhase, runIndex: Int, runTotal: Int) -> String {
-        runTotal > 1 ? String(localized: "Test \(runIndex)/\(runTotal) · \(phase.displayTitle)") : phase.displayTitle
+    private func liveActivityPhaseLabel(_ progress: SpeedtestLiveProgress, runIndex: Int, runTotal: Int) -> String {
+        runTotal > 1 ? String(localized: "Test \(runIndex)/\(runTotal) · \(progress.displayTitle)") : progress.displayTitle
     }
 
     /// Bilan partiel d'une rafale interrompue (arrêt ou changement de réseau) :
@@ -1763,9 +1783,6 @@ struct SpeedtestView: View {
         networkAbortMessage = nil
         phase = .idle
         liveProgress = SpeedtestLiveProgress(phase: .idle)
-        // La jauge lit `liveMbps` : sans remise à zéro, elle restait figée sur la
-        // dernière valeur mesurée au lieu de retomber.
-        liveMbps = 0
         burstProgress = nil
         // `stop()` n'éteignait ni la Live Activity ni la tâche de fond : elles ne
         // s'arrêtaient qu'au `catch is CancellationError` du moteur, c'est-à-dire
@@ -1803,7 +1820,6 @@ struct SpeedtestView: View {
         runStartNetworkDisplayName = nil
         phase = .failed(message)
         liveProgress = SpeedtestLiveProgress(phase: .failed(message))
-        liveMbps = 0
         burstProgress = nil
         liveActivity.cancel()
         background.end()
@@ -1907,29 +1923,6 @@ struct SpeedtestView: View {
         }
     }
 
-    private func mergeProgress(current: SpeedtestLiveProgress, new: SpeedtestLiveProgress) -> SpeedtestLiveProgress {
-        let restarting = new.stage == "reconnecting" || new.stage == "preparation"
-        return SpeedtestLiveProgress(
-            phase: new.phase,
-            currentMbps: new.currentMbps,
-            fraction: new.fraction,
-            downloadLiveMbps: new.downloadLiveMbps ?? (restarting && new.phase == .download ? nil : current.downloadLiveMbps),
-            downloadAverageMbps: new.downloadAverageMbps ?? (restarting && new.phase == .download ? nil : current.downloadAverageMbps),
-            uploadLiveMbps: new.uploadLiveMbps ?? (restarting && new.phase == .upload ? nil : current.uploadLiveMbps),
-            uploadAverageMbps: new.uploadAverageMbps ?? (restarting && new.phase == .upload ? nil : current.uploadAverageMbps),
-            pingLiveMs: new.pingLiveMs ?? current.pingLiveMs,
-            pingFinalMs: new.pingFinalMs ?? current.pingFinalMs,
-            jitterMs: new.jitterMs ?? current.jitterMs,
-            pingProtocol: new.pingProtocol ?? current.pingProtocol,
-            pingSampleCount: new.pingSampleCount > 0 ? new.pingSampleCount : current.pingSampleCount,
-            pingSampleTarget: new.pingSampleTarget > 0 ? new.pingSampleTarget : current.pingSampleTarget,
-            serverName: new.serverName ?? current.serverName,
-            notice: new.notice ?? current.notice,
-            stage: new.stage,
-            usefulElapsedSeconds: new.usefulElapsedSeconds,
-            totalElapsedSeconds: new.totalElapsedSeconds ?? current.totalElapsedSeconds
-        )
-    }
 }
 
 // MARK: - Burst summary model

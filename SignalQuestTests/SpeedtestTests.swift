@@ -646,6 +646,55 @@ final class SpeedtestTests: XCTestCase {
 
     /// Construit un résultat avec serveur de mesure ≠ origine de download et des
     /// coordonnées pleine précision, pour vérifier la minimisation et la séparation.
+    func testIndependentStreamSettingsAndAutomaticUploadLadder() {
+        var settings = SpeedtestRunSettings(downloadTarget: .hybridAuto, durationSeconds: 5,
+                                            streams: 0, uploadStreams: 0, reliabilityMode: true)
+        XCTAssertEqual(settings.resolvedDownloadStreams, 16)
+        XCTAssertEqual(settings.iperfUploadAttempts, [16, 8, 4])
+        XCTAssertEqual(settings.cloudflareStreams, .init(download: 6, upload: 4))
+        XCTAssertEqual(settings.libreSpeedStreams, .init(download: 6, upload: 6))
+        for dl in [1, 2, 4, 8, 16] {
+            settings.streams = dl
+            settings.uploadStreams = 0
+            XCTAssertEqual(settings.iperfUploadAttempts, [16, 8, 4])
+            for ul in [1, 2, 4, 8, 16] {
+                settings.uploadStreams = ul
+                XCTAssertEqual(settings.resolvedDownloadStreams, dl)
+                XCTAssertEqual(settings.iperfUploadAttempts, [ul])
+                XCTAssertEqual(settings.cloudflareStreams, .init(download: min(dl, 6), upload: min(ul, 4)))
+                XCTAssertEqual(settings.libreSpeedStreams, .init(download: min(dl, 6), upload: min(ul, 6)))
+                XCTAssertEqual(settings.cloudflareStreams.connectionLimit, max(min(dl, 6), min(ul, 4)) + 2)
+            }
+        }
+        settings.streams = 0
+        settings.uploadStreams = 1
+        XCTAssertEqual(settings.resolvedDownloadStreams, 16)
+        XCTAssertEqual(settings.iperfUploadAttempts, [1])
+        XCTAssertEqual(SpeedtestRunSettings.androidDefault.iperfUploadAttempts, [16, 8, 4])
+    }
+
+    func testLegacyStreamSettingsAndLocalCountsDoNotAlterSubmissionSchema() throws {
+        let json = Data(#"{"downloadTarget":"hybrid_auto","durationSeconds":10,"streams":8,"reliabilityMode":true}"#.utf8)
+        var settings = try JSONDecoder().decode(SpeedtestRunSettings.self, from: json)
+        XCTAssertEqual(settings.resolvedDownloadStreams, 8)
+        XCTAssertEqual(settings.iperfUploadAttempts, [8, 4])
+        settings.uploadStreams = 1
+        let roundTrip = try JSONDecoder().decode(SpeedtestRunSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(roundTrip.iperfUploadAttempts, [1])
+
+        var result = makeResultForPrivacy()
+        result.streamCount = 2
+        result.uploadStreamCount = 1
+        let local = try JSONDecoder().decode(SpeedtestRunResult.self, from: JSONEncoder().encode(result))
+        XCTAssertEqual(local.streamCount, 2)
+        XCTAssertEqual(local.uploadStreamCount, 1)
+        let payload = SpeedtestSubmission.iosPayload(from: local, streams: 0, deviceModel: "iPhone")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any])
+        XCTAssertEqual(body["streams"] as? Int, 2)
+        XCTAssertNil(body["uploadStreamCount"])
+        XCTAssertNil(body["uploadStreams"])
+    }
+
     private func makeResultForPrivacy() -> SpeedtestRunResult {
         SpeedtestRunResult(
             label: "iOS speedtest",
@@ -1393,6 +1442,14 @@ final class SpeedtestTests: XCTestCase {
         )
     }
 
+    func testCatalogTTLRespectsShorterRefreshAndBoundsInvalidServerValues() {
+        XCTAssertEqual(IPerfCatalogService.refreshTTL(300), 300)
+        XCTAssertEqual(IPerfCatalogService.refreshTTL(1), 60)
+        XCTAssertEqual(IPerfCatalogService.refreshTTL(0), 60)
+        XCTAssertEqual(IPerfCatalogService.refreshTTL(nil), 21_600)
+        XCTAssertEqual(IPerfCatalogService.refreshTTL(Int.max), 21_600)
+    }
+
     func testCatalogValidatorAcceptsWellFormedPayload() {
         let servers = IPerfCatalogValidator.validate(
             catalogPayload(servers: [catalogServer()])
@@ -1908,6 +1965,210 @@ final class SpeedtestTests: XCTestCase {
         defer { busy.cancel() }
         let occupied = await run(port: busyPort)
         XCTAssertEqual(occupied.0, "handshake/busy", "erreur reçue : \(occupied.2)")
+    }
+
+    func testEndpointCacheSeparatesAddressFamilies() async {
+        let cache = IPerfEndpointCache()
+        func server(_ family: IPerfIPVersion) -> IPerfPublicServer {
+            .init(id: "test", hostname: "example.invalid", name: "A", latitude: 0, longitude: 0,
+                  code: "A", countryCode: "FR", provider: .ovh, portMin: 5201, portMax: 5202, ipVersion: family)
+        }
+        await cache.store(nil, for: server(.ipv4))
+        let v6Hit = await cache.cached(server(.ipv6))
+        XCTAssertTrue(v6Hit == nil)
+        await cache.markICMPSilent("example.invalid")
+        await cache.invalidateIfNetworkChanged("cellular")
+        let silent = await cache.isICMPSilent("example.invalid")
+        XCTAssertFalse(silent)
+    }
+
+    /// Teste le vrai chemin service → contrôle TCP. On annule à la première latence
+    /// visible, avant tout flux. Les deux ports sont liés à la boucle locale.
+    func testBusyBeforePingReusesReadyPortAndCancels() async throws {
+        let busy = try Self.loopbackListener(), ready = try Self.loopbackListener()
+        let held = IPerf3ConnectionBag()
+        let connectionCount = OSAllocatedUnfairLock(initialState: 0)
+        let events = OSAllocatedUnfairLock(initialState: [String]())
+        defer {
+            busy.cancel()
+            ready.cancel()
+            held.cancelAll()
+            setActiveIPerfServers(nil)
+        }
+        for (listener, denied) in [(busy, true), (ready, false)] {
+            listener.newConnectionHandler = { connection in
+                held.register(connection)
+                connectionCount.withLock { $0 += 1 }
+                connection.start(queue: .global())
+                connection.receive(minimumIncompleteLength: 37, maximumLength: 37) { data, _, _, _ in
+                    guard data?.count == 37 else { return }
+                    events.withLock { $0.append(denied ? "busy" : "parameters") }
+                    connection.send(content: Data([denied ? 255 : 9]), completion: .contentProcessed { _ in })
+                    if !denied {
+                        connection.receive(minimumIncompleteLength: 5, maximumLength: 4096) { data, _, _, _ in
+                            guard data != nil else { return }
+                            events.withLock { $0.append("ready") }
+                            connection.send(content: Data([10]), completion: .contentProcessed { _ in })
+                        }
+                    }
+                }
+            }
+        }
+        let a = try await Self.start(busy), b = try await Self.start(ready)
+        let server = IPerfPublicServer(id: "local", hostname: "127.0.0.1", name: "Local",
+            latitude: 0, longitude: 0, code: "L", countryCode: "FR", provider: .ovh,
+            portMin: min(a,b), portMax: max(a,b), portPreferred: a)
+        setActiveIPerfServers([server])
+        let cache = IPerfEndpointCache.shared
+        await cache.invalidateIfNetworkChanged("OTHER|?|0|0|false")
+        await cache.store(IPerfEndpoint(port: b), for: server)
+        let service = SpeedtestService(api: APIClient(config: .test,
+            credentials: CredentialStore(tokenStore: InMemoryTokenStore())), vpnIsActive: { false })
+        let settings = SpeedtestRunSettings(downloadTarget: .iperfCatalog, durationSeconds: 5,
+            streams: 4, reliabilityMode: false, iperfServerId: server.id)
+        let task = Task {
+            try await service.run(pathStatus: .unknown, location: nil, settings: settings) { update in
+                if update.phase == .ping, update.stage == "preparation" {
+                    events.withLock { $0.append("preparation") }
+                } else {
+                    events.withLock { $0.append(update.serverName ?? "missing") }
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            }
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Une sélection annulée ne produit pas de résultat")
+        } catch is CancellationError {}
+        await cache.invalidate(server.hostname)
+        XCTAssertEqual(events.withLock { $0 }, ["preparation", "busy", "parameters", "ready", "Local"])
+        XCTAssertEqual(connectionCount.withLock { $0 }, 2)
+        XCTAssertFalse(service.isRunning)
+    }
+
+    func testSetupBudgetIsSharedAcrossPortsAndHosts() throws {
+        var timed = IPerfSetupBudget()
+        XCTAssertEqual(try timed.beginAttempt(), 1.5)
+        timed.charge(5.75)
+        XCTAssertEqual(try timed.beginAttempt(), 0.25)
+        timed.charge(0.25)
+        XCTAssertThrowsError(try timed.beginAttempt())
+        var fast = IPerfSetupBudget()
+        for _ in 0..<6 { _ = try fast.beginAttempt() }
+        XCTAssertThrowsError(try fast.beginAttempt())
+        XCTAssertEqual(iperfSessionPorts(preferred: 5201, known: [], min: 5201, max: 5201), [5201])
+        XCTAssertEqual(iperfSessionPorts(preferred: 9205, known: [9204, 9204, 9400],
+                                          min: 9200, max: 9240).prefix(3), [9205, 9204, 9206])
+        XCTAssertEqual(iperfSessionPorts(preferred: 5202, known: [], min: 5201, max: 5203), [5202, 5203, 5201])
+    }
+
+    func testBatchedUploadSmoothingLeavesFirstRateAndRawWindowIntact() {
+        let sampler = SpeedtestLiveSampler(smoothBatchedWrites: true)
+        XCTAssertEqual(sampler.observe(totalBytes: 375_000, elapsedMs: 150), 20, accuracy: 0.001)
+        XCTAssertEqual(sampler.observe(totalBytes: 375_000, elapsedMs: 300), 18, accuracy: 0.001)
+        XCTAssertEqual(sampler.lastInstantMbps, 10, accuracy: 0.001)
+        sampler.reset()
+        XCTAssertEqual(sampler.observe(totalBytes: 375_000, elapsedMs: 150), 20, accuracy: 0.001)
+        XCTAssertEqual(sampler.observe(totalBytes: 1_500_000, elapsedMs: 300), 27, accuracy: 0.001)
+    }
+
+    func testLoadedWindowRequiresBytesAndNeverRestartsAfterStop() async {
+        let window = SpeedtestLoadedWindow()
+        window.startIfNeeded(bytes: 0) { [999] }
+        window.startIfNeeded(bytes: 1) { [12, 12] }
+        window.startIfNeeded(bytes: 2) { [20] }
+        let samples = await window.finish()
+        XCTAssertEqual(samples, [12, 12])
+        XCTAssertEqual(SpeedMetricCalculator.jitter(samples), 0)
+        let failed = SpeedtestLoadedWindow()
+        failed.cancel()
+        failed.startIfNeeded(bytes: 100) { [99] }
+        let absent = await failed.finish()
+        XCTAssertTrue(absent.isEmpty)
+        XCTAssertNil(SpeedMetricCalculator.jitter(absent))
+    }
+
+    func testMonoportBusyChangesHostBeforeLatency() async throws {
+        let updates = try await fallbackRun(firstState: 255, withSecondHost: true)
+        XCTAssertTrue(updates.filter { !$0.isSelectingServer }.isEmpty)
+        XCTAssertEqual(updates.last?.serverName, "B")
+        XCTAssertEqual(updates.last?.stage, "serverChange")
+        XCTAssertNotNil(updates.last?.notice)
+    }
+
+    func testInvalidHandshakeNeverEmitsPingOrLoadedMetrics() async throws {
+        let updates = try await fallbackRun(firstState: 10, withSecondHost: false)
+        XCTAssertTrue(updates.allSatisfy { $0.isSelectingServer && $0.pingLiveMs == nil && $0.gaugeValue == nil })
+        XCTAssertEqual(updates.last?.serverName, "Cloudflare")
+    }
+
+    func testLossOfTargetAfterPingStartsFreshOnNextHost() async throws {
+        let updates = try await fallbackRun(firstState: 9, withSecondHost: true)
+        XCTAssertEqual(updates.first(where: { !$0.isSelectingServer })?.serverName, "A")
+        XCTAssertTrue(updates.contains { $0.phase == .download && $0.serverName == "A" })
+        let reset = try XCTUnwrap(updates.last)
+        XCTAssertEqual(reset.stage, "serverChange")
+        XCTAssertEqual(reset.serverName, "B")
+        XCTAssertNil(reset.pingFinalMs)
+        XCTAssertNil(reset.downloadAverageMbps)
+        XCTAssertNil(reset.jitterMs)
+    }
+
+    /// A est monoport. Après l'état 9, il accepte les paramètres puis ferme le
+    /// contrôle avant les flux. B est le seul candidat Auto et utilise IPv6.
+    /// Arrêt synchrone à l'annonce du repli, avant tout appel HTTPS.
+    private func fallbackRun(firstState: UInt8, withSecondHost: Bool) async throws -> [SpeedtestLiveProgress] {
+        let a = try Self.loopbackListener()
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host: "::1", port: .any)
+        let b = try NWListener(using: params)
+        let held = IPerf3ConnectionBag()
+        let updates = OSAllocatedUnfairLock(initialState: [SpeedtestLiveProgress]())
+        defer {
+            a.cancel()
+            b.cancel()
+            held.cancelAll()
+            setActiveIPerfServers(nil)
+        }
+        for (listener, first) in [(a, true), (b, false)] {
+            listener.newConnectionHandler = { connection in
+                held.register(connection)
+                connection.start(queue: .global())
+                connection.receive(minimumIncompleteLength: 37, maximumLength: 37) { data, _, _, _ in
+                    guard data?.count == 37 else { return }
+                    let state: UInt8 = first ? firstState : 9
+                    connection.send(content: Data([state]), completion: .contentProcessed { _ in })
+                    if state == 9 {
+                        connection.receive(minimumIncompleteLength: 5, maximumLength: 4096) { data, _, _, _ in
+                            guard data != nil else { return }
+                            connection.send(content: Data(first ? [10, 11] : [10]), completion: .contentProcessed { _ in })
+                        }
+                    }
+                }
+            }
+        }
+        let portA = try await Self.start(a), portB = try await Self.start(b)
+        let manual = IPerfPublicServer(id: "a", hostname: "127.0.0.1", name: "A", latitude: 0, longitude: 0,
+            code: "A", countryCode: "FR", provider: .ovh, portMin: portA, portMax: portA)
+        let other = IPerfPublicServer(id: "b", hostname: "::1", name: "B", latitude: 0, longitude: 0,
+            code: "B", countryCode: "FR", provider: .ovh, portMin: portB, portMax: portB, ipVersion: .ipv6)
+        setActiveIPerfServers(withSecondHost ? [manual, other] : [manual])
+        let service = SpeedtestService(api: APIClient(config: .test,
+            credentials: CredentialStore(tokenStore: InMemoryTokenStore())), vpnIsActive: { false })
+        let settings = SpeedtestRunSettings(downloadTarget: .iperfCatalog, durationSeconds: 5,
+            streams: 4, reliabilityMode: false, iperfServerId: manual.id)
+        let task = Task {
+            try await service.run(pathStatus: .unknown, location: nil, settings: settings) { update in
+                updates.withLock { $0.append(update) }
+                if update.stage == "serverChange" { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Un repli annulé ne doit pas mesurer")
+        } catch is CancellationError {}
+        XCTAssertFalse(service.isRunning)
+        return updates.withLock { $0 }
     }
 
     /// Écouteur lié à 127.0.0.1, l'adresse que vise le runner. Ouvert sur toutes les

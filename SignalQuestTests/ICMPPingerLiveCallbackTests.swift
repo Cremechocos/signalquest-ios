@@ -45,6 +45,57 @@ final class ICMPPingerLiveCallbackTests: XCTestCase {
         }
     }
 
+    func testNumericLoopbackResolutionHonorsTheRequestedFamily() async throws {
+        let deadline = ProcessInfo.processInfo.systemUptime + 1.5
+        let ipv4 = try await ICMPPinger.resolve(host: "127.0.0.1", family: AF_INET, deadline: deadline)
+        let ipv6 = try await ICMPPinger.resolve(host: "::1", family: AF_INET6, deadline: deadline)
+        XCTAssertEqual(ipv4.family, AF_INET)
+        XCTAssertEqual(ipv6.family, AF_INET6)
+        XCTAssertThrowsError(try ICMPPinger.resolve(host: "::1", family: AF_INET))
+    }
+
+    func testExpiredSeriesDoesNotStartAProbeOrPublishProgress() async throws {
+        let pinger = ICMPPinger(host: "127.0.0.1")
+        let series = try await pinger.pingSeries(
+            count: 8, intervalMs: 120, deadline: ProcessInfo.processInfo.systemUptime - 1,
+            onSample: { _ in XCTFail("rappel après échéance") }
+        )
+        XCTAssertEqual(series.attempts, 0)
+        XCTAssertTrue(series.samples.isEmpty)
+    }
+
+    func testCutoffDuringTheIntervalDoesNotCountUnsentProbesAsLosses() async throws {
+        let pinger = ICMPPinger(host: "127.0.0.1", timeout: 1)
+        let series = try await pinger.pingSeries(
+            count: 8, intervalMs: 1_000, deadline: ProcessInfo.processInfo.systemUptime + 0.4
+        )
+        try XCTSkipIf(series.samples.isEmpty, "ICMP indisponible ici")
+        XCTAssertEqual(series.attempts, 1)
+        XCTAssertEqual(series.samples.map(\.sequence), [0])
+    }
+
+    func testCancellationStopsTheSeriesAfterTheLastCompleteReply() async throws {
+        let pinger = ICMPPinger(host: "127.0.0.1", timeout: 1)
+        let task = Task {
+            try await pinger.pingSeries(
+                count: 8, intervalMs: 120, deadline: ProcessInfo.processInfo.systemUptime + 1.5,
+                onSample: { _ in withUnsafeCurrentTask { $0?.cancel() } }
+            )
+        }
+        let series = try await task.value
+        try XCTSkipIf(series.samples.isEmpty, "ICMP indisponible ici")
+        XCTAssertEqual(series.attempts, 1)
+        XCTAssertEqual(series.samples.map(\.sequence), [0])
+    }
+
+    func testLoadedIcmpSamplesContinuePastHalfTheWindowOnLoopback() async throws {
+        let values = await SpeedtestService.collectIPerfLoadedIcmpPings(
+            host: "127.0.0.1", deadline: ProcessInfo.processInfo.systemUptime + 0.95
+        )
+        try XCTSkipIf(values.isEmpty, "ICMP indisponible ici")
+        XCTAssertGreaterThanOrEqual(values.count, 3)
+    }
+
     /// Enregistreur simple : le rappel est `@Sendable`, il lui faut un état protégé.
     private final class CallbackRecorder: @unchecked Sendable {
         struct Call { let count: Int; let elapsed: TimeInterval }

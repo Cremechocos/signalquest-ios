@@ -325,19 +325,26 @@ struct SpeedtestDetailContent: View {
 
     // MARK: Débit pendant le test — mêmes courbes réelles que l'image de partage
 
+    private var hasUploadCurve: Bool {
+        !(result.uploadSeriesMbps ?? []).isEmpty ||
+            Self.phaseTrace(result.measurementTrace, "upload")?.samples.isEmpty == false
+    }
+
     private var hasCurve: Bool {
         !(result.downloadSeriesMbps ?? []).isEmpty || !(result.uploadSeriesMbps ?? []).isEmpty
-            || result.measurementTrace?.phases.contains { $0.phase == "download" || $0.phase == "upload" } == true
+            || !methodPhases.isEmpty
     }
 
     private var curveCard: some View {
         detailCard("Débit pendant le test") {
-            MapSegmented(
-                selection: $graphDirection,
-                options: [(.download, String(localized: "Réception")), (.upload, String(localized: "Envoi"))],
-                identifier: "speedtest.detail.curve"
-            )
-            switch graphDirection {
+            if hasUploadCurve {
+                MapSegmented(
+                    selection: $graphDirection,
+                    options: [(.download, String(localized: "Réception")), (.upload, String(localized: "Envoi"))],
+                    identifier: "speedtest.detail.curve"
+                )
+            }
+            switch hasUploadCurve ? graphDirection : .download {
             case .download:
                 curve(
                     title: "Réception",
@@ -577,7 +584,7 @@ struct SpeedtestDetailContent: View {
                 dotRow("Lieu", city)
             }
             if let server = (result.serverName ?? result.downloadServerName)?.trimmedNonEmptyDetail {
-                dotRow("Serveur de mesure", server)
+                dotRow(SpeedtestResultFigures(result: result).usedFallbackServer ? "Serveur de repli" : "Serveur de mesure", server)
             }
             if let device = deviceLine {
                 dotRow("Appareil", device)
@@ -607,7 +614,12 @@ struct SpeedtestDetailContent: View {
                 dotRow("Durée du test", String(localized: "\(Int(result.durationSeconds.rounded())) s"))
             }
             if let streams = result.streamCount {
-                dotRow("Connexions parallèles", String(streams))
+                if let upload = result.uploadStreamCount {
+                    dotRow("Flux en réception", String(streams))
+                    dotRow("Flux en envoi", String(upload))
+                } else {
+                    dotRow("Connexions parallèles", String(streams))
+                }
             }
             if let source = Self.resultByteSource(result.measurementTrace?.phases.first(where: { $0.phase == "upload" }), fallback: result.uploadMeasurementSource) {
                 dotRow("Comptage de l’envoi", Self.byteSourceLabel(source))
@@ -642,6 +654,7 @@ struct SpeedtestDetailContent: View {
     /// Les phases de la courbe : la méthode décrit celles qui sont dessinées.
     private var methodPhases: [SpeedtestPhaseTrace] {
         ["download", "upload"].compactMap { Self.phaseTrace(result.measurementTrace, $0) }
+            .filter { !$0.samples.isEmpty }
     }
 
     /// Phase lue par la courbe, la médiane et leur méthode : la dernière de son nom,

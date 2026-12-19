@@ -25,6 +25,21 @@ final class SpeedtestIcmpLiveProgressTests: XCTestCase {
         XCTAssertEqual(values.min(), 19)
     }
 
+    func testLostWarmupPreservesTheFirstMeasuredReplyInLiveAndFinalStats() {
+        let first = sample(12, 1)
+        XCTAssertEqual(speedtestIcmpMeasuredValues([first]), [12])
+        let measured = speedtestIcmpMeasuredValues([first, sample(12, 3)])
+        XCTAssertEqual(measured, [12, 12])
+        XCTAssertEqual(SpeedMetricCalculator.jitter(measured), 0)
+        XCTAssertEqual(speedtestPacketLoss(sent: 3, received: measured.count)?.percent, 33.3)
+    }
+
+    func testWarmupIsExcludedBySequenceEvenWhenDeliveredLate() {
+        let measured = speedtestIcmpMeasuredValues([sample(11, 1), sample(180, 0), sample(17, 2)])
+        XCTAssertEqual(measured, [11, 17])
+        XCTAssertEqual(SpeedMetricCalculator.jitter(measured), 6)
+    }
+
     func testLostEchoesAreExcluded() {
         // Un RTT nul ou négatif est un écho PERDU, pas une latence de 0 ms.
         let values = speedtestIcmpMeasuredValues([

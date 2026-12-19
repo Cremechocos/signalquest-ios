@@ -434,10 +434,14 @@ struct SpeedtestRunRing: View {
                     .tracking(10 * 0.18)
                     .textCase(.uppercase)
                     .foregroundStyle(SQColor.labelSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(maxWidth: 192)
                 figure
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "\(label), \(target.map { formatted($0) } ?? "—") \(displayUnit(target ?? 0))"))
+            .accessibilityLabel(Text(verbatim: target.map { "\(label), \(formatted($0)) \(displayUnit($0))" } ?? label))
+            .accessibilityIdentifier("speedtest.phase")
             .accessibilityAddTraits(.updatesFrequently)
 
             if let donePill {
@@ -472,14 +476,14 @@ struct SpeedtestRunRing: View {
     /// dans la même image que le nombre.
     private func reading(_ value: Double?) -> some View {
         VStack(spacing: 5) {
-            Text(verbatim: value.map { formatted($0) } ?? " ")
+            Text(verbatim: value.map { formatted($0) } ?? "—")
                 .font(SQFont.displayFixed(62, .heavy))
                 .monospacedDigit()
                 .foregroundStyle(SQColor.label)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .frame(maxWidth: 200)
-            Text(verbatim: displayUnit(value ?? 0))
+            Text(verbatim: value.map { displayUnit($0) } ?? " ")
                 .font(SQFont.body(14, .semibold))
                 .foregroundStyle(SQColor.labelSecondary)
         }

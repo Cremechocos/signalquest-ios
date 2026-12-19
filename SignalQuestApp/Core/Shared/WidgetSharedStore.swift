@@ -237,6 +237,12 @@ enum WidgetUnits {
         throughputValue(mbps: mbps, locale: locale) + (mbps.isFinite && mbps >= 999.5 ? "G" : "")
     }
 
+    /// La Live Activity utilise zéro pendant la préparation et sans upload validé.
+    static func liveThroughputValue(mbps: Double, compact: Bool = false) -> String {
+        guard mbps > 0 else { return "—" }
+        return compact ? compactThroughput(mbps: mbps) : throughputValue(mbps: mbps)
+    }
+
     /// Distance depuis des mètres : mêmes seuils que `SQUnits.distance`, et le même
     /// arrondi des dixièmes, la moitié vers le haut (`SQUnits.halfUp`).
     static func distance(meters: Double, imperial: Bool, locale: Locale = .current) -> String {

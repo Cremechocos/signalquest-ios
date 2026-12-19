@@ -98,16 +98,17 @@ enum SpeedtestTemplateBuilder {
 
         case .running(let progress):
             var items = [CPInformationItem(title: String(localized: "En cours"),
-                                           detail: phaseLabel(progress.phase))]
+                                           detail: progress.stage == nil ? phaseLabel(progress.phase) : progress.displayTitle)]
             // Pendant la mesure, une seule valeur qui bouge : celle de la phase
             // en cours. Afficher les trois métriques ferait défiler trois nombres
             // à la fois pour quelqu'un qui conduit.
             switch progress.phase {
             case .download, .upload:
-                items.append(CPInformationItem(title: String(localized: "Débit"),
-                                               detail: mbps(progress.currentMbps)))
+                if let rate = progress.gaugeValue {
+                    items.append(CPInformationItem(title: String(localized: "Débit"), detail: mbps(rate)))
+                }
             case .ping:
-                if let ping = progress.pingLiveMs {
+                if let ping = progress.gaugeValue {
                     items.append(CPInformationItem(title: String(localized: "Latence"),
                                                    detail: "\(Int(ping.rounded())) ms"))
                 }

@@ -30,7 +30,7 @@ struct SpeedtestLiveActivity: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     IslandMetric(
-                        value: WidgetUnits.throughputValue(mbps: context.state.downloadMbps),
+                        value: WidgetUnits.liveThroughputValue(mbps: context.state.downloadMbps),
                         numericValue: context.state.downloadMbps,
                         label: "Réception",
                         unit: WidgetUnits.throughputUnit(mbps: context.state.downloadMbps),
@@ -42,7 +42,7 @@ struct SpeedtestLiveActivity: Widget {
 
                 DynamicIslandExpandedRegion(.trailing) {
                     IslandMetric(
-                        value: WidgetUnits.throughputValue(mbps: context.state.uploadMbps),
+                        value: WidgetUnits.liveThroughputValue(mbps: context.state.uploadMbps),
                         numericValue: context.state.uploadMbps,
                         label: "Envoi",
                         unit: WidgetUnits.throughputUnit(mbps: context.state.uploadMbps),
@@ -78,7 +78,7 @@ struct SpeedtestLiveActivity: Widget {
             } compactLeading: {
                 CompactGlyph(state: context.state)
             } compactTrailing: {
-                Text(WidgetUnits.compactThroughput(mbps: context.state.downloadMbps))
+                Text(WidgetUnits.liveThroughputValue(mbps: context.state.downloadMbps, compact: true))
                     .font(.system(size: 12, weight: .bold, design: .rounded))
                     .foregroundStyle(speedColor(context.state.downloadMbps))
                     .monospacedDigit()
@@ -151,7 +151,7 @@ private struct SmallSpeedtestActivity: View {
                     .minimumScaleFactor(0.8)
             }
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(verbatim: hasValue ? WidgetUnits.throughputValue(mbps: state.downloadMbps) : "—")
+                Text(verbatim: WidgetUnits.liveThroughputValue(mbps: state.downloadMbps))
                     .font(.system(size: 26, weight: .black, design: .rounded))
                     .foregroundStyle(.primary)
                     .monospacedDigit()
@@ -177,8 +177,8 @@ private struct LockScreenSpeedtestActivity: View {
     let state: SpeedtestActivityAttributes.ContentState
     let attributes: SpeedtestActivityAttributes
 
-    private var downloadValue: String { WidgetUnits.throughputValue(mbps: state.downloadMbps) }
-    private var uploadValue: String { WidgetUnits.throughputValue(mbps: state.uploadMbps) }
+    private var downloadValue: String { WidgetUnits.liveThroughputValue(mbps: state.downloadMbps) }
+    private var uploadValue: String { WidgetUnits.liveThroughputValue(mbps: state.uploadMbps) }
     private var pingValue: Int { Int(state.pingMs.rounded()) }
     private var progress: Double { clamped(state.progress) }
     private var tint: Color { state.finished ? SpeedtestLiveStyle.success : speedColor(state.downloadMbps) }

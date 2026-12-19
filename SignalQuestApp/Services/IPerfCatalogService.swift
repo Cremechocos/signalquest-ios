@@ -185,7 +185,7 @@ final class IPerfCatalogService: IPerfCatalogServicing, @unchecked Sendable {
     private let logger = Logger(subsystem: "fr.signalquest.ios", category: "IPerfCatalog")
 
     private struct State {
-        var lastAppliedAt: Date?
+        var validUntil: Date?
         var lastAttemptAt: Date?
         var inFlight: Task<Void, Never>?
     }
@@ -206,31 +206,31 @@ final class IPerfCatalogService: IPerfCatalogServicing, @unchecked Sendable {
         self.cache = cache
     }
 
+    /// Garder le plafond historique de six heures, permettre une désactivation
+    /// plus rapide et borner les rafraîchissements si l’API sert un TTL nul.
+    static func refreshTTL(_ seconds: Int?) -> TimeInterval {
+        guard let seconds else { return defaultTTL }
+        return min(defaultTTL, max(60, TimeInterval(seconds)))
+    }
+
     func refreshIfNeeded() async {
         let now = Date()
-        let shouldSkip = state.withLock { st -> Bool in
-            if let applied = st.lastAppliedAt, now.timeIntervalSince(applied) < Self.defaultTTL {
-                return true
-            }
-            if let attempt = st.lastAttemptAt, now.timeIntervalSince(attempt) < Self.retryInterval {
-                return true
-            }
-            return false
-        }
-        if shouldSkip { return }
-
-        let task: Task<Void, Never> = state.withLock { st in
+        let task: Task<Void, Never>? = state.withLock { st in
             if let inFlight = st.inFlight { return inFlight }
+            if let expiry = st.validUntil, now < expiry { return nil }
+            if let attempt = st.lastAttemptAt, now.timeIntervalSince(attempt) < Self.retryInterval {
+                return nil
+            }
             st.lastAttemptAt = now
             let task = Task { [weak self] in
                 guard let self else { return }
                 await self.resolveAndApply()
+                self.state.withLock { $0.inFlight = nil }
             }
             st.inFlight = task
             return task
         }
-        await task.value
-        state.withLock { $0.inFlight = nil }
+        await task?.value
     }
 
     /// Charge le catalogue disque au démarrage, sans réseau : l'app dispose ainsi
@@ -239,7 +239,13 @@ final class IPerfCatalogService: IPerfCatalogServicing, @unchecked Sendable {
         guard let payload = try? await cache.read(
             IPerfCatalogPayload.self, for: Self.diskKey, maxAge: Self.diskMaxAge
         ), let servers = IPerfCatalogValidator.validate(payload) else { return }
-        setActiveIPerfServers(servers)
+        // Une lecture disque suspendue au démarrage peut finir après le réseau.
+        let applied = state.withLock { st in
+            guard st.validUntil == nil else { return false }
+            setActiveIPerfServers(servers)
+            return true
+        }
+        guard applied else { return }
         logger.debug("Catalogue iPerf3 restauré du disque (\(servers.count, privacy: .public) POPs)")
     }
 
@@ -255,9 +261,12 @@ final class IPerfCatalogService: IPerfCatalogServicing, @unchecked Sendable {
                 logger.error("Catalogue iPerf3 refusé par la validation (schema \(payload.schemaVersion, privacy: .public))")
                 return
             }
+            state.withLock { st in
+                setActiveIPerfServers(servers)
+                st.validUntil = Date().addingTimeInterval(Self.refreshTTL(payload.ttlSeconds))
+                st.lastAttemptAt = nil
+            }
             try? await cache.write(payload, for: Self.diskKey)
-            setActiveIPerfServers(servers)
-            state.withLock { $0.lastAppliedAt = Date() }
             logger.debug("Catalogue iPerf3 à jour : \(servers.count, privacy: .public) POPs, révision \(payload.revision, privacy: .public)")
         } catch {
             // Hors ligne, API en panne, réponse illisible : on garde ce qu'on a.
