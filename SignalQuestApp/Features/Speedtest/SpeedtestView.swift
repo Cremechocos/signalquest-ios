@@ -5,6 +5,21 @@ import os
 
 private let speedtestQALogger = Logger(subsystem: "fr.signalquest.ios", category: "SpeedtestQA")
 
+/// L'information accompagne le bouton. Seule une demande extérieure à l'app
+/// doit encore être confirmée, quel que soit le réseau.
+enum SpeedtestDataNotice {
+    static func message(for network: NetworkPathStatus, tests: Int) -> String? {
+        guard network.connection == .cellular || network.isConstrained else { return nil }
+        let usage = tests > 1
+            ? String(localized: "\(tests) tests peuvent consommer plusieurs centaines de Mo chacun.")
+            : String(localized: "Ce test peut consommer plusieurs centaines de Mo.")
+        if network.isConstrained {
+            return String(localized: "Le Mode données faibles est activé.") + " " + usage
+        }
+        return usage
+    }
+}
+
 struct SpeedtestView: View {
     private let guestMode: Bool
     /// Membre connecté : le reçu de classement ouvre son Classement (« Voir ma place »).
@@ -58,9 +73,6 @@ struct SpeedtestView: View {
     /// La feuille « localisation désactivée » ne s'affiche qu'une fois par
     /// lancement de l'app (MES-09).
     @MainActor private static var deniedLocationSheetShown = false
-    /// Avertissement « données mobiles » accepté pour ce lancement (MES-08).
-    @MainActor private static var dataWarningAccepted = false
-    @State private var showDataWarning = false
     /// Test demandé par Siri, un raccourci ou le Centre de contrôle (MES-34).
     @State private var confirmExternalStart = false
     /// Octets échangés par le dernier test, mesurés par `SpeedtestDataMeter`.
@@ -230,7 +242,8 @@ struct SpeedtestView: View {
             Button("Lancer le test") { startFromShortcut() }
             Button("Annuler", role: .cancel) {}
         } message: {
-            Text("Demandé depuis Siri, un raccourci ou le Centre de contrôle.")
+            let origin = String(localized: "Demandé depuis Siri, un raccourci ou le Centre de contrôle.")
+            Text(verbatim: [origin, dataNotice].compactMap { $0 }.joined(separator: "\n"))
         }
         .background {
             GeometryReader { proxy in
@@ -275,15 +288,6 @@ struct SpeedtestView: View {
             )
         }
         .sqPresent(isPresented: $showSettings) { settingsSheet }
-        .alert("Ce test utilise des données mobiles", isPresented: $showDataWarning) {
-            Button("Lancer le test") {
-                Self.dataWarningAccepted = true
-                start()
-            }
-            Button("Annuler", role: .cancel) {}
-        } message: {
-            Text(verbatim: dataWarningMessage)
-        }
         .sqPresent(isPresented: $showLocationPriming) {
             LocationPrimingSheet(
                 isDenied: primingDenied,
@@ -497,6 +501,7 @@ struct SpeedtestView: View {
             // Une apparition par test, pas à chaque retour sur l'onglet.
             .id(result.id)
             .transition(.opacity)
+            dataNoticeLabel
         } else {
             idleStage(scrollProxy: scrollProxy)
                 .transition(.opacity)
@@ -518,6 +523,7 @@ struct SpeedtestView: View {
                 .scaleEffect(stageScale)
                 .frame(width: 300 * stageScale, height: 300 * stageScale)
             settingsLine
+            dataNoticeLabel
             if let last = history.first {
                 HStack {
                     Text("Dernier test")
@@ -767,19 +773,20 @@ struct SpeedtestView: View {
         )
     }
 
-    private var dataWarningMessage: String {
-        var parts: [String] = []
-        if services.networkPath.status.isConstrained {
-            parts.append(String(localized: "Le Mode données faibles est activé."))
+    private var dataNotice: String? {
+        SpeedtestDataNotice.message(for: currentNetworkStatus, tests: burstCount)
+    }
+
+    @ViewBuilder
+    private var dataNoticeLabel: some View {
+        if let dataNotice {
+            Text(verbatim: dataNotice)
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("speedtest.dataNotice")
         }
-        parts.append(burstCount > 1
-            ? String(localized: "Chaque test peut consommer plusieurs centaines de Mo en 4G ou en 5G, et une rafale en enchaîne \(burstCount).")
-            : String(localized: "Un test peut consommer plusieurs centaines de Mo en 4G ou en 5G."))
-        if let lastRunBytes, lastRunBytes > 0 {
-            let used = ByteCountFormatter.string(fromByteCount: Int64(lastRunBytes), countStyle: .file)
-            parts.append(String(localized: "Ton dernier test a utilisé \(used)."))
-        }
-        return parts.joined(separator: " ")
     }
 
     private var restartTitle: String {
@@ -1495,14 +1502,6 @@ struct SpeedtestView: View {
         if services.speedtest.isRunning {
             runErrorMessage = SpeedtestBusyError.alreadyRunning.errorDescription
             runErrorKind = .failure
-            return
-        }
-        // Réseau mobile ou Mode données faibles : un test peut consommer
-        // plusieurs centaines de Mo. On prévient une fois par lancement (MES-08).
-        let status = services.networkPath.status
-        if !AppEnvironment.runsSpeedtestQA, !Self.dataWarningAccepted,
-           status.connection == .cellular || status.isConstrained {
-            showDataWarning = true
             return
         }
         // Priming des permissions : si la localisation n'a jamais été demandée, on

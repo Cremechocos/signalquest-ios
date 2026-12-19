@@ -44,6 +44,10 @@ struct SQAppearance: Equatable {
         case .command, .field: return context == .page || context == .fullScreen
         }
     }
+
+    func usesPageGradient(in context: SQPresentationContext, scheme: ColorScheme) -> Bool {
+        usesGlass && (context == .page || context == .fullScreen) && !(oled && scheme == .dark)
+    }
 }
 
 private struct SQAppearanceKey: EnvironmentKey {
@@ -52,6 +56,10 @@ private struct SQAppearanceKey: EnvironmentKey {
 
 private struct SQPresentationKey: EnvironmentKey {
     static let defaultValue = SQPresentationContext.page
+}
+
+private struct SQSharedPageBackgroundKey: EnvironmentKey {
+    static let defaultValue = false
 }
 
 extension EnvironmentValues {
@@ -64,8 +72,22 @@ extension EnvironmentValues {
         set { self[SQPresentationKey.self] = newValue }
     }
     var sqUsesLiquidGlass: Bool { sqAppearance.usesGlass }
+    var sqSharedPageBackground: Bool {
+        get { self[SQSharedPageBackgroundKey.self] }
+        set { self[SQSharedPageBackgroundKey.self] = newValue }
+    }
     var sqInSheet: Bool { sqPresentation == .sheet || sqPresentation == .subpage }
     var sqGlassCommands: Bool { sqAppearance.glass(.command, in: sqPresentation) }
+}
+
+/// Le fond principal d’une page peut déjà couvrir la barre et son contenu.
+/// Les aperçus et les surfaces secondaires gardent leur propre SQPageSurface.
+struct SQPageBackground: View {
+    @Environment(\.sqSharedPageBackground) private var shared
+
+    var body: some View {
+        if shared { Color.clear } else { SQPageSurface().ignoresSafeArea() }
+    }
 }
 
 struct SQPageSurface: View {
@@ -77,7 +99,7 @@ struct SQPageSurface: View {
     var body: some View {
         if appearance.usesGlass && (context == .sheet || context == .subpage || context == .drawer) {
             Color.clear
-        } else if appearance.usesGlass && !(appearance.oled && scheme == .dark) {
+        } else if appearance.usesPageGradient(in: context, scheme: scheme) {
             LinearGradient(colors: [SQColor.surface, SQColor.bg, SQColor.fill],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
         } else {

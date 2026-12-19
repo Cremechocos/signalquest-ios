@@ -1,6 +1,345 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "Ce test peut consommer plusieurs centaines de Mo." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce test peut consommer plusieurs centaines de Mo."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This test may use several hundred MB."
+          }
+        }
+      }
+    },
+    "%lld tests peuvent consommer plusieurs centaines de Mo chacun." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld tests peuvent consommer plusieurs centaines de Mo chacun."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld tests may use several hundred MB each."
+          }
+        }
+      }
+    },
+    "Ajouter une vidéo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter une vidéo"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a video"
+          }
+        }
+      }
+    },
+    "Retirer la vidéo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer la vidéo"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove video"
+          }
+        }
+      }
+    },
+    "Vidéo privée" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vidéo privée"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private video"
+          }
+        }
+      }
+    },
+    "Une vidéo privée de 60 s et 25 Mo maximum après compression." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une vidéo privée de 60 s et 25 Mo maximum après compression."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One private video, up to 60 seconds and 25 MB after compression."
+          }
+        }
+      }
+    },
+    "Préparation des pièces jointes…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préparation des pièces jointes…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing attachments…"
+          }
+        }
+      }
+    },
+    "Retirer les éléments en erreur" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer les éléments en erreur"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove failed attachments"
+          }
+        }
+      }
+    },
+    "Impossible de préparer la vidéo. Choisis un fichier MP4 ou MOV." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de préparer la vidéo. Choisis un fichier MP4 ou MOV."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to prepare the video. Choose an MP4 or MOV file."
+          }
+        }
+      }
+    },
+    "SQFormal|Impossible de préparer la vidéo. Choisis un fichier MP4 ou MOV." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de préparer la vidéo. Choisissez un fichier MP4 ou MOV."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "La vidéo dépasse 60 s. Raccourcis-la puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vidéo dépasse 60 s. Raccourcis-la puis réessaie."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The video is longer than 60 seconds. Trim it and try again."
+          }
+        }
+      }
+    },
+    "SQFormal|La vidéo dépasse 60 s. Raccourcis-la puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vidéo dépasse 60 s. Raccourcissez-la puis réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "La vidéo dépasse 25 Mo après compression. Raccourcis-la puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vidéo dépasse 25 Mo après compression. Raccourcis-la puis réessaie."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The compressed video exceeds 25 MB. Trim it and try again."
+          }
+        }
+      }
+    },
+    "SQFormal|La vidéo dépasse 25 Mo après compression. Raccourcis-la puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vidéo dépasse 25 Mo après compression. Raccourcissez-la puis réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Les images sont trop volumineuses. Retire une capture puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les images sont trop volumineuses. Retire une capture puis réessaie."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The images are too large. Remove a screenshot and try again."
+          }
+        }
+      }
+    },
+    "SQFormal|Les images sont trop volumineuses. Retire une capture puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les images sont trop volumineuses. Retirez une capture puis réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "La réception des pièces jointes reste à confirmer. Réessaie sans fermer ce formulaire." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La réception des pièces jointes reste à confirmer. Réessaie sans fermer ce formulaire."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We couldn't confirm receipt of the attachments. Try again without closing this form."
+          }
+        }
+      }
+    },
+    "SQFormal|La réception des pièces jointes reste à confirmer. Réessaie sans fermer ce formulaire." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La réception des pièces jointes reste à confirmer. Réessayez sans fermer ce formulaire."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "La file est pleine. Réessaie quand le réseau revient." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La file est pleine. Réessaie quand le réseau revient."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The queue is full. Try again when you’re back online."
+          }
+        }
+      }
+    },
+    "SQFormal|La file est pleine. Réessaie quand le réseau revient." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La file est pleine. Réessayez quand le réseau revient."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Vidéo indisponible. Actualise le signalement puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vidéo indisponible. Actualise le signalement puis réessaie."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video unavailable. Refresh the report and try again."
+          }
+        }
+      }
+    },
+    "SQFormal|Vidéo indisponible. Actualise le signalement puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vidéo indisponible. Actualisez le signalement puis réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
     "Surfaces opaques" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -53188,22 +53527,6 @@
       },
       "shouldTranslate" : false
     },
-    "Ce test utilise des données mobiles" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This test uses mobile data"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce test utilise des données mobiles"
-          }
-        }
-      }
-    },
     "Cell" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -54484,22 +54807,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chaque speedtest garde ses débits, sa latence et sa position. Le trajet sert seulement à espacer les tests."
-          }
-        }
-      }
-    },
-    "Chaque test peut consommer plusieurs centaines de Mo en 4G ou en 5G, et une rafale en enchaîne %lld." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Each test can use several hundred MB on 4G or 5G, and a burst runs %lld of them."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chaque test peut consommer plusieurs centaines de Mo en 4G ou en 5G, et une rafale en enchaîne %lld."
           }
         }
       }
@@ -88526,34 +88833,6 @@
       },
       "shouldTranslate" : false
     },
-    "Ton dernier test a utilisé %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your last test used %@."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ton dernier test a utilisé %@."
-          }
-        }
-      }
-    },
-    "SQFormal|Ton dernier test a utilisé %@." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre dernier test a utilisé %@."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "Ton droit Premium est détecté. Sentinelle ne l’a pas encore pris en compte." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -90930,22 +91209,6 @@
         }
       },
       "shouldTranslate" : false
-    },
-    "Un test peut consommer plusieurs centaines de Mo en 4G ou en 5G." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A test can use several hundred MB on 4G or 5G."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un test peut consommer plusieurs centaines de Mo en 4G ou en 5G."
-          }
-        }
-      }
     },
     "Un test tous les" : {
       "extractionState" : "manual",

@@ -332,6 +332,57 @@ struct BugComment: Decodable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// Les clips fournis par Photos sont réencodés en MP4 avant leur mise en file.
+/// Seule la file locale chiffrée encode ces octets dans le JSON.
+struct BugReportVideo: Codable, Equatable, Sendable {
+    static let maxBytes = 25_000_000
+    static let maxSeconds = 60.0
+    let data: Data
+
+    static func validateDuration(_ seconds: Double) throws {
+        guard seconds.isFinite, seconds > 0 else { throw BugAttachmentError.invalidVideo }
+        guard seconds <= maxSeconds else { throw BugAttachmentError.tooLong }
+    }
+
+    static func validateSize(_ count: Int) throws {
+        guard count > 0 else { throw BugAttachmentError.invalidVideo }
+        guard count <= maxBytes else { throw BugAttachmentError.tooLarge }
+    }
+
+    static func isVideo(_ raw: String) -> Bool {
+        guard !raw.hasPrefix("data:"), let url = URL(string: raw) else { return false }
+        return ["mp4", "mov"].contains(url.pathExtension.lowercased())
+    }
+
+    static func signedURL(_ raw: String, bugID: String, commentID: String? = nil) -> URL? {
+        let directory = "/bug-photos/bugs/\(bugID)/" + (commentID.map { "comments/\($0)/" } ?? "")
+        guard let parts = URLComponents(string: raw), parts.scheme == "https",
+              parts.host?.lowercased() == "s3.signalquest.fr", parts.port == nil || parts.port == 443,
+              parts.user == nil, parts.password == nil, parts.fragment == nil,
+              let url = parts.url, !url.lastPathComponent.isEmpty,
+              parts.path == directory + url.lastPathComponent,
+              !parts.path.contains(".."),
+              parts.queryItems?.contains(where: { $0.name == "X-Amz-Signature" && $0.value?.isEmpty == false }) == true
+        else { return nil }
+        return url
+    }
+}
+
+enum BugAttachmentError: LocalizedError, Equatable {
+    case invalidVideo, tooLong, tooLarge, imagesTooLarge, incomplete, queueFull
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidVideo: return String(localized: "Impossible de préparer la vidéo. Choisis un fichier MP4 ou MOV.")
+        case .tooLong: return String(localized: "La vidéo dépasse 60 s. Raccourcis-la puis réessaie.")
+        case .tooLarge: return String(localized: "La vidéo dépasse 25 Mo après compression. Raccourcis-la puis réessaie.")
+        case .imagesTooLarge: return String(localized: "Les images sont trop volumineuses. Retire une capture puis réessaie.")
+        case .incomplete: return String(localized: "La réception des pièces jointes reste à confirmer. Réessaie sans fermer ce formulaire.")
+        case .queueFull: return String(localized: "La file est pleine. Réessaie quand le réseau revient.")
+        }
+    }
+}
+
 /// Corps de `POST /api/bugs`. Le serveur ne lit l'appareil, le système et la
 /// version que dans le corps ; les champs sont déjà bornés à ses limites.
 struct BugReportSubmission: Codable, Equatable, Sendable {
@@ -348,6 +399,7 @@ struct BugReportSubmission: Codable, Equatable, Sendable {
     let expectedResult: String?
     let images: [String]?
     let context: BugReportContext
+    var video: BugReportVideo? = nil
 }
 
 /// `context` libre de `/api/bugs` : connexion et build toujours, dernier
@@ -383,6 +435,13 @@ struct BugReportContext: Codable, Equatable, Sendable {
 }
 
 extension BugReportSubmission {
+    /// La vidéo ne part jamais dans le champ texte, même au rejeu hors ligne.
+    fileprivate var payload: Self {
+        var copy = self
+        copy.video = nil
+        return copy
+    }
+
     static let titleLimit = 200
     static let descriptionLimit = 5000
     static let stepsLimit = 2000
@@ -452,7 +511,8 @@ protocol BugReportsServicing: Sendable {
     func submit(_ submission: BugReportSubmission, submissionID: UUID) async throws -> BugReport
     func comments(bugId: String) async throws -> [BugComment]
     @discardableResult
-    func addComment(bugId: String, content: String, images: [String]) async throws -> BugComment
+    func addComment(bugId: String, content: String, images: [String], video: BugReportVideo?,
+                    submissionID: UUID) async throws -> BugComment
     func delete(bugId: String) async throws
     /// Hors connexion : le signalement attend sur l'iPhone, chiffré, et part
     /// au retour du réseau avec la même clé.
@@ -493,18 +553,82 @@ final class BugReportsService: BugReportsServicing {
 
     @discardableResult
     func submit(_ submission: BugReportSubmission, submissionID: UUID) async throws -> BugReport {
+        try await submit(submission, submissionID: submissionID, expectedOwner: nil)
+    }
+
+    private func submit(_ submission: BugReportSubmission, submissionID: UUID,
+                        expectedOwner: String?) async throws -> BugReport {
         if AppEnvironment.usesDemoData {
             try? await Task.sleep(nanoseconds: 400_000_000)
-            return await demo.add(submission)
+            return try await demo.add(submission)
         }
-        // Clé créée à l'ouverture du formulaire : un double appui ou un rejeu
-        // après une réponse perdue reste un seul signalement.
-        let envelope: BugReportEnvelope = try await api.requestJSON(
-            "/api/bugs",
-            body: submission,
-            idempotencyKey: "bug-report-\(submissionID.uuidString)"
+        let envelope: BugReportEnvelope = try await post(
+            "/api/bugs", payload: submission.payload, video: submission.video,
+            key: "bug-report-\(submissionID.uuidString)", expectedOwner: expectedOwner
         )
-        return envelope.report
+        let report = envelope.report
+        try verify(report.images, bugID: report.id, images: submission.images ?? [], video: submission.video)
+        return report
+    }
+
+    /// Une réponse 201 peut omettre une pièce ou contenir un repli base64 invisible
+    /// dans l'administration. Ne jamais acquitter la file dans ce cas.
+    private func verify(_ received: [String], bugID: String, commentID: String? = nil,
+                        images: [String], video: BugReportVideo?) throws {
+        guard !images.isEmpty || video != nil else { return }
+        let links = received.compactMap { BugReportVideo.signedURL($0, bugID: bugID, commentID: commentID) }
+        guard received.count == images.count + (video == nil ? 0 : 1),
+              Set(links.map(\.path)).count == received.count,
+              links.prefix(images.count).allSatisfy({ ["jpg", "jpeg", "png", "webp"].contains($0.pathExtension.lowercased()) }),
+              video == nil || received.last.map(BugReportVideo.isVideo) == true
+        else { throw BugAttachmentError.incomplete }
+    }
+
+    /// Limites et clé communes aux envois directs et aux rejeux hors ligne.
+    private func post<Body: Encodable, Response: Decodable>(
+        _ path: String, payload: Body, video: BugReportVideo?, key: String, expectedOwner: String? = nil
+    ) async throws -> Response {
+        // Le compte peut changer pendant la lecture de la file ou une attente réseau.
+        // APIClient exécute ce contrôle avant chaque émission, y compris les rejeux.
+        let validateOwner: (@Sendable () async throws -> Void)?
+        if let expectedOwner {
+            validateOwner = { [currentUserId] in
+                guard currentUserId() == expectedOwner else { throw APIError.cancelled }
+            }
+        } else {
+            validateOwner = nil
+        }
+        let json = try Self.payloadData(payload)
+        guard let video else {
+            return try await api.request(
+                APIEndpoint(path: path, method: .post, headers: ["Content-Type": "application/json"],
+                            body: json, idempotencyKey: key, validateBeforeSend: validateOwner), as: Response.self
+            )
+        }
+        try BugReportVideo.validateSize(video.data.count)
+        // Le même formulaire conserve aussi sa frontière multipart à la reprise.
+        let boundary = "SignalQuest-\(key)"
+        var body = Data()
+        body.reserveCapacity(json.count + video.data.count + 512)
+        body.append(contentsOf: "--\(boundary)\r\nContent-Disposition: form-data; name=\"payload\"\r\n\r\n".utf8)
+        body.append(json)
+        body.append(contentsOf: "\r\n--\(boundary)\r\nContent-Disposition: form-data; name=\"video\"; filename=\"clip.mp4\"\r\n".utf8)
+        body.append(contentsOf: "Content-Type: video/mp4\r\n\r\n".utf8)
+        body.append(video.data)
+        body.append(contentsOf: "\r\n--\(boundary)--\r\n".utf8)
+        return try await api.request(
+            APIEndpoint(path: path, method: .post,
+                        headers: ["Content-Type": "multipart/form-data; boundary=\(boundary)"],
+                        body: body, idempotencyKey: key, validateBeforeSend: validateOwner), as: Response.self
+        )
+    }
+
+    private static func payloadData<Body: Encodable>(_ payload: Body) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let json = try encoder.encode(payload)
+        guard json.count <= 10 * 1024 * 1024 else { throw BugAttachmentError.imagesTooLarge }
+        return json
     }
 
     func comments(bugId: String) async throws -> [BugComment] {
@@ -516,19 +640,23 @@ final class BugReportsService: BugReportsServicing {
     }
 
     @discardableResult
-    func addComment(bugId: String, content: String, images: [String]) async throws -> BugComment {
+    func addComment(bugId: String, content: String, images: [String], video: BugReportVideo? = nil,
+                    submissionID: UUID = UUID()) async throws -> BugComment {
         struct Body: Encodable {
             let content: String
             let images: [String]?
         }
         if AppEnvironment.usesDemoData {
             try? await Task.sleep(nanoseconds: 300_000_000)
-            return await demo.addComment(bugId, content: content, images: images)
+            return try await demo.addComment(bugId, content: content, images: images, video: video)
         }
-        return try await api.requestJSON(
+        let comment: BugComment = try await post(
             "/api/bugs/\(bugId)/comments",
-            body: Body(content: content, images: images.isEmpty ? nil : images)
+            payload: Body(content: content, images: images.isEmpty ? nil : images), video: video,
+            key: "bug-comment-\(submissionID.uuidString)"
         )
+        try verify(comment.images, bugID: bugId, commentID: comment.id, images: images, video: video)
+        return comment
     }
 
     func delete(bugId: String) async throws {
@@ -541,6 +669,8 @@ final class BugReportsService: BugReportsServicing {
 
     func stage(_ submission: BugReportSubmission, submissionID: UUID) async throws {
         guard let userId = currentUserId(), !userId.isEmpty else { throw APIError.missingAuthToken }
+        _ = try Self.payloadData(submission.payload)
+        if let video = submission.video { try BugReportVideo.validateSize(video.data.count) }
         try await outbox.stage(userId: userId, submission: submission, submissionID: submissionID)
     }
 
@@ -555,7 +685,7 @@ final class BugReportsService: BugReportsServicing {
         for record in pending {
             guard await outbox.claim(record.submissionID) else { continue }
             do {
-                try await submit(record.submission, submissionID: record.submissionID)
+                _ = try await submit(record.submission, submissionID: record.submissionID, expectedOwner: userId)
             } catch {
                 await outbox.release(record.submissionID)
                 if error.isCancellation { return }
@@ -593,7 +723,7 @@ actor BugReportOutboxStore {
 
     private static let folderName = "BugReportOutboxV1"
     static let keyService = "fr.signalquest.ios.bug-report-outbox"
-    /// Au-delà, le plus ancien laisse sa place : la file n'est pas une archive.
+    /// Ne pas évincer silencieusement les envois en attente quand la file est pleine.
     static let maxRecords = 10
 
     private let rootURL: URL
@@ -640,9 +770,13 @@ actor BugReportOutboxStore {
         let owner = CustomSiteOutboxOwner.scope(for: userId)
         var file = try read(owner)
         guard !file.records.contains(where: { $0.submissionID == submissionID }) else { return }
+        guard file.records.count < Self.maxRecords else { throw BugAttachmentError.queueFull }
+        // La file V1 est un fichier chiffré unique, donc entièrement relue à chaque ajout.
+        let queuedBytes = file.records.reduce(0) { $0 + ($1.submission.video?.data.count ?? 0) }
+        guard queuedBytes + (submission.video?.data.count ?? 0) <= 2 * BugReportVideo.maxBytes
+        else { throw BugAttachmentError.queueFull }
         file.records.append(Record(submissionID: submissionID, ownerScopeId: owner, submission: submission,
                                    createdAtMs: Int64(Date().timeIntervalSince1970 * 1_000)))
-        file.records = Array(file.records.suffix(Self.maxRecords))
         try write(file, owner)
     }
 
@@ -1162,20 +1296,45 @@ private actor BugReportsDemoStore {
     func reports() -> [BugReport] { stored }
     func comments(_ id: String) -> [BugComment] { threads[id] ?? [] }
 
-    func add(_ submission: BugReportSubmission) -> BugReport {
+    /// En démo, les clips restent locaux et suivent la vie des rapports fictifs.
+    private final class LocalVideo {
+        let url: URL
+
+        init(_ video: BugReportVideo) throws {
+            url = FileManager.default.temporaryDirectory.appendingPathComponent("sq-demo-bug-\(UUID().uuidString).mp4")
+            try video.data.write(to: url, options: [.atomic, .completeFileProtection])
+        }
+
+        deinit { try? FileManager.default.removeItem(at: url) }
+    }
+
+    private var clips: [String: [LocalVideo]] = [:]
+
+    private func media(_ images: [String], video: BugReportVideo?, id: String) throws -> [String] {
+        guard let video else { return images }
+        let clip = try LocalVideo(video)
+        clips[id, default: []].append(clip)
+        return images + [clip.url.absoluteString]
+    }
+
+    func add(_ submission: BugReportSubmission) throws -> BugReport {
+        let id = "demo-bug-\(UUID().uuidString.prefix(8))"
         let report = BugReport(
-            id: "demo-bug-\(UUID().uuidString.prefix(8))", title: submission.title, description: submission.description,
+            id: id, title: submission.title, description: submission.description,
             category: BugCategory(rawValue: submission.category) ?? .other,
             severity: BugSeverity(rawValue: submission.severity) ?? .medium, deviceModel: submission.deviceModel,
             osVersion: submission.osVersion, appVersion: submission.appVersion, steps: submission.steps,
-            expectedResult: submission.expectedResult, images: submission.images ?? [], createdAt: Date(), updatedAt: Date()
+            expectedResult: submission.expectedResult,
+            images: try media(submission.images ?? [], video: submission.video, id: id),
+            createdAt: Date(), updatedAt: Date()
         )
         stored.insert(report, at: 0)
         return report
     }
 
-    func addComment(_ id: String, content: String, images: [String]) -> BugComment {
-        let comment = BugComment(id: "demo-c-\(UUID().uuidString.prefix(8))", content: content, images: images, createdAt: Date())
+    func addComment(_ id: String, content: String, images: [String], video: BugReportVideo?) throws -> BugComment {
+        let comment = BugComment(id: "demo-c-\(UUID().uuidString.prefix(8))", content: content,
+                                 images: try media(images, video: video, id: id), createdAt: Date())
         threads[id, default: []].append(comment)
         return comment
     }
@@ -1183,5 +1342,6 @@ private actor BugReportsDemoStore {
     func delete(_ id: String) {
         stored.removeAll { $0.id == id }
         threads[id] = nil
+        clips[id] = nil
     }
 }

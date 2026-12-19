@@ -202,6 +202,82 @@ enum SignalQuestUITestSupport {
     }
 }
 
+#if targetEnvironment(simulator)
+/// Simulateur de recette isolé, sans compte ni photo personnelle.
+/// Le sélecteur système contient uniquement deux clips synthétiques de 3 et 61 secondes.
+@MainActor
+final class BugReportVideoQATests: XCTestCase {
+    func testChooseVideoSendAndPlayInDemo() throws {
+        let env = ProcessInfo.processInfo.environment
+        try XCTSkipUnless((env["SQ_REPORT_VIDEO_QA"] ?? env["TEST_RUNNER_SQ_REPORT_VIDEO_QA"]) == "synthetic-3-61")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data"], locale: "fr")
+        defer { app.terminate() }
+        func button(_ id: String) -> XCUIElement { app.buttons[id].firstMatch }
+        func open(_ id: String) {
+            let target = button(id)
+            XCTAssertTrue(target.waitForExistence(timeout: 10), id)
+            XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(target, in: app), id)
+            target.tap()
+        }
+        let profile = SignalQuestUITestSupport.tab(named: "Profil", in: app)
+        XCTAssertTrue(profile.waitForExistence(timeout: 15))
+        profile.tap()
+        open("profile.settings")
+        let settings = button("settings.bugs")
+        for _ in 0..<6 where !settings.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)))
+        }
+        open("settings.bugs")
+        open("bugs.new")
+        let fields = app.descendants(matching: .any)
+        for (id, value) in [("bugs.composer.title", "Recette locale"), ("bugs.composer.details", "Animation de test")] {
+            let field = fields[id].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.tap()
+            field.typeText(value)
+        }
+        let send = button("bugs.composer.send")
+        XCTAssertTrue(send.isEnabled)
+        // Le clavier couvre la zone de départ d’un swipe de plein écran.
+        // Faire défiler le formulaire depuis sa marge, au-dessus du clavier.
+        for _ in 0..<4 where !button("bugs.composer.addVideo").isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.49))
+                .press(forDuration: 0.06, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.25)),
+                       withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        func chooseClip(_ duration: String) {
+            open("bugs.composer.addVideo")
+            let clip = app.images.matching(NSPredicate(
+                format: "label CONTAINS[cd] 'video' AND label CONTAINS[cd] %@", duration
+            )).firstMatch
+            XCTAssertTrue(clip.waitForExistence(timeout: 8))
+            clip.tap()
+        }
+        chooseClip("minute")
+        let failure = app.staticTexts["bugs.attachments.error"].firstMatch
+        XCTAssertTrue(failure.waitForExistence(timeout: 20))
+        XCTAssertTrue(failure.label.contains("60"))
+        XCTAssertFalse(send.isEnabled)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        open("Retirer les éléments en erreur")
+        XCTAssertTrue(failure.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(send.isEnabled)
+        chooseClip("trois")
+        XCTAssertTrue(button("bugs.attachments.removeVideo").waitForExistence(timeout: 30))
+        XCTAssertFalse(button("bugs.composer.addVideo").exists)
+        XCTAssertTrue(send.isEnabled)
+        send.tap()
+        open("bugs.composer.open")
+        open("bugs.attachments.playVideo")
+        XCTAssertTrue(button("bugs.attachments.closeVideo").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Vidéo indisponible'")).firstMatch.exists)
+    }
+}
+#endif
+
 @MainActor
 final class SignalQuestUITests: XCTestCase {
     func testFrenchEnglishAndUnsupportedLanguageNavigation() {

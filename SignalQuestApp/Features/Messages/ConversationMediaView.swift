@@ -101,7 +101,7 @@ struct ConversationMediaView: View {
         }
         .background(SQColor.bg)
         .navigationTitle("Médias et fichiers")
-        .sqPageBar(title: "Médias et fichiers", backIdentifier: "conversationMedia.back")
+        .sqPageBar(title: "Médias et fichiers", backIdentifier: "conversationMedia.back", usesPageSurface: false)
         .task { await load() }
         .sqRefreshable { await load() }
         .sqCover(item: $imageViewerTarget) { target in

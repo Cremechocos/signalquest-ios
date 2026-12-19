@@ -30,4 +30,19 @@ final class LiquidGlassSettingTests: XCTestCase {
         XCTAssertEqual(appearance.glass(.navigation, in: .page), SQLiquidGlass.isSupported)
         XCTAssertEqual(appearance.glass(.command, in: .fullScreen), SQLiquidGlass.isSupported)
     }
+
+    func testSharedGradientExcludesOpaqueBackgroundsAndSheets() {
+        let glass = SQAppearance(stored: true)
+        for context in [SQPresentationContext.page, .fullScreen] {
+            XCTAssertEqual(glass.usesPageGradient(in: context, scheme: .dark), SQLiquidGlass.isSupported)
+            XCTAssertFalse(SQAppearance().usesPageGradient(in: context, scheme: .light))
+            XCTAssertFalse(SQAppearance(stored: true, reduceTransparency: true).usesPageGradient(in: context, scheme: .light))
+            let oled = SQAppearance(stored: true, oled: true)
+            XCTAssertFalse(oled.usesPageGradient(in: context, scheme: .dark))
+            XCTAssertEqual(oled.usesPageGradient(in: context, scheme: .light), SQLiquidGlass.isSupported)
+        }
+        for context in [SQPresentationContext.sheet, .subpage, .drawer] {
+            XCTAssertFalse(glass.usesPageGradient(in: context, scheme: .light))
+        }
+    }
 }
