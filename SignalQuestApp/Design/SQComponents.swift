@@ -1251,6 +1251,7 @@ struct SQTopBar<Trailing: View>: View {
     let backIdentifier: String
     @ObservedObject var state: SQPageBarState
     @ViewBuilder let trailing: Trailing
+    @Environment(\.sqSharedPageBackground) private var sharedBackground
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
     @Environment(\.sqInSheet) private var inSheet
     /// Racine d'une pile présentée en feuille : on ferme, on ne revient pas.
@@ -1290,9 +1291,10 @@ struct SQTopBar<Trailing: View>: View {
         .padding(.top, SQSpace.xs)
         .padding(.bottom, SQSpace.sm)
         .frame(maxWidth: .infinity)
-        // Dans une feuille en Liquid Glass, ni papier ni fondu : le verre de la feuille et le flou
-        // d'iOS au bord haut font la séparation (comme `SQSheetHeader`).
-        .background(SQColor.bg.opacity(usesGlass && inSheet ? 0 : 1).ignoresSafeArea(edges: .top))
+        // Le fond commun reste visible jusqu’à la condensation du titre.
+        // En feuille vitrée, la barre reste transparente même après défilement.
+        .background(SQColor.bg.opacity((usesGlass && inSheet) || (sharedBackground && !showsTitle) ? 0 : 1)
+            .ignoresSafeArea(edges: .top))
         .overlay(alignment: .bottom) {
             LinearGradient(colors: [SQColor.bg, SQColor.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: Self.fadeHeight)
@@ -1451,18 +1453,20 @@ struct SQSheetActionButton: View {
 }
 
 extension View {
-    /// Page poussée sans barre système : barre Halo opaque en haut, qui se
-    /// condense quand le grand titre passe dessous, retour au balayage conservé,
-    /// et sur iOS 26 plus de flou au bord du défilement.
-    /// `inlineTitle` : pas de grand titre dans la page, le titre reste dans la barre.
+    /// La barre se condense au passage du grand titre et conserve le retour au balayage.
+    /// `inlineTitle` garde le titre dans la barre. Pour une page sur fond uni
+    /// personnalisé, désactiver `usesPageSurface` afin de conserver sa barre opaque.
     func sqPageBar<Trailing: View>(title: LocalizedStringKey? = nil, inlineTitle: Bool = false, backIdentifier: String,
+                                   usesPageSurface: Bool = true,
                                    @ViewBuilder trailing: () -> Trailing) -> some View {
         modifier(SQPageBarModifier(title: title, inlineTitle: inlineTitle, backIdentifier: backIdentifier,
-                                   trailing: trailing()))
+                                   usesPageSurface: usesPageSurface, trailing: trailing()))
     }
 
-    func sqPageBar(title: LocalizedStringKey? = nil, inlineTitle: Bool = false, backIdentifier: String) -> some View {
-        sqPageBar(title: title, inlineTitle: inlineTitle, backIdentifier: backIdentifier) { EmptyView() }
+    func sqPageBar(title: LocalizedStringKey? = nil, inlineTitle: Bool = false, backIdentifier: String,
+                   usesPageSurface: Bool = true) -> some View {
+        sqPageBar(title: title, inlineTitle: inlineTitle, backIdentifier: backIdentifier,
+                  usesPageSurface: usesPageSurface) { EmptyView() }
     }
 
     /// Feuille sans barre système : en-tête Halo fixe en haut, contenu dessous.
@@ -1563,14 +1567,23 @@ private struct SQPageBarModifier<Trailing: View>: ViewModifier {
     let title: LocalizedStringKey?
     let inlineTitle: Bool
     let backIdentifier: String
+    let usesPageSurface: Bool
     let trailing: Trailing
+    @Environment(\.sqAppearance) private var appearance
+    @Environment(\.sqPresentation) private var presentation
+    @Environment(\.colorScheme) private var scheme
     @StateObject private var state = SQPageBarState()
 
     func body(content: Content) -> some View {
+        // Un seul dégradé sur toute la hauteur. Deux dégradés adjacents
+        // repartiraient de leur couleur initiale au bas de la barre.
+        let shared = usesPageSurface && !inlineTitle && appearance.usesPageGradient(in: presentation, scheme: scheme)
         SQStackedTopBar(
             bar: SQTopBar(title: title, inlineTitle: inlineTitle, backIdentifier: backIdentifier, state: state) { trailing },
             content: content.environment(\.sqPageBarState, state)
         )
+        .environment(\.sqSharedPageBackground, shared)
+        .background { if shared { SQPageSurface().ignoresSafeArea() } }
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
     }

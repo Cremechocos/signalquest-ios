@@ -6,6 +6,23 @@ import SwiftUI
 @testable import SignalQuest
 
 final class SpeedtestTests: XCTestCase {
+    func testDataNoticeFollowsCurrentNetworkAndBurstWithoutRequiringConsent() throws {
+        func wifi(constrained: Bool) -> NetworkPathStatus {
+            NetworkPathStatus(connection: .wifi, cellularTechnology: nil, operatorName: nil,
+                              operatorMcc: nil, operatorMnc: nil, isExpensive: false, isConstrained: constrained)
+        }
+        XCTAssertNil(SpeedtestDataNotice.message(for: wifi(constrained: false), tests: 1))
+        let mobile = try XCTUnwrap(SpeedtestDataNotice.message(for: .demoCellular, tests: 1))
+        XCTAssertEqual(mobile, String(localized: "Ce test peut consommer plusieurs centaines de Mo."))
+        let burst = try XCTUnwrap(SpeedtestDataNotice.message(for: .demoCellular, tests: 10))
+        XCTAssertTrue(burst.contains("10"))
+        XCTAssertNotEqual(mobile, burst)
+        let lowData = try XCTUnwrap(SpeedtestDataNotice.message(for: wifi(constrained: true), tests: 1))
+        XCTAssertTrue(lowData.hasPrefix(String(localized: "Le Mode données faibles est activé.")))
+        XCTAssertTrue(lowData.hasSuffix(mobile))
+        XCTAssertNil(SpeedtestDataNotice.message(for: wifi(constrained: false), tests: 10))
+    }
+
     func testCloudflareFallbackPolicyQuarantinesOnlyForConfiguredCooldown() {
         final class TestClock: @unchecked Sendable {
             var value = Date(timeIntervalSince1970: 1_000)

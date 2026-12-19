@@ -1,4 +1,5 @@
 import XCTest
+import os
 @testable import SignalQuest
 
 /// Chaque cible de signalement doit partir sur l'endpoint qui la comprend, avec
@@ -197,6 +198,178 @@ final class BugReportsServiceTests: XCTestCase {
         XCTAssertEqual(location["latitude"] as? Double, 45.19)
         XCTAssertEqual(location["longitude"] as? Double, 5.72)
         XCTAssertEqual(location["approx"] as? Bool, true)
+    }
+
+    // Octets synthétiques pour la frontière HTTP, sans aucune vidéo personnelle.
+    private let clip = BugReportVideo(data: Data([0, 0, 0, 20]) + Data("ftypisom".utf8) + Data([255, 0, 13, 10]))
+    private let jpeg = "data:image/jpeg;base64,AA=="
+    private let bucket = "https://s3.signalquest.fr/bug-photos/bugs/b-1/"
+
+    private func videoSubmission() -> BugReportSubmission {
+        var submission = BugReportSubmission(
+            category: .ui, title: "Jauge", description: "Test", severity: .medium,
+            steps: nil, expectedResult: nil, images: [jpeg], device: device, speedtest: nil, location: nil
+        )
+        submission.video = clip
+        return submission
+    }
+
+    private func assertMultipart(_ box: BugCaptureBox, key: String) throws -> [String: Any] {
+        let request = try XCTUnwrap(box.request)
+        let data = try XCTUnwrap(box.body)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), key)
+        let boundary = "SignalQuest-\(key)"
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "multipart/form-data; boundary=\(boundary)")
+        let prefix = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"payload\"\r\n\r\n".utf8)
+        let middle = Data("\r\n--\(boundary)\r\nContent-Disposition: form-data; name=\"video\"; filename=\"clip.mp4\"\r\nContent-Type: video/mp4\r\n\r\n".utf8)
+        XCTAssertTrue(data.starts(with: prefix))
+        let file = try XCTUnwrap(data.range(of: middle))
+        XCTAssertEqual(data.suffix(from: file.upperBound), clip.data + Data("\r\n--\(boundary)--\r\n".utf8))
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data[prefix.count..<file.lowerBound]) as? [String: Any])
+        XCTAssertNil(payload["video"], "Les octets ne doivent pas être dupliqués en base64 dans le JSON.")
+        return payload
+    }
+
+    func testVideoReportPostsPayloadAndRawFileAndReplaysIdentically() async throws {
+        let box = BugCaptureBox()
+        let id = UUID()
+        let submission = videoSubmission()
+        respond(status: 201, """
+        {"id":"b-1","images":["\(bucket)1.jpg?X-Amz-Signature=a","\(bucket)2.mp4?X-Amz-Signature=b"]}
+        """, into: box)
+        let report = try await service.submit(submission, submissionID: id)
+        XCTAssertEqual(report.images.count, 2)
+        XCTAssertEqual(box.request?.url?.path, "/api/bugs")
+        let payload = try assertMultipart(box, key: "bug-report-\(id.uuidString)")
+        XCTAssertEqual(payload["images"] as? [String], [jpeg])
+        XCTAssertEqual(payload["title"] as? String, "Jauge")
+        let body = box.body
+        try await service.submit(submission, submissionID: id)
+        XCTAssertEqual(box.body, body)
+    }
+
+    func testVideoReplyUsesCommentEndpointAndKeepsItsKey() async throws {
+        let box = BugCaptureBox()
+        let id = UUID()
+        respond(status: 201, """
+        {"id":"c-1","content":"Suite","images":["\(bucket)comments/c-1/clip.mov?X-Amz-Signature=a"]}
+        """, into: box)
+        let reply = try await service.addComment(bugId: "b-1", content: "Suite", images: [], video: clip, submissionID: id)
+        XCTAssertEqual(reply.images.count, 1)
+        XCTAssertEqual(box.request?.url?.path, "/api/bugs/b-1/comments")
+        let payload = try assertMultipart(box, key: "bug-comment-\(id.uuidString)")
+        XCTAssertEqual(payload["content"] as? String, "Suite")
+        XCTAssertNil(payload["images"])
+    }
+
+    func testPhotoOnlyUsesJSONAndRejectsAnInlineStorageFallback() async throws {
+        let box = BugCaptureBox()
+        respond(status: 201, """
+        {"id":"c-1","content":"Photo","images":["\(jpeg)"]}
+        """, into: box)
+        do {
+            try await service.addComment(bugId: "b-1", content: "Photo", images: [jpeg])
+            XCTFail("Une image sans lien privé ne doit pas être acquittée.")
+        } catch let error as BugAttachmentError {
+            XCTAssertEqual(error, .incomplete)
+            XCTAssertEqual(error.userFacingMessage, error.errorDescription)
+        }
+        XCTAssertEqual(box.request?.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        XCTAssertEqual(box.json?["images"] as? [String], [jpeg])
+    }
+
+    func testVideoLimitsAndPrivatePaths() throws {
+        XCTAssertNoThrow(try BugReportVideo.validateDuration(60))
+        XCTAssertNoThrow(try BugReportVideo.validateSize(25_000_000))
+        for duration in [0, Double.nan, Double.infinity, 60.001] {
+            XCTAssertThrowsError(try BugReportVideo.validateDuration(duration))
+        }
+        for size in [0, 25_000_001] {
+            XCTAssertThrowsError(try BugReportVideo.validateSize(size))
+        }
+        let signed = bucket + "clip.mp4?X-Amz-Signature=a"
+        XCTAssertTrue(BugReportVideo.isVideo(signed))
+        XCTAssertNotNil(BugReportVideo.signedURL(signed, bugID: "b-1"))
+        XCTAssertNil(BugReportVideo.signedURL(signed, bugID: "b-2"))
+        XCTAssertNil(BugReportVideo.signedURL(signed, bugID: "b-1", commentID: "c-1"))
+        XCTAssertNil(BugReportVideo.signedURL(bucket + "clip.mp4", bugID: "b-1"))
+        XCTAssertNil(BugReportVideo.signedURL(signed.replacingOccurrences(of: "s3.signalquest.fr", with: "mock.invalid"), bugID: "b-1"))
+    }
+
+    func testOfflineReplayStopsOnAccountChangeBeforeJSONOrVideoLeavesTheDevice() async throws {
+        for withVideo in [false, true] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("bug-owner-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: root) }
+            let outbox = BugReportOutboxStore(rootURL: root, keyStore: InMemoryTokenStore())
+            let id = UUID()
+            var submission = videoSubmission()
+            if !withVideo { submission.video = nil }
+            try await outbox.stage(userId: "A", submission: submission, submissionID: id)
+
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [MockURLProtocol.self]
+            let client = APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()),
+                                   session: URLSession(configuration: config))
+            // A à l'ouverture de la file, puis B dès l'admission avant émission.
+            let reads = OSAllocatedUnfairLock(initialState: 0)
+            let sender = BugReportsService(api: client, outbox: outbox, currentUserId: {
+                reads.withLock { count in
+                    count += 1
+                    return count == 1 ? "A" : "B"
+                }
+            })
+            let box = BugCaptureBox()
+            let videoURL = withVideo ? ",\"\(bucket)clip.mp4?X-Amz-Signature=b\"" : ""
+            respond(status: 201, """
+            {"id":"b-1","images":["\(bucket)1.jpg?X-Amz-Signature=a"\(videoURL)]}
+            """, into: box)
+            await sender.retryPending()
+            XCTAssertGreaterThanOrEqual(reads.withLock { $0 }, 2)
+            XCTAssertNil(box.request, "Aucune émission sous B, même si le serveur accepterait la requête.")
+            let pendingA = try await outbox.pending(userId: "A")
+            let pendingB = try await outbox.pending(userId: "B")
+            XCTAssertEqual(pendingA.map(\.submission), [submission])
+            XCTAssertTrue(pendingB.isEmpty)
+
+            // L'annulation libère la réservation et conserve la clé de A.
+            let restored = BugReportsService(api: client, outbox: outbox, currentUserId: { "A" })
+            await restored.retryPending()
+            XCTAssertEqual(box.request?.value(forHTTPHeaderField: "Idempotency-Key"), "bug-report-\(id.uuidString)")
+            let remaining = await restored.pendingCount()
+            XCTAssertEqual(remaining, 0)
+        }
+    }
+
+    func testOfflineVideoIsRetainedUntilEveryAttachmentIsConfirmed() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("bug-video-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let outbox = BugReportOutboxStore(rootURL: root, keyStore: InMemoryTokenStore())
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let client = APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()),
+                               session: URLSession(configuration: config))
+        let sender = BugReportsService(api: client, outbox: outbox, currentUserId: { "synthetic" })
+        let id = UUID()
+        let box = BugCaptureBox()
+        try await sender.stage(videoSubmission(), submissionID: id)
+        let pending = try await outbox.pending(userId: "synthetic")
+        XCTAssertEqual(pending.first?.submission.video, clip)
+        respond(status: 201, """
+        {"id":"b-1","images":["\(bucket)1.jpg?X-Amz-Signature=a"]}
+        """, into: box)
+        await sender.retryPending()
+        let remaining = await sender.pendingCount()
+        XCTAssertEqual(remaining, 1)
+        let first = box.body
+        respond(status: 201, """
+        {"id":"b-1","images":["\(bucket)1.jpg?X-Amz-Signature=a","\(bucket)clip.mp4?X-Amz-Signature=b"]}
+        """, into: box)
+        await sender.retryPending()
+        let final = await sender.pendingCount()
+        XCTAssertEqual(final, 0)
+        XCTAssertEqual(box.body, first)
+        _ = try assertMultipart(box, key: "bug-report-\(id.uuidString)")
     }
 
     func testSubmissionIsClippedToTheServerLimits() {

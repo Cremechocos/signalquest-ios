@@ -7,8 +7,8 @@ struct SQBackground: ViewModifier {
     func body(content: Content) -> some View {
         ZStack {
             // Liquid Glass (lot 4) : dans une feuille, pas de papier sur le verre.
-            SQPageSurface().ignoresSafeArea()
-            content
+            SQPageBackground()
+            content.environment(\.sqSharedPageBackground, false)
         }
         .tint(SQColor.brandRed)
     }

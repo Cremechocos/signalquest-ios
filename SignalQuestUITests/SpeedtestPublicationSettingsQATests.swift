@@ -198,6 +198,25 @@ final class SpeedtestPreparationQATests: XCTestCase {
         return try XCTUnwrap(marker.waitForExistence(timeout: 15) ? marker : nil, "Mode hors ligne absent")
     }
 
+    func testMobileDataNoticeDoesNotBlockGOOrRepeat() throws {
+        let app = XCUIApplication()
+        let marker = try launchOffline(app)
+        defer { app.terminate() }
+        let notice = app.staticTexts["speedtest.dataNotice"].firstMatch
+        let start = app.buttons["speedtest.start"].firstMatch
+        let stop = app.buttons["speedtest.stop"].firstMatch
+        for _ in 0..<2 {
+            XCTAssertTrue(notice.waitForExistence(timeout: 5))
+            XCTAssertTrue(notice.label.contains("centaines de Mo"))
+            XCTAssertTrue(start.isHittable)
+            start.tap()
+            XCTAssertTrue(stop.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.alerts.firstMatch.exists)
+            stop.tap()
+            XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        }
+    }
+
     func testIndependentStreamSettingsPersistAfterRelaunch() throws {
         let app = XCUIApplication()
         _ = try launchOffline(app)

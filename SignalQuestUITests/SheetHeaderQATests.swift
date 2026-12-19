@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// En-tête Halo des feuilles (lot UI 1c) : plus de barre système ni de capsule de
 /// verre, le titre à gauche et une croix ronde à droite qui ferme. Témoins :
@@ -343,6 +344,54 @@ final class SheetHeaderQATests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.1)
         }
         XCTFail("Le tiroir n’a pas fini d’afficher les réglages")
+    }
+
+    /// La barre et le début du formulaire doivent appartenir au même dégradé.
+    /// Mesure avant tout défilement, sur la marge vide au-dessus du grand titre.
+    func testGlassSettingsBackgroundContinuesAcrossBackBar() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Liquid Glass exige iOS 26") }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: [
+            "--mock-auth", "--demo-data", "-sq_liquidGlass_enabled", "YES",
+            "-sq_fieldMode_enabled", "NO", "-app_pure_black", "NO"
+        ], locale: "fr")
+        defer { app.terminate() }
+        let drawer = SignalQuestUITestSupport.tab(named: "Profil", in: app)
+        XCTAssertTrue(drawer.waitForExistence(timeout: 20))
+        drawer.tap()
+        let settings = app.buttons["profile.settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        waitForSettingsPage(app)
+        let list = app.collectionViews.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        let back = app.buttons["settings.back"].firstMatch
+        let edge = list.frame.minY - app.frame.minY
+        XCTAssertGreaterThanOrEqual(list.frame.minY, back.frame.maxY)
+        let screenshot = try XCTUnwrap(app.screenshot().image.cgImage)
+        let scale = CGFloat(screenshot.height) / app.frame.height
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        func pixel(_ y: CGFloat) throws -> [Int] {
+            var bytes = [UInt8](repeating: 0, count: 4)
+            let context = try XCTUnwrap(CGContext(data: &bytes, width: 1, height: 1, bitsPerComponent: 8,
+                bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let width = CGFloat(screenshot.width)
+            let height = CGFloat(screenshot.height)
+            context.draw(screenshot, in: CGRect(x: -(width / 3).rounded(), y: (y * scale).rounded() - height + 1,
+                                                width: width, height: height))
+            return bytes.prefix(3).map { Int($0) }
+        }
+        let above = try pixel(edge - 3)
+        let below = try pixel(edge + 3)
+        for (a, b) in zip(above, below) {
+            XCTAssertLessThanOrEqual(abs(a - b), 3, "Démarcation à l’ouverture des Réglages \(above) / \(below)")
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)))
+        XCTAssertTrue(back.isHittable)
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5))
     }
 
     /// Réglage Liquid Glass dans Réglages › Apparence sur iOS 26 et plus. Il

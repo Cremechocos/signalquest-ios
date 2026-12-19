@@ -1,5 +1,8 @@
 import SwiftUI
 import PhotosUI
+import CoreTransferable
+import AVKit
+@preconcurrency import AVFoundation
 
 struct ReportSheet: View {
     private let reasons: [ReportReason]
@@ -238,6 +241,304 @@ extension PendingReportImage {
                   let image = UIImage(data: jpeg) else { return nil }
             return PendingReportImage(image: image, dataURL: "data:image/jpeg;base64,\(jpeg.base64EncodedString())")
         }.value
+    }
+}
+
+/// Le fichier fourni par Photos n'existe que pendant le transfert. Sa copie
+/// temporaire et toutes les sorties de compression sont supprimées à la fin.
+private struct BugPickedVideo: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { received in
+            let copy = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(UUID().uuidString).\(received.file.pathExtension)")
+            try FileManager.default.copyItem(at: received.file, to: copy)
+            return BugPickedVideo(url: copy)
+        }
+    }
+
+    static func prepare(_ item: PhotosPickerItem) async throws -> BugReportVideo {
+        guard let file = try await item.loadTransferable(type: Self.self) else {
+            throw BugAttachmentError.invalidVideo
+        }
+        defer { try? FileManager.default.removeItem(at: file.url) }
+        return try await compress(file.url)
+    }
+
+    static func compress(_ url: URL) async throws -> BugReportVideo {
+        // Contrôler le conteneur fourni, même si sa déclaration MIME est générique.
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        guard let header = try handle.read(upToCount: 12), header.count == 12,
+              header[4..<8] == Data("ftyp".utf8),
+              ["qt  ", "isom", "mp41", "mp42", "M4V ", "avc1", "iso2", "iso4", "iso5", "iso6"]
+                .contains(String(decoding: header[8..<12], as: UTF8.self))
+        else { throw BugAttachmentError.invalidVideo }
+        let source = AVURLAsset(url: url)
+        try BugReportVideo.validateDuration(try await source.load(.duration).seconds)
+        let tracks = try await source.loadTracks(withMediaType: .video)
+        guard !tracks.isEmpty else {
+            throw BugAttachmentError.invalidVideo
+        }
+
+        // Pas de fileLengthLimit qui risquerait de couper la fin de la vidéo.
+        for preset in [AVAssetExportPreset1280x720, AVAssetExportPresetMediumQuality] {
+            try Task.checkCancellation()
+            guard let exporter = AVAssetExportSession(asset: source, presetName: preset),
+                  exporter.supportedFileTypes.contains(.mp4) else { continue }
+            let target = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+            defer { try? FileManager.default.removeItem(at: target) }
+            exporter.metadata = []
+            exporter.shouldOptimizeForNetworkUse = true
+            if #available(iOS 18.0, *) {
+                try await exporter.export(to: target, as: .mp4)
+            } else {
+                exporter.outputURL = target
+                exporter.outputFileType = .mp4
+                await exporter.export()
+                guard exporter.status == .completed else { throw BugAttachmentError.invalidVideo }
+            }
+            guard let size = try target.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
+                throw BugAttachmentError.invalidVideo
+            }
+            if size > BugReportVideo.maxBytes, preset == AVAssetExportPreset1280x720 { continue }
+            try BugReportVideo.validateSize(size)
+            let output = AVURLAsset(url: target)
+            try BugReportVideo.validateDuration(try await output.load(.duration).seconds)
+            let data = try Data(contentsOf: target)
+            try BugReportVideo.validateSize(data.count)
+            return BugReportVideo(data: data)
+        }
+        throw BugAttachmentError.invalidVideo
+    }
+}
+
+/// Le formulaire et les réponses partagent le même cycle d'import. Un élément
+/// illisible reste en attente d'une nouvelle tentative ou d'un retrait explicite.
+@MainActor
+final class BugAttachmentDraft: ObservableObject {
+    @Published var photos: [PhotosPickerItem] = []
+    @Published var movie: PhotosPickerItem?
+    @Published var images: [PendingReportImage] = []
+    @Published var video: BugReportVideo?
+    @Published private(set) var preparing = false
+    @Published private(set) var failure: String?
+    private var failedPhotos: [PhotosPickerItem] = []
+    private var failedMovie: PhotosPickerItem?
+
+    var ready: Bool { photos.isEmpty && movie == nil && !preparing && failure == nil }
+    var hasItems: Bool { !ready || !images.isEmpty || video != nil }
+
+    func processSelection() {
+        guard !preparing, !photos.isEmpty || movie != nil else { return }
+        let pendingPhotos = photos
+        let pendingMovie = movie
+        preparing = true
+        photos = []
+        movie = nil
+        Task {
+            defer { preparing = false }
+            for item in pendingPhotos {
+                guard let image = await PendingReportImage.prepare(item) else {
+                    failedPhotos.append(item)
+                    failure = String(localized: "Image illisible.")
+                    continue
+                }
+                images.append(image)
+            }
+            if let pendingMovie {
+                do {
+                    video = try await BugPickedVideo.prepare(pendingMovie)
+                } catch {
+                    failedMovie = pendingMovie
+                    failure = (error as? BugAttachmentError ?? .invalidVideo).errorDescription
+                }
+            }
+        }
+    }
+
+    func retry() {
+        photos = failedPhotos
+        movie = failedMovie
+        discardFailures()
+        processSelection()
+    }
+
+    func discardFailures() {
+        failedPhotos = []
+        failedMovie = nil
+        failure = nil
+    }
+}
+
+private struct BugAttachmentPickers: View {
+    @ObservedObject var draft: BugAttachmentDraft
+    let reply: Bool
+    @State private var choosingPhotos = false
+    @State private var choosingMovie = false
+    private var limit: Int { reply ? BugReportDetailViewModel.maxImages : BugReportSubmission.maxImages }
+
+    var body: some View {
+        HStack(spacing: SQSpace.sm) {
+            if draft.images.count < limit {
+                Button {
+                    dismissKeyboard()
+                    choosingPhotos = true
+                } label: { icon("photo.badge.plus") }
+                .photosPicker(isPresented: $choosingPhotos, selection: $draft.photos,
+                              maxSelectionCount: limit - draft.images.count, matching: .images)
+                .accessibilityLabel("Ajouter des captures")
+                .accessibilityIdentifier(reply ? "bugs.detail.reply.addImages" : "bugs.composer.addImages")
+            }
+            if draft.video == nil {
+                Button {
+                    dismissKeyboard()
+                    choosingMovie = true
+                } label: { icon("video.badge.plus") }
+                .photosPicker(isPresented: $choosingMovie, selection: $draft.movie,
+                              matching: .videos, preferredItemEncoding: .current)
+                .accessibilityLabel("Ajouter une vidéo")
+                .accessibilityHint("Une vidéo privée de 60 s et 25 Mo maximum après compression.")
+                .accessibilityIdentifier(reply ? "bugs.detail.reply.addVideo" : "bugs.composer.addVideo")
+            }
+        }
+        .disabled(!draft.ready)
+        .onChangeCompat(of: draft.photos) { _, _ in draft.processSelection() }
+        .onChangeCompat(of: draft.movie) { _, _ in draft.processSelection() }
+    }
+
+    // Photos restaure le clavier qui était actif à l'ouverture. Garder visibles
+    // l'état de la préparation et les actions de reprise au retour du sélecteur.
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: reply ? 17 : 22, weight: .semibold))
+            .foregroundStyle(SQColor.label)
+            .frame(width: reply ? 44 : 64, height: reply ? 44 : 64)
+            .sqSurface(SQColor.chip, in: RoundedRectangle(cornerRadius: reply ? SQRadius.pill : SQRadius.md))
+    }
+}
+
+private struct BugAttachmentStatus: View {
+    @ObservedObject var draft: BugAttachmentDraft
+
+    var body: some View {
+        if !draft.images.isEmpty || draft.video != nil {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: SQSpace.sm) {
+                    ForEach(draft.images) { pending in
+                        Image(uiImage: pending.image).resizable().scaledToFill()
+                            .frame(width: 64, height: 64)
+                            .clipShape(RoundedRectangle(cornerRadius: SQRadius.md))
+                            .overlay(alignment: .topTrailing) {
+                                Button { draft.images.removeAll { $0.id == pending.id } } label: { removeIcon }
+                                    .accessibilityLabel("Retirer la capture")
+                            }
+                    }
+                    if draft.video != nil {
+                        Button { draft.video = nil } label: {
+                            HStack(spacing: SQSpace.sm) {
+                                Label("Vidéo privée", systemImage: "video.fill").padding(.leading, SQSpace.md)
+                                removeIcon
+                            }
+                            .frame(minHeight: 44)
+                            .sqSurface(SQColor.chip, in: Capsule())
+                        }
+                        .accessibilityLabel("Retirer la vidéo")
+                        .accessibilityIdentifier("bugs.attachments.removeVideo")
+                    }
+                }
+            }
+        }
+        if draft.preparing {
+            ProgressView("Préparation des pièces jointes…").font(SQType.caption)
+        } else if let failure = draft.failure {
+            Text(failure).font(SQType.caption).foregroundStyle(SQColor.dangerInk)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("bugs.attachments.error")
+            HStack(spacing: SQSpace.md) {
+                Button("Réessayer") { draft.retry() }.frame(minHeight: 44)
+                Button("Retirer les éléments en erreur") { draft.discardFailures() }.frame(minHeight: 44)
+            }
+            .font(SQType.callout)
+            .foregroundStyle(SQColor.accentInk)
+        }
+    }
+
+    private var removeIcon: some View {
+        Image(systemName: "xmark.circle.fill")
+            .font(.system(size: 20)).foregroundStyle(SQColor.onGlass, SQColor.glass)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+    }
+}
+
+/// Lecture explicite uniquement, sans placer le lien temporaire dans le cache d'images.
+private struct BugVideoButton: View {
+    let raw: String
+    let bugID: String
+    var commentID: String?
+    @State private var presented = false
+
+    var body: some View {
+        Button { presented = true } label: {
+            Label("Lire la vidéo", systemImage: "play.circle.fill")
+                .font(SQType.callout)
+                .foregroundStyle(SQColor.accentInk)
+                .padding(.horizontal, SQSpace.md)
+                .frame(minHeight: 44)
+                .sqSurface(SQColor.chip, in: Capsule())
+        }
+        .accessibilityIdentifier("bugs.attachments.playVideo")
+        .sqPresent(isPresented: $presented) {
+            BugVideoPlayer(raw: raw, bugID: bugID, commentID: commentID)
+        }
+    }
+}
+
+private struct BugVideoPlayer: View {
+    let raw: String
+    let bugID: String
+    let commentID: String?
+    @State private var player: AVPlayer?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if failed {
+                Text("Vidéo indisponible. Actualise le signalement puis réessaie.").padding()
+            } else if let player, let item = player.currentItem {
+                VideoPlayer(player: player)
+                    .onReceive(item.publisher(for: \.status)) { status in
+                        if status == .failed { failed = true }
+                    }
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sqSheetBar("Vidéo privée", closeIdentifier: "bugs.attachments.closeVideo")
+        .task {
+            let url: URL?
+            if AppEnvironment.usesDemoData, let local = URL(string: raw), local.isFileURL,
+               local.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.standardizedFileURL,
+               local.lastPathComponent.hasPrefix("sq-demo-bug-") {
+                url = local
+            } else {
+                url = BugCaptureImageScope.current == nil ? nil : BugReportVideo.signedURL(raw, bugID: bugID, commentID: commentID)
+            }
+            guard let url else { failed = true; return }
+            let newPlayer = AVPlayer(url: url)
+            player = newPlayer
+            newPlayer.play()
+        }
+        .onDisappear {
+            player?.pause()
+            player = nil
+        }
     }
 }
 
@@ -537,9 +838,7 @@ struct BugReportComposerSheet: View {
     @State private var steps = ""
     @State private var expected = ""
     @State private var severity: BugSeverity = .medium
-    @State private var images: [PendingReportImage] = []
-    @State private var pickerItems: [PhotosPickerItem] = []
-    @State private var attachmentError: String?
+    @StateObject private var attachments = BugAttachmentDraft()
     @State private var includeSpeedtest = false
     @State private var includeLocation = false
     @State private var lastSpeedtest: SpeedtestRunResult?
@@ -553,13 +852,13 @@ struct BugReportComposerSheet: View {
     @State private var submissionID = UUID()
 
     private var canSend: Bool {
-        !isSending && device != nil
+        !isSending && device != nil && attachments.ready
             && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var hasDraft: Bool {
-        !title.isEmpty || !details.isEmpty || !images.isEmpty || !steps.isEmpty || !expected.isEmpty
+        !title.isEmpty || !details.isEmpty || attachments.hasItems || !steps.isEmpty || !expected.isEmpty
     }
 
     var body: some View {
@@ -577,9 +876,6 @@ struct BugReportComposerSheet: View {
         .task {
             device = .current(network: services.networkPath.status.displayName)
             lastSpeedtest = await services.speedtest.history().first
-        }
-        .onChangeCompat(of: pickerItems) { _, _ in
-            Task { await processPicked() }
         }
     }
 
@@ -651,7 +947,8 @@ struct BugReportComposerSheet: View {
             .padding(.vertical, SQSpace.sm)
             .background { SQPageSurface() }
         }
-        .sqSheetBar("Nouveau signalement", closeIdentifier: "bugs.composer.close")
+        .disabled(isSending)
+        .sqSheetBar("Nouveau signalement", closeIdentifier: "bugs.composer.close", closeDisabled: isSending)
     }
 
     private func fieldTitle(_ title: LocalizedStringKey, note: String? = nil) -> some View {
@@ -695,57 +992,15 @@ struct BugReportComposerSheet: View {
 
     private var captures: some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
-            if kind == .bug {
-                fieldTitle("Captures", note: "\(images.count) / \(BugReportSubmission.maxImages)")
-            } else {
-                fieldTitle("Images", note: String(localized: "facultatif, 5 au plus"))
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: SQSpace.sm) {
-                    ForEach(images) { pending in
-                        Image(uiImage: pending.image)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 74, height: 74)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(alignment: .topTrailing) {
-                                Button {
-                                    Haptics.light()
-                                    images.removeAll { $0.id == pending.id }
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 20))
-                                        .foregroundStyle(SQColor.onGlass, SQColor.glass)
-                                        .frame(width: 44, height: 44, alignment: .topTrailing)
-                                        .contentShape(Rectangle())
-                                }
-                                .accessibilityLabel("Retirer la capture")
-                            }
-                    }
-                    if images.count < BugReportSubmission.maxImages {
-                        PhotosPicker(selection: $pickerItems,
-                                     maxSelectionCount: BugReportSubmission.maxImages - images.count,
-                                     matching: .images) {
-                            Image(systemName: "photo.badge.plus")
-                                .font(.system(size: 22, weight: .medium))
-                                .foregroundStyle(SQColor.ink2)
-                                .frame(width: 74, height: 74)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .strokeBorder(SQColor.dots, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                                }
-                        }
-                        .accessibilityLabel("Ajouter des captures")
-                        .accessibilityIdentifier("bugs.composer.addImages")
-                    }
-                }
-            }
-            if let attachmentError {
-                Text(attachmentError)
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.dangerInk)
-            }
+            fieldTitle("Captures", note: "\(attachments.images.count) / \(BugReportSubmission.maxImages)")
+            BugAttachmentPickers(draft: attachments, reply: false)
+            Text("Une vidéo privée de 60 s et 25 Mo maximum après compression.")
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            BugAttachmentStatus(draft: attachments)
         }
+        .disabled(isSending)
     }
 
     private var moreDetails: some View {
@@ -898,21 +1153,6 @@ struct BugReportComposerSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func processPicked() async {
-        let items = pickerItems
-        pickerItems = []
-        guard !items.isEmpty else { return }
-        attachmentError = nil
-        for item in items {
-            guard images.count < BugReportSubmission.maxImages else { break }
-            guard let prepared = await PendingReportImage.prepare(item) else {
-                attachmentError = String(localized: "Image illisible.")
-                continue
-            }
-            images.append(prepared)
-        }
-    }
-
     private func send() async {
         guard canSend, let device else { return }
         isSending = true
@@ -923,18 +1163,19 @@ struct BugReportComposerSheet: View {
                                        connectionType: $0.connectionType.rawValue, network: $0.networkDisplayName,
                                        measuredAt: ISO8601DateFormatter().string(from: $0.createdAt))
         } : nil
-        let submission = BugReportSubmission(
+        var submission = BugReportSubmission(
             category: kind == .idea ? .feature : (category ?? .other),
             title: title,
             description: details,
             severity: kind == .bug ? severity : .medium,
             steps: kind == .bug ? steps : nil,
             expectedResult: kind == .bug ? expected : nil,
-            images: images.map(\.dataURL),
+            images: attachments.images.map(\.dataURL),
             device: device,
             speedtest: speedtest,
             location: includeLocation ? approximateLocation : nil
         )
+        submission.video = attachments.video
         // Hors connexion, la requête ne partirait pas : le signalement attend,
         // chiffré, et la file l'envoie au retour du réseau avec la même clé.
         if !services.networkPath.isOnline, !AppEnvironment.usesDemoData {
@@ -944,7 +1185,8 @@ struct BugReportComposerSheet: View {
                 withAnimation(SQMotion.resolve(SQMotion.snappy, UIAccessibility.isReduceMotionEnabled)) { queued = true }
             } catch {
                 Haptics.error()
-                self.error = String(localized: "Pas de connexion. Réessaie quand le réseau revient : ton texte reste ici.")
+                self.error = (error as? BugAttachmentError)?.errorDescription
+                    ?? String(localized: "Pas de connexion. Réessaie quand le réseau revient : ton texte reste ici.")
             }
             return
         }
@@ -978,8 +1220,7 @@ final class BugReportDetailViewModel: ObservableObject {
     @Published var refreshFailed = false
     @Published var errorMessage: String?
     @Published var draft = ""
-    @Published var pendingImages: [PendingReportImage] = []
-    @Published var pickerItems: [PhotosPickerItem] = []
+    private var submissionID = UUID()
     @Published var isSending = false
     @Published var isDeleting = false
 
@@ -1016,29 +1257,22 @@ final class BugReportDetailViewModel: ObservableObject {
         refreshFailed = report != nil && (loadedReport == nil || loadedComments == nil)
     }
 
-    func processPickedItems() async {
-        let items = pickerItems
-        pickerItems = []
-        for item in items where pendingImages.count < Self.maxImages {
-            if let prepared = await PendingReportImage.prepare(item) {
-                pendingImages.append(prepared)
-            } else {
-                errorMessage = String(localized: "Image illisible.")
-            }
-        }
-    }
-
-    func send() async {
+    func send(attachments: BugAttachmentDraft) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !isSending, !text.isEmpty else { return }
+        guard canSend, attachments.ready else { return }
         isSending = true
         errorMessage = nil
         defer { isSending = false }
         do {
-            let comment = try await service.addComment(bugId: reportId, content: text, images: pendingImages.map(\.dataURL))
+            let comment = try await service.addComment(
+                bugId: reportId, content: text, images: attachments.images.map(\.dataURL),
+                video: attachments.video, submissionID: submissionID
+            )
             withAnimation(SQMotion.resolve(SQMotion.bouncy, UIAccessibility.isReduceMotionEnabled)) { comments.append(comment) }
             draft = ""
-            pendingImages = []
+            attachments.images = []
+            attachments.video = nil
+            submissionID = UUID()
             Haptics.success()
             // Une réponse rouvre un signalement résolu : le statut affiché suit,
             // et sa propre activité n'allume pas le badge du Profil.
@@ -1047,7 +1281,7 @@ final class BugReportDetailViewModel: ObservableObject {
                 BugReportsSeenStore.markSeen(refreshed)
             }
         } catch {
-            errorMessage = String(localized: "Échec de l'envoi. Réessaie.")
+            errorMessage = (error as? BugAttachmentError)?.errorDescription ?? error.userFacingMessage
             Haptics.error()
         }
     }
@@ -1073,6 +1307,7 @@ final class BugReportDetailViewModel: ObservableObject {
 /// notification (`onClose`).
 struct BugReportDetailView: View {
     @StateObject private var model: BugReportDetailViewModel
+    @StateObject private var attachments = BugAttachmentDraft()
     var onDeleted: ((String) -> Void)?
     var onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
@@ -1143,9 +1378,6 @@ struct BugReportDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
         .task { await model.load() }
-        .onChangeCompat(of: model.pickerItems) { _, _ in
-            Task { await model.processPickedItems() }
-        }
         .sqCover(item: $viewerImage) { image in
             AntennaReportImageViewer(image: image, cacheScope: BugCaptureImageScope.current)
         }
@@ -1246,7 +1478,10 @@ struct BugReportDetailView: View {
             if let expected = report.expectedResult, !expected.isEmpty {
                 labelled("Ce que tu attendais", expected)
             }
-            let images = report.images.compactMap(AntennaReportImage.parse)
+            if let clip = report.images.first(where: BugReportVideo.isVideo) {
+                BugVideoButton(raw: clip, bugID: report.id)
+            }
+            let images = report.images.filter { !BugReportVideo.isVideo($0) }.compactMap(AntennaReportImage.parse)
             if !images.isEmpty {
                 imageRow(images, side: 74)
             }
@@ -1332,7 +1567,10 @@ struct BugReportDetailView: View {
                         .foregroundStyle(isTeam ? SQColor.label : SQColor.onInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                let images = comment.images.compactMap(AntennaReportImage.parse)
+                if let clip = comment.images.first(where: BugReportVideo.isVideo) {
+                    BugVideoButton(raw: clip, bugID: model.reportId, commentID: comment.id)
+                }
+                let images = comment.images.filter { !BugReportVideo.isVideo($0) }.compactMap(AntennaReportImage.parse)
                 if !images.isEmpty { imageRow(images, side: 96) }
                 if let date = comment.createdAt {
                     Text(date, format: .dateTime.day().month(.abbreviated).hour().minute())
@@ -1351,7 +1589,7 @@ struct BugReportDetailView: View {
                     UnevenRoundedRectangleCompat(bottomLeading: false).fill(SQColor.label)
                 }
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: comment.images.isEmpty ? .combine : .contain)
             if isTeam { Spacer(minLength: SQSpace.xxl) }
         }
     }
@@ -1385,41 +1623,11 @@ struct BugReportDetailView: View {
     private func footer(_ report: BugReport) -> some View {
         if report.status.acceptsReplies {
             VStack(alignment: .leading, spacing: SQSpace.xs) {
-                if !model.pendingImages.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: SQSpace.sm) {
-                            ForEach(model.pendingImages) { pending in
-                                Image(uiImage: pending.image)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 56, height: 56)
-                                    .clipShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
-                                    .overlay(alignment: .topTrailing) {
-                                        Button { model.pendingImages.removeAll { $0.id == pending.id } } label: {
-                                            Image(systemName: "xmark.circle.fill")
-                                                .font(.system(size: 18))
-                                                .foregroundStyle(SQColor.onGlass, SQColor.glass)
-                                                .frame(width: 44, height: 44, alignment: .topTrailing)
-                                                .contentShape(Rectangle())
-                                        }
-                                        .accessibilityLabel("Retirer la photo")
-                                    }
-                            }
-                        }
-                    }
-                }
+                BugAttachmentStatus(draft: attachments)
+                    .disabled(model.isSending)
                 HStack(spacing: SQSpace.sm2) {
-                    PhotosPicker(selection: $model.pickerItems,
-                                 maxSelectionCount: BugReportDetailViewModel.maxImages,
-                                 matching: .images) {
-                        Image(systemName: "photo.on.rectangle")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(SQColor.label)
-                            .frame(width: 44, height: 44)
-                            .sqSurface(SQColor.chip, in: Circle())
-                    }
-                    .disabled(model.pendingImages.count >= BugReportDetailViewModel.maxImages)
-                    .accessibilityLabel("Ajouter des photos")
+                    BugAttachmentPickers(draft: attachments, reply: true)
+                        .disabled(model.isSending)
                     TextField(report.status == .resolved ? "Le problème revient ? Réponds ici…" : "Écrire une réponse…",
                               text: $model.draft, axis: .vertical)
                         .font(SQType.body)
@@ -1430,16 +1638,17 @@ struct BugReportDetailView: View {
                         .frame(minHeight: 44)
                         .sqFieldSurface(in: RoundedRectangle(cornerRadius: SQRadius.pill, style: .continuous))
                         .accessibilityIdentifier("bugs.detail.reply.field")
-                    Button { Task { await model.send() } } label: {
+                        .disabled(model.isSending)
+                    Button { Task { await model.send(attachments: attachments) } } label: {
                         Image(systemName: model.isSending ? "ellipsis" : "paperplane.fill")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(SQColor.onInk)
                             .frame(width: 44, height: 44)
                             .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
-                            .opacity(model.canSend ? 1 : 0.45)
+                            .opacity(model.canSend && attachments.ready ? 1 : 0.45)
                     }
                     .buttonStyle(SQPressButtonStyle())
-                    .disabled(!model.canSend)
+                    .disabled(!model.canSend || !attachments.ready)
                     .accessibilityLabel("Envoyer")
                     .accessibilityIdentifier("bugs.detail.reply.send")
                 }
@@ -2215,7 +2424,10 @@ struct AdminBugDetailView: View {
             }
             if let steps = report.steps, !steps.isEmpty { labelled("Étapes pour reproduire", steps) }
             if let expected = report.expectedResult, !expected.isEmpty { labelled("Résultat attendu", expected) }
-            let images = report.images.compactMap(AntennaReportImage.parse)
+            if let clip = report.images.first(where: BugReportVideo.isVideo) {
+                BugVideoButton(raw: clip, bugID: report.id)
+            }
+            let images = report.images.filter { !BugReportVideo.isVideo($0) }.compactMap(AntennaReportImage.parse)
             if !images.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: SQSpace.sm) {
@@ -2354,6 +2566,9 @@ struct AdminBugDetailView: View {
                     .foregroundStyle(SQColor.label)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+            }
+            if let clip = comment.images.first(where: BugReportVideo.isVideo) {
+                BugVideoButton(raw: clip, bugID: model.bugId, commentID: comment.id)
             }
         }
         .padding(SQSpace.md)
