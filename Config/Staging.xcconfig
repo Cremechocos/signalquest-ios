@@ -5,6 +5,7 @@ SQ_APP_BASE_URL = https:/$()/app.staging.invalid
 SQ_API_BASE_URL = https:/$()/api.staging.invalid
 SQ_DEBUG_LOGS = NO
 SQ_APS_ENVIRONMENT = production
+SQ_REPORT_MEDIA_HOST = media.staging.invalid
 SQ_ENVIRONMENT = staging
 SQ_DISPLAY_NAME = SignalQuest Beta
 SQ_APP_GROUP = group.fr.signalquest.ios.beta

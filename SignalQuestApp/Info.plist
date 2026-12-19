@@ -106,6 +106,8 @@
 	<string>$(SQ_API_BASE_URL)</string>
 	<key>SQ_APP_BASE_URL</key>
 	<string>$(SQ_APP_BASE_URL)</string>
+	<key>SQ_REPORT_MEDIA_HOST</key>
+	<string>$(SQ_REPORT_MEDIA_HOST)</string>
 	<key>SQ_APP_GROUP</key>
 	<string>$(SQ_APP_GROUP)</string>
 	<key>SQ_NOTIFICATION_KEYCHAIN_ACCESS_GROUP</key>

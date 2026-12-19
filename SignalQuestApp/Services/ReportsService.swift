@@ -357,7 +357,9 @@ struct BugReportVideo: Codable, Equatable, Sendable {
     static func signedURL(_ raw: String, bugID: String, commentID: String? = nil) -> URL? {
         let directory = "/bug-photos/bugs/\(bugID)/" + (commentID.map { "comments/\($0)/" } ?? "")
         guard let parts = URLComponents(string: raw), parts.scheme == "https",
-              parts.host?.lowercased() == "s3.signalquest.fr", parts.port == nil || parts.port == 443,
+              let host = Bundle.main.object(forInfoDictionaryKey: "SQ_REPORT_MEDIA_HOST") as? String,
+              !host.isEmpty, !host.contains("$("), parts.host?.lowercased() == host.lowercased(),
+              parts.port == nil || parts.port == 443,
               parts.user == nil, parts.password == nil, parts.fragment == nil,
               let url = parts.url, !url.lastPathComponent.isEmpty,
               parts.path == directory + url.lastPathComponent,
