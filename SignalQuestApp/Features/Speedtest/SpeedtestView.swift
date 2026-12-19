@@ -215,17 +215,17 @@ struct SpeedtestView: View {
         .onReceive(router.$pendingSpeedtestStart) { pending in
             guard pending else { return }
             router.pendingSpeedtestStart = false
+            guard !isRunning, !services.experienceSession.running else { return }
             confirmExternalStart = true
         }
         // La capsule de l'Accueil : un toucher dans l'app vaut accord, pas de confirmation.
         .onReceive(router.$pendingSpeedtestStartInApp) { pending in
             guard pending else { return }
             router.pendingSpeedtestStartInApp = false
-            mode = .throughput
-            if !isRunning { start() }
+            startFromShortcut()
         }
         .confirmationDialog("Lancer un test de débit ?", isPresented: $confirmExternalStart, titleVisibility: .visible) {
-            Button("Lancer le test") { start() }
+            Button("Lancer le test") { startFromShortcut() }
             Button("Annuler", role: .cancel) {}
         } message: {
             Text("Demandé depuis Siri, un raccourci ou le Centre de contrôle.")
@@ -348,7 +348,7 @@ struct SpeedtestView: View {
     }
 
     /// Un seul état à l'écran, comme signalquest.fr/speedtest et Android (piste A) :
-    /// le GO au repos, l'anneau pendant la mesure, deux grands chiffres à la fin.
+    /// le GO au repos, les courbes puis la jauge pendant la mesure, deux grands chiffres à la fin.
     /// L'historique reste dessous, visible en faisant défiler.
     private func content(scrollProxy: ScrollViewProxy) -> some View {
         VStack(spacing: SQSpace.xl) {
@@ -386,12 +386,15 @@ struct SpeedtestView: View {
 
         stage
 
+        if result != nil, !isRunning { settingsLine }
+
         if let burstSummary {
             burstSummaryCard(burstSummary)
+                .accessibilityIdentifier("speedtest.burst.summary")
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
         }
 
-        if let runErrorMessage {
+        if let runErrorMessage, !isRunning {
             runErrorCard(runErrorMessage)
                 .transition(.opacity)
         }
@@ -463,7 +466,7 @@ struct SpeedtestView: View {
     private static let historyAnchor = "speedtest.history.anchor"
     private static let topAnchor = "speedtest.top.anchor"
 
-    /// GO au repos, anneau pendant la mesure, résultat une fois le test fini.
+    /// GO au repos, courbes puis jauge pendant la mesure, résultat une fois le test fini.
     @ViewBuilder
     private var stage: some View {
         if isRunning {
@@ -583,15 +586,22 @@ struct SpeedtestView: View {
             if let burstProgress {
                 burstRunningPill(index: burstProgress.index, total: burstProgress.total)
             }
-            SpeedtestRunRing(
-                label: liveProgress.displayTitle,
-                target: liveProgress.gaugeValue,
-                phase: phase,
-                glideKey: "\(runGeneration)-\(phase.order)-\(transferGeneration)",
-                progress: phaseProgress,
-                elapsedSeconds: liveProgress.stage == "measurement" ? liveProgress.usefulElapsedSeconds : nil,
-                reduceMotion: reduceMotion
-            )
+            Group {
+                if liveProgress.showsStability {
+                    SpeedtestStabilityView(progress: liveProgress)
+                } else {
+                    SpeedtestRunRing(
+                        label: liveProgress.displayTitle,
+                        target: liveProgress.gaugeValue,
+                        phase: phase,
+                        glideKey: "\(runGeneration)-\(phase.order)-\(transferGeneration)",
+                        progress: liveProgress.fraction,
+                        elapsedSeconds: liveProgress.stage == "measurement" ? liveProgress.usefulElapsedSeconds : nil,
+                        reduceMotion: reduceMotion
+                    )
+                }
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: liveProgress.showsStability)
             .frame(maxWidth: 428 * stageScale)
             .padding(.horizontal, -SQSpace.lg)
 
@@ -608,7 +618,13 @@ struct SpeedtestView: View {
                 .accessibilityHidden(liveProgress.serverName == nil)
                 .accessibilityIdentifier("speedtest.server")
 
-            SpeedtestSparkline(points: phase == .download || phase == .upload ? sparkPoints : [])
+            // Réserver la hauteur du tracé de débit pour garder l’arrêt à la
+            // même place, sans dessiner une deuxième ligne de base sous le ping.
+            if liveProgress.showsStability {
+                Color.clear.frame(height: 52).accessibilityHidden(true)
+            } else {
+                SpeedtestSparkline(points: sparkPoints)
+            }
 
             if let notice = liveProgress.notice {
                 Label(notice, systemImage: "arrow.triangle.swap")
@@ -639,21 +655,6 @@ struct SpeedtestView: View {
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityIdentifier("speedtest.stop")
-    }
-
-    private var phaseProgress: Double {
-        switch phase {
-        case .ping:
-            guard !liveProgress.isSelectingServer else { return 0 }
-            guard liveProgress.pingSampleTarget > 0 else { return liveProgress.fraction }
-            return max(liveProgress.fraction, Double(liveProgress.pingSampleCount) / Double(liveProgress.pingSampleTarget))
-        case .download, .upload:
-            return liveProgress.fraction
-        case .saving, .finished:
-            return 1
-        default:
-            return 0
-        }
     }
 
     private var runSteps: [SpeedtestRunSteps.Step] {
@@ -1399,7 +1400,16 @@ struct SpeedtestView: View {
 
     // MARK: - Lifecycle
 
+    /// Un raccourci peut arriver alors que Tester affiche un autre mode.
+    /// Respecter le choix en cas d’annulation et garder Arrêter accessible.
+    private func startFromShortcut() {
+        guard !services.experienceSession.running else { return }
+        mode = .throughput
+        start()
+    }
+
     private func start() {
+        guard !isRunning else { return }
         // Un Drive Test mesure déjà : deux tests simultanés se partageraient la
         // bande passante et se fausseraient l'un l'autre (MES-18).
         if services.driveTest.isRunning {
@@ -1710,6 +1720,14 @@ struct SpeedtestView: View {
                 if !burstResults.isEmpty { burstSummary = summary }
                 liveActivity.cancel()
                 handleCancellation()
+            } else if burstResults.isEmpty {
+                // Aucune mesure valide : conserver l’erreur, sans publier un
+                // bilan à zéro dans l’app ni dans la Live Activity.
+                liveActivity.cancel()
+                let message = runErrorMessage ?? String(localized: "Speedtest impossible")
+                runErrorMessage = message
+                phase = .failed(message)
+                liveProgress = SpeedtestLiveProgress(phase: phase)
             } else {
                 burstSummary = summary
                 phase = .finished

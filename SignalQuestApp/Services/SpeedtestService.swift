@@ -100,6 +100,14 @@ final class GuestSpeedtestReceiptStore: @unchecked Sendable {
     }
 }
 
+/// Réponse à vide, dans son ordre d'arrivée. La gigue et le minimum portent
+/// sur la série jusqu'à cette réponse incluse. Aucune persistance.
+struct SpeedtestPingSample: Sendable, Equatable {
+    let pingMs: Double
+    let jitterMs: Double?
+    let minimumMs: Double
+}
+
 /// Live progress emitted by the engine during a run. The UI uses this to drive
 /// the speedometer gauge before the final result lands.
 struct SpeedtestLiveProgress: Sendable {
@@ -111,12 +119,15 @@ struct SpeedtestLiveProgress: Sendable {
     let downloadAverageMbps: Double?
     let uploadLiveMbps: Double?
     let uploadAverageMbps: Double?
+    /// Minimum provisoire historique. Le dernier aller-retour individuel est dans pingSamples.last.
     let pingLiveMs: Double?
     let pingFinalMs: Double?
     let jitterMs: Double?
     let pingProtocol: String?
     let pingSampleCount: Int
     let pingSampleTarget: Int
+    /// Série de la seule phase de latence à vide, hors connexions des flux et sondes sous charge.
+    let pingSamples: [SpeedtestPingSample]
     let serverName: String?
     /// Message contextuel affichable (ex. serveur manuel injoignable → fallback).
     let notice: String?
@@ -138,6 +149,7 @@ struct SpeedtestLiveProgress: Sendable {
         pingProtocol: String? = nil,
         pingSampleCount: Int = 0,
         pingSampleTarget: Int = 0,
+        pingSamples: [SpeedtestPingSample] = [],
         serverName: String? = nil,
         notice: String? = nil,
         stage: String? = nil,
@@ -157,11 +169,40 @@ struct SpeedtestLiveProgress: Sendable {
         self.pingProtocol = pingProtocol
         self.pingSampleCount = pingSampleCount
         self.pingSampleTarget = pingSampleTarget
+        self.pingSamples = pingSamples
         self.serverName = serverName
         self.notice = notice
         self.stage = stage
         self.usefulElapsedSeconds = usefulElapsedSeconds
         self.totalElapsedSeconds = totalElapsedSeconds ?? SpeedtestTraceScope.current.map { speedtestMonotonicSeconds() - $0.origin }
+    }
+
+    /// ICMP et TCP transmettent tous deux les réponses valides hors chauffe.
+    /// Chaque rappel contient la série complète (au plus sept réponses), même
+    /// si SwiftUI regroupe plusieurs rappels ou qu'une tentative a expiré.
+    static func idlePing(
+        values: [Double], protocolName: String, target: Int, attempts: Int? = nil, serverName: String
+    ) -> Self {
+        let samples = values.indices.map { index in
+            let prefix = Array(values[...index])
+            return SpeedtestPingSample(
+                pingMs: values[index],
+                jitterMs: SpeedMetricCalculator.jitter(prefix),
+                minimumMs: prefix.min() ?? values[index]
+            )
+        }
+        return Self(
+            phase: .ping,
+            fraction: target > 0 ? min(1, Double(attempts ?? samples.count) / Double(target)) : 0,
+            pingLiveMs: samples.last?.minimumMs,
+            pingFinalMs: samples.count >= 2 ? samples.last?.minimumMs : nil,
+            jitterMs: samples.last?.jitterMs,
+            pingProtocol: protocolName,
+            pingSampleCount: samples.count,
+            pingSampleTarget: target,
+            pingSamples: samples,
+            serverName: serverName
+        )
     }
 }
 
@@ -3062,13 +3103,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             onSample: { running in
                 let measured = speedtestIcmpMeasuredValues(running)
                 guard !Task.isCancelled, !measured.isEmpty else { return }
-                Self.emitPingProgress(
-                    values: measured,
-                    protocolName: "ICMP",
-                    target: target,
-                    serverName: serverName,
-                    progress: progress
-                )
+                progress?(.idlePing(values: measured, protocolName: "ICMP", target: target, serverName: serverName))
             }
         ) else { return nil }
 
@@ -3242,35 +3277,13 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             if let elapsed, elapsed > 0, elapsed < timeout * 1_000 {
                 values.append(elapsed)
             }
-            emitPingProgress(
+            progress?(.idlePing(
                 values: values, protocolName: "TCP", target: target,
-                attempts: attemptsUsed - warmup, serverName: serverName, progress: progress
-            )
+                attempts: attemptsUsed - warmup, serverName: serverName
+            ))
         }
         let valid = !Task.isCancelled && values.count >= minimumValidSamples
         return PingAttemptResult(values: valid ? values : [], attemptsUsed: attemptsUsed)
-    }
-
-    private static func emitPingProgress(
-        values: [Double],
-        protocolName: String,
-        target: Int,
-        attempts: Int? = nil,
-        serverName: String,
-        progress: SpeedtestProgressHandler?
-    ) {
-        let sampleCount = values.count
-        progress?(SpeedtestLiveProgress(
-            phase: .ping,
-            fraction: target > 0 ? min(1, Double(attempts ?? sampleCount) / Double(target)) : 0,
-            pingLiveMs: values.min(),
-            pingFinalMs: sampleCount >= 2 ? values.min() : nil,
-            jitterMs: SpeedMetricCalculator.jitter(values),
-            pingProtocol: protocolName,
-            pingSampleCount: sampleCount,
-            pingSampleTarget: target,
-            serverName: serverName
-        ))
     }
 
     /// Session de MESURE persistante pour une phase (download OU upload),
@@ -6640,6 +6653,10 @@ private final class SpeedtestVisibilityMutationRegistry: @unchecked Sendable {
 /// Chaque état reste visible le temps de son contrôle par XCTest. Arrêter reste actif.
 private enum SpeedtestOfflineQA {
     static func replay(_ progress: SpeedtestProgressHandler?) async throws -> Never {
+        if AppEnvironment.hasQAFlag("speedtest-fail") {
+            try await Task.sleep(for: .milliseconds(350))
+            throw SpeedtestEngineError.pingFailed
+        }
         if ProcessInfo.processInfo.environment["SQ_QA_SPEEDTEST_ADAPTIVE_SCALE"] == "1" {
             try await replayAdaptiveScale(progress)
         }
@@ -6648,8 +6665,7 @@ private enum SpeedtestOfflineQA {
             .init(phase: .ping, stage: "preparation"),
             .init(phase: .ping, serverName: name, notice: "Laboratoire A occupé — test sur Laboratoire B",
                   stage: "serverChange"),
-            .init(phase: .ping, pingLiveMs: 12, pingFinalMs: 12, jitterMs: 0, pingProtocol: "ICMP",
-                  pingSampleCount: 7, pingSampleTarget: 7, serverName: name),
+            .idlePing(values: Array(repeating: 12, count: 7), protocolName: "ICMP", target: 7, serverName: name),
             .init(phase: .download, serverName: name, stage: "portChange"),
             // À débit égal, l'arc ne se déplace pas au démarrage du chronomètre.
             .init(phase: .download, currentMbps: 120, fraction: 0, downloadLiveMbps: 120,
@@ -6666,6 +6682,23 @@ private enum SpeedtestOfflineQA {
         ]
         for state in states {
             try Task.checkCancellation()
+            if !state.pingSamples.isEmpty, AppEnvironment.hasQAFlag("speedtest-stability") {
+                let values: [Double] = [19, 15, 14, 18, 12, 13, 14]
+                for count in 1...values.count {
+                    try Task.checkCancellation()
+                    progress?(.idlePing(values: Array(values.prefix(count)), protocolName: "ICMP",
+                                        target: values.count, serverName: name))
+                    // Les échos intermédiaires suivent le rythme ICMP réel.
+                    if count < values.count {
+                        try await Task.sleep(for: .milliseconds(count == 1 ? 3_800 : 120))
+                    }
+                }
+                // Aucune pause après le dernier écho, comme le moteur iPerf.
+                progress?(.init(phase: .download, pingFinalMs: values.min(), jitterMs: SpeedMetricCalculator.jitter(values),
+                                pingProtocol: "ICMP", serverName: name, stage: "preparation", usefulElapsedSeconds: 0))
+                try await Task.sleep(for: .seconds(4))
+                continue
+            }
             progress?(state)
             try await Task.sleep(for: .seconds(3))
         }
@@ -6678,8 +6711,7 @@ private enum SpeedtestOfflineQA {
         let name = "Laboratoire B"
         progress?(.init(phase: .ping, stage: "preparation"))
         try await Task.sleep(for: .seconds(1))
-        progress?(.init(phase: .ping, pingLiveMs: 12, pingFinalMs: 12, jitterMs: 0, pingProtocol: "ICMP",
-                        pingSampleCount: 7, pingSampleTarget: 7, serverName: name))
+        progress?(.idlePing(values: Array(repeating: 12, count: 7), protocolName: "ICMP", target: 7, serverName: name))
         try await Task.sleep(for: .seconds(1))
 
         // Huit échantillons par seconde sur 30 s. Quatre paliers de 5 s,

@@ -258,6 +258,43 @@ final class SpeedtestDetailSheetTests: XCTestCase {
         XCTAssertEqual(transfer.pingSampleCount, 0)
     }
 
+    func testStabilityKeepsAnEarlierPeakAndRendersTwoDistinctTraces() throws {
+        func sample(_ values: [Double]) -> [SpeedtestPingSample] {
+            SpeedtestLiveProgress.idlePing(values: values, protocolName: "ICMP", target: 7, serverName: "QA").pingSamples
+        }
+        XCTAssertEqual(StabilityPlot.ceiling(sample([0, 0])), 4)
+        XCTAssertEqual(StabilityPlot.ceiling(sample([1, 21, 12])), 50)
+        XCTAssertEqual(StabilityPlot.ceiling(sample([1_109, 12])), 2_000)
+        let points = sample([19, 15, 14, 18, 12, 13, 14])
+        XCTAssertEqual(StabilityPlot.ceiling(points), 20)
+        for scheme in [ColorScheme.light, .dark] {
+            let view = StabilityPlot(samples: points, target: 7)
+                .frame(width: 360, height: 176)
+                .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: view)
+            let image = try XCTUnwrap(renderer.cgImage)
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            let ctx = try XCTUnwrap(CGContext(
+                data: nil, width: 360, height: 176, bitsPerComponent: 8, bytesPerRow: 360 * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ))
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: 360, height: 176))
+            let bytes = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+            func pixel(_ column: Int, _ ms: Double) -> (red: Int, green: Int) {
+                let x = 47 + column * 304 / 6
+                let y = 9 + Int((158 * (1 - ms / 20)).rounded())
+                let offset = 4 * (360 * y + x)
+                return (Int(bytes[offset]), Int(bytes[offset + 1]))
+            }
+            let ping = pixel(6, 14)
+            let jitter = pixel(6, 2.8)
+            XCTAssertGreaterThan(ping.green, ping.red)
+            XCTAssertGreaterThan(jitter.red, jitter.green)
+            let missing = pixel(0, 2.8)
+            XCTAssertLessThanOrEqual(missing.red, missing.green)
+        }
+    }
+
     func testLiveRingUsesDisplayedMbpsAtBoundaries() throws {
         for invalid in [nil, -1, Double.nan, Double.infinity] {
             XCTAssertNil(SpeedtestRingReading(invalid))

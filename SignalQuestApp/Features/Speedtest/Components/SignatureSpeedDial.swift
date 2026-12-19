@@ -562,8 +562,8 @@ private struct SpeedtestThroughputArc: View {
     }
 }
 
-/// En latence, le cercle suit les sondes. En transfert, un seul pas d'interpolation
-/// par image alimente l'arc gradué, le texte et VoiceOver, même pendant la chauffe.
+/// Un seul pas d’interpolation par image alimente l’arc de débit, le texte
+/// et VoiceOver, même pendant la chauffe.
 struct SpeedtestRunRing: View {
     let label: String
     let target: Double?
@@ -579,39 +579,19 @@ struct SpeedtestRunRing: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                if phase == .ping {
-                    latencyArc
-                    readout(number: target.map { "\(Int($0.rounded()))" }, unit: "ms")
-                } else {
-                    throughput
-                    if let elapsedSeconds {
-                        timer(elapsedSeconds)
-                            .offset(y: 111)
-                    }
+                throughput
+                if let elapsedSeconds {
+                    timer(elapsedSeconds)
+                        .offset(y: 111)
                 }
             }
-            // Le ressort de phase de l'écran ne doit ni superposer la latence
-            // au premier débit ni interpoler une seconde fois le tracé.
+            // Le ressort de phase ne doit pas interpoler une seconde fois le tracé.
             .transaction { $0.animation = nil }
             .frame(width: 428, height: 404)
             .scaleEffect(proxy.size.width / 428, anchor: .topLeading)
         }
         .aspectRatio(428.0 / 404, contentMode: .fit)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-    }
-
-    private var latencyArc: some View {
-        ZStack {
-            Circle()
-                .stroke(SQColor.chip, lineWidth: 24)
-            Circle()
-                .trim(from: 0, to: max(0, min(1, progress)))
-                .stroke(SQColor.brandRed, style: StrokeStyle(lineWidth: 24, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(reduceMotion ? nil : .linear(duration: 0.1), value: progress)
-        }
-        .frame(width: 306, height: 306)
-        .accessibilityHidden(true)
     }
 
     private func timer(_ seconds: Double) -> some View {

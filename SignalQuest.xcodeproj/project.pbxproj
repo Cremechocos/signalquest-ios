@@ -734,6 +734,7 @@
 		ADA022274C5D0630EC83CAF0 /* MapFeedResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50BE5F5832649C4447D8FDE /* MapFeedResult.swift */; };
 		ADDFB57BB4F15CED64D1B4F3 /* FeedHTTPQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C2E559B11AB5C6C4A0CC44 /* FeedHTTPQATests.swift */; };
 		AE4252E6C806B316DED09768 /* MyIdentificationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B3358D3E2CFEC772D02F2D2 /* MyIdentificationsView.swift */; };
+		AE6A77BAD331C4A8CB4835FD /* SpeedtestStabilityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68BD99F0E695BC05F71542C8 /* SpeedtestStabilityView.swift */; };
 		AE81F6A9F6B4B5AFAF56AEC6 /* QuestLayoutQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67A7BAA01EBC785D3B4AAD54 /* QuestLayoutQATests.swift */; };
 		AECC873B5E62108D2B222016 /* ExperienceEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE44C25500ECF25987251638 /* ExperienceEngineTests.swift */; };
 		AEE432A92D4D21D58FF3351B /* PrivacyZoneEditorRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BD80B7A1D3D2A91F76703AF /* PrivacyZoneEditorRequest.swift */; };
@@ -1559,6 +1560,7 @@
 		67A7BAA01EBC785D3B4AAD54 /* QuestLayoutQATests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestLayoutQATests.swift; sourceTree = "<group>"; };
 		680A7717BF1BB0C3E59FC855 /* E2EEV2NotificationPreviewNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEV2NotificationPreviewNotice.swift; sourceTree = "<group>"; };
 		688909AB965601A75F6DC348 /* SpeedtestControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedtestControl.swift; sourceTree = "<group>"; };
+		68BD99F0E695BC05F71542C8 /* SpeedtestStabilityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedtestStabilityView.swift; sourceTree = "<group>"; };
 		69209352F6F73BBA03F899CE /* AccessibilityAuditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityAuditTests.swift; sourceTree = "<group>"; };
 		69552DCB0AEAE6F542634187 /* DriveShareQATests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveShareQATests.swift; sourceTree = "<group>"; };
 		69AD3C3E2E16BAECC4AE1678 /* E2EEAutoLogLocalIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoLogLocalIntegrationTests.swift; sourceTree = "<group>"; };
@@ -2980,6 +2982,7 @@
 				981E7B41486B91A9E6788632 /* SpeedtestHistoryRow.swift */,
 				3A854933EFE8A92EBE2DE533 /* SpeedtestServerBar.swift */,
 				AD6D6F9AEC13320786BD614D /* SpeedtestServerPicker.swift */,
+				68BD99F0E695BC05F71542C8 /* SpeedtestStabilityView.swift */,
 				729C9DEBA4E8FC4DD397E20E /* SpeedtestTriMetric.swift */,
 				FAE35867E809753D77A6DFED /* SpeedtestVerdictCard.swift */,
 				6B60870C4685280149ADC5A6 /* UnifiedHistorySection.swift */,
@@ -4706,6 +4709,7 @@
 				6EB38F1A471075B0275F0A53 /* SpeedtestService.swift in Sources */,
 				38D0EA9A66A425D012948A8E /* SpeedtestShareImageRenderer.swift in Sources */,
 				39DE42A434B343A474D7A702 /* SpeedtestSharePreviewSheet.swift in Sources */,
+				AE6A77BAD331C4A8CB4835FD /* SpeedtestStabilityView.swift in Sources */,
 				71E532F26A4BC60DA80C57E6 /* SpeedtestTemplateBuilder.swift in Sources */,
 				F6EF1D45622D7CC867AF4F04 /* SpeedtestTriMetric.swift in Sources */,
 				93B3AB634E089464A1D2B0F4 /* SpeedtestVerdict.swift in Sources */,

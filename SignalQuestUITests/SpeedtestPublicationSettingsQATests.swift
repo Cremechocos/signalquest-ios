@@ -181,17 +181,21 @@ final class SpeedtestPublicationSettingsQATests: XCTestCase {
 }
 
 #if targetEnvironment(simulator)
-/// Hors réseau, sur l’app de QA compilée avec les deux origines neutralisées.
+/// Mesures synthétiques sur l’app de QA compilée avec les deux origines neutralisées.
 @MainActor
 final class SpeedtestPreparationQATests: XCTestCase {
-    private func launchOffline(_ app: XCUIApplication, adaptiveScale: Bool = false) throws -> XCUIElement {
+    private func checkRecipeOptIn() throws {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless((environment["SQ_SPEEDTEST_SETTINGS_QA"]
             ?? environment["TEST_RUNNER_SQ_SPEEDTEST_SETTINGS_QA"]) == "loopback-9-verified")
         continueAfterFailure = false
+    }
+
+    private func launchOffline(_ app: XCUIApplication, adaptiveScale: Bool = false, arguments: [String] = ["-speedtest_burst_count", "1"]) throws -> XCUIElement {
+        try checkRecipeOptIn()
         SignalQuestUITestSupport.launch(app, arguments: [
-            "--mock-auth", "--qa-speedtest-offline", "-speedtest_burst_count", "1"
-        ], environment: [
+            "--mock-auth", "--qa-speedtest-offline"
+        ] + arguments, environment: [
             "SQ_QA_SPEEDTEST_ADAPTIVE_SCALE": adaptiveScale ? "1" : "0"
         ], locale: "fr")
         let marker = app.descendants(matching: .any).matching(NSPredicate(
@@ -356,6 +360,119 @@ final class SpeedtestPreparationQATests: XCTestCase {
         stop.tap()
         XCTAssertTrue(start.waitForExistence(timeout: 5))
         XCTAssertFalse(elements["speedtest.notice"].firstMatch.exists)
+    }
+
+    func testStabilityShowsLastReplyJitterAndSeparateMinimum() throws {
+        let app = XCUIApplication()
+        let marker = try launchOffline(app, arguments: ["--qa-speedtest-stability", "-speedtest_burst_count", "1"])
+        defer { app.terminate() }
+        let all = app.descendants(matching: .any)
+        let stop = app.buttons["speedtest.stop"].firstMatch
+        let jitter = all["speedtest.stability.jitter"].firstMatch
+        let summary = all["speedtest.stability.summary"].firstMatch
+        func checkPing(_ milliseconds: Int, jitterValue: String, shot: String) {
+            let ping = all.matching(NSPredicate(format: "identifier == 'speedtest.phase' AND label == %@",
+                                                "Latence, \(milliseconds) ms")).firstMatch
+            let expected = all.matching(NSPredicate(format: "identifier == 'speedtest.stability.jitter' AND label == %@",
+                                                    "Gigue, \(jitterValue)")).firstMatch
+            XCTAssertTrue(expected.waitForExistence(timeout: 12))
+            XCTAssertTrue(ping.waitForExistence(timeout: 12))
+            XCTAssertEqual(jitter.label, "Gigue, \(jitterValue)")
+            XCTAssertTrue(stop.isHittable)
+            let capture = XCTAttachment(screenshot: app.screenshot())
+            capture.name = shot
+            capture.lifetime = .keepAlways
+            add(capture)
+        }
+        app.buttons["speedtest.start"].firstMatch.tap()
+        checkPing(19, jitterValue: "—", shot: "Stabilité - première réponse")
+        checkPing(14, jitterValue: "2,8 ms", shot: "Stabilité - série complète")
+        XCTAssertTrue(summary.label.contains("12 ms"), summary.label)
+        XCTAssertTrue(summary.label.contains("7 réponses"), summary.label)
+        XCTAssertTrue(jitter.waitForNonExistence(timeout: 6))
+        XCTAssertFalse(summary.exists)
+        XCTAssertTrue(all["speedtest.scale.1000"].firstMatch.waitForExistence(timeout: 4))
+        stop.tap()
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+    }
+
+    func testResultKeepsSettingsAvailable() throws {
+        let app = XCUIApplication()
+        try checkRecipeOptIn()
+        SignalQuestUITestSupport.launch(app, arguments: [
+            "--mock-auth", "--qa-speedtest-share-preview", "--qa-speedtest-gigabit"
+        ], environment: ["SQ_QA_SPEEDTEST_AUTORUN": "0", "SQ_QA_SPEEDTEST_EXIT": "0"], locale: "fr")
+        defer { app.terminate() }
+        // La fixture de partage expose un résultat local. Ne jamais le relancer ici.
+        let close = app.buttons["speedtest.share.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 15))
+        close.tap()
+        let details = app.buttons["speedtest.result.details"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        let settings = app.buttons["speedtest.settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app))
+        settings.tap()
+        let count = app.buttons["speedtest.settings.burst.3"].firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        count.tap()
+        XCTAssertTrue(count.isSelected)
+        app.buttons["speedtest.settings.close"].firstMatch.tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.label.contains("3 tests"), settings.label)
+        XCTAssertTrue(details.exists)
+        XCTAssertFalse(app.buttons["speedtest.stop"].exists)
+        // Revenir au réglage par défaut pour les autres scénarios.
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app))
+        settings.tap()
+        app.buttons["speedtest.settings.burst.1"].firstMatch.tap()
+        app.buttons["speedtest.settings.close"].firstMatch.tap()
+    }
+
+    func testFailedBurstDoesNotShowEmptySummary() throws {
+        let app = XCUIApplication()
+        let marker = try launchOffline(app, arguments: ["--qa-speedtest-fail", "-speedtest_burst_count", "3"])
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["speedtest.settings"].firstMatch.label.contains("3 tests"))
+        app.buttons["speedtest.start"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Speedtest impossible"].firstMatch.waitForExistence(timeout: 12))
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["speedtest.stop"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["speedtest.burst.summary"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["speedtest.start"].firstMatch.isHittable)
+    }
+
+    func testExternalStartFromDriveModeShowsStop() throws {
+        let app = XCUIApplication()
+        let marker = try launchOffline(app, arguments: ["-speedtest_burst_count", "1"])
+        defer { app.terminate() }
+        XCTAssertTrue(SignalQuestUITestSupport.selectSpeedtestMode("driveTest", in: app))
+        let drive = app.descendants(matching: .any)["speedtest.driveTest"].firstMatch
+        XCTAssertTrue(drive.waitForExistence(timeout: 5))
+        // Ouvrir le lien du contrôle iOS sans relancer le processus ni démarrer de trajet.
+        let url = try XCTUnwrap(URL(string: "signalquest://speedtest"))
+        XCUIDevice.shared.system.open(url)
+        let confirm = app.buttons["Lancer le test"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        let cancel = app.buttons["Annuler"].firstMatch
+        if cancel.exists {
+            cancel.tap()
+        } else {
+            // Le popover sur iOS 27 se ferme en touchant hors de la bulle.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.25)).tap()
+        }
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(drive.waitForExistence(timeout: 5))
+        let stop = app.buttons["speedtest.stop"].firstMatch
+        XCTAssertFalse(stop.exists)
+        XCUIDevice.shared.system.open(url)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        XCTAssertTrue(stop.isHittable)
+        stop.tap()
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        XCTAssertFalse(drive.exists)
     }
 }
 #endif
