@@ -64,6 +64,16 @@ final class SpeedtestDetailSheetTests: XCTestCase {
         )
     }
 
+    func testSummaryCurveExcludesWarmupFromLegacySeries() throws {
+        let run = sample()
+        let values = try XCTUnwrap(run.downloadSeriesMbps)
+        let segments = SpeedtestResultFigures(result: run).downloadSegments
+        XCTAssertEqual(segments.count, 1)
+        let curve = try XCTUnwrap(segments.first)
+        XCTAssertEqual(curve.map { $0.mbps }, Array(values.dropFirst(4)))
+        XCTAssertEqual(curve.first?.elapsedMs, 0)
+    }
+
     /// IOS-033 : dès la méthodologie 6, la tuile montre le minimum et le dit, comme
     /// l'écran de résultat ; avant, ou sans minimum servi, elle reste « Latence ».
     func testLatencyTileSaysMinimumFromMethodologySix() {
@@ -256,6 +266,199 @@ final class SpeedtestDetailSheetTests: XCTestCase {
         XCTAssertNil(transfer.pingFinalMs)
         XCTAssertNil(transfer.pingProtocol)
         XCTAssertEqual(transfer.pingSampleCount, 0)
+    }
+
+    func testStabilityCurveIsContinuousWithoutOvershootOrFutureSamples() throws {
+        let points = [
+            CGPoint(x: 0, y: 1), CGPoint(x: 18, y: 9), CGPoint(x: 41, y: 13),
+            CGPoint(x: 52, y: 4), CGPoint(x: 100, y: 4)
+        ]
+        for (a, b) in zip(points, points.dropFirst()) {
+            for x in stride(from: a.x, through: b.x, by: 1) {
+                let current = try XCTUnwrap(StabilityPlot.trace(points, through: x).currentPoint)
+                XCTAssertEqual(current.x, x, accuracy: 1e-6)
+                XCTAssertGreaterThanOrEqual(current.y, min(a.y, b.y) - 1e-6)
+                XCTAssertLessThanOrEqual(current.y, max(a.y, b.y) + 1e-6)
+                if x == b.x { XCTAssertEqual(current.y, b.y, accuracy: 1e-6) }
+            }
+        }
+        let line = StabilityPlot.trace(points, through: 100)
+        XCTAssertEqual(line.boundingRect.maxY, 13, accuracy: 1e-6)
+        XCTAssertTrue(StabilityPlot.trace([], through: 0).isEmpty)
+    }
+
+    func testStabilityKeepsAnEarlierPeakAndRendersTwoDistinctTraces() throws {
+        func sample(_ values: [Double]) -> [SpeedtestPingSample] {
+            SpeedtestLiveProgress.idlePing(values: values, protocolName: "ICMP", target: 7, serverName: "QA").pingSamples
+        }
+        XCTAssertEqual(StabilityPlot.ceiling(sample([0, 0])), 4)
+        XCTAssertEqual(StabilityPlot.ceiling(sample([1, 21, 12])), 50)
+        XCTAssertEqual(StabilityPlot.ceiling(sample([1_109, 12])), 2_000)
+        let points = sample([19, 15, 14, 18, 12, 13, 14])
+        XCTAssertEqual(StabilityPlot.ceiling(points), 20)
+        for scheme in [ColorScheme.light, .dark] {
+            let view = StabilityPlot(samples: points, target: 7, protocolName: "ICMP")
+                .frame(width: 360, height: 176)
+                .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: view)
+            let image = try XCTUnwrap(renderer.cgImage)
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            let ctx = try XCTUnwrap(CGContext(
+                data: nil, width: 360, height: 176, bitsPerComponent: 8, bytesPerRow: 360 * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ))
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: 360, height: 176))
+            let bytes = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+            func pixel(_ column: Int, _ ms: Double) -> (red: Int, green: Int) {
+                let x = 16 + column * 328 / 6
+                let y = 9 + Int((158 * (1 - ms / 20)).rounded())
+                let offset = 4 * (360 * y + x)
+                return (Int(bytes[offset]), Int(bytes[offset + 1]))
+            }
+            // Le tracé atteint les marges de 16 pt, sans colonne réservée à un axe.
+            let first = pixel(0, 19)
+            XCTAssertGreaterThan(first.green, first.red)
+            let ping = pixel(6, 14)
+            let jitter = pixel(6, 2.8)
+            XCTAssertGreaterThan(ping.green, ping.red)
+            XCTAssertGreaterThan(jitter.red, jitter.green)
+            let missing = pixel(0, 2.8)
+            XCTAssertLessThanOrEqual(missing.red, missing.green)
+        }
+    }
+
+    func testLiveRingUsesDisplayedMbpsAtBoundaries() throws {
+        for invalid in [nil, -1, Double.nan, Double.infinity] {
+            XCTAssertNil(SpeedtestRingReading(invalid))
+        }
+        let cases: [(Double, Double)] = [
+            (0, 1_000), (0.1, 1_000), (999.5, 1_000), (1_000, 1_000),
+            (1_000.4, 1_000), (1_000.5, 2_500), (2_500, 2_500), (2_501, 5_000),
+            (5_000, 5_000), (5_001, 10_000), (10_000, 10_000), (12_000, 10_000)
+        ]
+        for (rate, expectedLimit) in cases {
+            let reading = try XCTUnwrap(SpeedtestRingReading(rate))
+            let scale = SpeedtestRingScale(limit: SpeedtestRingScale.limit(for: reading.mbps))
+            XCTAssertEqual(scale.limit, expectedLimit)
+            XCTAssertEqual(scale.fraction(reading.mbps),
+                           min(1, log1p(reading.mbps / 10) / log1p(expectedLimit / 10)), accuracy: 1e-8)
+            if rate >= 100 { XCTAssertEqual(reading.number, rate.rounded().formatted(.number.precision(.fractionLength(0)))) }
+        }
+    }
+
+    func testLiveRingMovesMarksAndArcTogetherAndIgnoresBriefDips() throws {
+        let tracker = SpeedtestScaleTracker()
+        func step(_ rate: Double, _ t: Double, key: String = "download", animated: Bool = true) throws -> SpeedtestRingScale {
+            let reading = try XCTUnwrap(SpeedtestRingReading(rate))
+            return tracker.step(reading, key: key, at: Date(timeIntervalSinceReferenceDate: t), animated: animated)
+        }
+        XCTAssertEqual(try step(1_000, 0).limit, 1_000)
+        for (i, threshold) in [1_000.0, 2_500, 5_000].enumerated() {
+            let time = Double(i)
+            let next = [2_500.0, 5_000, 10_000][i]
+            var last = SpeedtestRingScale.coordinate(threshold)
+            for frame in 0...45 {
+                let sample = threshold + 1
+                let scale = try step(sample, time + Double(frame) / 60)
+                XCTAssertEqual(scale.limit, next)
+                XCTAssertGreaterThanOrEqual(scale.extent, last)
+                XCTAssertLessThan(scale.extent - last, 0.04)
+                XCTAssertGreaterThan(scale.fraction(sample), scale.fraction(threshold))
+                XCTAssertEqual(scale.fraction(sample) * scale.extent, log1p(sample / 10), accuracy: 1e-8)
+                if frame == 20 { XCTAssertFalse(scale.settled) }
+                if frame == 45 { XCTAssertTrue(scale.settled) }
+                last = scale.extent
+            }
+        }
+        XCTAssertEqual(try step(842, 3).limit, 10_000)
+        XCTAssertEqual(try step(8_640, 3.8).limit, 10_000)
+        XCTAssertEqual(try step(842, 4).limit, 10_000)
+        XCTAssertFalse(try step(842, 5.1).settled)
+        XCTAssertEqual(try step(842, 6.1).extent, log1p(100.0))
+        for (i, rate) in [1_040.0, 960, 1_040, 960, 950].enumerated() {
+            XCTAssertEqual(try step(rate, 7 + Double(i)).limit, 2_500)
+        }
+        XCTAssertEqual(try step(8_640, 12).limit, 10_000)
+        XCTAssertEqual(try step(120, 12.1, key: "upload").extent, log1p(100.0))
+        let reduced = try step(4_200, 12.2, key: "upload", animated: false)
+        XCTAssertTrue(reduced.settled)
+        XCTAssertEqual(reduced.limit, 5_000)
+    }
+
+    func testLiveRingHandlesMultiGigabitBurstAndIntermediateDrop() throws {
+        let tracker = SpeedtestScaleTracker()
+        let glide = SpeedtestGlide()
+        var last = SpeedtestRingScale(limit: 1_000)
+        for frame in 0...240 {
+            let time = Date(timeIntervalSinceReferenceDate: Double(frame) / 60)
+            let sample = glide.step(toward: frame < 60 ? 842 : 8_640, key: "download", at: time)
+            let reading = try XCTUnwrap(SpeedtestRingReading(sample))
+            let scale = tracker.step(reading, key: "download", at: time, animated: true)
+            XCTAssertLessThan(abs(scale.extent - last.extent), 0.07)
+            XCTAssertGreaterThanOrEqual(scale.extent, SpeedtestRingScale.coordinate(reading.mbps))
+            last = scale
+        }
+        XCTAssertEqual(last.limit, 10_000)
+        XCTAssertTrue(last.settled)
+        for i in 0...6 {
+            let time = Date(timeIntervalSinceReferenceDate: 5 + Double(i) / 2)
+            let reading = try XCTUnwrap(SpeedtestRingReading(i.isMultiple(of: 2) ? 2_240 : 2_260))
+            last = tracker.step(reading, key: "download", at: time, animated: true)
+        }
+        XCTAssertEqual(last.limit, 5_000)
+        XCTAssertTrue(last.settled)
+    }
+
+    /// Échantillonner le tracé rendu permet de détecter un retour au remplissage
+    /// temporel même si le chiffre et son libellé VoiceOver restent corrects.
+    func testLiveRingRendersThroughputIndependentlyOfElapsedTime() throws {
+        func render(_ rate: Double?, progress: Double) throws -> CGImage {
+            let ring = SpeedtestRunRing(
+                label: progress == 0 ? "Chauffe" : "Réception", target: rate,
+                phase: .download, glideKey: "1-2-1", progress: progress,
+                elapsedSeconds: progress == 0 ? nil : 10 * progress, reduceMotion: true
+            )
+            .frame(width: 428, height: 404)
+            .background(Color.white)
+            let renderer = ImageRenderer(content: ring)
+            renderer.scale = 1
+            return try XCTUnwrap(renderer.cgImage)
+        }
+        func color(_ image: CGImage, at mbps: Double, limit: Double = 1_000) throws -> UInt32 {
+            let sweep = limit == 1_000 ? 272.0 : 294.0
+            let angle = (132 + sweep * log1p(mbps / 10) / log1p(limit / 10)) * Double.pi / 180
+            let pixel = CGRect(x: floor(214 + 159 * cos(angle)), y: floor(204 + 159 * sin(angle)),
+                               width: 1, height: 1)
+            let crop = try XCTUnwrap(image.cropping(to: pixel))
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ))
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            let rgb = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            return (UInt32(rgb[0]) << 16) | (UInt32(rgb[1]) << 8) | UInt32(rgb[2])
+        }
+
+        let empty = try render(nil, progress: 0)
+        let warmup = try render(120, progress: 0)
+        let steady = try render(120, progress: 0.3)
+        let slower = try render(40, progress: 0.6)
+        XCTAssertNotEqual(try color(warmup, at: 70), try color(empty, at: 70))
+        XCTAssertEqual(try color(steady, at: 70), try color(warmup, at: 70))
+        XCTAssertEqual(try color(slower, at: 70), try color(empty, at: 70))
+        // Le bout est de la même couleur que le reste de l'arc, sans point.
+        XCTAssertEqual(try color(slower, at: 40), try color(steady, at: 40))
+        let full = try render(10_000, progress: 0.1)
+        for rate in [1.0, 12, 35, 115, 340, 3_000] {
+            let actual = try color(full, at: rate, limit: 10_000)
+            let expected = SQQualityScale.Throughput(mbps: rate).hex
+            // Le rendu du dégradé puis la conversion sRGB arrondissent chaque
+            // composante à l'octet le plus proche.
+            for shift in [0, 8, 16] {
+                XCTAssertEqual(Int((actual >> shift) & 255), Int((expected >> shift) & 255), accuracy: 1)
+            }
+        }
     }
 
     /// Le chiffre de l'anneau rejoint sa cible au rythme e^(-dt/180 ms), repart de

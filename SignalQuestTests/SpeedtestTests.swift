@@ -38,12 +38,14 @@ final class SpeedtestTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(SpeedMetricCalculator.jitter([10, 14])), 4, accuracy: 0.001)
     }
 
-    func testPingBudgetNeverExceedsEightAttempts() {
-        let measuredTarget = speedtestPingMeasuredSampleTarget(attemptBudget: 8, warmupCount: 1)
-        XCTAssertEqual(measuredTarget, 7)
-        XCTAssertLessThanOrEqual(measuredTarget + 1, 8)
-        XCTAssertEqual(speedtestPingMeasuredSampleTarget(attemptBudget: 1, warmupCount: 1), 1)
-        XCTAssertEqual(speedtestPingMeasuredSampleTarget(attemptBudget: 0, warmupCount: 1), 0)
+    func testIdlePingWindowFitsEighteenRepliesAfterWarmup() {
+        XCTAssertEqual(SpeedtestIdlePingWindow.duration, 3)
+        XCTAssertEqual(SpeedtestIdlePingWindow.interval, 0.16)
+        XCTAssertEqual(SpeedtestIdlePingWindow.target, 18)
+        XCTAssertEqual(SpeedtestIdlePingWindow.attempts, 19)
+        let lastStart = Double(SpeedtestIdlePingWindow.attempts - 1) * SpeedtestIdlePingWindow.interval
+        XCTAssertLessThan(lastStart, SpeedtestIdlePingWindow.duration)
+        XCTAssertGreaterThan(lastStart + SpeedtestIdlePingWindow.interval, SpeedtestIdlePingWindow.duration)
     }
 
     func testLiveSamplerTracksInstantaneousRateOverSlidingWindow() {
@@ -538,14 +540,14 @@ final class SpeedtestTests: XCTestCase {
             jitterMs: 2.2,
             pingProtocol: "TCP",
             pingSampleCount: 4,
-            pingSampleTarget: 7,
+            pingSampleTarget: SpeedtestIdlePingWindow.target,
             serverName: "Paris"
         )
         XCTAssertEqual(progress.downloadLiveMbps, 430)
         XCTAssertEqual(progress.uploadAverageMbps, 82)
         XCTAssertEqual(progress.pingProtocol, "TCP")
         XCTAssertEqual(progress.pingSampleCount, 4)
-        XCTAssertLessThanOrEqual(progress.pingSampleTarget + 1, 8)
+        XCTAssertEqual(progress.pingSampleTarget, 18)
         XCTAssertEqual(progress.serverName, "Paris")
     }
 

@@ -48,6 +48,10 @@ extension SpeedtestLiveProgress {
         phase == .ping && (stage == "preparation" || stage == "serverChange")
     }
 
+    var showsStability: Bool {
+        phase == .ping || (phase == .download && stage == "preparation" && !pingSamples.isEmpty)
+    }
+
     var resetsTransfer: Bool {
         stage == "preparation" || stage == "portChange" || stage == "reconnecting"
     }
@@ -101,7 +105,14 @@ extension SpeedtestLiveProgress {
         let retryingTCP = next.phase == .download && next.stage == "portChange" && pingProtocol == "TCP"
         // Une réponse isolée peut faire bouger la jauge mais ne suffit pas à
         // valider la série. Ne pas la prolonger dans la Live Activity.
-        let resetPing = retryingTCP || (phase == .ping && next.phase == .download && pingFinalMs == nil)
+        // Chaque événement de latence est un instantané complet, y compris
+        // après une reprise sur le même hôte ou un changement de protocole.
+        let resetPing = next.phase == .ping || retryingTCP || (phase == .ping && next.phase == .download && pingFinalMs == nil)
+        // La préparation suit immédiatement le dernier écho, parfois avant le
+        // prochain rendu. Garder la série confirmée jusqu’à la chauffe sans
+        // différer le moindre débit. Ni les reprises ni les flux ne la réutilisent.
+        let keepSeries = phase == .ping && next.phase == .download && next.stage == "preparation"
+            && pingFinalMs != nil && next.pingFinalMs == pingFinalMs && next.pingProtocol == pingProtocol
         return Self(
             phase: next.phase,
             currentMbps: next.currentMbps,
@@ -116,6 +127,8 @@ extension SpeedtestLiveProgress {
             pingProtocol: next.pingProtocol ?? (resetPing ? nil : pingProtocol),
             pingSampleCount: resetPing || next.pingSampleCount > 0 ? next.pingSampleCount : pingSampleCount,
             pingSampleTarget: resetPing || next.pingSampleTarget > 0 ? next.pingSampleTarget : pingSampleTarget,
+            pingSamples: keepSeries ? pingSamples : next.pingSamples,
+            pingTimeouts: keepSeries ? pingTimeouts : next.pingTimeouts,
             serverName: next.serverName ?? serverName,
             notice: next.notice ?? notice,
             stage: next.stage,

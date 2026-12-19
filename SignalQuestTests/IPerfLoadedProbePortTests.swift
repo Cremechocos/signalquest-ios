@@ -97,11 +97,11 @@ final class SpeedtestIdleTCPTests: XCTestCase {
             host: "127.0.0.1", port: 443, serverName: "loopback",
             progress: { _ in XCTFail("aucune mesure après la chauffe") },
             minimumValidSamples: 2, tcpProbe: probe,
-            deadline: ProcessInfo.processInfo.systemUptime + 0.2
+            deadline: ProcessInfo.processInfo.systemUptime + 0.1
         )
         let timeouts = await probe.timeouts
         XCTAssertEqual(timeouts.count, 1)
-        XCTAssertLessThanOrEqual(timeouts.first ?? .infinity, 0.2)
+        XCTAssertLessThanOrEqual(timeouts.first ?? .infinity, 0.1)
         XCTAssertTrue(result.values.isEmpty)
         XCTAssertNil(result.loss)
     }
