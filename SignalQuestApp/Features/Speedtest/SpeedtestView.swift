@@ -311,7 +311,7 @@ struct SpeedtestView: View {
             // L'historique est local : l'afficher tout de suite, avant les appels
             // réseau ci-dessous qui peuvent traîner hors couverture (MES-04).
             history = await services.speedtest.history()
-            pendingHistoryIds = await services.speedtest.pendingClientIds()
+            await refreshPendingSaves()
             // Relecture fraîche de CoreTelephony (opérateur/techno) à l'ouverture
             // de la page, plutôt que le dernier statut publié au démarrage.
             services.networkPath.refreshNow()
@@ -326,7 +326,7 @@ struct SpeedtestView: View {
             iperfCatalogServers = activeIPerfServers
             await services.speedtest.retryPendingSaves()
             history = await services.speedtest.history()
-            pendingHistoryIds = await services.speedtest.pendingClientIds()
+            await refreshPendingSaves()
             await loadAccountHistory()
             await services.experienceHistory.refresh()
             await runQASpeedtestIfNeeded()
@@ -346,7 +346,7 @@ struct SpeedtestView: View {
             if newValue == .active, runTask == nil {
                 Task {
                     history = await services.speedtest.history()
-                    pendingHistoryIds = await services.speedtest.pendingClientIds()
+                    await refreshPendingSaves()
                     await services.experienceHistory.refresh()
                 }
             }
@@ -421,12 +421,11 @@ struct SpeedtestView: View {
                     defer { isRetryingPendingSave = false }
                     do {
                         try await services.speedtest.retryPendingSavesReporting()
-                        failedSaveID = nil
                     } catch {
                         // La file reste en attente, garder la possibilité de réessayer.
                     }
                     history = await services.speedtest.history()
-                    pendingHistoryIds = await services.speedtest.pendingClientIds()
+                    await refreshPendingSaves()
                 }
             }
             .transition(.opacity)
@@ -1671,7 +1670,7 @@ struct SpeedtestView: View {
         }
         try ensureActiveRunSession(sessionID)
         history = await services.speedtest.history()
-        pendingHistoryIds = await services.speedtest.pendingClientIds()
+        await refreshPendingSaves()
         try ensureActiveRunSession(sessionID)
         phase = .finished
         // Classements v1 : la feuille ne paraît qu'avec un reçu joint à l'accusé de réception ;
@@ -1903,12 +1902,40 @@ struct SpeedtestView: View {
         background.end()
     }
 
+    // Un envoi ultérieur peut aussi rejouer une mesure de la rafale. La disparition
+    // de la file ne suffit pas : une mesure refusée peut en sortir sans accusé.
+    static func pendingSaves(in service: SpeedtestService, failedID: UUID?) async
+        -> (ids: Set<UUID>, confirmedID: UUID?) {
+        let ids = await service.pendingClientIds()
+        guard let failedID, !ids.contains(failedID),
+              await service.serverId(forClientId: failedID) != nil else { return (ids, nil) }
+        return (ids, failedID)
+    }
+
+    private func refreshPendingSaves() async {
+        let snapshot = await Self.pendingSaves(in: services.speedtest, failedID: failedSaveID)
+        pendingHistoryIds = snapshot.ids
+        if let confirmed = snapshot.confirmedID, confirmed == failedSaveID {
+            failedSaveID = nil
+        }
+    }
+
+    // Après la dernière mesure, laisser la sauvegarde se terminer. En rafale,
+    // empêcher que la mesure suivante démarre sur une autre connexion.
+    static func shouldAbortForNetworkChange(from initial: NetworkConnectionKind,
+                                            to current: NetworkConnectionKind,
+                                            phase: SpeedtestPhase, inBurst: Bool) -> Bool {
+        guard inBurst || (phase != .saving && phase != .finished) else { return false }
+        return initial.isWiFiCellularBoundaryChange(to: current)
+    }
+
     private func handleNetworkStatusUpdate(_ newStatus: NetworkPathStatus) {
         let previousStatus = currentNetworkStatus
         currentNetworkStatus = newStatus
         guard isRunning,
               let runStartConnection,
-              runStartConnection.isWiFiCellularBoundaryChange(to: newStatus.connection) else {
+              Self.shouldAbortForNetworkChange(from: runStartConnection, to: newStatus.connection,
+                                               phase: phase, inBurst: burstProgress != nil) else {
             return
         }
         abortForNetworkChange(

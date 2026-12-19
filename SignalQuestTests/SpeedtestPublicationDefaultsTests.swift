@@ -61,6 +61,52 @@ final class SpeedtestPublicationDefaultsTests: XCTestCase {
         catch { guard case APIError.http(status: 500, _, _, _, _) = error else { return XCTFail("Unexpected error: \(error)") } }
     }
 
+    func testNextSaveConfirmsEarlierBurstFailureOnlyAfterServerAcknowledgement() async throws {
+        let f = try fixture()
+        let first = result()
+        await requireQueuedFailure { try await f.service.save(first) }
+        let queued = await SpeedtestView.pendingSaves(in: f.service, failedID: first.id)
+        XCTAssertEqual(queued.ids, [first.id])
+        XCTAssertNil(queued.confirmedID)
+
+        MockURLProtocol.requestHandler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 201, httpVersion: nil, headerFields: nil)!,
+             Data(#"{"success":true,"id":"accepted"}"#.utf8))
+        }
+        try await f.service.save(result())
+        let replayed = await SpeedtestView.pendingSaves(in: f.service, failedID: first.id)
+        XCTAssertTrue(replayed.ids.isEmpty)
+        XCTAssertEqual(replayed.confirmedID, first.id)
+        let unrelated = await SpeedtestView.pendingSaves(in: f.service, failedID: UUID())
+        XCTAssertNil(unrelated.confirmedID)
+    }
+
+    func testRejectedRetryDoesNotAnnounceASuccessWhenTheQueueEmpties() async throws {
+        let f = try fixture()
+        let value = result()
+        await requireQueuedFailure { try await f.service.save(value) }
+        MockURLProtocol.requestHandler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 422, httpVersion: nil, headerFields: nil)!, Data("{}".utf8))
+        }
+        try await f.service.retryPendingSavesReporting()
+        let snapshot = await SpeedtestView.pendingSaves(in: f.service, failedID: value.id)
+        XCTAssertTrue(snapshot.ids.isEmpty)
+        XCTAssertNil(snapshot.confirmedID)
+    }
+
+    func testNetworkChangeStopsMeasurementsButKeepsSingleSaveAlive() {
+        for phase in [SpeedtestPhase.ping, .download, .upload] {
+            XCTAssertTrue(SpeedtestView.shouldAbortForNetworkChange(from: .wifi, to: .cellular,
+                                                                    phase: phase, inBurst: false))
+        }
+        for phase in [SpeedtestPhase.saving, .finished] {
+            XCTAssertFalse(SpeedtestView.shouldAbortForNetworkChange(from: .wifi, to: .cellular,
+                                                                     phase: phase, inBurst: false))
+            XCTAssertTrue(SpeedtestView.shouldAbortForNetworkChange(from: .cellular, to: .wifi,
+                                                                    phase: phase, inBurst: true))
+        }
+    }
+
     func testNewGuestSaveRequestsPublicationAndExactCoordinatesByDefault() async throws {
         let f = try fixture()
         let value = result()
