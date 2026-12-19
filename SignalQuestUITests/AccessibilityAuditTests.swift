@@ -634,6 +634,10 @@ final class AccessibilityAuditTests: XCTestCase {
             }
             tab.tap()
             _ = app.staticTexts.firstMatch.waitForExistence(timeout: 5)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Standard · \(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
             // Messages est un onglet depuis le 16/12 : c'est l'écran « Messagerie — liste », dont les
             // exclusions documentées valent ici aussi.
             audit(app, screen: name == "Messages" ? "Messagerie — liste" : name, blocking: true)
@@ -730,6 +734,10 @@ final class AccessibilityAuditTests: XCTestCase {
             }
             tab.tap()
             _ = app.staticTexts.firstMatch.waitForExistence(timeout: 5)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "AX XXL · \(name)"
+            shot.lifetime = .keepAlways
+            add(shot)
             audit(
                 app,
                 screen: "\(name == "Messages" ? "Messagerie — liste" : name) — texte accessibilité",

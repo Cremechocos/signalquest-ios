@@ -92,16 +92,25 @@ struct SectorVoterSection: View {
     private func row(_ line: SectorVoterLine) -> some View {
         let target = line.target
         let note = confirm.notes[target.id]
+        let cell = Text(verbatim: target.label)
+            .font(SQType.callout(.bold))
+            .monospacedDigit()
+            .foregroundStyle(SQColor.label)
+        let sectors = Text(verbatim: SectorStatusText.sectors(target.sectors))
+            .font(SQType.caption(.semibold))
+            .foregroundStyle(SQColor.labelSecondary)
         return VStack(alignment: .leading, spacing: SQSpace.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
-                Text(verbatim: target.label)
-                    .font(SQType.callout(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(SQColor.label)
-                Spacer(minLength: SQSpace.sm)
-                Text(verbatim: SectorStatusText.sectors(target.sectors))
-                    .font(SQType.caption(.semibold))
-                    .foregroundStyle(SQColor.labelSecondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
+                    cell.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: SQSpace.sm)
+                    sectors.fixedSize(horizontal: true, vertical: false)
+                }
+
+                VStack(alignment: .leading, spacing: SQSpace.xs) {
+                    cell
+                    sectors
+                }
             }
             SectorStatusLine(status: note?.status ?? target.status, counts: line.counts, own: target.own,
                              secondsLeft: confirm.secondsLeft(for: target.id))
