@@ -1219,7 +1219,7 @@ struct FeedView: View {
         _model = StateObject(wrappedValue: FeedViewModel(service: service, location: location))
     }
 
-    var body: some View {
+    private var feedWithNavigation: some View {
         ScrollViewReader { proxy in
         ScrollView {
             // Onglets épinglés par la Section (pinnedViews) : l'en-tête et les stories partent au
@@ -1471,6 +1471,13 @@ struct FeedView: View {
         } message: {
             Text("Une erreur est survenue. Réessaie.")
         }
+    }
+
+    var body: some View {
+        // Sur appareil, la résolution du type générique de la chaîne entière a épuisé
+        // la pile du fil principal à l’ouverture. Une seule frontière de type stable
+        // entre navigation et présentations suffit, sans effacer le type des cellules.
+        AnyView(feedWithNavigation)
         // Échec d'une action : bandeau passager, ou message dans la fiche
         // ouverte, qui masquerait le bandeau (SOC-14).
         .onChangeCompat(of: model.actionError) { _, message in
