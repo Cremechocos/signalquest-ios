@@ -1092,13 +1092,13 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             ))
             return nil
         }
-        let onStreamConnect: @Sendable (Double) -> Void = { rtt in
+        let onStreamConnect: @Sendable (Double, TimeInterval) -> Void = { rtt, start in
             guard latency.withLock({ $0.idle == nil }) else { return }
             // Un point par flux accepté, dans l'ordre des connexions en série.
             // La même série fournit les statistiques du résultat.
-            let values = streamConnectRtts.append(rtt)
+            let (values, starts) = streamConnectRtts.append(rtt, sentAt: start)
             let reply = SpeedtestLiveProgress.idlePing(
-                values: values, protocolName: "TCP", target: parallelStreams, serverName: serverName
+                values: values, protocolName: "TCP", target: parallelStreams, sentAt: starts, serverName: serverName
             )
             progress?(reply)
             if values.count == parallelStreams {
@@ -2428,7 +2428,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         pinnedHost: @Sendable () -> String? = { nil },
         onReady: (@Sendable (String) async throws -> IPerfStreamPacing?)? = nil,
         onMeasurementEnd: (@Sendable () -> Void)? = nil,
-        onStreamConnect: (@Sendable (_ connectMs: Double) -> Void)? = nil,
+        onStreamConnect: (@Sendable (_ connectMs: Double, _ sentAt: TimeInterval) -> Void)? = nil,
         onProgress: (@Sendable (_ bytesTransferred: Int, _ elapsedSeconds: Double) -> Void)?,
         onWarmup: (@Sendable (_ rawTotalBytes: Int, _ wallSeconds: Double) -> Void)? = nil,
         onPortAttempt: (@Sendable (_ port: UInt16, _ attempt: Int) -> Void)? = nil
@@ -3686,22 +3686,20 @@ class ConcurrencyGate: @unchecked Sendable {
 /// Série de latences remplie depuis plusieurs files (connexions de flux iPerf3).
 final class SpeedtestLatencyBox: @unchecked Sendable {
     private let lock = NSLock()
-    private var storage: [Double] = []
+    private var storage: [(rtt: Double, start: TimeInterval)] = []
 
-    /// Ajoute une valeur et renvoie la série complète, pour l'affichage en direct.
+    /// Garder chaque RTT avec son départ réel, même si les ouvertures sont irrégulières.
     @discardableResult
-    func append(_ value: Double) -> [Double] {
-        lock.lock(); defer { lock.unlock() }
-        storage.append(value)
-        return storage
+    func append(_ value: Double, sentAt start: TimeInterval) -> (values: [Double], starts: [TimeInterval]) {
+        lock.withLock {
+            storage.append((value, start))
+            return (storage.map(\.rtt), storage.map(\.start))
+        }
     }
 
     func reset() { lock.withLock { storage.removeAll(keepingCapacity: true) } }
 
-    var values: [Double] {
-        lock.lock(); defer { lock.unlock() }
-        return storage
-    }
+    var values: [Double] { lock.withLock { storage.map(\.rtt) } }
 }
 
 class AtomicBool: @unchecked Sendable {
@@ -5048,7 +5046,7 @@ actor IPerf3Runner {
     let onReady: (@Sendable (String) async throws -> IPerfStreamPacing?)?
     /// Temps d'établissement de chaque connexion de flux (ms), mesuré avant que les
     /// données ne circulent : sert de latence à vide quand l'hôte filtre l'ICMP.
-    let onStreamConnect: (@Sendable (_ connectMs: Double) -> Void)?
+    let onStreamConnect: (@Sendable (_ connectMs: Double, _ sentAt: TimeInterval) -> Void)?
     let onProgress: (@Sendable (_ bytesTransferred: Int, _ elapsedSeconds: Double) -> Void)?
     /// Callback émis toutes les ~150 ms PENDANT la phase omit (warm-up TCP)
     /// avec les octets bruts cumulés et le temps mural. Permet au cadran de
@@ -5071,7 +5069,7 @@ actor IPerf3Runner {
         isDownload: Bool,
         controlTimeout: TimeInterval = iperfFirstControlStateTimeoutSeconds,
         onReady: (@Sendable (String) async throws -> IPerfStreamPacing?)? = nil,
-        onStreamConnect: (@Sendable (_ connectMs: Double) -> Void)? = nil,
+        onStreamConnect: (@Sendable (_ connectMs: Double, _ sentAt: TimeInterval) -> Void)? = nil,
         onProgress: (@Sendable (_ bytesTransferred: Int, _ elapsedSeconds: Double) -> Void)? = nil,
         onWarmup: (@Sendable (_ rawTotalBytes: Int, _ wallSeconds: Double) -> Void)? = nil,
         onMeasurementEnd: (@Sendable () -> Void)? = nil,
@@ -5277,7 +5275,7 @@ actor IPerf3Runner {
                                     guard start < deadline else { throw IPerf3Error.timeout }
                                     try await connectNW(connection, queue: queue, timeoutSeconds: deadline - start)
                                     try Task.checkCancellation()
-                                    report?((speedtestMonotonicSeconds() - start) * 1_000)
+                                    report?((speedtestMonotonicSeconds() - start) * 1_000, start)
                                     try await sendNW(connection, cookieData)
                                 } onCancel: {
                                     connection.cancel()

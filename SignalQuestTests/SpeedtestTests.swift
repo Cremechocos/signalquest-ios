@@ -1868,11 +1868,15 @@ final class SpeedtestTests: XCTestCase {
     func testStreamConnectLatenciesAreCollectedFromConcurrentQueues() {
         let box = SpeedtestLatencyBox()
         DispatchQueue.concurrentPerform(iterations: 200) { index in
-            box.append(Double(index))
+            box.append(Double(index), sentAt: Double(index) + 10)
         }
         XCTAssertEqual(box.values.count, 200)
         XCTAssertEqual(box.values.sorted().first, 0)
-        XCTAssertEqual(box.append(5).count, 201)
+        let snapshot = box.append(5, sentAt: 15)
+        XCTAssertEqual(snapshot.values.count, 201)
+        XCTAssertEqual(snapshot.starts, snapshot.values.map { $0 + 10 })
+        box.reset()
+        XCTAssertEqual(box.append(4, sentAt: 320).starts, [320])
     }
 
     // MARK: - Tentatives iPerf3 (IPERF-2)
@@ -2035,6 +2039,12 @@ final class SpeedtestTests: XCTestCase {
         let series = try XCTUnwrap(graph.last?.1)
         XCTAssertEqual(series.pingSampleTarget, 16)
         XCTAssertEqual(series.pingSampleCount, 16)
+        let starts = series.pingSamples.compactMap(\.sentAt)
+        XCTAssertEqual(starts.count, 16)
+        XCTAssertEqual(starts, starts.sorted())
+        let firstStart = try XCTUnwrap(starts.first)
+        let lastStart = try XCTUnwrap(starts.last)
+        XCTAssertGreaterThan(lastStart - firstStart, 2.2)
         let values = series.pingSamples.map(\.pingMs)
         XCTAssertTrue(values.allSatisfy { $0.isFinite && $0 > 0 })
         XCTAssertEqual(series.pingFinalMs, values.min())

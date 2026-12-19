@@ -1203,11 +1203,8 @@ struct SpeedtestView: View {
     /// Un renvoi hors ligne peut replacer une ancienne mesure en tête du cache.
     /// Comparer les dates de mesure, après dédoublonnage du compte et de l’appareil.
     private func historyAccess(showsLatest: Bool) -> some View {
-        let local = showsLatest ? history.max { $0.createdAt < $1.createdAt } : nil
-        let account = showsLatest ? accountOnlyHistory.max {
-            ($0.displayedDate ?? .distantPast) < ($1.displayedDate ?? .distantPast)
-        } : nil
-        let hasLatest = local != nil || account != nil
+        let latest = showsLatest ? SpeedtestAccountHistory.latest(local: history, account: accountHistory) : nil
+        let hasLatest = latest != nil
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
             : AnyLayout(HStackLayout(spacing: SQSpace.sm))
@@ -1237,9 +1234,9 @@ struct SpeedtestView: View {
                 .accessibilityHint("Historique")
                 .accessibilityIdentifier("speedtest.openHistory")
             }
-            if let account, local == nil || (account.displayedDate ?? .distantPast) > (local?.createdAt ?? .distantPast) {
+            if case .account(let account) = latest {
                 SpeedtestLastTestCard(account: account) { selectedAccountTest = account }
-            } else if let local {
+            } else if case .local(let local) = latest {
                 SpeedtestLastTestCard(result: local, isPending: pendingHistoryIds.contains(local.id) || failedSaveID == local.id) {
                     detailResult = local
                 }
@@ -1254,10 +1251,22 @@ struct SpeedtestView: View {
     /// rend la même liste au même endroit, avec son filtre et ses pages chargées.
     private var historySheet: some View {
         ScrollView {
-            historySection
-                .padding(.horizontal, SQSpace.lg)
-                .padding(.vertical, SQSpace.md)
-                .sqReadableWidth()
+            VStack(spacing: SQSpace.md) {
+                if accountHistoryUnavailable {
+                    VStack(spacing: SQSpace.xs) {
+                        historyKicker("Sur ton compte")
+                        Text("Chargement impossible")
+                        Button("Réessayer") { Task { await loadAccountHistory() } }
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("speedtest.accountHistory.retry")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                historySection
+            }
+            .padding(.horizontal, SQSpace.lg)
+            .padding(.vertical, SQSpace.md)
+            .sqReadableWidth()
         }
         .accessibilityIdentifier("speedtest.history.sheet")
         .signalQuestBackground()
@@ -1328,14 +1337,7 @@ struct SpeedtestView: View {
                 if loadingHistory || services.experienceHistory.loading {
                     ProgressView("Chargement des tests")
                         .frame(maxWidth: .infinity, minHeight: 80)
-                } else if accountHistoryUnavailable {
-                    VStack(spacing: SQSpace.sm) {
-                        Text("Aucun test sur cet iPhone pour l'instant")
-                        Button("Réessayer") { Task { await loadAccountHistory() } }
-                            .frame(minHeight: 44)
-                    }
-                    .frame(maxWidth: .infinity)
-                } else if !isRunning {
+                } else if !accountHistoryUnavailable && !isRunning {
                     EmptyStateView(
                         title: "Aucun test",
                         message: "Lance ton premier speedtest.",

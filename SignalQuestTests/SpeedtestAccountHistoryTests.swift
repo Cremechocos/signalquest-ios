@@ -63,6 +63,20 @@ final class SpeedtestAccountHistoryTests: XCTestCase {
         XCTAssertEqual(SpeedtestAccountHistory.accountOnly([end, start, between], local: [result]).map(\.id), ["between"])
     }
 
+    func testLatestComparesMeasurementEndsAcrossDevicesAndIgnoresDelayedDuplicates() {
+        let phone = local(80, at: t0)
+        let older = local(10, at: t0.addingTimeInterval(-300))
+        var duplicate = account("retry", average: 80, at: t0.addingTimeInterval(3600))
+        duplicate.measuredAt = phone.measurementEndedAt
+        var other = account("other", average: 40, at: t0.addingTimeInterval(200))
+        other.measuredAt = t0.addingTimeInterval(5)
+        XCTAssertEqual(SpeedtestAccountHistory.latest(local: [older, phone], account: [duplicate, other]), .local(phone))
+        other.measuredAt = t0.addingTimeInterval(15)
+        XCTAssertEqual(SpeedtestAccountHistory.latest(local: [phone], account: [duplicate, other]), .account(other))
+        XCTAssertEqual(SpeedtestAccountHistory.latest(local: [], account: [other]), .account(other))
+        XCTAssertNil(SpeedtestAccountHistory.latest(local: [], account: []))
+    }
+
     func testMeasuredAtIsSentInUTCWithMilliseconds() throws {
         let date = Date(timeIntervalSince1970: 1_794_227_696.7896)
         XCTAssertEqual(SpeedtestSubmission.measuredAtString(date), "2026-11-09T12:34:56.789Z")

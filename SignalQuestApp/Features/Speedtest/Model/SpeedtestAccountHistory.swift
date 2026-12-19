@@ -15,6 +15,25 @@ enum SpeedtestAccountHistory {
         }
     }
 
+    enum Latest: Equatable {
+        case local(SpeedtestRunResult)
+        case account(SocialShareableSpeedtest)
+    }
+
+    /// Le compte reçoit la fin de mesure. Le début local peut précéder
+    /// la fin d'un autre test lancé en parallèle sur un second appareil.
+    static func latest(local: [SpeedtestRunResult], account: [SocialShareableSpeedtest]) -> Latest? {
+        let phone = local.max { $0.measurementEndedAt < $1.measurementEndedAt }
+        let other = accountOnly(account, local: local).max {
+            ($0.displayedDate ?? .distantPast) < ($1.displayedDate ?? .distantPast)
+        }
+        guard let phone else { return other.map(Latest.account) }
+        if let other, let date = other.displayedDate, date > phone.measurementEndedAt {
+            return .account(other)
+        }
+        return .local(phone)
+    }
+
     static func isSameTest(_ test: SocialShareableSpeedtest, _ local: SpeedtestRunResult) -> Bool {
         // Heure de mesure servie (MEASURED-AT-1) : la fin de mesure locale
         // envoyée telle quelle ; le début (`createdAt`) reste reconnu pour les
