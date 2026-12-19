@@ -1,3 +1,4 @@
+import MapKit
 import SwiftUI
 import XCTest
 @testable import SignalQuest
@@ -8,6 +9,22 @@ import XCTest
 /// d'`identify/direct` — celle-là même qui envoyait un PLMN sous des noms que le
 /// serveur ignore.
 final class RadioLogsTests: XCTestCase {
+    @MainActor
+    func testDetailMapRetainsGesturesButIgnoresCallbacksFromAnEarlierFit() {
+        func region(_ latitude: Double) -> MKCoordinateRegion {
+            MKCoordinateRegion(center: .init(latitude: latitude, longitude: 1),
+                               span: .init(latitudeDelta: 0.1, longitudeDelta: 0.1))
+        }
+        var camera = RadioLogDetailCamera(region(40))
+        let previous = camera.binding
+        previous.wrappedValue = region(41)
+        XCTAssertEqual(camera.binding.wrappedValue.center.latitude, 41)
+
+        camera = RadioLogDetailCamera(region(42))
+        previous.wrappedValue = region(43)
+        XCTAssertEqual(camera.binding.wrappedValue.center.latitude, 42)
+    }
+
     func testEraseRemovesOnlyTheLeavingAccountJournalFiles() throws {
         let base = FileManager.default.temporaryDirectory
             .appendingPathComponent("radio-log-erase-\(UUID().uuidString)", isDirectory: true)
