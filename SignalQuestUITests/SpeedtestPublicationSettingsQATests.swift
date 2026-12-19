@@ -179,3 +179,129 @@ final class SpeedtestPublicationSettingsQATests: XCTestCase {
         add(accessibility)
     }
 }
+
+#if targetEnvironment(simulator)
+/// Hors réseau, sur l’app de QA compilée avec les deux origines neutralisées.
+@MainActor
+final class SpeedtestPreparationQATests: XCTestCase {
+    private func launchOffline(_ app: XCUIApplication) throws -> XCUIElement {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless((environment["SQ_SPEEDTEST_SETTINGS_QA"]
+            ?? environment["TEST_RUNNER_SQ_SPEEDTEST_SETTINGS_QA"]) == "loopback-9-verified")
+        continueAfterFailure = false
+        SignalQuestUITestSupport.launch(app, arguments: [
+            "--mock-auth", "--qa-speedtest-offline", "-speedtest_burst_count", "1"
+        ], locale: "fr")
+        let marker = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'speedtest.networkLine' AND label CONTAINS 'QA hors ligne'"
+        )).firstMatch
+        return try XCTUnwrap(marker.waitForExistence(timeout: 15) ? marker : nil, "Mode hors ligne absent")
+    }
+
+    func testIndependentStreamSettingsPersistAfterRelaunch() throws {
+        let app = XCUIApplication()
+        _ = try launchOffline(app)
+        defer { app.terminate() }
+        var download: XCUIElement { app.buttons["speedtest.downloadStreams"].firstMatch }
+        var upload: XCUIElement { app.buttons["speedtest.uploadStreams"].firstMatch }
+
+        func openSettings() {
+            app.buttons["speedtest.settings"].firstMatch.tap()
+            let scroll = app.descendants(matching: .any)["speedtest.settings.scroll"].firstMatch
+            XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+            // Déployer la feuille depuis la marge pour ne pas déplacer le curseur.
+            for _ in 0..<3 {
+                if upload.isHittable && download.isHittable { break }
+                let bottom = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.85))
+                let top = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.20))
+                bottom.press(forDuration: 0.08, thenDragTo: top)
+            }
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Réglages des flux"
+            shot.lifetime = .keepAlways
+            add(shot)
+            XCTAssertTrue(download.waitForExistence(timeout: 5))
+            XCTAssertTrue(upload.waitForExistence(timeout: 5))
+        }
+
+        func check(_ control: XCUIElement, _ expected: String) {
+            let tokens = control.label.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            XCTAssertTrue((control.value as? String) == expected || tokens.contains(expected),
+                          "\(control.identifier) attendu \(expected), lu \(control.label) / \(control.value ?? "—")")
+        }
+
+        func select(_ control: XCUIElement, _ choice: String) {
+            control.tap()
+            let item = app.buttons[choice].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            item.tap()
+            check(control, choice)
+        }
+
+        openSettings()
+        check(download, "Auto")
+        check(upload, "Auto")
+        select(download, "1")
+        check(upload, "Auto")
+        select(upload, "4")
+        check(download, "1")
+        app.buttons["speedtest.settings.close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["speedtest.settings"].waitForExistence(timeout: 5))
+        app.terminate()
+
+        _ = try launchOffline(app)
+        openSettings()
+        check(download, "1")
+        check(upload, "4")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Flux après relance"
+        shot.lifetime = .keepAlways
+        add(shot)
+        select(download, "Auto")
+        check(upload, "4")
+        select(upload, "Auto")
+        check(download, "Auto")
+    }
+
+    func testPreparationCancellationThenFallbackAndTransfers() throws {
+        let app = XCUIApplication()
+        let marker = try launchOffline(app)
+        defer { app.terminate() }
+        let start = app.buttons["speedtest.start"].firstMatch
+        let stop = app.buttons["speedtest.stop"].firstMatch
+        let elements = app.descendants(matching: .any)
+
+        func checkPhase(_ title: String, value: String? = nil) {
+            // Les étapes d'attente ne doivent afficher ni zéro ni mesure précédente.
+            let predicate = value.map {
+                NSPredicate(format: "identifier == 'speedtest.phase' AND label BEGINSWITH %@", title + ", " + $0)
+            } ?? NSPredicate(format: "identifier == 'speedtest.phase' AND label == %@", title)
+            let phase = elements.matching(predicate).firstMatch
+            XCTAssertTrue(phase.waitForExistence(timeout: 9), title)
+            let capture = XCTAttachment(screenshot: app.screenshot())
+            capture.name = title
+            capture.lifetime = .keepAlways
+            add(capture)
+        }
+
+        start.tap()
+        checkPhase("Préparation")
+        stop.tap()
+        guard marker.waitForExistence(timeout: 5) else { return XCTFail("Arrêt incomplet") }
+
+        start.tap()
+        checkPhase("Préparation")
+        checkPhase("Changement de serveur")
+        XCTAssertTrue(elements["speedtest.notice"].firstMatch.label.contains("occupé"))
+        checkPhase("Latence", value: "12 ms")
+        XCTAssertEqual(elements["speedtest.server"].firstMatch.label, "Laboratoire B")
+        checkPhase("Changement de port")
+        checkPhase("Réception", value: "40")
+        checkPhase("Envoi", value: "20")
+        XCTAssertEqual(elements["speedtest.server"].firstMatch.label, "Laboratoire B")
+        stop.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertFalse(elements["speedtest.notice"].firstMatch.exists)
+    }
+}
+#endif

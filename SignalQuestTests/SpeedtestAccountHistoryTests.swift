@@ -166,6 +166,20 @@ final class AccountSpeedtestDetailTests: XCTestCase {
         try JSONDecoder.signalQuest.decode(SpeedtestDetail.self, from: Data(json.utf8))
     }
 
+    func testFallbackAndZeroJitterSurviveHistoryWhenProvided() throws {
+        let test = try detail(#"{"id":"x","engineFallbackReason":"dl_incomplete","requestedServerId":"a","downloadServerId":"b","jitter":0,"jitterDl":0}"#)
+        let result = SpeedtestAccountHistory.runResult(from: test)
+        XCTAssertEqual(result.requestedServerId, "a")
+        XCTAssertEqual(result.engineFallbackReason, "dl_incomplete")
+        XCTAssertEqual(result.downloadServerId, "b")
+        XCTAssertEqual(result.jitterMs, 0)
+        XCTAssertEqual(result.jitterDlMs, 0)
+        XCTAssertNil(result.jitterUlMs)
+        let old = SpeedtestAccountHistory.runResult(from: try detail(#"{"id":"old"}"#))
+        XCTAssertNil(old.requestedServerId)
+        XCTAssertNil(old.engineFallbackReason)
+    }
+
     /// IOS-037 lot 2 : la fiche relit ce que le serveur sert en plus (test Android compris), le nom du
     /// Wi-Fi seulement pour son propriétaire ; l'envoi iOS porte la même note, à grandeur égale.
     /// Séance iPhone du 24/11 : la fiche d'un test tout juste mesuré n'avait pas ses connexions

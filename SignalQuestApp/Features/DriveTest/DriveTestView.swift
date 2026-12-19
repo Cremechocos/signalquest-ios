@@ -60,7 +60,9 @@ final class DriveTestViewModel: ObservableObject {
     @Published private(set) var livePhase: SpeedtestPhase = .idle
     // Valeurs du test courant : se remplissent en live, RESTENT affichées après le
     // test, et ne se réinitialisent qu'au démarrage du test suivant.
-    @Published private(set) var livePing: Double = 0
+    @Published private(set) var livePing: Double?
+    private var latestProgress = SpeedtestLiveProgress(phase: .idle)
+    var liveNotice: String? { livePhase == .idle ? nil : latestProgress.notice }
     @Published private(set) var liveDownload: Double = 0
     @Published private(set) var liveUpload: Double = 0
 
@@ -594,7 +596,7 @@ final class DriveTestViewModel: ObservableObject {
                 phaseLabel: String(localized: "En pause — Wi-Fi détecté"),
                 downloadMbps: liveDownload,
                 uploadMbps: liveUpload,
-                pingMs: livePing,
+                pingMs: livePing ?? 0,
                 progress: 0,
                 runIndex: testCount,
                 runTotal: 0
@@ -1044,7 +1046,7 @@ final class DriveTestViewModel: ObservableObject {
             phaseLabel: String(localized: "En pause — à l’arrêt"),
             downloadMbps: liveDownload,
             uploadMbps: liveUpload,
-            pingMs: livePing,
+            pingMs: livePing ?? 0,
             progress: 0,
             runIndex: testCount,
             runTotal: 0
@@ -1197,11 +1199,13 @@ final class DriveTestViewModel: ObservableObject {
         let groupID = measurementRunID
         let index = testCount
         // Réinitialise les valeurs du test PRÉCÉDENT au démarrage de ce test.
-        livePing = 0
+        latestProgress = SpeedtestLiveProgress(phase: .ping, stage: "preparation")
+        livePing = nil
         liveDownload = 0
         liveUpload = 0
         liveMbps = 0
         livePhase = .ping
+        statusLabel = String(localized: "Test \(index) · \(latestProgress.displayTitle)")
         services.networkPath.refreshNow()
         let status = services.networkPath.status
         isVPNActive = VPNDetector.isActive()
@@ -1224,7 +1228,10 @@ final class DriveTestViewModel: ObservableObject {
             location: location,
             settings: settings,
             progress: { [weak self] live in
-                Task { @MainActor in self?.applyLiveProgress(live, testIndex: index) }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.measurementRunID == groupID else { return }
+                    self.applyLiveProgress(live, testIndex: index)
+                }
             }
         )
         try Task.checkCancellation()
@@ -1247,7 +1254,7 @@ final class DriveTestViewModel: ObservableObject {
             // de couverture n’est nécessaire pour retrouver le trajet.
             try await services.speedtest.save(
                 measured,
-                streams: settings.streams,
+                streams: measured.streamCount ?? settings.resolvedDownloadStreams,
                 publishToMap: publishToMap(),
                 driveSessionId: nil
             )
@@ -1276,15 +1283,15 @@ final class DriveTestViewModel: ObservableObject {
 
     private func livePhaseFinalize(_ measured: SpeedtestRunResult) {
         livePhase = .finished
-        livePing = measured.primaryPingMs ?? livePing
+        livePing = measured.primaryPingMs
         liveDownload = measured.downloadAverageMbps
-        liveUpload = measured.uploadAverageMbps ?? liveUpload
+        liveUpload = measured.uploadAverageMbps ?? 0
     }
 
     /// Reflète la progression d'un test (ping → download → upload) dans la jauge du
     /// panneau et la Live Activity (visible écran verrouillé).
-    private func applyLiveProgress(_ live: SpeedtestLiveProgress, testIndex: Int) {
-        guard isRunning else { return }
+    private func applyLiveProgress(_ event: SpeedtestLiveProgress, testIndex: Int) {
+        guard isRunning, !isPausedForWiFi, testCount == testIndex, livePhase != .finished else { return }
         // Le moteur émet ~7 fois par seconde, et chaque publication redessinait tout
         // l'écran, carte et tracé compris (MES-07). Deux lectures par seconde
         // suffisent à l'œil ; un changement de phase passe toujours, et le résultat
@@ -1299,41 +1306,32 @@ final class DriveTestViewModel: ObservableObject {
             stopForDataCap()
             return
         }
-        guard live.phase != livePhase || now.timeIntervalSince(lastLiveReadoutAt) >= 0.5 else { return }
+        // Fusionner même les échantillons non affichés pour conserver le dernier
+        // ping et invalider immédiatement les valeurs d'une cible abandonnée.
+        let previous = latestProgress
+        let live = previous.merging(event)
+        latestProgress = live
+        guard live.phase != livePhase || previous.stage != live.stage || previous.serverName != live.serverName
+                || now.timeIntervalSince(lastLiveReadoutAt) >= 0.5 else { return }
         lastLiveReadoutAt = now
         livePhase = live.phase
-        liveMbps = live.currentMbps
+        liveMbps = live.phase == .download || live.phase == .upload ? live.gaugeValue ?? 0 : 0
         // Le compteur monte PENDANT le transfert, pas seulement entre deux tests :
         // c'est là que le volume grimpe, et c'est là que l'utilisateur regarde.
         refreshSessionBytes()
-        // On n'écrase une valeur que lorsqu'une mesure est disponible (sinon on garde
-        // la valeur déjà acquise — pas de retour à 0 en cours de test).
-        if let ping = live.pingFinalMs ?? live.pingLiveMs { livePing = ping }
-        if let download = live.downloadAverageMbps ?? live.downloadLiveMbps
-            ?? (live.phase == .download ? live.currentMbps : nil) {
-            liveDownload = download
-        }
-        if let upload = live.uploadAverageMbps ?? live.uploadLiveMbps
-            ?? (live.phase == .upload ? live.currentMbps : nil) {
-            liveUpload = upload
-        }
+        livePing = live.pingFinalMs ?? live.pingLiveMs
+        liveDownload = live.downloadAverageMbps ?? live.downloadLiveMbps ?? (live.phase == .download ? liveMbps : 0)
+        liveUpload = live.uploadAverageMbps ?? live.uploadLiveMbps ?? (live.phase == .upload ? liveMbps : 0)
+        let label = String(localized: "Test \(testIndex) · \(live.displayTitle)")
+        if statusLabel != label { statusLabel = label }
         liveActivity.update(
-            phaseLabel: liveOperatorPrefix + String(localized: "Test \(testIndex) · \(Self.phaseLabel(live.phase))"),
+            phaseLabel: liveOperatorPrefix + label,
             downloadMbps: liveDownload,
             uploadMbps: liveUpload,
-            pingMs: livePing,
+            pingMs: livePing ?? 0,
             progress: live.fraction,
             runIndex: testIndex, runTotal: 0
         )
-    }
-
-    /// Vocabulaire du lexique, comme le test ponctuel (MES-24).
-    private static func phaseLabel(_ phase: SpeedtestPhase) -> String {
-        switch phase {
-        case .finished: return String(localized: "Terminé")
-        case .failed: return String(localized: "Échec")
-        default: return phase.displayTitle
-        }
     }
 
     private func makeSettings() -> SpeedtestRunSettings {
@@ -1341,7 +1339,8 @@ final class DriveTestViewModel: ObservableObject {
         // Durée propre au Drive Test : celle du test ponctuel (jusqu'à 30 s)
         // triplait le volume de chaque test du trajet (MES-26).
         let duration = (defaults.object(forKey: "drive_test_duration_seconds") as? Int) ?? 10
-        let streams = (defaults.object(forKey: "speedtest_streams") as? Int) ?? 16
+        let downloadStreams = defaults.integer(forKey: "speedtest_download_streams")
+        let uploadStreams = defaults.integer(forKey: "speedtest_upload_streams")
         let reliability = (defaults.object(forKey: "speedtest_reliability_mode") as? Bool) ?? true
         let target = SpeedtestDownloadTarget(rawValue: defaults.string(forKey: "speedtest_download_target") ?? "") ?? .hybridAuto
         let libreSpeedHost = defaults.string(forKey: "speedtest_librespeed_host")?
@@ -1351,7 +1350,8 @@ final class DriveTestViewModel: ObservableObject {
         return SpeedtestRunSettings(
             downloadTarget: target,
             durationSeconds: min(max(duration, 5), 30),
-            streams: min(max(streams, 1), 16),
+            streams: min(max(downloadStreams, 0), 16),
+            uploadStreams: min(max(uploadStreams, 0), 16),
             reliabilityMode: reliability,
             libreSpeedHost: libreSpeedHost?.isEmpty == false ? libreSpeedHost : nil,
             iperfServerId: iperfServerId?.isEmpty == false ? iperfServerId : nil
@@ -1983,14 +1983,22 @@ struct DriveTestView: View {
             liveReadout
         }
         if !panelCollapsed {
-            if !model.isPausedForWiFi { currentTestLine }
+            if !model.isPausedForWiFi {
+                currentTestLine
+                if let notice = model.liveNotice {
+                    Label(notice, systemImage: "arrow.triangle.swap")
+                        .font(Self.panelCaption)
+                        .foregroundStyle(SQColor.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             sessionTiles
             if let summary = model.summary, summary.count > 0 {
                 Text(verbatim: [
                     String(localized: "\(summary.count) test"),
                     String(localized: "réception moyenne \(SQUnits.throughput(mbps: summary.avgDownload))"),
-                    String(localized: "latence minimale \(SQUnits.milliseconds(summary.minPing))")
-                ].joined(separator: " · "))
+                    summary.minPing.map { String(localized: "latence minimale \(SQUnits.milliseconds($0))") }
+                ].compactMap { $0 }.joined(separator: " · "))
                     .font(SQFont.body(12))
                     .foregroundStyle(SQColor.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -2063,7 +2071,7 @@ struct DriveTestView: View {
     /// test suivant.
     private var currentTestLine: some View {
         Text(verbatim: [
-            "\(String(localized: "Latence")) \(model.livePing > 0 ? "\(Int(model.livePing.rounded()))" : "—") ms",
+            "\(String(localized: "Latence")) \(model.livePing.map { SQUnits.milliseconds($0) } ?? "—")",
             "\(String(localized: "Réception")) \(throughputValue(model.liveDownload)) \(SQUnits.throughputUnit(mbps: model.liveDownload))",
             "\(String(localized: "Envoi")) \(throughputValue(model.liveUpload)) \(SQUnits.throughputUnit(mbps: model.liveUpload))"
         ].joined(separator: " · "))
@@ -2238,7 +2246,7 @@ struct DriveTestView: View {
             if let best = recap.maxDownloadMbps, best > 0 {
                 recapRow("Réception max", SQUnits.throughput(mbps: best))
             }
-            if let minPing = model.summary?.minPing, minPing > 0 {
+            if let minPing = model.summary?.minPing {
                 recapRow("Latence minimale", SQUnits.milliseconds(minPing))
             }
         }

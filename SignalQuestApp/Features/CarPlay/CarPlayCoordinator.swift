@@ -1198,9 +1198,17 @@ final class CarPlayCoordinator {
             let coordinates = location.map {
                 Coordinates(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
             }
+            guard !Task.isCancelled else { return }
+            let path = services.networkPath.status
+            let observer = Self.observeSpeedtestNetwork(services.networkPath.$status.map(\.connection), from: path.connection) { [weak self] in
+                guard let self, case .running = self.speedtestState, self.speedtestTask?.isCancelled == false else { return }
+                self.speedtestTask?.cancel()
+                self.updateSpeedtest(state: .failed(String(localized: "Test arrêté : réseau changé")))
+            }
+            defer { observer.cancel() }
             do {
                 let result = try await services.speedtest.run(
-                    pathStatus: services.networkPath.status,
+                    pathStatus: path,
                     location: coordinates,
                     settings: .androidDefault,
                     progress: { progress in
@@ -1208,7 +1216,7 @@ final class CarPlayCoordinator {
                         // main actor : on repasse explicitement dessus.
                         // La tâche englobante tient déjà le coordinateur pendant tout le
                         // test : une référence faible ici n'évitait rien (IOS-009).
-                        Task { @MainActor in
+                        DispatchQueue.main.async {
                             self.handleSpeedtestProgress(progress)
                         }
                     }
@@ -1237,13 +1245,21 @@ final class CarPlayCoordinator {
         }
     }
 
+    /// Comme sur l'iPhone, arrêter la mesure au premier passage Wi-Fi ↔ cellulaire.
+    /// Le moniteur publie sur le MainActor. Une coupure transitoire (.other)
+    /// ne remplace pas le type d'accès qui a servi à démarrer le test.
+    static func observeSpeedtestNetwork(
+        _ changes: some Publisher<NetworkConnectionKind, Never>,
+        from initial: NetworkConnectionKind,
+        onChange: @escaping () -> Void
+    ) -> AnyCancellable {
+        changes.first { initial.isWiFiCellularBoundaryChange(to: $0) }.sink { _ in onChange() }
+    }
+
     private func handleSpeedtestProgress(_ progress: SpeedtestLiveProgress) {
-        let phaseChanged: Bool
-        if case .running(let previous) = speedtestState {
-            phaseChanged = previous.phase != progress.phase
-        } else {
-            phaseChanged = true
-        }
+        guard speedtestTask != nil, case .running(let previous) = speedtestState else { return }
+        let phaseChanged = previous.phase != progress.phase || previous.stage != progress.stage
+            || previous.serverName != progress.serverName
         guard speedtestThrottle.shouldEmit(now: Date(), phaseChanged: phaseChanged) else {
             // On garde l'état même sans l'afficher, pour que la prochaine
             // émission compare la bonne phase.

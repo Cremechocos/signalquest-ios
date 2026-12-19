@@ -15,7 +15,10 @@ final class SpeedtestDetailSheetTests: XCTestCase {
         download: Double = 487,
         loadedDownloadPing: Double? = 28,
         methodology: Int? = nil,
-        pingMin: Double? = 14
+        pingMin: Double? = 14,
+        requestedServer: String? = nil,
+        actualServer: String? = nil,
+        fallback: String? = nil
     ) -> SpeedtestRunResult {
         var dl: [Double] = []
         var ul: [Double] = []
@@ -49,6 +52,7 @@ final class SpeedtestDetailSheetTests: XCTestCase {
             coordinate: hasCoordinate ? Coordinates(latitude: 45.188, longitude: 5.724) : nil,
             serverName: "Paris BBR (Bouygues)",
             downloadServerName: "Paris BBR (Bouygues)",
+            downloadServerId: actualServer, engineFallbackReason: fallback, requestedServerId: requestedServer,
             createdAt: Date(timeIntervalSince1970: 1_780_000_000),
             downloadSeriesMbps: dl,
             uploadSeriesMbps: hasUpload ? ul : nil,
@@ -143,6 +147,116 @@ final class SpeedtestDetailSheetTests: XCTestCase {
     }
 
     // MARK: - Page Speedtest (piste A, 20/10)
+
+    func testResultsDistinguishAnActualServerFallbackFromAutomaticRanking() {
+        XCTAssertFalse(SpeedtestResultFigures(result: sample()).usedFallbackServer)
+        XCTAssertFalse(SpeedtestResultFigures(result: sample(requestedServer: "a", actualServer: "a")).usedFallbackServer)
+        XCTAssertTrue(SpeedtestResultFigures(result: sample(requestedServer: "a", actualServer: "b")).usedFallbackServer)
+        XCTAssertTrue(SpeedtestResultFigures(result: sample(fallback: "librespeed_failed")).usedFallbackServer)
+        let fastest = sample(requestedServer: "a", actualServer: "cloudflare_edge", fallback: "auto_latency")
+        XCTAssertFalse(SpeedtestResultFigures(result: fastest).usedFallbackServer)
+    }
+
+    func testBurstAndDriveDifferentiateMissingLatencyFromMeasuredZero() {
+        let absent = sample(methodology: 7, pingMin: nil)
+        let zero = sample(methodology: 7, pingMin: 0)
+        let normal = sample(methodology: 7, pingMin: 12)
+        var drive = ContinuousSessionAccumulator()
+        drive.add(absent)
+        XCTAssertNil(drive.summary(truncatedAt: nil).minPing)
+        XCTAssertNil(SpeedtestBurstSummary(results: [absent]).minPing)
+        drive.add(normal)
+        XCTAssertEqual(drive.summary(truncatedAt: nil).minPing, 12)
+        drive.add(zero)
+        XCTAssertEqual(drive.summary(truncatedAt: nil).minPing, 0)
+        XCTAssertEqual(SpeedtestBurstSummary(results: [absent, normal, zero]).minPing, 0)
+    }
+
+    func testLiveActivityHidesTheInitialRateWithoutChangingMeasuredZeroFormatting() {
+        XCTAssertEqual(WidgetUnits.liveThroughputValue(mbps: 0), "—")
+        XCTAssertEqual(WidgetUnits.liveThroughputValue(mbps: 0, compact: true), "—")
+        XCTAssertEqual(WidgetUnits.liveThroughputValue(mbps: 87), "87")
+        XCTAssertEqual(WidgetUnits.throughputValue(mbps: 0), "0")
+    }
+
+    func testSelectionDiscardsPreviousTargetAndKeepsTheNewNotice() {
+        let first = SpeedtestLiveProgress(
+            phase: .download, downloadLiveMbps: 99, downloadAverageMbps: 88,
+            pingLiveMs: 11, pingFinalMs: 10, jitterMs: 3, pingProtocol: "ICMP",
+            pingSampleCount: 6, pingSampleTarget: 6, serverName: "A", notice: "A"
+        )
+        let preparing = first.merging(.init(phase: .ping, stage: "preparation"))
+        XCTAssertNil(preparing.serverName)
+        XCTAssertNil(preparing.notice)
+        XCTAssertNil(preparing.pingFinalMs)
+        XCTAssertNil(preparing.downloadLiveMbps)
+        XCTAssertNil(preparing.gaugeValue)
+        XCTAssertTrue(preparing.isSelectingServer)
+
+        // Deux destinations peuvent avoir le même nom dans le catalogue.
+        let change = first.merging(.init(phase: .ping, serverName: "A", notice: "B", stage: "serverChange"))
+        XCTAssertNotEqual(change.displayTitle, preparing.displayTitle)
+        let next = change.merging(.init(phase: .ping, pingSampleTarget: 8, serverName: "A"))
+        XCTAssertFalse(next.isSelectingServer)
+        XCTAssertEqual(next.notice, "B")
+        XCTAssertNil(next.pingLiveMs)
+        XCTAssertNil(next.pingFinalMs)
+        XCTAssertNil(next.pingProtocol)
+        XCTAssertNil(next.jitterMs)
+        XCTAssertEqual(next.pingSampleCount, 0)
+        XCTAssertEqual(next.pingSampleTarget, 8)
+        XCTAssertNil(next.downloadAverageMbps)
+        XCTAssertNil(next.downloadLiveMbps)
+        let zero = next.merging(.init(phase: .ping, pingLiveMs: 0, pingFinalMs: 0, jitterMs: 0))
+        XCTAssertEqual(zero.gaugeValue, 0)
+        XCTAssertEqual(zero.jitterMs, 0)
+        XCTAssertEqual(zero.merging(.init(phase: .download, stage: "preparation")).notice, "B")
+    }
+
+    func testPortRetryClearsOnlyTheCurrentTransfer() {
+        let first = SpeedtestLiveProgress(
+            phase: .upload, downloadAverageMbps: 88, uploadLiveMbps: 27, uploadAverageMbps: 22,
+            pingFinalMs: 10, jitterMs: 0, pingProtocol: "ICMP", serverName: "A"
+        )
+        let retry = first.merging(.init(phase: .upload, stage: "portChange"))
+        XCTAssertNil(retry.gaugeValue)
+        XCTAssertNil(retry.uploadLiveMbps)
+        XCTAssertNil(retry.uploadAverageMbps)
+        XCTAssertEqual(retry.downloadAverageMbps, 88)
+        XCTAssertEqual(retry.pingFinalMs, 10)
+        XCTAssertEqual(retry.jitterMs, 0)
+        XCTAssertEqual(retry.serverName, "A")
+        XCTAssertNotEqual(retry.displayTitle, first.displayTitle)
+        let download = SpeedtestLiveProgress(phase: .download, downloadLiveMbps: 50, pingFinalMs: 12)
+        let replacement = download.merging(.init(phase: .download, stage: "portChange"))
+        XCTAssertNil(replacement.downloadLiveMbps)
+        XCTAssertEqual(replacement.pingFinalMs, 12)
+    }
+
+    func testUploadWaitsForUsefulDataAndDiscardsAnUnconfirmedRate() {
+        let setup = SpeedtestLiveProgress(phase: .upload, downloadAverageMbps: 88, stage: "preparation")
+        let warmup = setup.merging(.init(phase: .upload, uploadLiveMbps: 0, uploadAverageMbps: 0, stage: "warmup"))
+        XCTAssertNil(warmup.gaugeValue)
+        let empty = warmup.merging(.init(phase: .upload, uploadLiveMbps: 0, uploadAverageMbps: 0, stage: "measurement"))
+        XCTAssertNil(empty.gaugeValue)
+        let active = empty.merging(.init(phase: .upload, uploadLiveMbps: 25, uploadAverageMbps: 20, stage: "measurement"))
+        XCTAssertEqual(active.gaugeValue, 25)
+        let saving = active.merging(.init(phase: .saving, downloadAverageMbps: 88))
+        XCTAssertNil(saving.uploadLiveMbps)
+        XCTAssertNil(saving.uploadAverageMbps)
+        XCTAssertEqual(saving.downloadAverageMbps, 88)
+    }
+
+    func testRejectedSinglePingDoesNotBecomeAnIdleResultWhenDownloadBegins() {
+        let progress = SpeedtestLiveProgress(
+            phase: .ping, pingLiveMs: 12, pingProtocol: "ICMP", pingSampleCount: 1, pingSampleTarget: 7
+        )
+        let transfer = progress.merging(.init(phase: .download, stage: "preparation"))
+        XCTAssertNil(transfer.pingLiveMs)
+        XCTAssertNil(transfer.pingFinalMs)
+        XCTAssertNil(transfer.pingProtocol)
+        XCTAssertEqual(transfer.pingSampleCount, 0)
+    }
 
     /// Le chiffre de l'anneau rejoint sa cible au rythme e^(-dt/180 ms), repart de
     /// zéro à chaque phase et ne saute pas après une pause de l'écran.

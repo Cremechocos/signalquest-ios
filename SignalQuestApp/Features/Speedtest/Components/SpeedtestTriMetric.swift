@@ -171,6 +171,20 @@ struct SpeedtestTriMetric: View {
 struct SpeedtestResultFigures {
     let result: SpeedtestRunResult
 
+    /// En Auto, Cloudflare peut gagner le classement initial sans qu'aucun
+    /// serveur n'ait échoué. Sinon les deux identifiants attestent la bascule,
+    /// y compris entre deux POPs iPerf3.
+    var usedFallbackServer: Bool {
+        switch result.engineFallbackReason {
+        case "auto_latency": return false
+        case "librespeed_failed", "cloudflare_temporarily_unavailable", "dl_incomplete", "no_iperf_pop": return true
+        default:
+            guard let requested = result.requestedServerId, !requested.isEmpty,
+                  let actual = result.downloadServerId, !actual.isEmpty else { return false }
+            return requested != actual
+        }
+    }
+
     /// Latence affichée : le minimum depuis la méthodologie v6, sinon la valeur historique.
     var latencyMs: Double? { valid(result.primaryPingMs) }
     var latencyIsMinimum: Bool { (result.methodologyVersion ?? 0) >= 6 && result.pingMinMs != nil }
@@ -458,6 +472,7 @@ struct SpeedtestResultSummary: View {
         parts.append(result.networkDisplayName)
         if let server = (result.downloadServerName ?? result.serverName)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !server.isEmpty {
+            if figures.usedFallbackServer { parts.append(String(localized: "Serveur de repli")) }
             parts.append(server)
         }
         var unique: [String] = []

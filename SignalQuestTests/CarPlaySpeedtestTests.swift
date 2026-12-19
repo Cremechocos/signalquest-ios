@@ -1,4 +1,5 @@
 import CarPlay
+import Combine
 import XCTest
 @testable import SignalQuest
 
@@ -35,6 +36,38 @@ final class CarPlaySpeedtestTests: XCTestCase {
 
     // MARK: - Un seul test à la fois
 
+    func testAccessChangeCancelsTheCarPlayMeasurementOnceInEitherDirection() {
+        for start in [NetworkConnectionKind.wifi, .cellular] {
+            let changes = CurrentValueSubject<NetworkConnectionKind, Never>(start)
+            var cancellations = 0
+            let observer = CarPlayCoordinator.observeSpeedtestNetwork(changes, from: start) { cancellations += 1 }
+            defer { observer.cancel() }
+            changes.send(.other)
+            changes.send(start)
+            XCTAssertEqual(cancellations, 0)
+            let next: NetworkConnectionKind = start == .wifi ? .cellular : .wifi
+            changes.send(next)
+            changes.send(start)
+            changes.send(next)
+            XCTAssertEqual(cancellations, 1)
+        }
+    }
+
+    func testChangingDownloadPortClearsPreviousStreamHandshakeTimes() {
+        let stream = SpeedtestLiveProgress(
+            phase: .download, pingLiveMs: 18, pingFinalMs: 18, jitterMs: 4,
+            pingProtocol: "TCP", pingSampleCount: 4, pingSampleTarget: 8, serverName: "A"
+        )
+        let retry = stream.merging(.init(phase: .download, serverName: "A", stage: "portChange"))
+        XCTAssertNil(retry.pingLiveMs)
+        XCTAssertNil(retry.pingFinalMs)
+        XCTAssertNil(retry.jitterMs)
+        XCTAssertNil(retry.pingProtocol)
+        XCTAssertEqual(retry.pingSampleCount, 0)
+        XCTAssertEqual(retry.pingSampleTarget, 0)
+        XCTAssertEqual(stream.merging(.init(phase: .upload, stage: "portChange")).pingFinalMs, 18)
+    }
+
     /// Pendant la mesure, aucun bouton : deux tests concurrents se fausseraient
     /// mutuellement, et le conducteur n'a pas à deviner lequel il regarde.
     func testNoButtonWhileRunning() {
@@ -60,6 +93,23 @@ final class CarPlaySpeedtestTests: XCTestCase {
     }
 
     // MARK: - Ce qui s'affiche
+
+    func testPreparationAndFallbackDoNotDisplayAPingOrZeroRate() {
+        let preparing = SpeedtestTemplateBuilder.items(for: .running(.init(phase: .ping, stage: "preparation")))
+        XCTAssertEqual(preparing.first?.detail, String(localized: "Préparation"))
+        XCTAssertEqual(preparing.count, 1)
+
+        let server = SpeedtestTemplateBuilder.items(for: .running(.init(phase: .ping, serverName: "B", stage: "serverChange")))
+        XCTAssertEqual(server.first?.detail, String(localized: "Changement de serveur"))
+        XCTAssertEqual(server.last?.detail, "B")
+
+        let port = SpeedtestTemplateBuilder.items(for: .running(.init(phase: .download, serverName: "A", stage: "portChange")))
+        XCTAssertEqual(port.first?.detail, String(localized: "Changement de port"))
+        XCTAssertFalse(port.contains { $0.title == String(localized: "Débit") })
+
+        let warmup = SpeedtestTemplateBuilder.items(for: .running(.init(phase: .upload, uploadLiveMbps: 0, stage: "warmup")))
+        XCTAssertFalse(warmup.contains { $0.title == String(localized: "Débit") })
+    }
 
     /// Une seule valeur qui bouge à la fois : afficher les trois métriques
     /// ferait défiler trois nombres simultanément devant quelqu'un qui conduit.

@@ -40,3 +40,87 @@ extension SpeedtestPhase {
         }
     }
 }
+
+/// Le moteur émet des mises à jour partielles. L'écran, le Drive Test et CarPlay
+/// partagent les mêmes règles de présentation et d'invalidation des mesures.
+extension SpeedtestLiveProgress {
+    var isSelectingServer: Bool {
+        phase == .ping && (stage == "preparation" || stage == "serverChange")
+    }
+
+    var resetsTransfer: Bool {
+        stage == "preparation" || stage == "portChange" || stage == "reconnecting"
+    }
+
+    var displayTitle: String {
+        switch stage {
+        case "serverChange": return String(localized: "Changement de serveur")
+        case "portChange": return String(localized: "Changement de port")
+        case "reconnecting": return String(localized: "Reconnexion")
+        case "preparation": return String(localized: "Préparation")
+        case "warmup": return String(localized: "Chauffe")
+        default: return phase.displayTitle
+        }
+    }
+
+    /// Avant le premier octet utile, le zéro d'initialisation n'est pas un débit.
+    /// Un vrai zéro de latence reste affichable.
+    var gaugeValue: Double? {
+        guard !isSelectingServer, !resetsTransfer else { return nil }
+        let live: Double?
+        let average: Double?
+        switch phase {
+        case .ping: return pingLiveMs ?? pingFinalMs
+        case .download:
+            live = downloadLiveMbps
+            average = downloadAverageMbps
+        case .upload:
+            guard stage != "warmup" else { return nil }
+            live = uploadLiveMbps
+            average = uploadAverageMbps
+        case .saving, .finished: return uploadAverageMbps ?? downloadAverageMbps
+        default: return nil
+        }
+        let value = live ?? average ?? currentMbps
+        guard value.isFinite, value > 0 || (value == 0 && (average ?? 0) > 0) else { return nil }
+        return value
+    }
+
+    func merging(_ next: Self) -> Self {
+        // Le signal explicite couvre également deux hôtes homonymes. Un retour
+        // à la latence après transfert invalide aussi la cible précédente.
+        if next.isSelectingServer || (next.phase == .ping && phase != .ping) { return next }
+        if let previous = serverName, let target = next.serverName, previous != target, !isSelectingServer {
+            return next
+        }
+        let finalizing = next.phase == .saving || next.phase == .finished
+        let resetDownload = finalizing || (next.resetsTransfer && next.phase == .download)
+        let resetUpload = finalizing || (next.resetsTransfer && next.phase == .upload)
+        // Sans ICMP, les RTT viennent des connexions des flux descendants.
+        // Le changement de démon rend ces seuls RTT caducs.
+        let retryingTCP = next.phase == .download && next.stage == "portChange" && pingProtocol == "TCP"
+        // Une réponse isolée peut faire bouger la jauge mais ne suffit pas à
+        // valider la série. Ne pas la prolonger dans la Live Activity.
+        let resetPing = retryingTCP || (phase == .ping && next.phase == .download && pingFinalMs == nil)
+        return Self(
+            phase: next.phase,
+            currentMbps: next.currentMbps,
+            fraction: next.fraction,
+            downloadLiveMbps: next.downloadLiveMbps ?? (resetDownload ? nil : downloadLiveMbps),
+            downloadAverageMbps: next.downloadAverageMbps ?? (resetDownload ? nil : downloadAverageMbps),
+            uploadLiveMbps: next.uploadLiveMbps ?? (resetUpload ? nil : uploadLiveMbps),
+            uploadAverageMbps: next.uploadAverageMbps ?? (resetUpload ? nil : uploadAverageMbps),
+            pingLiveMs: next.pingLiveMs ?? (resetPing ? nil : pingLiveMs),
+            pingFinalMs: next.pingFinalMs ?? (resetPing ? nil : pingFinalMs),
+            jitterMs: next.jitterMs ?? (resetPing ? nil : jitterMs),
+            pingProtocol: next.pingProtocol ?? (resetPing ? nil : pingProtocol),
+            pingSampleCount: resetPing || next.pingSampleCount > 0 ? next.pingSampleCount : pingSampleCount,
+            pingSampleTarget: resetPing || next.pingSampleTarget > 0 ? next.pingSampleTarget : pingSampleTarget,
+            serverName: next.serverName ?? serverName,
+            notice: next.notice ?? notice,
+            stage: next.stage,
+            usefulElapsedSeconds: next.usefulElapsedSeconds,
+            totalElapsedSeconds: next.totalElapsedSeconds ?? totalElapsedSeconds
+        )
+    }
+}
