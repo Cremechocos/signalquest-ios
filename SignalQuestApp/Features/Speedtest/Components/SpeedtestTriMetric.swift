@@ -549,88 +549,153 @@ private struct SpeedtestResultCurve: View {
 
 /// Le dernier test, sous le GO : ouvre sa fiche.
 struct SpeedtestLastTestCard: View {
-    let result: SpeedtestRunResult
-    let action: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private let record: SpeedtestRecordLabel
+    private let action: () -> Void
+
+    init(result: SpeedtestRunResult, isPending: Bool = false, action: @escaping () -> Void) {
+        record = SpeedtestRecordLabel(result: result, isPending: isPending)
+        self.action = action
+    }
+
+    init(account: SocialShareableSpeedtest, action: @escaping () -> Void) {
+        record = SpeedtestRecordLabel(account: account)
+        self.action = action
+    }
+
+    var summary: String { record.summary }
 
     var body: some View {
         Button {
             Haptics.selection()
             action()
         } label: {
-            VStack(alignment: .leading, spacing: SQSpace.lg) {
-                HStack(spacing: SQSpace.sm) {
-                    Text(verbatim: when + "   ·   " + result.networkShareDisplayName)
-                        .font(SQFont.body(13, .semibold, relativeTo: .footnote))
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .accessibilityHidden(true)
-                }
-                let layout = dynamicTypeSize >= .xxLarge
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
-                    : AnyLayout(HStackLayout(spacing: SQSpace.sm))
-                layout {
-                    rate(result.downloadAverageMbps, symbol: "arrow.down")
-                    if let upload = result.uploadAverageMbps, upload.isFinite, upload > 0 {
-                        if dynamicTypeSize < .xxLarge { Spacer(minLength: 0) }
-                        rate(upload, symbol: "arrow.up")
-                    }
-                    if let latency = result.primaryPingMs, latency.isFinite, latency >= 0 {
-                        if dynamicTypeSize < .xxLarge { Spacer(minLength: 0) }
-                        Text(verbatim: SQUnits.milliseconds(latency))
-                    }
-                }
-                .font(SQFont.display(17, .bold, relativeTo: .headline))
-                .monospacedDigit()
-                .foregroundStyle(SQColor.label)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            }
-            .padding(SQSpace.lg)
-            .sqCardBackground()
-            .contentShape(Rectangle())
+            record.sqCardBackground()
         }
         .buttonStyle(SQPressButtonStyle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Dernier test · \(result.createdAt.sqFormatted(date: .medium))")
-                            + Text(verbatim: ", " + result.networkShareDisplayName))
-        .accessibilityValue(Text(verbatim: summary))
         .accessibilityHint(Text("Voir le détail du test"))
         .accessibilityIdentifier("speedtest.lastTest")
     }
+}
 
-    private func rate(_ mbps: Double, symbol: String) -> some View {
+/// La carte au repos et les lignes de l’historique partagent les mêmes mesures.
+/// Un test du compte ne dispose que d’un résumé tant que sa fiche n’est pas ouverte.
+struct SpeedtestRecordLabel: View {
+    private let date: Date?
+    private let network: String
+    private let download: Double?
+    private let upload: Double?
+    private let latency: Double?
+    private let isPending: Bool
+    private let fromAccount: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(result: SpeedtestRunResult, isPending: Bool) {
+        date = result.createdAt
+        network = SpeedtestHistoryRow(result: result).subtitleLine
+        download = result.downloadAverageMbps
+        upload = result.uploadAverageMbps
+        latency = result.primaryPingMs
+        self.isPending = isPending
+        fromAccount = false
+    }
+
+    init(account: SocialShareableSpeedtest) {
+        date = account.displayedDate
+        network = AccountSpeedtestRow(test: account).subtitleLine
+        download = account.downloadAverageMbps
+        upload = account.uploadSpeed
+        latency = account.ping
+        isPending = false
+        fromAccount = true
+    }
+
+    private var context: String {
+        [when, network].filter { !$0.isEmpty }.joined(separator: "   ·   ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm2) {
+            HStack(spacing: SQSpace.sm) {
+                if fromAccount {
+                    Image(systemName: "icloud").accessibilityHidden(true)
+                }
+                Text(verbatim: context)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+            .font(SQFont.body(13, .semibold, relativeTo: .footnote))
+            .foregroundStyle(SQColor.labelSecondary)
+            let stacked = dynamicTypeSize >= .xxLarge
+            let layout = stacked
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
+                : AnyLayout(HStackLayout(spacing: SQSpace.xs))
+            layout {
+                rate(download, symbol: "arrow.down")
+                if let upload, upload.isFinite, upload > 0 {
+                    if !stacked { Spacer(minLength: 0) }
+                    rate(upload, symbol: "arrow.up")
+                }
+                if let latency, latency.isFinite, latency >= 0 {
+                    if !stacked { Spacer(minLength: 0) }
+                    Text(verbatim: SQUnits.milliseconds(latency))
+                }
+            }
+            .font(SQFont.display(17, .bold, relativeTo: .headline))
+            .monospacedDigit()
+            .foregroundStyle(SQColor.label)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            if isPending {
+                Text("À envoyer")
+                    .font(SQFont.body(12, .semibold, relativeTo: .caption))
+                    .foregroundStyle(SQColor.warning)
+                    .accessibilityIdentifier("speedtest.history.pending")
+            }
+        }
+        .padding(.horizontal, SQSpace.lg)
+        .padding(.vertical, SQSpace.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [context, fromAccount ? String(localized: "Sur ton compte") : "",
+                                             isPending ? String(localized: "À envoyer") : ""]
+                                .filter { !$0.isEmpty }.joined(separator: ", ")))
+        .accessibilityValue(Text(verbatim: summary))
+    }
+
+    private func rate(_ mbps: Double?, symbol: String) -> some View {
         HStack(spacing: SQSpace.xs) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(SQColor.brandRed)
-            Text(verbatim: SQUnits.throughput(mbps: mbps))
+            Text(verbatim: formattedRate(mbps))
         }
     }
 
+    private func formattedRate(_ value: Double?) -> String {
+        guard let value, value.isFinite, value > 0 else { return "—" }
+        return SQUnits.throughput(mbps: value)
+    }
+
     private var when: String {
+        guard let date else { return "" }
         let calendar = Calendar.current
-        let date = result.createdAt
         let time = date.sqFormatted(date: .none)
         if calendar.isDateInToday(date) { return String(localized: "Aujourd’hui") + ", " + time }
         if calendar.isDateInYesterday(date) { return String(localized: "Hier") + ", " + time }
         return date.sqFormatted(date: .short)
     }
 
-    /// « ↓ 612 Mbit/s · ↑ 74 Mbit/s · 21 ms » : l'unité après chaque débit, comme la
-    /// légende de partage (choix d'Alexandre du 14/11). Une valeur ne se coupe jamais
-    /// (U+00A0) : la ligne passe à la ligne entre deux valeurs.
     var summary: String {
-        var text = "↓\u{00A0}\(SQUnits.throughput(mbps: result.downloadAverageMbps))"
-        if let up = result.uploadAverageMbps, up > 0 {
-            text += " · ↑\u{00A0}\(SQUnits.throughput(mbps: up))"
+        var text = "↓\u{00A0}\(formattedRate(download))"
+        if let upload, upload.isFinite, upload > 0 {
+            text += " · ↑\u{00A0}\(formattedRate(upload))"
         }
-        if let ping = result.primaryPingMs, ping.isFinite, ping >= 0 {
-            text += " · \(SQUnits.milliseconds(ping).replacingOccurrences(of: " ", with: "\u{00A0}"))"
+        if let latency, latency.isFinite, latency >= 0 {
+            text += " · \(SQUnits.milliseconds(latency).replacingOccurrences(of: " ", with: "\u{00A0}"))"
         }
         return text
     }

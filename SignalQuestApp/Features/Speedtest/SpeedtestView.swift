@@ -87,8 +87,15 @@ struct SpeedtestView: View {
     /// Dernière page chargée des tests du compte, et s'il en reste après.
     @State private var accountPage = 1
     @State private var accountHasMore = false
+    @State private var loadingHistory = true
+    @State private var accountHistoryUnavailable = false
     @State private var loadingMoreAccountHistory = false
     @State private var selectedAccountTest: SocialShareableSpeedtest?
+    @State private var showHistory = false
+    private enum AfterHistory { case confirmStart, start, driveTest }
+    @State private var afterHistory: AfterHistory?
+    @State private var historyLocalDetail: SpeedtestRunResult?
+    @State private var historyAccountDetail: SocialShareableSpeedtest?
     @State private var failedSaveID: UUID?
     @State private var isRetryingPendingSave = false
     /// Échec du MOTEUR de test (≠ échec de synchronisation) : carte dédiée
@@ -191,9 +198,13 @@ struct SpeedtestView: View {
             }
             // Directement sur le ScrollView (avant tout wrap) : rétraction du dock.
             .sqDockAutoMinimize()
+            .onChangeCompat(of: isRunning) { _, running in
+                guard running else { return }
+                // GO peut encore être visible après défilement, notamment sur SE.
+                scrollProxy.scrollTo(Self.topAnchor, anchor: .top)
+            }
         }
-        // L'en-tête custom suffit, invité compris : « Mes tests partagés » est une
-        // ligne de l'historique et non plus un bouton en verre de la barre système (lot UI).
+        // En invité, garder « Mes tests partagés » directement dans Tester.
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showDriveTest) {
             DriveTestView(services: services)
@@ -220,8 +231,8 @@ struct SpeedtestView: View {
         // une fois l'onglet Speed actif.
         .onReceive(router.$pendingDriveTest) { pending in
             if pending {
-                showDriveTest = true
                 router.pendingDriveTest = false
+                performAfterHistory(.driveTest)
             }
         }
         // Siri, raccourci ou contrôle iOS 18 : proposer le test tout de suite,
@@ -230,13 +241,13 @@ struct SpeedtestView: View {
             guard pending else { return }
             router.pendingSpeedtestStart = false
             guard !isRunning, !services.experienceSession.running else { return }
-            confirmExternalStart = true
+            performAfterHistory(.confirmStart)
         }
         // La capsule de l'Accueil : un toucher dans l'app vaut accord, pas de confirmation.
         .onReceive(router.$pendingSpeedtestStartInApp) { pending in
             guard pending else { return }
             router.pendingSpeedtestStartInApp = false
-            startFromShortcut()
+            performAfterHistory(.start)
         }
         .confirmationDialog("Lancer un test de débit ?", isPresented: $confirmExternalStart, titleVisibility: .visible) {
             Button("Lancer le test") { startFromShortcut() }
@@ -257,30 +268,16 @@ struct SpeedtestView: View {
         // du 16/12) : en Débit, elle doublait le GO, et l'Expérience a son propre bouton.
         .modifier(SQDriveAction(model: services.driveTest, visible: mode == .driveTest,
                                 presented: $showDriveTest))
-        .sqPresent(item: $detailResult) { item in
-            SpeedtestDetailSheet(
-                result: item,
-                // Bouton masqué si le test n'a pas de position : on ne cadre
-                // pas la carte sur un lieu qu'on ignore.
-                onShowOnMap: item.coordinate == nil ? nil : { coordinate in
-                    router.pendingMapFocus = coordinate
-                    router.pendingMapLayer = .speedtest
-                    router.selectedTab = .map
-                },
-                visibilityService: services.speedtest,
-                guestMode: guestMode
-            )
-            .id(item.id)
-        }
-        .sqPresent(item: $selectedAccountTest) { test in
-            AccountSpeedtestDetailSheet(testId: test.id, onShowOnMap: { coordinate in
-                router.pendingMapFocus = coordinate
-                router.pendingMapLayer = .speedtest
-                router.selectedTab = .map
-            }) { [speedtest = services.speedtest] id in
-                try await speedtest.details(id: id)
+        .sqPresent(item: $detailResult) { localDetail($0) }
+        .sqPresent(item: $selectedAccountTest) { accountDetail($0) }
+        .sqPresent(isPresented: $showHistory, onDismiss: {
+            historyLocalDetail = nil
+            historyAccountDetail = nil
+            if let action = afterHistory {
+                afterHistory = nil
+                performAfterHistory(action)
             }
-        }
+        }) { historySheet }
         .sqPresent(item: $sharePreviewResult) { selectedResult in
             SpeedtestSharePreviewSheet(
                 result: selectedResult,
@@ -300,6 +297,17 @@ struct SpeedtestView: View {
         .sqAnimation(.snappy(duration: 0.32), value: phase)
         .sqAnimation(.snappy(duration: 0.28), value: result)
         .task(id: result?.id) { await loadTypicalNearby(for: result) }
+        .task {
+            // L'historique du compte n'attend pas l'identification de
+            // l'opérateur, le catalogue iPerf ni les renvois en attente.
+            guard !AppEnvironment.runsOfflineSpeedtestQA,
+                  !AppEnvironment.showsSpeedtestSharePreviewQA else {
+                loadingHistory = false
+                return
+            }
+            await loadAccountHistory()
+            await services.experienceHistory.refresh()
+        }
         .task {
             // Le scénario hors ligne attend le bouton GO, sans autorun ni synchronisation.
             guard !AppEnvironment.runsOfflineSpeedtestQA else { return }
@@ -327,8 +335,6 @@ struct SpeedtestView: View {
             await services.speedtest.retryPendingSaves()
             history = await services.speedtest.history()
             await refreshPendingSaves()
-            await loadAccountHistory()
-            await services.experienceHistory.refresh()
             await runQASpeedtestIfNeeded()
         }
         .onReceive(services.networkPath.$status) { status in
@@ -355,7 +361,7 @@ struct SpeedtestView: View {
 
     /// Un seul état à l'écran, comme signalquest.fr/speedtest et Android (piste A) :
     /// le GO au repos, les courbes puis la jauge pendant la mesure, la réception moyenne à la fin.
-    /// L'historique reste dessous, visible en faisant défiler.
+    /// Le détail de l’historique s’ouvre à la demande, hors du parcours de mesure.
     private func content(scrollProxy: ScrollViewProxy) -> some View {
         VStack(spacing: SQSpace.xl) {
             header
@@ -369,7 +375,7 @@ struct SpeedtestView: View {
             case .driveTest:
                 SpeedtestDriveTestPanel(model: services.driveTest)
             case .throughput:
-                throughputContent(scrollProxy: scrollProxy)
+                throughputContent
             }
         }
         .padding(.horizontal, SQSpace.lg)
@@ -380,7 +386,7 @@ struct SpeedtestView: View {
 
     /// Le speedtest : GO, mesure, résultat, puis l'historique.
     @ViewBuilder
-    private func throughputContent(scrollProxy: ScrollViewProxy) -> some View {
+    private var throughputContent: some View {
         if isVPNActive {
             alertCard(
                 title: "VPN actif",
@@ -390,7 +396,7 @@ struct SpeedtestView: View {
             )
         }
 
-        stage(scrollProxy: scrollProxy)
+        stage
 
         if let burstSummary {
             burstSummaryCard(burstSummary)
@@ -431,20 +437,13 @@ struct SpeedtestView: View {
             .transition(.opacity)
         }
 
-        VStack(spacing: SQSpace.md) {
+        if !isRunning {
+            if result != nil { historyAccess(showsLatest: false) }
             guestReceiptsRow
-            historySection
-                // La refonte a supprimé le titre « Historique » : l'ancre
-                // remplace ce libellé pour les tests UI. Posée sur la section
-                // seule : sur la pile, elle écraserait l'identifiant de la ligne
-                // invitée.
-                .accessibilityIdentifier("speedtest.history")
         }
-        .id(Self.historyAnchor)
     }
 
-    /// Invité : ses tests envoyés sans compte, et le droit de les supprimer.
-    /// En tête de l'historique, à la place du bouton en verre de la barre système.
+    /// L'invité accède à ses reçus même sans aucun résultat conservé sur l'appareil.
     @ViewBuilder
     private var guestReceiptsRow: some View {
         if guestMode, let showGuestReceipts {
@@ -466,12 +465,11 @@ struct SpeedtestView: View {
         }
     }
 
-    private static let historyAnchor = "speedtest.history.anchor"
     private static let topAnchor = "speedtest.top.anchor"
 
     /// GO au repos, courbes puis jauge pendant la mesure, résultat une fois le test fini.
     @ViewBuilder
-    private func stage(scrollProxy: ScrollViewProxy) -> some View {
+    private var stage: some View {
         // Dès que la mesure simple est disponible, garder ses chiffres à
         // l'écran pendant la sauvegarde. Une rafale reste arrêtable entre tests.
         if isRunning && (burstProgress != nil || result == nil || (phase != .saving && phase != .finished)) {
@@ -502,7 +500,7 @@ struct SpeedtestView: View {
             .transition(.opacity)
             dataNoticeLabel
         } else {
-            idleStage(scrollProxy: scrollProxy)
+            idleStage
                 .transition(.opacity)
         }
     }
@@ -515,7 +513,7 @@ struct SpeedtestView: View {
 
     // MARK: - Repos
 
-    private func idleStage(scrollProxy: ScrollViewProxy) -> some View {
+    private var idleStage: some View {
         VStack(spacing: SQSpace.sm2) {
             networkLine
             SpeedtestGoButton(action: start)
@@ -523,28 +521,7 @@ struct SpeedtestView: View {
                 .frame(width: 300 * stageScale, height: 300 * stageScale)
             settingsLine
             dataNoticeLabel
-            if let last = history.first {
-                HStack {
-                    Text("Dernier test")
-                        .font(SQFont.body(16, .bold))
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    if !olderTests.isEmpty || !accountOnlyHistory.isEmpty || accountHasMore
-                        || !services.experienceHistory.source.items.isEmpty {
-                        Button("Historique") {
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
-                                scrollProxy.scrollTo(Self.historyAnchor, anchor: .top)
-                            }
-                        }
-                        .font(SQFont.body(14, .semibold))
-                        .foregroundStyle(SQColor.brandRed)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("speedtest.openHistory")
-                    }
-                }
-                .padding(.top, SQSpace.sm)
-                SpeedtestLastTestCard(result: last) { detailResult = last }
-            }
+            historyAccess(showsLatest: true)
         }
         .frame(maxWidth: .infinity)
     }
@@ -757,7 +734,7 @@ struct SpeedtestView: View {
     // MARK: - En-tête
 
     /// L'en-tête commun des onglets (refonte de la navigation du 16/12) : avatar, « Tester »,
-    /// cloche. Le partage passe sur la carte du résultat, l'historique reste sous le test, le
+    /// cloche. Le partage passe sur la carte du résultat, l'historique a sa feuille, le
     /// Drive Test devient un mode et la rafale vit dans les réglages : plus de menu ⋯.
     private var header: some View {
         SQTabHeader(
@@ -1223,13 +1200,95 @@ struct SpeedtestView: View {
 
     // MARK: - History
 
-    /// Ne pas répéter le dernier test juste sous sa propre carte. Garder les
-    /// actions des envois en attente et les listes filtrées de l'historique.
-    private var olderTests: [SpeedtestRunResult] {
-        guard !isRunning, let last = history.first, !pendingHistoryIds.contains(last.id),
-              result == nil || result?.id == last.id,
-              services.experienceHistory.source.items.isEmpty else { return history }
-        return Array(history.dropFirst())
+    /// Un renvoi hors ligne peut replacer une ancienne mesure en tête du cache.
+    /// Comparer les dates de mesure, après dédoublonnage du compte et de l’appareil.
+    private func historyAccess(showsLatest: Bool) -> some View {
+        let local = showsLatest ? history.max { $0.createdAt < $1.createdAt } : nil
+        let account = showsLatest ? accountOnlyHistory.max {
+            ($0.displayedDate ?? .distantPast) < ($1.displayedDate ?? .distantPast)
+        } : nil
+        let hasLatest = local != nil || account != nil
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+            : AnyLayout(HStackLayout(spacing: SQSpace.sm))
+        return VStack(spacing: SQSpace.xs) {
+            layout {
+                if hasLatest {
+                    Text("Dernier test")
+                        .font(SQFont.body(17, .bold, relativeTo: .headline))
+                        .accessibilityAddTraits(.isHeader)
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                }
+                Button {
+                    Haptics.selection()
+                    showHistory = true
+                } label: {
+                    HStack(spacing: SQSpace.xs) {
+                        if !hasLatest { Image(systemName: "clock.arrow.circlepath").accessibilityHidden(true) }
+                        Text(hasLatest ? "Tout voir" : "Historique")
+                        Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
+                    }
+                    .font(SQFont.body(14, .bold, relativeTo: .subheadline))
+                    .foregroundStyle(SQColor.brandRed)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(SQPressButtonStyle())
+                .accessibilityHint("Historique")
+                .accessibilityIdentifier("speedtest.openHistory")
+            }
+            if let account, local == nil || (account.displayedDate ?? .distantPast) > (local?.createdAt ?? .distantPast) {
+                SpeedtestLastTestCard(account: account) { selectedAccountTest = account }
+            } else if let local {
+                SpeedtestLastTestCard(result: local, isPending: pendingHistoryIds.contains(local.id) || failedSaveID == local.id) {
+                    detailResult = local
+                }
+            }
+        }
+        .padding(.top, SQSpace.sm)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("speedtest.history")
+    }
+
+    /// Les fiches s’ouvrent depuis la feuille qui les présente. Fermer une fiche
+    /// rend la même liste au même endroit, avec son filtre et ses pages chargées.
+    private var historySheet: some View {
+        ScrollView {
+            historySection
+                .padding(.horizontal, SQSpace.lg)
+                .padding(.vertical, SQSpace.md)
+                .sqReadableWidth()
+        }
+        .accessibilityIdentifier("speedtest.history.sheet")
+        .signalQuestBackground()
+        .sqSheetBar("Historique", closeIdentifier: "speedtest.history.close")
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .sqPresent(item: $historyLocalDetail) { localDetail($0) }
+        .sqPresent(item: $historyAccountDetail) { accountDetail($0) }
+    }
+
+    private func showTestOnMap(_ coordinate: Coordinates) {
+        showHistory = false
+        router.pendingMapFocus = coordinate
+        router.pendingMapLayer = .speedtest
+        router.selectedTab = .map
+    }
+
+    private func localDetail(_ item: SpeedtestRunResult) -> some View {
+        SpeedtestDetailSheet(
+            result: item,
+            onShowOnMap: item.coordinate == nil ? nil : { coordinate in showTestOnMap(coordinate) },
+            visibilityService: services.speedtest,
+            guestMode: guestMode
+        )
+        .id(item.id)
+    }
+
+    private func accountDetail(_ test: SocialShareableSpeedtest) -> some View {
+        AccountSpeedtestDetailSheet(testId: test.id, onShowOnMap: { coordinate in showTestOnMap(coordinate) }) { [speedtest = services.speedtest] id in
+            try await speedtest.details(id: id)
+        }
     }
 
     private var accountOnlyHistory: [SocialShareableSpeedtest] {
@@ -1250,8 +1309,8 @@ struct SpeedtestView: View {
             accountOnly: accountOnly,
             accountHasMore: accountHasMore,
             loadingMoreAccount: loadingMoreAccountHistory,
-            openLocal: { detailResult = $0 },
-            openAccount: { selectedAccountTest = $0 },
+            openLocal: { historyLocalDetail = $0 },
+            openAccount: { historyAccountDetail = $0 },
             loadMoreAccount: { await loadMoreAccountHistory() },
             loadDetail: { [services] in try await services.experienceTests.entryDetail($0) }
         ) {
@@ -1260,13 +1319,23 @@ struct SpeedtestView: View {
     }
 
     private func speedtestHistory(accountOnly accountOnlyHistory: [SocialShareableSpeedtest]) -> some View {
-        let previous = olderTests
+        let previous = history.sorted { $0.createdAt > $1.createdAt }
         return VStack(alignment: .leading, spacing: SQSpace.md) {
             if !guestMode, !history.isEmpty, !mapPublicationNoticeSeen {
                 mapPublicationNotice
             }
-            if history.isEmpty && accountOnlyHistory.isEmpty {
-                if !isRunning && result == nil {
+            if history.isEmpty && accountOnlyHistory.isEmpty && !accountHasMore {
+                if loadingHistory || services.experienceHistory.loading {
+                    ProgressView("Chargement des tests")
+                        .frame(maxWidth: .infinity, minHeight: 80)
+                } else if accountHistoryUnavailable {
+                    VStack(spacing: SQSpace.sm) {
+                        Text("Aucun test sur cet iPhone pour l'instant")
+                        Button("Réessayer") { Task { await loadAccountHistory() } }
+                            .frame(minHeight: 44)
+                    }
+                    .frame(maxWidth: .infinity)
+                } else if !isRunning {
                     EmptyStateView(
                         title: "Aucun test",
                         message: "Lance ton premier speedtest.",
@@ -1283,12 +1352,13 @@ struct SpeedtestView: View {
                                 if index > 0 { historyDivider }
                                 Button {
                                     Haptics.selection()
-                                    detailResult = item
+                                    historyLocalDetail = item
                                 } label: {
-                                    SpeedtestHistoryRow(result: item, isPending: pendingHistoryIds.contains(item.id))
+                                    SpeedtestRecordLabel(result: item, isPending: pendingHistoryIds.contains(item.id))
                                 }
                                 .buttonStyle(SQPressButtonStyle())
                                 .accessibilityHint("Voir le détail du test")
+                                .accessibilityIdentifier("speedtest.history.row.\(item.id)")
                             }
                         }
                         .padding(.vertical, 2)
@@ -1345,12 +1415,13 @@ struct SpeedtestView: View {
                         if index > 0 { historyDivider }
                         Button {
                             Haptics.selection()
-                            selectedAccountTest = test
+                            historyAccountDetail = test
                         } label: {
-                            AccountSpeedtestRow(test: test)
+                            SpeedtestRecordLabel(account: test)
                         }
                         .buttonStyle(SQPressButtonStyle())
                         .accessibilityHint("Voir le détail du test")
+                        .accessibilityIdentifier("speedtest.account.row.\(test.id)")
                     }
                 }
                 .padding(.vertical, 2)
@@ -1382,6 +1453,9 @@ struct SpeedtestView: View {
     /// Tests du compte (tous appareils). Silencieux : hors ligne ou en invité,
     /// l'historique local suffit.
     private func loadAccountHistory() async {
+        loadingHistory = true
+        defer { loadingHistory = false }
+        accountHistoryUnavailable = false
         guard !guestMode else { return }
         if AppEnvironment.usesDemoData {
             accountHistory = Self.demoAccountHistory
@@ -1391,6 +1465,8 @@ struct SpeedtestView: View {
             accountHistory = page.tests
             accountPage = 1
             accountHasMore = page.hasMore
+        } else if !Task.isCancelled {
+            accountHistoryUnavailable = true
         }
     }
 
@@ -1478,6 +1554,21 @@ struct SpeedtestView: View {
     }
 
     // MARK: - Lifecycle
+
+    /// Attendre la fermeture de l'historique avant de présenter la
+    /// confirmation Siri ou une demande de localisation.
+    private func performAfterHistory(_ action: AfterHistory) {
+        if showHistory {
+            afterHistory = action
+            showHistory = false
+            return
+        }
+        switch action {
+        case .confirmStart: confirmExternalStart = true
+        case .start: startFromShortcut()
+        case .driveTest: showDriveTest = true
+        }
+    }
 
     /// Un raccourci peut arriver alors que Tester affiche un autre mode.
     /// Respecter le choix en cas d’annulation et garder Arrêter accessible.

@@ -95,10 +95,10 @@ final class FluidityQATests: XCTestCase {
     }
 
     func testSpeedtestHistoryScrollHitches() throws {
-        try measureList(tab: "Tester", marker: "speedtest.history")
+        try measureList(tab: "Tester", marker: "speedtest.history.sheet", openButton: "speedtest.openHistory")
     }
 
-    private func measureList(tab: String, marker: String) throws {
+    private func measureList(tab: String, marker: String, openButton: String? = nil) throws {
         let app = configuredApp()
         app.sqLaunch()
         defer { app.terminate() }
@@ -106,13 +106,20 @@ final class FluidityQATests: XCTestCase {
         let button = SignalQuestUITestSupport.tab(named: tab, in: app)
         XCTAssertTrue(button.waitForExistence(timeout: 25))
         button.tap()
+        if let openButton {
+            let open = app.buttons[openButton].firstMatch
+            guard open.waitForExistence(timeout: 15), SignalQuestUITestSupport.scrollToHittable(open, in: app)
+            else { return XCTFail("Accès à la liste indisponible") }
+            open.tap()
+        }
         let content = app.descendants(matching: .any)[marker].firstMatch
-        XCTAssertTrue(content.waitForExistence(timeout: 15))
+        guard content.waitForExistence(timeout: 15) else { return XCTFail("Liste \(marker) absente") }
         let cancel = app.buttons["e2ee.key.cancel"].firstMatch
         if cancel.exists { cancel.tap() }
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.65))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.25))
-        // Aucun toucher simple du cadran, même si l’historique est court.
+        // Sur iPad, les gestes doivent rester dans la feuille, même si elle est étroite.
+        let surface: XCUIElement = openButton == nil ? app : content
+        let start = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.65))
+        let end = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.25))
         measure(metrics: interactionMetrics(for: app, includeMemory: true), options: measureOptions()) {
             startMeasuring()
             for _ in 0..<3 {
@@ -121,6 +128,7 @@ final class FluidityQATests: XCTestCase {
             }
             stopMeasuring()
         }
+        if openButton != nil { XCTAssertTrue(content.exists, "La feuille a été fermée pendant la mesure") }
     }
 
     /// Pilote : ouvre la Carte et pan en boucle ~50 s (sans mesure). Sert de « driver »

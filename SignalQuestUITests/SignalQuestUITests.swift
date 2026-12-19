@@ -364,7 +364,8 @@ final class SignalQuestUITests: XCTestCase {
 
         SignalQuestUITestSupport.tab(named: "Tester", in: app).tap()
         XCTAssertTrue(app.buttons["speedtest.start"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.descendants(matching: .any)["speedtest.history"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["speedtest.openHistory"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["speedtest.history.sheet"].firstMatch.exists)
 
         SignalQuestUITestSupport.tab(named: "Communauté", in: app).tap()
         XCTAssertTrue(app.descendants(matching: .any)["feed.header"].firstMatch.waitForExistence(timeout: 10))
@@ -470,7 +471,40 @@ final class SignalQuestUITests: XCTestCase {
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"])
         SignalQuestUITestSupport.tab(named: "Tester", in: app).tap()
         XCTAssertTrue(app.buttons["speedtest.start"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.descendants(matching: .any)["speedtest.history"].firstMatch.exists)
+        let all = app.descendants(matching: .any)
+        let access = all["speedtest.history"].firstMatch
+        let sheet = all["speedtest.history.sheet"].firstMatch
+        let open = app.buttons["speedtest.openHistory"].firstMatch
+        XCTAssertTrue(access.waitForExistence(timeout: 5))
+        let last = app.buttons["speedtest.lastTest"].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons.matching(identifier: "speedtest.lastTest").count, 1)
+        XCTAssertFalse(sheet.exists)
+        attachScreenshot(app, name: "Tester - dernier test")
+        let rows = all.matching(NSPredicate(
+            format: "identifier BEGINSWITH 'speedtest.history.row.' OR identifier BEGINSWITH 'speedtest.account.row.' OR identifier BEGINSWITH 'history.row.'"
+        ))
+        XCTAssertFalse(rows.firstMatch.exists, "La liste ne doit pas doubler le dernier test sous GO")
+        guard open.waitForExistence(timeout: 5), SignalQuestUITestSupport.scrollToHittable(open, in: app)
+        else { return XCTFail("Historique inaccessible depuis Tester") }
+        open.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        let first = rows.firstMatch
+        guard first.waitForExistence(timeout: 6) else { return XCTFail("Historique vide malgré le dernier test") }
+        attachScreenshot(app, name: "Tester - historique")
+        let detail = app.buttons["speedtest.accountDetail.close"].firstMatch
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(first, in: app))
+        first.tap()
+        guard detail.waitForExistence(timeout: 6) else { return XCTFail("La fiche doit s’ouvrir par-dessus la liste") }
+        detail.tap()
+        XCTAssertTrue(detail.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(sheet.exists)
+        let close = app.buttons["speedtest.history.close"].firstMatch
+        guard close.waitForExistence(timeout: 5) else { return XCTFail("Fermeture de l’historique absente") }
+        close.tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertFalse(rows.firstMatch.exists)
     }
 
     func testGuestCanExploreMapWithoutAccount() {

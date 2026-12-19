@@ -113,8 +113,8 @@ struct UnifiedHistorySection<Speedtests: View>: View {
             }
         } label: {
             switch entry {
-            case .local(let result): SpeedtestHistoryRow(result: result, isPending: pendingIds.contains(result.id))
-            case .account(let test): AccountSpeedtestRow(test: test)
+            case .local(let result): SpeedtestRecordLabel(result: result, isPending: pendingIds.contains(result.id))
+            case .account(let test): SpeedtestRecordLabel(account: test)
             case .experience(let item): ExperienceHistoryRow(item: item)
             }
         }
