@@ -22,18 +22,17 @@ final class NewScreensTourQATests: XCTestCase {
         let community: String
         let profile: String
         let recap: String
-        let close: String
         let territories: String
         let feedPreferences: String
 
         static let french = Labels(
             locale: "fr", community: "Communauté", profile: "Profil",
-            recap: "Ma semaine", close: "Fermer",
+            recap: "Ma semaine",
             territories: "Carte de conquête", feedPreferences: "Préférences du fil"
         )
         static let english = Labels(
             locale: "en", community: "Community", profile: "Profile",
-            recap: "My week", close: "Close",
+            recap: "My week",
             territories: "Conquest map", feedPreferences: "Feed preferences"
         )
     }
@@ -52,7 +51,9 @@ final class NewScreensTourQATests: XCTestCase {
     func testTourNewScreensInEnglish() { runTour(Labels.english) }
 
     private func runTour(_ labels: Labels) {
+        continueAfterFailure = false
         let app = XCUIApplication()
+        defer { app.terminate() }
         // La langue passe par `locale:` et NON par les `launchArguments` :
         // `sqLaunch` ajoute déjà `-AppleLanguages`, et un doublon casse
         // l'analyse du domaine d'arguments (l'app démarrait alors en anglais
@@ -77,64 +78,55 @@ final class NewScreensTourQATests: XCTestCase {
         _ = app.staticTexts.firstMatch.waitForExistence(timeout: 6)
         capture(app, named: "\(prefix)-communaute-onglets")
 
-        let recap = app.buttons[labels.recap].firstMatch
-        if recap.waitForExistence(timeout: 5) {
-            recap.tap()
-            _ = app.staticTexts.firstMatch.waitForExistence(timeout: 6)
-            capture(app, named: "\(prefix)-bilan-hebdo")
-            app.buttons[labels.close].firstMatch.tap()
-        } else {
-            print("SQ_TOUR MANQUANT \(labels.recap)")
+        // Bilan et préférences sont dans la feuille du fil, sous le titre.
+        func openFeedOption(_ identifier: String, title: String) {
+            let mode = app.buttons["feed.mode"].firstMatch
+            XCTAssertTrue(mode.waitForExistence(timeout: 6))
+            mode.tap()
+            let option = app.buttons[identifier].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 6))
+            XCTAssertTrue(option.label.contains(title), option.label)
+            XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(option, in: app))
+            option.tap()
         }
 
-        // Profil : territoires et préférences du fil.
+        openFeedOption("feed.options.recap", title: labels.recap)
+        let close = app.buttons["weeklyRecap.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 6))
+        capture(app, named: "\(prefix)-bilan-hebdo")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+
+        // La carte de conquête se trouve dans la section Progression du tiroir.
         let profile = SignalQuestUITestSupport.tab(named: labels.profile, in: app)
-        XCTAssertTrue(
-            profile.waitForExistence(timeout: 10),
-            "Onglet « \(labels.profile) » introuvable en \(labels.locale)"
-        )
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
         profile.tap()
-        _ = app.staticTexts.firstMatch.waitForExistence(timeout: 6)
-
-        // Territoires est resté dans le Profil, en ligne de « Mes contributions » (Lot 4g).
-        let territories = app.staticTexts[labels.territories].firstMatch
-        if territories.waitForExistence(timeout: 6) {
-            territories.tap()
-            _ = app.staticTexts.firstMatch.waitForExistence(timeout: 8)
-            capture(app, named: "\(prefix)-territoires")
-            // En-tête Halo flottant : plus de barre de navigation.
-            app.buttons["territories.back"].firstMatch.tap()
-            _ = app.staticTexts[labels.territories].waitForExistence(timeout: 4)
-        } else {
-            // Signalé, jamais silencieux : un `guard … else { return }` muet
-            // faisait passer le test en ne capturant RIEN — un faux vert.
-            print("SQ_TOUR MANQUANT \(labels.territories)")
+        let territories = app.buttons["profile.menu.territories"].firstMatch
+        let footer = app.buttons["profile.settings"].firstMatch
+        XCTAssertTrue(footer.waitForExistence(timeout: 6))
+        XCTAssertTrue(territories.waitForExistence(timeout: 6))
+        XCTAssertTrue(territories.label.contains(labels.territories), territories.label)
+        // Sur petit écran, le pied fixe peut masquer le centre d’une ligne.
+        for _ in 0..<6 {
+            if territories.isHittable && territories.frame.maxY < footer.frame.minY { break }
+            let point = footer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            point.withOffset(CGVector(dx: 0, dy: -60)).press(
+                forDuration: 0.05, thenDragTo: point.withOffset(CGVector(dx: 0, dy: -350))
+            )
         }
+        XCTAssertTrue(territories.isHittable)
+        territories.tap()
+        let back = app.buttons["territories.back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        capture(app, named: "\(prefix)-territoires")
+        back.tap()
+        XCTAssertTrue(footer.waitForExistence(timeout: 6))
 
-        // « Préférences du fil » a rejoint le menu `⋯` de Communauté : c'est un
-        // réglage du fil, il n'avait rien à faire dans le menu du Profil.
         let communityTab = SignalQuestUITestSupport.tab(named: labels.community, in: app)
-        guard communityTab.waitForExistence(timeout: 10) else {
-            print("SQ_TOUR MANQUANT \(labels.community)")
-            return
-        }
+        XCTAssertTrue(communityTab.waitForExistence(timeout: 10))
         communityTab.tap()
-        _ = app.staticTexts.firstMatch.waitForExistence(timeout: 6)
-
-        // Les options du fil sont dans la feuille de « Pour toi ⌄ », sous le titre (16/12).
-        let overflow = app.buttons["feed.mode"].firstMatch
-        guard overflow.waitForExistence(timeout: 6) else {
-            print("SQ_TOUR MANQUANT feuille du fil")
-            return
-        }
-        overflow.tap()
-        let preferences = app.buttons[labels.feedPreferences].firstMatch
-        guard preferences.waitForExistence(timeout: 6) else {
-            print("SQ_TOUR MANQUANT \(labels.feedPreferences)")
-            return
-        }
-        preferences.tap()
-        _ = app.staticTexts.firstMatch.waitForExistence(timeout: 8)
+        openFeedOption("feed.options.preferences", title: labels.feedPreferences)
+        XCTAssertTrue(app.buttons["feedPrefs.back"].firstMatch.waitForExistence(timeout: 8))
         capture(app, named: "\(prefix)-preferences-fil")
     }
 }
