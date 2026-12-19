@@ -215,7 +215,8 @@ struct SpeedtestLiveProgress: Sendable {
             phase: .ping,
             fraction: target > 0 ? min(1, Double(attempts ?? samples.count) / Double(target)) : 0,
             pingLiveMs: samples.last?.minimumMs,
-            pingFinalMs: samples.count >= 2 ? samples.last?.minimumMs : nil,
+            // En iPerf monoflux, le seul RTT est définitif. Il n'y a pas de gigue.
+            pingFinalMs: samples.count >= 2 || target == 1 ? samples.last?.minimumMs : nil,
             jitterMs: samples.last?.jitterMs,
             pingProtocol: protocolName,
             pingSampleCount: samples.count,
@@ -1064,9 +1065,11 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         // un deuxième port doit reprendre le transfert après cette étape.
         let latency = OSAllocatedUnfairLock(initialState: (address: String?.none, idle: PingOutcome?.none))
         let streamConnectRtts = SpeedtestLatencyBox()
-        let onReady: @Sendable (String) async throws -> Void = { address in
+        let pacedTCP = plan.pacedTCP
+        let onReady: @Sendable (String) async throws -> IPerfStreamPacing? = { address in
             try Task.checkCancellation()
-            guard latency.withLock({ $0.address == nil }) else { return }
+            guard latency.withLock({ $0.address == nil }) else { return nil }
+            let started = speedtestMonotonicSeconds()
             progress?(SpeedtestLiveProgress(
                 phase: .ping,
                 pingSampleTarget: SpeedtestIdlePingWindow.target,
@@ -1076,20 +1079,36 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             let idle = await Self.measureIPerfIdlePings(host: address, serverName: serverName, progress: progress)
             try Task.checkCancellation()
             latency.withLock { $0 = (address, idle) }
+            guard let idle else {
+                // Sans ICMP, les ouvertures de flux sont la mesure à vide.
+                // Ne passer à la jauge qu'au premier débit réel.
+                progress?(.idlePing(values: [], protocolName: "TCP", target: parallelStreams, serverName: serverName))
+                guard !pacedTCP.testAndSet() else { return nil }
+                return IPerfStreamPacing(streams: parallelStreams, elapsed: speedtestMonotonicSeconds() - started)
+            }
             progress?(SpeedtestLiveProgress(
-                phase: .download, pingFinalMs: idle?.values.min(), jitterMs: idle.flatMap { SpeedMetricCalculator.jitter($0.values) },
-                pingProtocol: idle?.protocolName, serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0
+                phase: .download, pingFinalMs: idle.values.min(), jitterMs: SpeedMetricCalculator.jitter(idle.values),
+                pingProtocol: idle.protocolName, serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0
             ))
+            return nil
         }
         let onStreamConnect: @Sendable (Double) -> Void = { rtt in
             guard latency.withLock({ $0.idle == nil }) else { return }
+            // Un point par flux accepté, dans l'ordre des connexions en série.
+            // La même série fournit les statistiques du résultat.
             let values = streamConnectRtts.append(rtt)
-            progress?(SpeedtestLiveProgress(
-                phase: .download, pingLiveMs: values.min(), pingFinalMs: values.min(),
-                jitterMs: SpeedMetricCalculator.jitter(values), pingProtocol: "TCP",
-                pingSampleCount: values.count, pingSampleTarget: parallelStreams,
-                serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0
-            ))
+            let reply = SpeedtestLiveProgress.idlePing(
+                values: values, protocolName: "TCP", target: parallelStreams, serverName: serverName
+            )
+            progress?(reply)
+            if values.count == parallelStreams {
+                // Figer la série et son temps à la dernière réponse, même si
+                // le serveur tarde à donner le signal TEST_RUNNING.
+                progress?(SpeedtestLiveProgress(
+                    phase: .download, pingFinalMs: reply.pingFinalMs, jitterMs: reply.jitterMs,
+                    pingProtocol: "TCP", serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0
+                ))
+            }
         }
 
         let dlSamplesBox = SpeedtestSamplesBox()
@@ -1469,6 +1488,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let servers: [IPerfPublicServer]
         var budget = IPerfSetupBudget()
         var ranked: [ResolvedIPerfCandidate]?
+        // Une seule série TCP cadencée par test, y compris si le port ou le POP change.
+        let pacedTCP = ConcurrencyGate()
         var tried = Set<String>()
         var firstServerId: String?
     }
@@ -2405,7 +2426,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         knownOpenPorts: [UInt16] = [],
         budget: inout IPerfSetupBudget,
         pinnedHost: @Sendable () -> String? = { nil },
-        onReady: (@Sendable (String) async throws -> Void)? = nil,
+        onReady: (@Sendable (String) async throws -> IPerfStreamPacing?)? = nil,
         onMeasurementEnd: (@Sendable () -> Void)? = nil,
         onStreamConnect: (@Sendable (_ connectMs: Double) -> Void)? = nil,
         onProgress: (@Sendable (_ bytesTransferred: Int, _ elapsedSeconds: Double) -> Void)?,
@@ -2441,7 +2462,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 controlTimeout: timeout,
                 onReady: { address in
                     readyAt.withLock { $0 = speedtestMonotonicSeconds() }
-                    try await onReady?(address)
+                    return try await onReady?(address)
                 },
                 onStreamConnect: onStreamConnect, onProgress: onProgress, onWarmup: onWarmup,
                 onMeasurementEnd: onMeasurementEnd, attemptProgress: progress
@@ -4978,6 +4999,26 @@ final class IPerf3ConnectionBag: @unchecked Sendable {
 let iperfFirstControlStateTimeoutSeconds: TimeInterval = 3
 let iperfSubsequentControlStateTimeoutSeconds: TimeInterval = 60
 
+/// Le classement et les RTT TCP restent distincts. Avec 16 flux, viser un
+/// départ toutes les 187,5 ms sur le temps restant après la tentative ICMP.
+/// Avec peu de flux, la série est plus courte. Le premier flux part sans attendre.
+struct IPerfStreamPacing: Sendable {
+    let interval: TimeInterval
+
+    init?(streams: Int, elapsed: TimeInterval) {
+        let duration = SpeedtestIdlePingWindow.duration
+        guard streams > 1, elapsed < duration else { return nil }
+        interval = min(duration / Double(SpeedtestEngineConfig.hardMaxStreams),
+                       (duration - max(0, elapsed)) / Double(streams))
+    }
+
+    /// Une échéance fixe par départ. Le temps passé à ouvrir les précédents
+    /// n'est pas ajouté à l'attente, qui reste hors du chronomètre du RTT.
+    func delay(before index: Int, elapsed: TimeInterval) -> TimeInterval {
+        max(0, Double(index) * interval - elapsed)
+    }
+}
+
 /// Un seul test iPerf3, un cookie commun et exactement les flux négociés.
 /// À l'envoi, limiter le coût de 16 connexions en série sans lancer les 16
 /// à la fois. En réception les RTT d'ouverture servent de latence au repos.
@@ -5004,7 +5045,7 @@ actor IPerf3Runner {
     let omitSeconds: Int
     let isDownload: Bool
     let controlTimeout: TimeInterval
-    let onReady: (@Sendable (String) async throws -> Void)?
+    let onReady: (@Sendable (String) async throws -> IPerfStreamPacing?)?
     /// Temps d'établissement de chaque connexion de flux (ms), mesuré avant que les
     /// données ne circulent : sert de latence à vide quand l'hôte filtre l'ICMP.
     let onStreamConnect: (@Sendable (_ connectMs: Double) -> Void)?
@@ -5029,7 +5070,7 @@ actor IPerf3Runner {
         omitSeconds: Int = SpeedtestEngineConfig.iperf3OmitSeconds,
         isDownload: Bool,
         controlTimeout: TimeInterval = iperfFirstControlStateTimeoutSeconds,
-        onReady: (@Sendable (String) async throws -> Void)? = nil,
+        onReady: (@Sendable (String) async throws -> IPerfStreamPacing?)? = nil,
         onStreamConnect: (@Sendable (_ connectMs: Double) -> Void)? = nil,
         onProgress: (@Sendable (_ bytesTransferred: Int, _ elapsedSeconds: Double) -> Void)? = nil,
         onWarmup: (@Sendable (_ rawTotalBytes: Int, _ wallSeconds: Double) -> Void)? = nil,
@@ -5117,7 +5158,13 @@ actor IPerf3Runner {
         // Couper aussi les envois en vol, qui n'ont pas de délai intégré.
         let handshake = ConcurrencyGate()
         let connectingStreams = ConcurrencyGate()
+        let streamTimeout = DispatchSource.makeTimerSource(queue: queue)
+        streamTimeout.setEventHandler {
+            if !connectingStreams.testAndSet() { bag.cancelAll() }
+        }
+        streamTimeout.activate()
         defer {
+            streamTimeout.cancel()
             _ = handshake.testAndSet()
             _ = connectingStreams.testAndSet()
         }
@@ -5198,16 +5245,26 @@ actor IPerf3Runner {
                 } else {
                     address = String(describing: host)
                 }
-                try await onReady?(address)
+                let pacing = try await onReady?(address)
                 try Task.checkCancellation()
-                setupDeadline = speedtestMonotonicSeconds() + 5
-                queue.asyncAfter(deadline: .now() + 5) {
-                    if !connectingStreams.testAndSet() { bag.cancelAll() }
-                }
+                let streamsStart = speedtestMonotonicSeconds()
+                setupDeadline = streamsStart + 5
+                streamTimeout.schedule(deadline: .now() + 5)
                 let report = onStreamConnect
-                let deadline = setupDeadline
                 for batch in iperf3StreamBatches(count: streams, isDownload: isDownload) {
+                    if isDownload, let pacing {
+                        let elapsed = speedtestMonotonicSeconds() - streamsStart
+                        let pause = pacing.delay(before: batch.lowerBound, elapsed: elapsed)
+                        if pause > 0 {
+                            // Exclure uniquement les pauses du budget réseau de
+                            // 5 s, en gardant la même échéance pour le coupe-circuit.
+                            setupDeadline += pause
+                            streamTimeout.schedule(deadline: .now() + (setupDeadline - speedtestMonotonicSeconds()))
+                            try await Task.sleep(for: .seconds(pause), tolerance: .milliseconds(1))
+                        }
+                    }
                     try Task.checkCancellation()
+                    let deadline = setupDeadline
                     try await withThrowingTaskGroup(of: Void.self) { group in
                         for _ in batch {
                             let connection = NWConnection(host: host, port: portEndpoint, using: params)
@@ -5237,6 +5294,7 @@ actor IPerf3Runner {
             case 2: // TEST_RUNNING
                 guard dataConnections.count == streams, !enderStarted else { throw IPerf3Error.unexpectedState(signed) }
                 guard !connectingStreams.testAndSet() else { throw IPerf3Error.timeout }
+                streamTimeout.cancel()
                 enderStarted = true
                 attemptProgress?.reach(.running)
                 isTestRunning.value = true

@@ -2001,6 +2001,139 @@ final class SpeedtestTests: XCTestCase {
         XCTAssertFalse(silent)
     }
 
+    func testIPerfStreamPacingLeavesSlowConnectionsAndSmallRunsAlone() throws {
+        XCTAssertNil(IPerfStreamPacing(streams: 1, elapsed: 0))
+        XCTAssertNil(IPerfStreamPacing(streams: 16, elapsed: 3))
+        let fast = try XCTUnwrap(IPerfStreamPacing(streams: 16, elapsed: 0))
+        XCTAssertEqual(fast.delay(before: 0, elapsed: 0), 0)
+        XCTAssertEqual(fast.delay(before: 15, elapsed: 0), 2.8125)
+        for index in 0..<16 {
+            XCTAssertEqual(fast.delay(before: index, elapsed: Double(index) * 0.25), 0)
+        }
+        let afterICMP = try XCTUnwrap(IPerfStreamPacing(streams: 16, elapsed: 1.2))
+        XCTAssertEqual(afterICMP.delay(before: 15, elapsed: 0), 1.6875, accuracy: 0.0001)
+        let short = try XCTUnwrap(IPerfStreamPacing(streams: 4, elapsed: 0))
+        XCTAssertEqual(short.delay(before: 3, elapsed: 0), 0.5625)
+        let one = SpeedtestLiveProgress.idlePing(values: [7], protocolName: "TCP", target: 1, serverName: "Local")
+        XCTAssertEqual(one.pingFinalMs, 7)
+        XCTAssertNil(one.jitterMs)
+        XCTAssertTrue(one.showsStability)
+    }
+
+    func testIPerfSilentICMPDrawsEachRealTCPStreamBeforeDownload() async throws {
+        let trace = try await silentICMPTrace(stopAfter: 16)
+        XCTAssertEqual(trace.connections, 17, "Un contrôle et seulement les seize flux configurés")
+        XCTAssertEqual(trace.cookies, 16)
+        let events = trace.events
+        let replies = events.filter { $0.1.pingProtocol == "TCP" && $0.1.pingSampleCount > 0 }
+        let first = try XCTUnwrap(replies.first)
+        let last = try XCTUnwrap(replies.last)
+        let graph = replies.filter { $0.1.showsStability && !$0.1.pingSamples.isEmpty }
+        let span = last.0 - first.0
+        XCTAssertEqual(graph.map { $0.1.pingSamples.count }, Array(1...16))
+        XCTAssertTrue(graph.allSatisfy { $0.1.pingTimeouts.isEmpty })
+        let series = try XCTUnwrap(graph.last?.1)
+        XCTAssertEqual(series.pingSampleTarget, 16)
+        XCTAssertEqual(series.pingSampleCount, 16)
+        let values = series.pingSamples.map(\.pingMs)
+        XCTAssertTrue(values.allSatisfy { $0.isFinite && $0 > 0 })
+        XCTAssertEqual(series.pingFinalMs, values.min())
+        XCTAssertEqual(series.jitterMs, SpeedMetricCalculator.jitter(values))
+        XCTAssertNil(graph.first?.1.pingSamples.first?.jitterMs)
+        XCTAssertGreaterThan(span, 2.2, "Les ouvertures doivent être réparties dans le temps")
+        let handoff = try XCTUnwrap(events.last?.1)
+        XCTAssertEqual(handoff.phase, .download)
+        XCTAssertEqual(handoff.stage, "preparation")
+        let visible = series.merging(handoff)
+        XCTAssertTrue(visible.showsStability)
+        XCTAssertEqual(visible.pingSamples, series.pingSamples)
+        let warmed = visible.merging(.init(phase: .download, currentMbps: 15, stage: "warmup"))
+        XCTAssertFalse(warmed.showsStability)
+        XCTAssertEqual(warmed.pingFinalMs, series.pingFinalMs)
+        XCTAssertEqual(warmed.jitterMs, series.jitterMs)
+    }
+
+    func testIPerfStopDuringTCPPacingCancelsRemainingStreams() async throws {
+        let trace = try await silentICMPTrace(stopAfter: 2)
+        XCTAssertGreaterThanOrEqual(trace.cookies, 2)
+        XCTAssertLessThan(trace.connections, 17, "L'annulation doit interrompre la série")
+        XCTAssertFalse(trace.events.contains { $0.1.phase == .download })
+        let last = try XCTUnwrap(trace.events.last?.1)
+        XCTAssertEqual(last.pingProtocol, "TCP")
+        XCTAssertGreaterThanOrEqual(last.pingSamples.count, 2)
+        XCTAssertLessThan(last.pingSamples.count, 16)
+    }
+
+    /// Un vrai contrôle iPerf sur une seule adresse, ICMP déjà muet. Le serveur
+    /// n'envoie jamais TEST_RUNNING. Les flux n'échangent que leur cookie.
+    private func silentICMPTrace(stopAfter count: Int) async throws -> (
+        events: [(TimeInterval, SpeedtestLiveProgress)], connections: Int, cookies: Int
+    ) {
+        let listener = try Self.loopbackListener()
+        let held = IPerf3ConnectionBag()
+        let accepted = OSAllocatedUnfairLock(initialState: 0)
+        let cookies = OSAllocatedUnfairLock(initialState: 0)
+        let updates = OSAllocatedUnfairLock(initialState: [(TimeInterval, SpeedtestLiveProgress)]())
+        defer {
+            listener.cancel()
+            held.cancelAll()
+            setActiveIPerfServers(nil)
+        }
+        listener.newConnectionHandler = { connection in
+            held.register(connection)
+            let control = accepted.withLock { n in n += 1; return n == 1 }
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 37, maximumLength: 37) { data, _, _, _ in
+                guard data?.count == 37 else { return }
+                guard control else {
+                    cookies.withLock { $0 += 1 }
+                    return
+                }
+                connection.send(content: Data([9]), completion: .contentProcessed { _ in })
+                connection.receive(minimumIncompleteLength: 5, maximumLength: 4096) { data, _, _, _ in
+                    guard data != nil else { return }
+                    connection.send(content: Data([10]), completion: .contentProcessed { _ in })
+                }
+            }
+        }
+        let port = try await Self.start(listener)
+        let server = IPerfPublicServer(id: "local", hostname: "127.0.0.1", name: "Local",
+            latitude: 0, longitude: 0, code: "L", countryCode: "FR", provider: .ovh,
+            portMin: port, portMax: port)
+        setActiveIPerfServers([server])
+        let loopback = try XCTUnwrap(URL(string: "http://127.0.0.1:9"))
+        let config = AppConfig(appBaseURL: loopback, apiBaseURL: loopback, debugLogsEnabled: false)
+        let service = SpeedtestService(api: APIClient(config: config,
+            credentials: CredentialStore(tokenStore: InMemoryTokenStore())), vpnIsActive: { false })
+        let settings = SpeedtestRunSettings(downloadTarget: .iperfCatalog, durationSeconds: 5,
+            streams: 16, reliabilityMode: false, iperfServerId: server.id)
+        let cache = IPerfEndpointCache.shared
+        await cache.invalidateIfNetworkChanged("OTHER|?|0|0|false")
+        await cache.markICMPSilent(server.hostname)
+        let start = ProcessInfo.processInfo.systemUptime
+        let run = Task {
+            try await service.run(pathStatus: .unknown, location: nil, settings: settings) { event in
+                let t = ProcessInfo.processInfo.systemUptime - start
+                updates.withLock { $0.append((t, event)) }
+                // Ne jamais suivre un repli vers une cible extérieure.
+                if event.stage == "serverChange" { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        while ProcessInfo.processInfo.systemUptime - start < 4.7, cookies.withLock({ $0 }) < count,
+              !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        run.cancel()
+        let result = await run.result
+        await cache.invalidateAll()
+        guard case .failure(let error) = result, error is CancellationError else {
+            XCTFail("Le contrôle doit s'arrêter sans transférer ni produire de résultat")
+            return ([], 0, 0)
+        }
+        XCTAssertFalse(service.isRunning)
+        return (updates.withLock { $0 }, accepted.withLock { $0 }, cookies.withLock { $0 })
+    }
+
     /// Teste le vrai chemin service → contrôle TCP. On annule à la première latence
     /// visible, avant tout flux. Les deux ports sont liés à la boucle locale.
     func testBusyBeforePingReusesReadyPortAndCancels() async throws {

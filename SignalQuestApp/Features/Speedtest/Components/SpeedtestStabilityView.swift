@@ -72,8 +72,9 @@ struct SpeedtestStabilityView: View {
 
     // La valeur minimale figure déjà dans la première colonne sous le tracé.
     private var idleLabel: some View {
-        Text("Latence à vide")
-            .accessibilityLabel(Text("Minimum") + Text(verbatim: " " + (latest.map { SQUnits.milliseconds($0.minimumMs) } ?? "—")))
+        let method = progress.pingProtocol.map { " · " + $0 } ?? ""
+        return (Text("Latence à vide") + Text(verbatim: method))
+            .accessibilityLabel(Text("Minimum") + Text(verbatim: " " + (latest.map { SQUnits.milliseconds($0.minimumMs) } ?? "—") + method))
     }
 
     @ViewBuilder private var unanswered: some View {
