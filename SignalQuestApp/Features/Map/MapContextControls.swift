@@ -147,6 +147,11 @@ struct MapLayersSheet: View {
         allMarkets.first { $0.code.caseInsensitiveCompare(market) == .orderedSame
             || $0.marketCode.caseInsensitiveCompare(market) == .orderedSame }
     }
+
+    var countryLabel: String {
+        MapMarketNaming.countryLabel(selectedEntry, market: market, hasChoices: !allMarkets.isEmpty)
+    }
+
     private var communityOnly: Bool { selectedEntry?.isCommunityOnly == true }
     private var communityAvailable: Bool { selectedEntry?.hasCommunityCells == true }
     private var plannedAvailable: Bool { selectedEntry?.capabilities.previsionnel == true }
@@ -278,7 +283,7 @@ struct MapLayersSheet: View {
     private var contextSection: some View {
         MapRowsTile {
             NavigationLink { countryPage } label: {
-                MapValueRow(title: String(localized: "Pays"), value: selectedEntry.map(MapMarketNaming.name) ?? market) {
+                MapValueRow(title: String(localized: "Pays"), value: countryLabel) {
                     Text(selectedEntry.map { MapMarketNaming.flag($0.countryCode) } ?? "🌐")
                         .frame(width: 30, height: 30)
                         .background(SQColor.chip, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -627,6 +632,14 @@ struct MapLayersSheet: View {
 
 /// Noms et drapeaux des pays du registre, partagés par la feuille Carte.
 enum MapMarketNaming {
+    /// Le code interne sans région ne désigne aucun pays. N’inviter à
+    /// choisir que si le registre dispose effectivement de pays à proposer.
+    static func countryLabel(_ entry: MarketRegistryEntry?, market: String, hasChoices: Bool) -> String {
+        if let entry { return name(entry) }
+        guard market.isEmpty || market.uppercased() == "UNKNOWN" else { return market }
+        return hasChoices ? String(localized: "À choisir") : String(localized: "Indisponible")
+    }
+
     static func name(_ entry: MarketRegistryEntry) -> String {
         if entry.marketCode.uppercased() == "DROM" { return String(localized: "Outre-mer français") }
         return Locale.current.localizedString(forRegionCode: entry.countryCode.uppercased()) ?? entry.label

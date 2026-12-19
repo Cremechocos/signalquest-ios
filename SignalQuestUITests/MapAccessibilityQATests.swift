@@ -47,6 +47,9 @@ final class MapAccessibilityQATests: XCTestCase {
         let layers = app.buttons["map.layers"]
         XCTAssertTrue(layers.waitForExistence(timeout: 20))
         layers.tap()
+        guard SignalQuestUITestSupport.selectFranceInLayers(in: app) else {
+            return XCTFail("Marché français indisponible")
+        }
         let network = app.buttons["map.layers.network"]
         XCTAssertTrue(network.waitForExistence(timeout: 10), "Feuille Carte absente")
         network.tap()
@@ -82,6 +85,12 @@ final class MapAccessibilityQATests: XCTestCase {
         let layers = app.buttons["map.layers"]
         XCTAssertTrue(network.waitForExistence(timeout: 20))
         XCTAssertTrue(layers.exists, "Case Calques absente")
+
+        layers.tap()
+        guard SignalQuestUITestSupport.selectFranceInLayers(in: app) else {
+            return XCTFail("Marché français indisponible")
+        }
+        app.buttons["map.layers.close"].tap()
 
         // Le menu Réseau : les opérateurs, celui choisi s'applique tout de suite. Les boutons d'un
         // Menu SwiftUI ne portent pas leur identifiant : on les trouve par leur libellé.

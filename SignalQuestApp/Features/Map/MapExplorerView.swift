@@ -3494,7 +3494,7 @@ struct MapExplorerView: View {
                         }
                     }
                 } label: {
-                    Label(model.currentMarketEntry.map(MapMarketNaming.name) ?? model.marketFilter,
+                    Label(MapMarketNaming.countryLabel(model.currentMarketEntry, market: model.marketFilter, hasChoices: true),
                           systemImage: "globe.europe.africa")
                 }
                 .accessibilityIdentifier("map.operator.country")

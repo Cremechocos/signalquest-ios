@@ -180,12 +180,30 @@ enum SignalQuestUITestSupport {
         return element.isHittable
     }
 
+    /// Les tests ANFR et Orange exigent la France. La langue du test ne
+    /// détermine pas le pays, notamment au premier démarrage sur appareil.
+    static func selectFranceInLayers(in app: XCUIApplication) -> Bool {
+        let country = app.buttons["map.filters.market"].firstMatch
+        guard country.waitForExistence(timeout: 10) else { return false }
+        if country.label.contains("France") { return true }
+        guard scrollToHittable(country, in: app), country.isEnabled else { return false }
+        country.tap()
+        let france = app.buttons["map.filters.country.FR"].firstMatch
+        guard france.waitForExistence(timeout: 5), scrollToHittable(france, in: app) else { return false }
+        france.tap()
+        let back = app.buttons["map.layers.country.back"].firstMatch
+        guard back.waitForExistence(timeout: 5) else { return false }
+        back.tap()
+        return country.waitForExistence(timeout: 5) && country.label.contains("France")
+    }
+
     /// Le Registre ANFR s'ouvre depuis la feuille Carte, par une page qui
     /// propose la carte et les statistiques.
     static func openMapANFRMenu(in app: XCUIApplication) -> Bool {
         let layers = app.buttons["map.layers"].firstMatch
         guard layers.waitForExistence(timeout: 15) else { return false }
         layers.tap()
+        guard selectFranceInLayers(in: app) else { return false }
         let anfr = app.buttons["map.anfr"].firstMatch
         guard anfr.waitForExistence(timeout: 10), scrollToHittable(anfr, in: app) else { return false }
         anfr.tap()
