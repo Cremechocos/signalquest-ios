@@ -6640,6 +6640,9 @@ private final class SpeedtestVisibilityMutationRegistry: @unchecked Sendable {
 /// Chaque état reste visible le temps de son contrôle par XCTest. Arrêter reste actif.
 private enum SpeedtestOfflineQA {
     static func replay(_ progress: SpeedtestProgressHandler?) async throws -> Never {
+        if ProcessInfo.processInfo.environment["SQ_QA_SPEEDTEST_ADAPTIVE_SCALE"] == "1" {
+            try await replayAdaptiveScale(progress)
+        }
         let name = "Laboratoire B"
         let states: [SpeedtestLiveProgress] = [
             .init(phase: .ping, stage: "preparation"),
@@ -6648,15 +6651,61 @@ private enum SpeedtestOfflineQA {
             .init(phase: .ping, pingLiveMs: 12, pingFinalMs: 12, jitterMs: 0, pingProtocol: "ICMP",
                   pingSampleCount: 7, pingSampleTarget: 7, serverName: name),
             .init(phase: .download, serverName: name, stage: "portChange"),
+            // À débit égal, l'arc ne se déplace pas au démarrage du chronomètre.
+            .init(phase: .download, currentMbps: 120, fraction: 0, downloadLiveMbps: 120,
+                  serverName: name, stage: "warmup", usefulElapsedSeconds: 0),
+            .init(phase: .download, currentMbps: 120, fraction: 0.3, downloadLiveMbps: 120,
+                  downloadAverageMbps: 120, serverName: name, stage: "measurement", usefulElapsedSeconds: 3),
+            // Le débit baisse pendant que le temps avance.
             .init(phase: .download, currentMbps: 40, fraction: 0.6, downloadLiveMbps: 40,
-                  downloadAverageMbps: 40, serverName: name, stage: "measurement"),
-            .init(phase: .upload, currentMbps: 20, fraction: 0.5, downloadAverageMbps: 40,
-                  uploadLiveMbps: 20, uploadAverageMbps: 20, serverName: name, stage: "measurement")
+                  downloadAverageMbps: 80, serverName: name, stage: "measurement", usefulElapsedSeconds: 6),
+            .init(phase: .upload, serverName: name, stage: "warmup", usefulElapsedSeconds: 0),
+            .init(phase: .upload, currentMbps: 20, fraction: 0.5, downloadAverageMbps: 80,
+                  uploadLiveMbps: 20, uploadAverageMbps: 20, serverName: name, stage: "measurement",
+                  usefulElapsedSeconds: 5)
         ]
         for state in states {
             try Task.checkCancellation()
             progress?(state)
             try await Task.sleep(for: .seconds(3))
+        }
+        throw CancellationError()
+    }
+
+    /// Le scénario ne fournit que des débits et des temps. Le cadran décide
+    /// lui-même des changements de plafond et du moment où ils sont stabilisés.
+    private static func replayAdaptiveScale(_ progress: SpeedtestProgressHandler?) async throws -> Never {
+        let name = "Laboratoire B"
+        progress?(.init(phase: .ping, stage: "preparation"))
+        try await Task.sleep(for: .seconds(1))
+        progress?(.init(phase: .ping, pingLiveMs: 12, pingFinalMs: 12, jitterMs: 0, pingProtocol: "ICMP",
+                        pingSampleCount: 7, pingSampleTarget: 7, serverName: name))
+        try await Task.sleep(for: .seconds(1))
+
+        // Huit échantillons par seconde sur 30 s. Quatre paliers de 5 s,
+        // quatre oscillations de 500 ms autour du giga, puis 8 s stables.
+        let plateaus: [Double] = [842, 1_800, 4_200, 8_640]
+        var rates = plateaus.flatMap { Array(repeating: $0, count: 40) }
+        for _ in 0..<4 { rates += [960, 960, 1_040, 1_040] }
+        rates += Array(repeating: 842, count: 64)
+        var sum = 0.0
+        for (index, rate) in rates.enumerated() {
+            try Task.checkCancellation()
+            let count = Double(index + 1)
+            sum += rate
+            progress?(.init(phase: .download, currentMbps: rate, fraction: count / Double(rates.count),
+                            downloadLiveMbps: rate, downloadAverageMbps: sum / count, serverName: name,
+                            stage: "measurement", usefulElapsedSeconds: count / 8))
+            try await Task.sleep(for: .milliseconds(125))
+        }
+        let average = sum / Double(rates.count)
+        for sample in 1...48 {
+            try Task.checkCancellation()
+            let elapsed = Double(sample) / 8
+            progress?(.init(phase: .upload, currentMbps: 120, fraction: elapsed / 30,
+                            downloadAverageMbps: average, uploadLiveMbps: 120, uploadAverageMbps: 120,
+                            serverName: name, stage: "measurement", usefulElapsedSeconds: elapsed))
+            try await Task.sleep(for: .milliseconds(125))
         }
         throw CancellationError()
     }

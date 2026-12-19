@@ -322,7 +322,11 @@ final class SpeedtestGlide {
         // Un écart de plus d'une demi-seconde (onglet quitté) ne fait pas sauter la valeur.
         let dt = min(0.5, max(0, now.timeIntervalSince(lastStep ?? now)))
         lastStep = now
-        value += (target - value) * (1 - exp(-dt / Self.timeConstant))
+        let next = value + (target - value) * (1 - exp(-dt / Self.timeConstant))
+        // Au-delà du giga, limiter uniquement les bonds du chiffre à la
+        // vitesse de déploiement des graduations (1 → 10 G en 0,58 s).
+        // Le moteur et les moyennes utilisent toujours les données brutes.
+        value = min(next, max(1_000, value) * exp(4 * dt))
         return value
     }
 }
@@ -377,130 +381,310 @@ struct SpeedtestGoButton: View {
     }
 }
 
-/// Anneau de la mesure : le GO éclate (0,6 → 2, 0,9 s) et l'anneau apparaît
-/// (0,55 → 1, 0,6 s). Cercle pointillé, piste, arc carmin de 14 pt qui se
-/// remplit pendant la phase, la phase et son chiffre au centre. Une fois le
-/// descendant mesuré, sa valeur se range en haut de l'anneau.
-struct SpeedtestRunRing: View {
-    let label: String
-    /// Valeur visée : le chiffre y glisse (débits) ou s'y pose (latence).
-    let target: Double?
-    let unit: String
-    let glides: Bool
-    /// Phase courante, pour repartir de 0 à chaque phase.
-    let glideKey: String
-    /// 0…1 : remplissage de l'arc pendant la phase.
-    let progress: Double
-    let donePill: String?
+/// Le débit reste en Mb/s pendant toute la mesure. L'arrondi est commun
+/// au chiffre, au tracé et à la décision de changer d'échelle.
+struct SpeedtestRingReading {
+    let mbps: Double
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var glide = SpeedtestGlide()
-    @State private var appeared = false
+    init?(_ sample: Double?) {
+        guard let sample, sample.isFinite, sample >= 0 else { return nil }
+        mbps = sample < 100 ? (sample * 10).rounded() / 10 : sample.rounded()
+    }
 
-    var body: some View {
-        ZStack {
-            if !reduceMotion {
-                Circle()
-                    .fill(SQColor.label)
-                    .frame(width: 150, height: 150)
-                    .scaleEffect(appeared ? 2 : 0.6)
-                    .opacity(appeared ? 0 : 0.55)
-                    .animation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.9), value: appeared)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            ZStack {
-                Circle()
-                    .stroke(SQColor.label.opacity(0.22), style: StrokeStyle(lineWidth: 1, dash: [2, 7]))
-                    .frame(width: 288, height: 288)
-                Circle()
-                    .stroke(SQColor.chip, lineWidth: 14)
-                    .frame(width: 236, height: 236)
-                Circle()
-                    .trim(from: 0, to: max(0, min(1, progress)))
-                    .stroke(SQColor.brandRed, style: StrokeStyle(lineWidth: 14, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: 236, height: 236)
-                    .animation(reduceMotion ? nil : .linear(duration: 0.1), value: progress)
-            }
-            .accessibilityHidden(true)
-            .scaleEffect(appeared || reduceMotion ? 1 : 0.55)
-            .opacity(appeared || reduceMotion ? 1 : 0)
-            .animation(.timingCurve(0.2, 0.7, 0.2, 1, duration: 0.6), value: appeared)
+    var number: String {
+        mbps.formatted(.number.precision(.fractionLength(mbps < 100 ? 1 : 0)))
+    }
+}
 
-            VStack(spacing: 5) {
-                Text(label)
-                    .font(SQFont.body(10, .bold))
-                    .tracking(10 * 0.18)
-                    .textCase(.uppercase)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .frame(maxWidth: 192)
-                figure
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: target.map { "\(label), \(formatted($0)) \(displayUnit($0))" } ?? label))
-            .accessibilityIdentifier("speedtest.phase")
-            .accessibilityAddTraits(.updatesFrequently)
+/// Les coordonnées logarithmiques s'interpolent avec le cadran. Un même
+/// repère tombe donc sur le bout de l'arc, même pendant un changement d'échelle.
+struct SpeedtestRingScale {
+    static let limits = [1_000.0, 2_500, 5_000, 10_000]
+    static func coordinate(_ rate: Double) -> Double { log1p(rate / 10) }
+    static func limit(for rate: Double) -> Double {
+        limits.first { rate <= $0 } ?? 10_000
+    }
 
-            if let donePill {
-                Text(verbatim: donePill)
-                    .font(SQFont.body(12.5, .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(SQColor.label)
-                    .padding(.horizontal, 14)
-                    .frame(height: 32)
-                    .background(SQColor.surface, in: Capsule(style: .continuous))
-                    .shadow(color: SQColor.shadowSoft, radius: 5, y: 2)
-                    .offset(y: -150 + 14 + 16)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
+    let extent: Double
+    let limit: Double
+    var settled: Bool { extent == Self.coordinate(limit) }
+
+    init(limit: Double, extent: Double? = nil) {
+        self.limit = limit
+        self.extent = extent ?? Self.coordinate(limit)
+    }
+
+    func fraction(_ rate: Double) -> Double {
+        min(1, Self.coordinate(max(0, rate)) / extent)
+    }
+
+    static func ease(_ value: Double) -> Double {
+        let t = min(1, max(0, value))
+        return t * t * (3 - 2 * t)
+    }
+
+    var sweep: Double {
+        let base = Self.coordinate(1_000)
+        let zoom = (extent - base) / (Self.coordinate(10_000) - base)
+        return 272 + 22 * zoom
+    }
+}
+
+/// État local au transfert, échantillonné sur la même horloge que le chiffre.
+/// On agrandit dès le dépassement. Pour redescendre, on demande 10 % de
+/// marge durablement, de façon à ignorer les oscillations autour d'un palier.
+final class SpeedtestScaleTracker {
+    private typealias Scale = SpeedtestRingScale
+    private var key: String?
+    private var scale = Scale(limit: 1_000)
+    private var from = Scale.coordinate(1_000)
+    private var start = Date.distantPast
+    private var belowSince: [Double: Date] = [:]
+
+    func step(_ reading: SpeedtestRingReading, key: String, at now: Date, animated: Bool) -> SpeedtestRingScale {
+        if self.key != key {
+            self.key = key
+            scale = Scale(limit: 1_000)
+            from = scale.extent
+            start = .distantPast
+            belowSince.removeAll()
+        }
+        let rate = reading.mbps
+        var next = max(scale.limit, Scale.limit(for: rate))
+        // Chaque seuil a sa propre durée. Hésiter entre 2,24 et 2,26 G ne
+        // doit pas empêcher la descente de 10 à 5 G.
+        for limit in Scale.limits where limit < scale.limit {
+            if rate > 0.9 * limit {
+                belowSince[limit] = nil
+            } else if let since = belowSince[limit] {
+                if now.timeIntervalSince(since) >= 1.05 { next = min(next, limit) }
+            } else {
+                belowSince[limit] = now
             }
         }
-        .frame(width: 300, height: 300)
-        .onAppear { appeared = true }
+        if next != scale.limit {
+            from = scale.extent
+            start = now
+            belowSince = belowSince.filter { $0.key < next }
+        }
+        let to = Scale.coordinate(next)
+        let duration = to > from ? 0.66 : 0.95
+        let t = animated ? Scale.ease(now.timeIntervalSince(start) / duration) : 1
+        var extent = t >= 1 ? to : from + (to - from) * t
+        // Une rafale peut franchir plusieurs paliers avant la fin du mouvement.
+        // Ne pas écrêter la mesure ni faire reculer l'échelle en pleine montée.
+        if to > from { extent = max(scale.extent, extent) }
+        extent = max(extent, Scale.coordinate(min(10_000, rate)))
+        scale = Scale(limit: next, extent: extent)
+        return scale
+    }
+}
+
+private struct SpeedtestThroughputArc: View {
+    let reading: SpeedtestRingReading?
+    let scale: SpeedtestRingScale
+
+    private static let tiers = Array(SQQualityScale.Throughput.allCases.reversed())
+    private static let marks = tiers.map(\.lowerBoundMbps) + SpeedtestRingScale.limits.dropFirst()
+    private static let center = CGPoint(x: 214, y: 204)
+    private static let start = 132.0
+
+    /// Teintes de la carte, reliées par un dégradé continu. La couleur d'un
+    /// palier reste attachée à son débit quand les graduations se déplacent.
+    private var gradient: Gradient {
+        var stops: [Gradient.Stop] = []
+        for (index, tier) in Self.tiers.enumerated() {
+            let position = scale.fraction(tier.lowerBoundMbps)
+            let color = Color(hex: tier.hex)
+            func append(_ fraction: Double) {
+                stops.append(.init(color: color, location: (10 + fraction * scale.sweep) / 360))
+            }
+            append(position)
+            if index + 1 < Self.tiers.count {
+                let next = scale.fraction(Self.tiers[index + 1].lowerBoundMbps)
+                append(position + (next - position) * 0.34)
+            }
+        }
+        return Gradient(stops: stops)
+    }
+
+    private func arc(_ fraction: Double) -> Path {
+        Path { path in
+            path.addArc(center: Self.center, radius: 159, startAngle: .degrees(Self.start),
+                        endAngle: .degrees(Self.start + scale.sweep * fraction), clockwise: false)
+        }
+    }
+
+    var body: some View {
+        let style = StrokeStyle(lineWidth: 27, lineCap: .round)
+        ZStack {
+            Canvas { context, _ in
+                context.stroke(arc(1), with: .color(SQColor.label.opacity(0.11)), style: style)
+                if let reading, reading.mbps > 0 {
+                    let colors = GraphicsContext.Shading.conicGradient(
+                        gradient, center: Self.center, angle: .degrees(Self.start - 10)
+                    )
+                    context.stroke(arc(scale.fraction(reading.mbps)), with: colors, style: style)
+                }
+            }
+            ForEach(Self.marks, id: \.self) { mark in
+                graduation(mark)
+            }
+        }
+        .frame(width: 428, height: 404)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Échelle de débit"))
+        .accessibilityValue(Text(verbatim: SQUnits.throughput(mbps: scale.limit)))
+        .accessibilityIdentifier(scale.settled ? "speedtest.scale.\(Int(scale.limit))" : "speedtest.scale.changing")
     }
 
     @ViewBuilder
-    private var figure: some View {
-        if let target, glides, !reduceMotion {
-            TimelineView(.animation) { context in
-                reading(glide.step(toward: target, key: glideKey, at: context.date))
+    private func graduation(_ mark: Double) -> some View {
+        let distance = scale.extent - SpeedtestRingScale.coordinate(mark)
+        // Les nouvelles valeurs apparaissent dans l'espace libéré par la précédente.
+        let opacity = mark <= 1_000 ? 1 : SpeedtestRingScale.ease(1 + distance / 0.42)
+        if opacity > 0 {
+            let fraction = scale.fraction(mark)
+            let angle = (Self.start + scale.sweep * fraction) * Double.pi / 180
+            let radius = 191 + 6 * pow(cos(angle), 2)
+            let x = Self.center.x + radius * cos(angle)
+            let y = Self.center.y + radius * sin(angle)
+            let number = mark >= 1_000 ? (mark / 1_000).formatted() + "\u{202F}G" : mark.formatted()
+            let emphasis = SpeedtestRingScale.ease(1 - (1 - fraction) * scale.sweep / 16)
+            Text(verbatim: number)
+                .font(SQFont.body((mark == 2_500 ? 12.5 : 13.5) + 1.5 * emphasis, .semibold))
+                .dynamicTypeSize(.large)
+                .foregroundStyle(emphasis > 0.5 ? SQColor.label : SQColor.labelSecondary)
+                .fixedSize()
+                .position(x: min(407, max(20, x)), y: y)
+                .opacity(opacity)
+        }
+    }
+}
+
+/// En latence, le cercle suit les sondes. En transfert, un seul pas d'interpolation
+/// par image alimente l'arc gradué, le texte et VoiceOver, même pendant la chauffe.
+struct SpeedtestRunRing: View {
+    let label: String
+    let target: Double?
+    let phase: SpeedtestPhase
+    let glideKey: String
+    let progress: Double
+    let elapsedSeconds: Double?
+
+    let reduceMotion: Bool
+    @State private var glide = SpeedtestGlide()
+    @State private var tracker = SpeedtestScaleTracker()
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                if phase == .ping {
+                    latencyArc
+                    readout(number: target.map { "\(Int($0.rounded()))" }, unit: "ms")
+                } else {
+                    throughput
+                    if let elapsedSeconds {
+                        timer(elapsedSeconds)
+                            .offset(y: 111)
+                    }
+                }
+            }
+            // Le ressort de phase de l'écran ne doit ni superposer la latence
+            // au premier débit ni interpoler une seconde fois le tracé.
+            .transaction { $0.animation = nil }
+            .frame(width: 428, height: 404)
+            .scaleEffect(proxy.size.width / 428, anchor: .topLeading)
+        }
+        .aspectRatio(428.0 / 404, contentMode: .fit)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private var latencyArc: some View {
+        ZStack {
+            Circle()
+                .stroke(SQColor.chip, lineWidth: 24)
+            Circle()
+                .trim(from: 0, to: max(0, min(1, progress)))
+                .stroke(SQColor.brandRed, style: StrokeStyle(lineWidth: 24, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(reduceMotion ? nil : .linear(duration: 0.1), value: progress)
+        }
+        .frame(width: 306, height: 306)
+        .accessibilityHidden(true)
+    }
+
+    private func timer(_ seconds: Double) -> some View {
+        let time = seconds.formatted(.number.precision(.fractionLength(1)))
+        return VStack(spacing: 5) {
+            Text("\(time) s")
+                .monospacedDigit()
+                .font(SQFont.body(15, .semibold))
+                .foregroundStyle(SQColor.label)
+            ProgressView(value: max(0, min(1, progress)))
+                .progressViewStyle(.linear)
+                .tint(SQColor.label)
+        }
+        .frame(width: 114)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Durée utile"))
+        .accessibilityValue(Text("\(time) s"))
+        .accessibilityIdentifier("speedtest.elapsed")
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    @ViewBuilder
+    private var throughput: some View {
+        if let target, target.isFinite, target >= 0, phase == .download || phase == .upload {
+            TimelineView(.animation(minimumInterval: reduceMotion ? 0.1 : nil)) { context in
+                let sample = reduceMotion ? target : glide.step(toward: target, key: glideKey, at: context.date)
+                if let reading = SpeedtestRingReading(sample) {
+                    let scale = tracker.step(reading, key: glideKey, at: context.date, animated: !reduceMotion)
+                    face(reading, scale: scale)
+                }
             }
         } else {
-            reading(target)
+            let reading = SpeedtestRingReading(target)
+            face(reading, scale: .init(limit: SpeedtestRingScale.limit(for: reading?.mbps ?? 0)))
         }
     }
 
-    /// Chiffre et unité ensemble : au passage du gigabit, « Gbit/s » change
-    /// dans la même image que le nombre.
-    private func reading(_ value: Double?) -> some View {
+    private func face(_ reading: SpeedtestRingReading?, scale: SpeedtestRingScale) -> some View {
+        ZStack {
+            SpeedtestThroughputArc(reading: reading, scale: scale)
+            readout(number: reading?.number, unit: String(localized: "Mbit/s"))
+        }
+    }
+
+    private func readout(number: String?, unit: String) -> some View {
         VStack(spacing: 5) {
-            Text(verbatim: value.map { formatted($0) } ?? "—")
-                .font(SQFont.displayFixed(62, .heavy))
+            HStack(spacing: 10) {
+                if number != nil && (phase == .download || phase == .upload) {
+                    Image(systemName: phase == .upload ? "arrow.up" : "arrow.down")
+                        .foregroundStyle(SQColor.brandRed)
+                }
+                Text(label)
+                    .foregroundStyle(SQColor.labelSecondary)
+            }
+            .font(SQFont.body(16, .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: 236)
+            Text(verbatim: number ?? "—")
+                .font(SQFont.displayFixed(84, .bold))
                 .monospacedDigit()
                 .foregroundStyle(SQColor.label)
                 .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .frame(maxWidth: 200)
-            Text(verbatim: value.map { displayUnit($0) } ?? " ")
-                .font(SQFont.body(14, .semibold))
+                .minimumScaleFactor(0.4)
+                .frame(width: 202, height: 94)
+            Text(verbatim: number == nil ? " " : unit)
+                .font(SQFont.body(19, .semibold))
                 .foregroundStyle(SQColor.labelSecondary)
         }
-    }
-
-    /// En direct, une décimale sous 100 Mbit/s (« 0,0 » au départ d'une phase),
-    /// sinon la règle du résultat : le chiffre bouge sans sauter, comme sur le web.
-    private func formatted(_ value: Double) -> String {
-        guard value.isFinite, value >= 0 else { return "—" }
-        if unit == "ms" { return "\(Int(value.rounded()))" }
-        if value < 99.95 { return value.formatted(.number.precision(.fractionLength(1))) }
-        return SQUnits.throughputValue(mbps: value)
-    }
-
-    /// `unit` vaut « ms » pour la latence ; pour un débit, l'unité suit la valeur.
-    private func displayUnit(_ value: Double) -> String {
-        unit == "ms" ? unit : SQUnits.throughputUnit(mbps: value)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: number.map { "\(label), \($0) \(unit)" } ?? label))
+        .accessibilityIdentifier("speedtest.phase")
+        .accessibilityAddTraits(.updatesFrequently)
     }
 }
 
@@ -548,7 +732,7 @@ struct SpeedtestRunSteps: View {
 }
 
 /// Tracé de la phase en cours, à l'encre, sur une ligne de base. Chaque point
-/// est posé à la progression de la phase (0…1) : le tracé avance avec l'arc au
+/// est posé à la progression de la phase (0…1) : le tracé avance avec le temps au
 /// lieu de s'étirer. Sans valeur, seule la ligne de base reste.
 struct SpeedtestSparkline: View {
     struct Point: Equatable {

@@ -586,15 +586,17 @@ struct SpeedtestView: View {
             SpeedtestRunRing(
                 label: liveProgress.displayTitle,
                 target: liveProgress.gaugeValue,
-                unit: phase == .ping ? "ms" : String(localized: "Mbit/s"),
-                glides: phase == .download || phase == .upload,
+                phase: phase,
                 glideKey: "\(runGeneration)-\(phase.order)-\(transferGeneration)",
-                progress: ringProgress,
-                donePill: donePill
+                progress: phaseProgress,
+                elapsedSeconds: liveProgress.stage == "measurement" ? liveProgress.usefulElapsedSeconds : nil,
+                reduceMotion: reduceMotion
             )
-            .scaleEffect(stageScale)
-            .frame(width: 300 * stageScale, height: 300 * stageScale)
-            .sqAnimation(SQMotion.snappy, value: donePill)
+            .frame(maxWidth: 428 * stageScale)
+            .padding(.horizontal, -SQSpace.lg)
+
+            // En grand texte, les étapes s'empilent et repoussent l'arrêt sous le dock.
+            if dynamicTypeSize.isAccessibilitySize { stopButton }
 
             SpeedtestRunSteps(steps: runSteps)
 
@@ -619,23 +621,27 @@ struct SpeedtestView: View {
                     .transition(.opacity)
             }
 
-            // L'encre reste réservée à l'action principale : « Arrêter » est discret.
-            Button(action: stop) {
-                Text(burstProgress == nil ? "Arrêter" : "Arrêter la rafale")
-                    .font(SQFont.body(14, .bold, relativeTo: .subheadline))
-                    .foregroundStyle(SQColor.label)
-                    .padding(.horizontal, 26)
-                    .frame(minHeight: 48)
-                    .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
-                    .contentShape(Capsule(style: .continuous))
-            }
-            .buttonStyle(SQPressButtonStyle())
-            .accessibilityIdentifier("speedtest.stop")
+            if !dynamicTypeSize.isAccessibilitySize { stopButton }
         }
         .frame(maxWidth: .infinity)
     }
 
-    private var ringProgress: Double {
+    private var stopButton: some View {
+        // L'encre reste réservée à l'action principale : « Arrêter » est discret.
+        Button(action: stop) {
+            Text(burstProgress == nil ? "Arrêter" : "Arrêter la rafale")
+                .font(SQFont.body(14, .bold, relativeTo: .subheadline))
+                .foregroundStyle(SQColor.label)
+                .padding(.horizontal, 26)
+                .frame(minHeight: 48)
+                .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
+                .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityIdentifier("speedtest.stop")
+    }
+
+    private var phaseProgress: Double {
         switch phase {
         case .ping:
             guard !liveProgress.isSelectingServer else { return 0 }
@@ -648,13 +654,6 @@ struct SpeedtestView: View {
         default:
             return 0
         }
-    }
-
-    /// Le descendant mesuré se range en haut de l'anneau pendant le montant.
-    private var donePill: String? {
-        guard phase.order >= SpeedtestPhase.upload.order,
-              let down = liveProgress.downloadAverageMbps, down > 0 else { return nil }
-        return "↓ \(SQUnits.throughput(mbps: down))"
     }
 
     private var runSteps: [SpeedtestRunSteps.Step] {

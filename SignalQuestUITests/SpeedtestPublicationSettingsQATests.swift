@@ -184,13 +184,15 @@ final class SpeedtestPublicationSettingsQATests: XCTestCase {
 /// Hors réseau, sur l’app de QA compilée avec les deux origines neutralisées.
 @MainActor
 final class SpeedtestPreparationQATests: XCTestCase {
-    private func launchOffline(_ app: XCUIApplication) throws -> XCUIElement {
+    private func launchOffline(_ app: XCUIApplication, adaptiveScale: Bool = false) throws -> XCUIElement {
         let environment = ProcessInfo.processInfo.environment
         try XCTSkipUnless((environment["SQ_SPEEDTEST_SETTINGS_QA"]
             ?? environment["TEST_RUNNER_SQ_SPEEDTEST_SETTINGS_QA"]) == "loopback-9-verified")
         continueAfterFailure = false
         SignalQuestUITestSupport.launch(app, arguments: [
             "--mock-auth", "--qa-speedtest-offline", "-speedtest_burst_count", "1"
+        ], environment: [
+            "SQ_QA_SPEEDTEST_ADAPTIVE_SCALE": adaptiveScale ? "1" : "0"
         ], locale: "fr")
         let marker = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier == 'speedtest.networkLine' AND label CONTAINS 'QA hors ligne'"
@@ -263,6 +265,48 @@ final class SpeedtestPreparationQATests: XCTestCase {
         check(download, "Auto")
     }
 
+    func testAdaptiveScaleTracksRateAndResetsForUpload() throws {
+        let app = XCUIApplication()
+        _ = try launchOffline(app, adaptiveScale: true)
+        defer { app.terminate() }
+        let start = app.buttons["speedtest.start"].firstMatch
+        let elements = app.descendants(matching: .any)
+        let stop = app.buttons["speedtest.stop"].firstMatch
+
+        func check(_ phase: String, rate: Int, ceiling: Int, timeout: TimeInterval = 10) {
+            // Accepter les espaces de groupement français (dont l'insécable fine).
+            // Contrôler le chiffre rendu et la graduation stabilisée ensemble.
+            let digits = String(rate)
+            let amount = rate < 1_000 ? digits : "\(digits.dropLast(3))\\s?\(digits.suffix(3))"
+            let pattern = "\(phase),\\s*\(amount)\\s+Mb(?:it)?/s"
+            let reading = elements.matching(NSPredicate(
+                format: "identifier == 'speedtest.phase' AND label MATCHES %@", pattern
+            )).firstMatch
+            let maximum = elements["speedtest.scale.\(ceiling)"].firstMatch
+            let name = "\(phase) \(rate) Mbit/s — plafond \(ceiling) Mbit/s"
+            XCTAssertTrue(reading.waitForExistence(timeout: timeout), name)
+            XCTAssertTrue(maximum.waitForExistence(timeout: 5), name)
+            XCTAssertTrue(reading.exists, "Valeur déjà remplacée à la stabilisation — \(name)")
+            XCTAssertTrue(stop.isHittable, "Arrêt hors de portée — \(name)")
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        check("Réception", rate: 842, ceiling: 1_000)
+        check("Réception", rate: 1_800, ceiling: 2_500)
+        check("Réception", rate: 4_200, ceiling: 5_000)
+        check("Réception", rate: 8_640, ceiling: 10_000)
+        check("Réception", rate: 842, ceiling: 1_000, timeout: 14)
+        check("Envoi", rate: 120, ceiling: 1_000, timeout: 14)
+        XCTAssertTrue(stop.waitForExistence(timeout: 2))
+        stop.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+    }
+
     func testPreparationCancellationThenFallbackAndTransfers() throws {
         let app = XCUIApplication()
         let marker = try launchOffline(app)
@@ -296,8 +340,18 @@ final class SpeedtestPreparationQATests: XCTestCase {
         checkPhase("Latence", value: "12 ms")
         XCTAssertEqual(elements["speedtest.server"].firstMatch.label, "Laboratoire B")
         checkPhase("Changement de port")
+        let timer = elements["speedtest.elapsed"].firstMatch
+        checkPhase("Chauffe", value: "120")
+        XCTAssertFalse(timer.exists)
+        checkPhase("Réception", value: "120")
+        XCTAssertTrue(timer.waitForExistence(timeout: 1))
+        XCTAssertTrue((timer.value as? String)?.hasPrefix("3") == true)
         checkPhase("Réception", value: "40")
+        XCTAssertTrue((timer.value as? String)?.hasPrefix("6") == true)
+        checkPhase("Chauffe")
+        XCTAssertFalse(timer.exists)
         checkPhase("Envoi", value: "20")
+        XCTAssertTrue((timer.value as? String)?.hasPrefix("5") == true)
         XCTAssertEqual(elements["speedtest.server"].firstMatch.label, "Laboratoire B")
         stop.tap()
         XCTAssertTrue(start.waitForExistence(timeout: 5))
