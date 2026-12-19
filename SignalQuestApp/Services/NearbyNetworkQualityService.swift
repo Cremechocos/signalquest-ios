@@ -155,7 +155,7 @@ final class NearbyNetworkQualityService: NearbyNetworkQualityServicing {
             .flatMap(\.markers)
             .filter { isWithinRadius(lat: $0.lat, lng: $0.lng) }
             .map(\.downloadMbps)
-            .filter { $0 > 0 }
+            .filter(Self.validPositiveSample)
 
         let medianRsrp = Self.median(rsrps, minCount: Self.minSamplesPerMetric)
         let medianDownload = Self.median(downloads, minCount: Self.minSamplesPerMetric)
@@ -170,7 +170,7 @@ final class NearbyNetworkQualityService: NearbyNetworkQualityServicing {
             signalBand: signalBand,
             speedBand: speedBand,
             medianRsrpDbm: medianRsrp.map { Int($0.rounded()) },
-            medianDownloadMbps: medianDownload.map { Int($0.rounded()) },
+            medianDownloadMbps: medianDownload.flatMap { Int(exactly: $0.rounded()) },
             operatorLabel: op.shortLabel.isEmpty ? op.label : op.shortLabel,
             operatorKey: op.key,
             operatorSource: selection.source,
@@ -223,16 +223,17 @@ final class NearbyNetworkQualityService: NearbyNetworkQualityServicing {
                 groups[name, default: []].append(marker)
             }
             return groups.compactMap { name, items -> OperatorMetricStat? in
-                let downloads = items.map(\.downloadMbps).filter { $0 > 0 }
+                let downloads = items.map(\.downloadMbps).filter(Self.validPositiveSample)
                 // Exiger le même minimum d'échantillons que le verdict (3) : un
                 // opérateur ne doit pas être « couronné » leader sur une seule mesure
                 // statistiquement non significative (TEL-07).
-                guard let median = Self.median(downloads, minCount: Self.minSamplesPerMetric) else { return nil }
-                let pings = items.compactMap(\.pingMs).filter { $0 > 0 }
-                let detail = Self.median(pings, minCount: 1).map { "\(Int($0.rounded())) ms" }
+                guard let median = Self.median(downloads, minCount: Self.minSamplesPerMetric),
+                      let value = Int(exactly: median.rounded()) else { return nil }
+                let pings = items.compactMap(\.pingMs).filter(Self.validPositiveSample)
+                let detail = Self.median(pings, minCount: 1).flatMap { Int(exactly: $0.rounded()) }.map { "\($0) ms" }
                 return OperatorMetricStat(
-                    operatorName: name, value: Int(median.rounded()),
-                    sampleCount: items.count, detail: detail
+                    operatorName: name, value: value,
+                    sampleCount: downloads.count, detail: detail
                 )
             }
             .sorted { $0.value != $1.value ? $0.value > $1.value : $0.sampleCount > $1.sampleCount }
@@ -338,6 +339,12 @@ final class NearbyNetworkQualityService: NearbyNetworkQualityServicing {
         guard let key = market.radioOperatorKey(observedPlmn: simPlmn) else { return nil }
         guard let entry = market.operatorEntry(forKey: key) else { return nil }
         return (entry, .simPlmn)
+    }
+
+    // Une tuile mal formée ne doit ni emporter la médiane, ni faire échouer
+    // une conversion en entier. Le plafond est celui du format d’affichage.
+    static func validPositiveSample(_ value: Double) -> Bool {
+        value > 0 && Int(exactly: value.rounded()) != nil
     }
 
     private static func median(_ values: [Double], minCount: Int) -> Double? {

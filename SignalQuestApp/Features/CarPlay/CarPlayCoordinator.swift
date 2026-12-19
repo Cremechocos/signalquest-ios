@@ -279,11 +279,27 @@ final class CarPlayCoordinator {
     /// nil quand la carte des antennes est elle-même l'onglet.
     private var mapLayersTemplate: CPListTemplate?
     private var layerCounts: [CarPlayMapLayer: CarPlayMapLayersTemplateBuilder.Count] = [:]
+    struct MapSelection: Equatable {
+        let market: String
+        let operatorKey: String
+
+        static var current: Self {
+            Self(market: MapMarketStore.initialMarketCode(), operatorKey: MapMarketStore.initialOperatorKey())
+        }
+
+        static let lifetime: TimeInterval = 120
+
+        func canReuse(for requested: Self, age: TimeInterval, distance: CLLocationDistance) -> Bool {
+            self == requested && age >= 0 && age < Self.lifetime && distance < 1_000
+        }
+    }
+
+    private var countsSelection: MapSelection?
+    private var displayedSelection: MapSelection?
     private var layerCountsAt: Date?
-    private static let layerCountsInterval: TimeInterval = 120
     /// Dernier chargement de chaque couche : ouvrir une couche juste après
     /// l'avoir comptée ne refait pas le même appel réseau.
-    private var layerCache: [CarPlayMapLayer: (load: POILoad, area: CLLocation, at: Date)] = [:]
+    private var layerCache: [CarPlayMapLayer: (load: POILoad, area: CLLocation, at: Date, selection: MapSelection)] = [:]
 
     /// Pose les onglets, et se rabat sur l'ancienne liste si le système
     /// les refuse.
@@ -349,6 +365,9 @@ final class CarPlayCoordinator {
             guard let self else { return }
             if let here = hereTemplate, selected === here { refreshHereIfStale(here) }
             if let list = mapLayersTemplate, selected === list { refreshLayerCountsIfStale() }
+            if let poi = poiTemplate, selected === poi, displayedSelection != .current {
+                loadPOI(around: nil)
+            }
             // « il y a 2 h » vieillit : on recalcule le titre au retour sur l'onglet.
             if let speedtest = speedtestTemplate, selected === speedtest { updateSpeedtest(state: speedtestState) }
             // Un blocage a pu se lever (connexion revenue) et la date du
@@ -452,15 +471,18 @@ final class CarPlayCoordinator {
     /// Recompte les couches à l'ouverture de l'onglet, au plus toutes les deux
     /// minutes : on roule, ce qui est « autour » change.
     private func refreshLayerCountsIfStale() {
-        if let layerCountsAt, Date().timeIntervalSince(layerCountsAt) < Self.layerCountsInterval { return }
+        if countsSelection == .current, let layerCountsAt, Date().timeIntervalSince(layerCountsAt) < MapSelection.lifetime { return }
         refreshLayerCounts()
     }
 
     private func refreshLayerCounts() {
         guard let list = mapLayersTemplate else { return }
-        let market = MapMarketStore.initialMarketCode()
+        let selection = MapSelection.current
+        let market = selection.market
         let layers = CarPlayMapLayer.available(market: market)
         let generation = beginScreen(.layers)
+        if selection != countsSelection { layerCounts.removeAll() }
+        countsSelection = selection
         layerCountsAt = Date()
         layerCounts = CarPlayMapLayersTemplateBuilder.reloading(layerCounts, layers: layers)
         repaintLayers(list, layers)
@@ -480,8 +502,9 @@ final class CarPlayCoordinator {
             for layer in layers {
                 track { [weak self] in
                     guard let self else { return }
-                    let loaded = await poiLoad(for: layer, around: vehicle, market: market)
+                    let loaded = await poiLoad(for: layer, around: vehicle, selection: selection)
                     guard !Task.isCancelled, isCurrent(.layers, generation) else { return }
+                    guard selection == .current else { refreshLayerCounts(); return }
                     if let loaded {
                         let nearby = loaded.payloads.filter {
                             vehicle.distance(from: CLLocation(latitude: $0.coordinate.latitude,
@@ -520,11 +543,17 @@ final class CarPlayCoordinator {
     private func loadPOI(around center: CLLocationCoordinate2D?) {
         guard let poiTemplate else { return }
         let generation = beginScreen(.poi)
-        let market = MapMarketStore.initialMarketCode()
+        let selection = MapSelection.current
+        let market = selection.market
         // Le pays a pu changer depuis le choix : une couche absente devient vide
         // pour toujours, on revient aux antennes.
         if !CarPlayMapLayer.available(market: market).contains(mapLayer) { mapLayer = .antennas }
         let layer = mapLayer
+        if displayedSelection != selection {
+            displayedSelection = selection
+            poiTemplate.title = layer.title()
+            poiTemplate.setPointsOfInterest([], selectedIndex: NSNotFound)
+        }
         if let center { lastPOICenter = center }
         track { [weak self] in
             guard let self else { return }
@@ -542,8 +571,9 @@ final class CarPlayCoordinator {
             // Le prochain déplacement de carte compte à partir de ce chargement.
             poiController?.noteLoaded(center: area.coordinate)
 
-            let loaded = await poiLoad(for: layer, around: area, market: market)
+            let loaded = await poiLoad(for: layer, around: area, selection: selection)
             guard !Task.isCancelled, isCurrent(.poi, generation) else { return }
+            guard selection == .current else { loadPOI(around: center); return }
             // Échec ≠ vide : on le dit, avec un bouton pour recommencer.
             guard let loaded else {
                 poiTemplate.title = layer.title()
@@ -583,18 +613,22 @@ final class CarPlayCoordinator {
     ///
     /// Pannes, projets et relevé ANFR arrivent pour tout le pays : les
     /// convertisseurs les bornent au rayon de la carte.
-    private func poiLoad(for layer: CarPlayMapLayer, around area: CLLocation, market: String) async -> POILoad? {
-        if let cached = layerCache[layer], Date().timeIntervalSince(cached.at) < Self.layerCountsInterval,
-           cached.area.distance(from: area) < 1_000 {
+    private func poiLoad(for layer: CarPlayMapLayer, around area: CLLocation, selection: MapSelection) async -> POILoad? {
+        guard !Task.isCancelled, selection == .current else { return nil }
+        if let cached = layerCache[layer],
+           cached.selection.canReuse(for: selection, age: Date().timeIntervalSince(cached.at),
+                                     distance: cached.area.distance(from: area)) {
             return cached.load
         }
-        let loaded = await fetchPOILoad(for: layer, around: area, market: market)
-        if let loaded { layerCache[layer] = (loaded, area, Date()) }
+        let loaded = await fetchPOILoad(for: layer, around: area, selection: selection)
+        guard !Task.isCancelled, selection == .current else { return nil }
+        if let loaded { layerCache[layer] = (loaded, area, Date(), selection) }
         return loaded
     }
 
-    private func fetchPOILoad(for layer: CarPlayMapLayer, around area: CLLocation, market: String) async -> POILoad? {
-        let operatorKey = MapMarketStore.initialOperatorKey()
+    private func fetchPOILoad(for layer: CarPlayMapLayer, around area: CLLocation, selection: MapSelection) async -> POILoad? {
+        let market = selection.market
+        let operatorKey = selection.operatorKey
         switch layer {
         case .antennas:
             let coordinate = area.coordinate
@@ -807,7 +841,7 @@ final class CarPlayCoordinator {
     private func showHere() {
         let template = NearestAntennaTemplateBuilder.make(
             input: .init(phase: .loading, path: services.networkPath.status),
-            actions: hereActions()
+            actions: hereActions(fromList: true)
         )
         interface.push(template, animated: true)
         loadHere(into: template)
@@ -815,8 +849,9 @@ final class CarPlayCoordinator {
 
     /// Ce que chaque rangée de « Ici » ouvre, un niveau plus bas — le seul
     /// disponible sous un onglet en catégorie « driving task ».
-    private func hereActions() -> NearestAntennaTemplateBuilder.Actions {
-        .init(
+    private func hereActions(fromList: Bool = false) -> NearestAntennaTemplateBuilder.Actions {
+        if fromList && !Self.allowsThirdScreen { return .init() }
+        return .init(
             showQuality: { [weak self] quality in
                 self?.interface.push(NearestAntennaTemplateBuilder.qualityDetail(quality), animated: true)
             },
@@ -851,7 +886,7 @@ final class CarPlayCoordinator {
             let didRender = CarPlayLocationRenderGate.commit(location, service: services.location) {
                 // Mise à jour EN PLACE, comme pour les fiches : re-pousser empilerait
                 // deux écrans identiques.
-                template.updateSections(NearestAntennaTemplateBuilder.sections(for: input, actions: hereActions()))
+                template.updateSections(NearestAntennaTemplateBuilder.sections(for: input, actions: hereActions(fromList: template !== hereTemplate)))
             }
             if !didRender {
                 showHereWithoutLocation(into: template)
@@ -867,7 +902,7 @@ final class CarPlayCoordinator {
     private func showHereWithoutLocation(into template: CPListTemplate) {
         template.updateSections(NearestAntennaTemplateBuilder.sections(
             for: .init(phase: .withoutLocation, path: services.networkPath.status),
-            actions: hereActions()
+            actions: hereActions(fromList: template !== hereTemplate)
         ))
     }
 
@@ -884,7 +919,7 @@ final class CarPlayCoordinator {
 
     private func loadOperatorComparison(into template: CPListTemplate) {
         let generation = beginScreen(.comparison)
-        track { [weak self] in
+        track { [weak self, template] in
             guard let self else { return }
             guard let location = await services.location.currentLocation() else {
                 guard isCurrent(.comparison, generation) else { return }
@@ -895,12 +930,23 @@ final class CarPlayCoordinator {
                 )
                 return
             }
-            let stats = await services.nearbyQuality.operatorRanking(
-                metric: .download,
-                latitude: location.coordinate.latitude,
-                longitude: location.coordinate.longitude,
-                maxAge: nil
-            )
+            let stats: [OperatorMetricStat]
+            do {
+                stats = try await services.nearbyQuality.loadOperatorRanking(
+                    metric: .download,
+                    latitude: location.coordinate.latitude,
+                    longitude: location.coordinate.longitude,
+                    maxAge: nil
+                )
+            } catch {
+                guard !Task.isCancelled, isCurrent(.comparison, generation) else { return }
+                CarPlayListPlaceholder.applyFailure(to: template) { [weak self, weak template] in
+                    guard let self, let template, self.isCurrent(.comparison, generation) else { return }
+                    CarPlayListPlaceholder.applyLoading(to: template)
+                    self.loadOperatorComparison(into: template)
+                }
+                return
+            }
             guard !Task.isCancelled, isCurrent(.comparison, generation) else { return }
             let didRender = CarPlayLocationRenderGate.commit(location, service: services.location) {
                 if stats.isEmpty {
@@ -1326,7 +1372,7 @@ final class CarPlayCoordinator {
     /// « Réessayer » relance sans réempiler d'écran.
     private func loadNearby(into template: CPListTemplate) {
         let generation = beginScreen(.nearby)
-        track { [weak self] in
+        track { [weak self, template] in
             guard let self else { return }
             // Même raison qu'à l'écran « Ici » : au branchement du véhicule il
             // n'existe encore aucun fix, et se contenter de `lastLocation`
@@ -1365,7 +1411,7 @@ final class CarPlayCoordinator {
                     )
                     return
                 }
-                let filled = NearbyListTemplateBuilder.make(entries: entries) { [weak self] payload in
+                let filled = NearbyListTemplateBuilder.make(entries: entries, allowsDetails: Self.allowsThirdScreen) { [weak self] payload in
                     self?.showDetail(for: payload)
                 }
                 // `updateSections` plutôt qu'un push : l'écran vide et l'écran rempli
@@ -1373,9 +1419,10 @@ final class CarPlayCoordinator {
                 template.updateSections(filled.sections)
             } catch {
                 guard !Task.isCancelled, isCurrent(.nearby, generation) else { return }
-                CarPlayListPlaceholder.applyFailure(to: template) { [weak self] in
+                CarPlayListPlaceholder.applyFailure(to: template) { [weak self, weak template] in
+                    guard let self, let template, self.isCurrent(.nearby, generation) else { return }
                     CarPlayListPlaceholder.applyLoading(to: template)
-                    self?.loadNearby(into: template)
+                    self.loadNearby(into: template)
                 }
             }
         }

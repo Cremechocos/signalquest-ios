@@ -206,3 +206,10 @@ final class QualityScaleTests: XCTestCase {
         XCTAssertEqual(SQUnits.band(28, isNR: true), "n28")
     }
 }
+
+final class NearbySampleBoundsTests: XCTestCase {
+    func testOnlyPositiveRepresentableSamplesEnterMedians() {
+        let input: [Double] = [.nan, .infinity, -1, 0, 0.25, 1.5, 10_000, Double(Int.max), .greatestFiniteMagnitude]
+        XCTAssertEqual(input.filter(NearbyNetworkQualityService.validPositiveSample), [0.25, 1.5, 10_000])
+    }
+}
