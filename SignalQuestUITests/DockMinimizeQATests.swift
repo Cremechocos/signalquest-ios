@@ -68,10 +68,15 @@ final class DockMinimizeQATests: XCTestCase {
     func testGlassDockFoldsLeftAndReopensByTapAndReverseScroll() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Liquid Glass requiert iOS 26") }
         let app = XCUIApplication()
-        SignalQuestUITestSupport.launch(app, arguments: [
+        var arguments = [
             "--mock-auth", "--qa-tab-community", "-sq_liquidGlass_enabled", "YES",
             "-sq_fieldMode_enabled", "NO"
-        ], locale: "fr")
+        ]
+        // En portrait sur iPad, les deux publications de démo tiennent presque sans défilement.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            arguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityLarge.rawValue]
+        }
+        SignalQuestUITestSupport.launch(app, arguments: arguments, locale: "fr")
         defer { app.terminate() }
         let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
         let community = dock.buttons["Communauté"].firstMatch
@@ -92,6 +97,8 @@ final class DockMinimizeQATests: XCTestCase {
         lower.press(forDuration: 0.05, thenDragTo: upper)
         XCTAssertTrue(collapsed.waitForExistence(timeout: 5))
         XCTAssertTrue(home.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(dock.buttons.count, 1, "Seul le bouton de réouverture doit rester accessible")
+        XCTAssertTrue(collapsed.isHittable)
         XCTAssertEqual(collapsed.label, "Communauté")
         XCTAssertEqual(collapsed.frame.minX, columnLeft + 23, accuracy: 1)
         XCTAssertEqual(collapsed.frame.width, collapsed.frame.height, accuracy: 1)
@@ -106,6 +113,7 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(collapsed.waitForExistence(timeout: 5))
         collapsed.tap()
         XCTAssertTrue(home.waitForExistence(timeout: 5))
+        XCTAssertEqual(dock.buttons.count, 5)
         XCTAssertTrue(community.isSelected)
         home.tap()
         XCTAssertTrue(waitForSelected(home))

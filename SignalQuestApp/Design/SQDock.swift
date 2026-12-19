@@ -178,7 +178,8 @@ struct SQDock: View {
         return HStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.tab) { index, item in
                 let active = item.tab == selection
-                dockItem(item, badgeOpacity: opacity)
+                dockItem(item, folding: folding, badgeOpacity: opacity)
+                    .transition(.identity)
                     .scaleEffect(active ? 1 : 0.72 + 0.28 * CGFloat(opacity))
                     .opacity(active ? 1 : opacity)
                     .offset(x: glass?.itemOffset(at: index, count: items.count) ?? 0)
@@ -209,7 +210,6 @@ struct SQDock: View {
         }
         .onDisappear { handleTouch(.cancelled) }
         .allowsHitTesting(!folding)
-        .accessibilityHidden(folding)
         .overlay {
             if folding {
                 // Une seule cible tactile, sans second symbole ni deuxième couche de verre.
@@ -227,54 +227,58 @@ struct SQDock: View {
         }
     }
 
-    private func dockItem(_ item: Item, badgeOpacity: Double) -> some View {
+    @ViewBuilder
+    private func dockItem(_ item: Item, folding: Bool, badgeOpacity: Double) -> some View {
         let isActive = selection == item.tab
         let isHighlighted = highlighted == item.tab
         let badge = item.tab == .messages ? messagesBadge : 0
-        return Button {
-            select(item.tab)
-        } label: {
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: item.icon)
-                    .symbolVariant(isHighlighted ? .fill : .none)
-                    .font(.system(size: 21, weight: isHighlighted ? .semibold : .regular))
-                    .frame(width: 30, height: 30)
-                if badge > 0 {
-                    SQCountBadge(count: badge, fill: usesGlass ? SQColor.brandRed : SQColor.label,
-                                 ink: usesGlass ? SQColor.onAccent : SQColor.bg)
-                        .fixedSize(horizontal: usesGlass, vertical: usesGlass)
-                        .opacity(badgeOpacity)
-                        .offset(x: 12, y: -5)
-                }
+        let label = ZStack(alignment: .topTrailing) {
+            Image(systemName: item.icon)
+                .symbolVariant(isHighlighted ? .fill : .none)
+                .font(.system(size: 21, weight: isHighlighted ? .semibold : .regular))
+                .frame(width: 30, height: 30)
+            if badge > 0 {
+                SQCountBadge(count: badge, fill: usesGlass ? SQColor.brandRed : SQColor.label,
+                             ink: usesGlass ? SQColor.onAccent : SQColor.bg)
+                    .fixedSize(horizontal: usesGlass, vertical: usesGlass)
+                    .opacity(badgeOpacity)
+                    .offset(x: 12, y: -5)
             }
-            // Même un « 99+ » plus large que l’image ne décale pas Messages dans le cercle.
-            .frame(width: usesGlass ? 30 : nil, alignment: .trailing)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(isHighlighted ? SQColor.label : SQColor.dockInactive)
-            .background {
-                // Liquid Glass (choix d'Alexandre du 17/12) : rien derrière ni sous les icônes, l'onglet
-                // actif et celui survolé deviennent seulement pleins et noirs ; en Halo, la pastille grise.
-                if isHighlighted && !usesGlass {
-                    Capsule()
-                        .fill(SQColor.chip)
-                        .frame(width: 60, height: 44)
-                        .matchedGeometryEffect(id: "dock.pill", in: pillSpace)
-                }
+        }
+        // Même un « 99+ » plus large que l’image ne décale pas Messages dans le cercle.
+        .frame(width: usesGlass ? 30 : nil, alignment: .trailing)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .foregroundStyle(isHighlighted ? SQColor.label : SQColor.dockInactive)
+        .background {
+            // Liquid Glass (choix d'Alexandre du 17/12) : rien derrière ni sous les icônes, l'onglet
+            // actif et celui survolé deviennent seulement pleins et noirs ; en Halo, la pastille grise.
+            if isHighlighted && !usesGlass {
+                Capsule()
+                    .fill(SQColor.chip)
+                    .frame(width: 60, height: 44)
+                    .matchedGeometryEffect(id: "dock.pill", in: pillSpace)
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(SQDockPressStyle())
-        // Appui long : la carte des actions rapides (voir `handleTouch`). Aux tailles
-        // d'accessibilité, l'appui long reste au Large Content Viewer ; l'action VoiceOver demeure.
-        .accessibilityAction(named: Text("Actions rapides")) { _ = openMenu(for: item.tab) }
-        // Large Content Viewer : appui long = HUD agrandi de l'onglet, seul moyen
-        // de lire le nom des onglets aux grandes tailles Dynamic Type pour les
-        // malvoyants non-VoiceOver (A11Y-09) — d'autant que le dock n'a plus de libellé.
-        .accessibilityShowsLargeContentViewer {
-            Label(item.label, systemImage: item.icon)
+        .contentShape(Rectangle())
+
+        // Les icônes suivent le verre. La commande de réouverture est alors le seul bouton.
+        if folding {
+            label.accessibilityHidden(true)
+        } else {
+            Button { select(item.tab) } label: { label }
+                .buttonStyle(SQDockPressStyle())
+                // Appui long : la carte des actions rapides (voir `handleTouch`). Aux tailles
+                // d'accessibilité, l'appui long reste au Large Content Viewer ; l'action VoiceOver demeure.
+                .accessibilityAction(named: Text("Actions rapides")) { _ = openMenu(for: item.tab) }
+                // Large Content Viewer : appui long = HUD agrandi de l'onglet, seul moyen
+                // de lire le nom des onglets aux grandes tailles Dynamic Type pour les
+                // malvoyants non-VoiceOver (A11Y-09) — d'autant que le dock n'a plus de libellé.
+                .accessibilityShowsLargeContentViewer {
+                    Label(item.label, systemImage: item.icon)
+                }
+                .accessibilityLabel(badge > 0 ? "\(item.label), \(String(localized: "\(badge) conversation non lue"))" : item.label)
+                .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         }
-        .accessibilityLabel(badge > 0 ? "\(item.label), \(String(localized: "\(badge) conversation non lue"))" : item.label)
-        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
     }
 
     private func select(_ tab: AppRouter.AppTab) {
