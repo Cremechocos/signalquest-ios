@@ -113,6 +113,9 @@ final class MapAccessibilityQATests: XCTestCase {
         XCTAssertTrue(legal.exists, "Mention légale de Plans absente")
         XCTAssertFalse(card.frame.intersects(legal.frame), "L'échelle ouverte couvre la mention légale : \(card.frame) / \(legal.frame)")
 
+        XCTAssertFalse(scale.frame.intersects(legal.frame), "La pastille de mesure recouvre les mentions de Plans")
+        XCTAssertGreaterThanOrEqual(scale.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(scale.frame.width, 44)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Carte — piste A, échelle ouverte"
         shot.lifetime = .keepAlways
