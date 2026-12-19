@@ -292,11 +292,12 @@ final class MapExplorerViewModel: ObservableObject {
     func recoverAfterNetworkReturn(wasOnline: Bool, isOnline: Bool, isVisible: Bool,
                                    bounds: MapBounds?, zoom: Double,
                                    filters: Set<MapDisplayItem.Kind>) async {
-        guard !wasOnline, isOnline, isVisible, let bounds,
+        // A recovery queued on the main actor may have been superseded by
+        // a camera change before it even starts. Never reserve its load then.
+        guard !Task.isCancelled, !wasOnline, isOnline, isVisible, let bounds,
               errorMessage != nil || !hasCurrentResponse else { return }
         let requestID = prepareLoad(filters: filters)
         await mapService.invalidateTiles()
-        guard !Task.isCancelled else { return }
         await load(bounds: bounds, zoom: zoom, filters: filters, requestID: requestID, refresh: true)
     }
 
@@ -917,9 +918,15 @@ final class MapExplorerViewModel: ObservableObject {
     }
 
     func load(bounds: MapBounds, zoom: Double, filters: Set<MapDisplayItem.Kind>, lightweight: Bool = true, requestID: UUID? = nil, refresh: Bool = false) async {
-        guard !Task.isCancelled else { return }
+        // A cancelled caller with an existing reservation still owns its
+        // spinner until a newer request takes over.
+        guard requestID != nil || !Task.isCancelled else { return }
         let id = requestID ?? prepareLoad(filters: filters, lightweight: lightweight)
-        guard let context = activeLoad?.context, isCurrentLoad(id, context: context) else { return }
+        guard activeLoad?.id == id, let context = activeLoad?.context else { return }
+        guard !Task.isCancelled, isCurrentLoad(id, context: context) else {
+            cancelPendingLoad()
+            return
+        }
         defer {
             // An older operation must never stop the newer operation's spinner.
             if activeLoad?.id == id {
@@ -3010,10 +3017,14 @@ struct MapExplorerView: View {
             // l'opérateur jamais coupé, choix du 21/11), puis l'échelle passe au-dessus.
             ViewThatFits(in: .horizontal) {
                 mapControlsRow()
+                // Réduire les intervalles avant de passer à deux rangées sur petit écran.
+                mapControlsRow(compact: true)
                 // Très grand texte : l'échelle passe au-dessus, en pastille, la capsule garde
                 // Réseau et Calques.
                 VStack(alignment: .leading, spacing: SQSpace.sm2) {
                     colorScalePill
+                        // Le repli doit dégager lui aussi la ligne d’attribution de Plans.
+                        .padding(.bottom, horizontalSizeClass == .regular ? 0 : 24)
                     mapControlsRow(showsScale: false)
                 }
             }
@@ -3436,9 +3447,9 @@ struct MapExplorerView: View {
     /// Rangée du bas, piste A (validée par Alexandre le 30/11, comme Android c79ddcab3) : une capsule
     /// Réseau · Échelle · Calques, puis Ma position. Chaque case ouvre ce qu'elle annonce, au-dessus
     /// d'elle. La carte recharge seule à chaque déplacement : pas de bouton « rafraîchir ».
-    private func mapControlsRow(showsScale: Bool = true) -> some View {
+    private func mapControlsRow(showsScale: Bool = true, compact: Bool = false) -> some View {
         HStack(alignment: .center, spacing: SQSpace.sm) {
-            mapDockCapsule(showsScale: showsScale)
+            mapDockCapsule(showsScale: showsScale, compact: compact)
             Spacer(minLength: 0)
             mapFab(icon: "location", tint: SQColor.brandRed, label: "Recentrer sur ma position") {
                 centerOnCurrentLocation()
@@ -3446,12 +3457,12 @@ struct MapExplorerView: View {
         }
     }
 
-    private func mapDockCapsule(showsScale: Bool) -> some View {
+    private func mapDockCapsule(showsScale: Bool, compact: Bool) -> some View {
         HStack(spacing: 0) {
-            networkCell
+            networkCell(compact: compact)
             if showsScale, let source = colorScaleSource {
                 Self.capsuleDivider
-                MapColorScaleCell(source: source, isOpen: $colorScaleOpen)
+                MapColorScaleCell(source: source, isOpen: $colorScaleOpen, compact: compact)
             }
             Self.capsuleDivider
             layersCell
@@ -3465,7 +3476,7 @@ struct MapExplorerView: View {
 
     /// Case Réseau : le trait à la couleur de l'opérateur et son nom. Son menu met le pays en tête,
     /// puis les réseaux, une coche sur celui affiché ; « Plusieurs réseaux… » ouvre la feuille Carte.
-    private var networkCell: some View {
+    private func networkCell(compact: Bool) -> some View {
         let name = model.operatorSummaryLabel
         let key = model.operatorFilter
         return Menu {
@@ -3483,7 +3494,7 @@ struct MapExplorerView: View {
                         }
                     }
                 } label: {
-                    Label(model.currentMarketEntry.map(MapMarketNaming.name) ?? model.marketFilter,
+                    Label(MapMarketNaming.countryLabel(model.currentMarketEntry, market: model.marketFilter, hasChoices: true),
                           systemImage: "globe.europe.africa")
                 }
                 .accessibilityIdentifier("map.operator.country")
@@ -3509,7 +3520,7 @@ struct MapExplorerView: View {
                 }
             }
         } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: compact ? SQSpace.xs : 9) {
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(key.uppercased() == "ALL" ? SQColor.label : model.operatorAccent(key))
                     .frame(width: 3, height: 16)
@@ -3521,8 +3532,8 @@ struct MapExplorerView: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(SQColor.labelSecondary)
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 12)
+            .padding(.leading, compact ? SQSpace.sm2 : 16)
+            .padding(.trailing, compact ? SQSpace.sm : 12)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
         }
@@ -6036,7 +6047,6 @@ struct MapExplorerView: View {
         let requestID = model.prepareLoad(filters: requestedFilters)
         fetchTask = Task {
             try? await Task.sleep(nanoseconds: 450_000_000)
-            guard !Task.isCancelled else { return }
             await model.load(bounds: viewport.bounds, zoom: viewport.zoom, filters: requestedFilters,
                              lightweight: true, requestID: requestID)
         }
@@ -6068,11 +6078,10 @@ struct MapExplorerView: View {
     /// `forced` purge les caches et redemande tout (après une écriture, un
     /// réessai) ; sinon, la vue courante est rechargée comme après un déplacement.
     private func reloadCurrentRegion(forced: Bool = true) async {
-        guard let viewport = viewportGate.admitted else { return }
+        guard !Task.isCancelled, let viewport = viewportGate.admitted else { return }
         let requestedFilters = filters
         let requestID = model.prepareLoad(filters: requestedFilters)
         if forced { await model.mapService.invalidateTiles() }
-        guard !Task.isCancelled else { return }
         await model.load(bounds: viewport.bounds, zoom: viewport.zoom, filters: requestedFilters,
                          requestID: requestID, refresh: forced)
     }

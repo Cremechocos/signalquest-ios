@@ -180,12 +180,30 @@ enum SignalQuestUITestSupport {
         return element.isHittable
     }
 
+    /// Les tests ANFR et Orange exigent la France. La langue du test ne
+    /// détermine pas le pays, notamment au premier démarrage sur appareil.
+    static func selectFranceInLayers(in app: XCUIApplication) -> Bool {
+        let country = app.buttons["map.filters.market"].firstMatch
+        guard country.waitForExistence(timeout: 10) else { return false }
+        if country.label.contains("France") { return true }
+        guard scrollToHittable(country, in: app), country.isEnabled else { return false }
+        country.tap()
+        let france = app.buttons["map.filters.country.FR"].firstMatch
+        guard france.waitForExistence(timeout: 5), scrollToHittable(france, in: app) else { return false }
+        france.tap()
+        let back = app.buttons["map.layers.country.back"].firstMatch
+        guard back.waitForExistence(timeout: 5) else { return false }
+        back.tap()
+        return country.waitForExistence(timeout: 5) && country.label.contains("France")
+    }
+
     /// Le Registre ANFR s'ouvre depuis la feuille Carte, par une page qui
     /// propose la carte et les statistiques.
     static func openMapANFRMenu(in app: XCUIApplication) -> Bool {
         let layers = app.buttons["map.layers"].firstMatch
         guard layers.waitForExistence(timeout: 15) else { return false }
         layers.tap()
+        guard selectFranceInLayers(in: app) else { return false }
         let anfr = app.buttons["map.anfr"].firstMatch
         guard anfr.waitForExistence(timeout: 10), scrollToHittable(anfr, in: app) else { return false }
         anfr.tap()
@@ -421,9 +439,22 @@ final class SignalQuestUITests: XCTestCase {
 
     func testMapRendersMockedAnnotations() {
         let app = XCUIApplication()
-        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"])
-        SignalQuestUITestSupport.tab(named: "Carte", in: app).tap()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--reset-map", "--qa-demo-friends"], locale: "fr")
+        defer { app.terminate() }
+        let tab = SignalQuestUITestSupport.tab(named: "Carte", in: app)
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
         XCTAssertTrue(app.buttons["map.filters"].waitForExistence(timeout: 5))
+        let marker = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ AND label == %@", "map.marker", "Ami Camille")
+        ).firstMatch
+        guard marker.waitForExistence(timeout: 12) else { return XCTFail("Marqueur de Camille absent") }
+        let value = marker.value as? String
+        XCTAssertTrue(value?.contains("5G") == true)
+        XCTAssertTrue(value?.contains("Orange") == true)
+        marker.tap()
+        XCTAssertTrue(app.staticTexts["Camille"].firstMatch.waitForExistence(timeout: 5))
+        attachScreenshot(app, name: "Carte — fiche ouverte depuis le marqueur")
     }
 
     func testSpeedtestIdleState() {

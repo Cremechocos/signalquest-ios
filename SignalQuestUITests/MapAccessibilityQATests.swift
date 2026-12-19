@@ -7,23 +7,29 @@ import XCTest
 @MainActor
 final class MapAccessibilityQATests: XCTestCase {
 
+    private func openMap(in app: XCUIApplication) {
+        let tab = SignalQuestUITestSupport.tab(named: "Carte", in: app)
+        XCTAssertTrue(tab.waitForExistence(timeout: 15), "L’onglet Carte doit être visible avant le toucher")
+        tab.tap()
+    }
+
     func testMapMarkersAreExposedToAssistiveTechnologies() {
         let app = XCUIApplication()
-        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--reset-map", "--qa-demo-friends", "--qa-demo-photos"])
-        SignalQuestUITestSupport.tab(named: "Carte", in: app).tap()
+        // La démo Amis injecte déjà les photos. Activer les deux scénarios
+        // réécrit la sélection de couches pendant le cadrage de Grenoble.
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--reset-map", "--qa-demo-friends"])
+        defer { app.terminate() }
+        openMap(in: app)
         XCTAssertTrue(app.buttons["map.filters"].waitForExistence(timeout: 20))
 
         // Ancré sur l'identifiant du marqueur, pas sur son libellé : « Photos »
         // et « Antennes » existent aussi comme puces de filtre, donc matcher le
         // texte passerait même sans aucune annotation exposée.
         let marker = app.descendants(matching: .any)["map.marker"].firstMatch
-        var found = false
-        for _ in 0..<12 {
-            if marker.exists { found = true; break }
-            Thread.sleep(forTimeInterval: 1)
-        }
-        XCTAssertTrue(found, "Aucun marqueur de carte n'est exposé au lecteur d'écran")
-        XCTAssertFalse(marker.label.isEmpty, "Un marqueur exposé doit porter un libellé")
+        let ready = NSPredicate { _, _ in marker.exists && !marker.label.isEmpty }
+        let exposed = XCTNSPredicateExpectation(predicate: ready, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [exposed], timeout: 12), .completed,
+                       "Aucun marqueur doté d’un libellé n’est exposé au lecteur d’écran")
 
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Carte — marqueurs accessibles"
@@ -37,10 +43,13 @@ final class MapAccessibilityQATests: XCTestCase {
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--reset-map"], locale: "fr")
         defer { app.terminate() }
-        SignalQuestUITestSupport.tab(named: "Carte", in: app).tap()
+        openMap(in: app)
         let layers = app.buttons["map.layers"]
         XCTAssertTrue(layers.waitForExistence(timeout: 20))
         layers.tap()
+        guard SignalQuestUITestSupport.selectFranceInLayers(in: app) else {
+            return XCTFail("Marché français indisponible")
+        }
         let network = app.buttons["map.layers.network"]
         XCTAssertTrue(network.waitForExistence(timeout: 10), "Feuille Carte absente")
         network.tap()
@@ -71,11 +80,17 @@ final class MapAccessibilityQATests: XCTestCase {
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--reset-map"], locale: "fr")
         defer { app.terminate() }
-        SignalQuestUITestSupport.tab(named: "Carte", in: app).tap()
+        openMap(in: app)
         let network = app.buttons["map.operator"]
         let layers = app.buttons["map.layers"]
         XCTAssertTrue(network.waitForExistence(timeout: 20))
         XCTAssertTrue(layers.exists, "Case Calques absente")
+
+        layers.tap()
+        guard SignalQuestUITestSupport.selectFranceInLayers(in: app) else {
+            return XCTFail("Marché français indisponible")
+        }
+        app.buttons["map.layers.close"].tap()
 
         // Le menu Réseau : les opérateurs, celui choisi s'applique tout de suite. Les boutons d'un
         // Menu SwiftUI ne portent pas leur identifiant : on les trouve par leur libellé.
@@ -113,6 +128,9 @@ final class MapAccessibilityQATests: XCTestCase {
         XCTAssertTrue(legal.exists, "Mention légale de Plans absente")
         XCTAssertFalse(card.frame.intersects(legal.frame), "L'échelle ouverte couvre la mention légale : \(card.frame) / \(legal.frame)")
 
+        XCTAssertFalse(scale.frame.intersects(legal.frame), "La pastille de mesure recouvre les mentions de Plans")
+        XCTAssertGreaterThanOrEqual(scale.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(scale.frame.width, 44)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Carte — piste A, échelle ouverte"
         shot.lifetime = .keepAlways

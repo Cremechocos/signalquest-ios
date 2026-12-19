@@ -6,6 +6,63 @@ import MapKit
 /// Exercises the actual representable and MKMapView inside a UIWindow.
 @MainActor
 final class MapNativeViewportTests: XCTestCase {
+    /// Compare le rendu MapKit à un disque plein dans le même contexte.
+    /// Les hachures « sans réseau constaté » ont leur propre contrat.
+    func testCoverageAndSpeedtestHaveNoOutlineInEitherAppearance() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let map = try await fixture.loadedMap()
+        let coordinator = try XCTUnwrap(map.delegate as? MapKitMapView.Coordinator)
+        let feature = SpeedtestFeature(id: "speed", coordinate: map.centerCoordinate, downloadMbps: 75,
+                                       uploadMbps: 17, pingMs: 21, tech: "5G", band: nil, frequency: nil, timestamp: nil)
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            map.overrideUserInterfaceStyle = style
+            let background: UIColor = style == .light ? .white : .black
+            func check(_ layer: SQMapKitDotsOverlay?, color: UIColor, name: String) throws {
+                let overlay = try XCTUnwrap(layer)
+                let renderer = SQMapKitDotsRenderer(overlay: overlay)
+                let center = renderer.point(for: try XCTUnwrap(overlay.dots.first).point)
+                let size = CGSize(width: 20, height: 20)
+                func render(reference: Bool) -> UIImage {
+                    UIGraphicsImageRenderer(size: size).image { canvas in
+                        background.setFill()
+                        canvas.fill(CGRect(origin: .zero, size: size))
+                        let context = canvas.cgContext
+                        context.translateBy(x: 10 - center.x, y: 10 - center.y)
+                        if reference {
+                            context.setFillColor(color.cgColor)
+                            context.fillEllipse(in: CGRect(x: center.x - 4.6, y: center.y - 4.6, width: 9.2, height: 9.2))
+                        } else {
+                            renderer.draw(overlay.boundingMapRect, zoomScale: 1, in: context)
+                        }
+                    }
+                }
+                let actual = render(reference: false)
+                let shot = XCTAttachment(image: actual)
+                shot.name = name + (style == .light ? "-light" : "-dark")
+                shot.lifetime = .keepAlways
+                add(shot)
+                let pixels = try XCTUnwrap(actual.cgImage?.dataProvider?.data) as Data
+                let expected = try XCTUnwrap(render(reference: true).cgImage?.dataProvider?.data) as Data
+                XCTAssertTrue(pixels == expected, shot.name ?? name)
+            }
+            for dimmed in [false, true] {
+                let hex: UInt32 = 0x71A533
+                coordinator.setCoverage([CoverageHeatFeature(id: "coverage-\(dimmed)", coordinate: map.centerCoordinate,
+                    weight: 1, colorKey: "signal", colorHex: hex, dimmed: dimmed)], on: map)
+                try check(coordinator.coverageOverlay, color: UIColor(hex: hex).withAlphaComponent(dimmed ? 0.32 : 0.78),
+                          name: dimmed ? "coverage-dim" : "coverage")
+            }
+            for metric in SpeedtestMapMetric.allCases {
+                coordinator.speedtestMetric = metric
+                coordinator.setSpeedtest([feature], on: map, force: true)
+                try check(coordinator.speedtestOverlay, color: UIColor(hex: metric.hex(for: feature)).withAlphaComponent(0.9),
+                          name: metric.rawValue)
+            }
+        }
+    }
+
+
     func testAdjacentClusterCellsAcrossEquatorKeepDistinctStableAnnotationIDs() {
         func marker(_ id: String, _ latitude: Double) -> MapAnnotationPayload {
             MapAnnotationPayload(

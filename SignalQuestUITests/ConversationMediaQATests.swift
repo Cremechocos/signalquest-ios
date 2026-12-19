@@ -5,27 +5,22 @@ import XCTest
 @MainActor
 final class ConversationMediaQATests: XCTestCase {
     func testMediaAndFilesOfAConversation() {
-        run(locale: "fr", tab: "Communauté", cancel: "Annuler", more: "Plus d’options",
+        run(locale: "fr", cancel: "Annuler", more: "Plus d’options",
             entry: "Médias et fichiers", photos: "Photos", files: "Fichiers et notes vocales")
     }
 
     func testEnglishMediaAndFilesOfAConversation() {
-        run(locale: "en", tab: "Community", cancel: "Cancel", more: "More options",
+        run(locale: "en", cancel: "Cancel", more: "More options",
             entry: "Media and files", photos: "Photos", files: "Files and voice notes")
     }
 
-    private func run(locale: String, tab: String, cancel: String, more: String, entry: String, photos: String, files: String) {
+    private func run(locale: String, cancel: String, more: String, entry: String, photos: String, files: String) {
         continueAfterFailure = false
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: locale)
         defer { app.terminate() }
 
-        let community = SignalQuestUITestSupport.tab(named: tab, in: app)
-        XCTAssertTrue(community.waitForExistence(timeout: 15))
-        community.tap()
-        let messages = app.buttons["Messages"]
-        XCTAssertTrue(messages.waitForExistence(timeout: 10))
-        messages.tap()
+        SignalQuestUITestSupport.openMessages(in: app)
         openConversation(in: app, cancel: cancel)
 
         let menu = app.buttons[more].firstMatch
@@ -50,6 +45,12 @@ final class ConversationMediaQATests: XCTestCase {
         screenshot.name = "conversation-media-\(locale)"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+
+        let back = app.buttons["conversationMedia.back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["composer.field"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(fileRows.firstMatch.waitForNonExistence(timeout: 5))
     }
 
     /// La feuille de déverrouillage du chiffrement peut arriver après la liste,

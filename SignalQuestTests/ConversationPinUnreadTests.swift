@@ -770,3 +770,24 @@ final class LaunchRefreshGateTests: XCTestCase {
         XCTAssertTrue(LaunchRefreshGate.shouldRun("preferences", sessionId: nil, now: start), "sans session, pas de garde")
     }
 }
+
+final class MessageDeltaRevisionTests: XCTestCase {
+    func testDeletionAfterEditAndOverlappingPages() {
+        let date = Date(timeIntervalSince1970: 123)
+        func item(deleted: Date?) -> MessageItem {
+            MessageItem(
+                id: "m", conversationId: "c", senderId: "u", kind: "TEXT", content: nil,
+                e2eeVersion: nil, e2eeIvB64: nil, e2eeCiphertextB64: nil, e2eeAadB64: nil, metadata: nil,
+                createdAt: date.addingTimeInterval(-10), editedAt: date,
+                deletedAt: deleted, replyToId: nil, threadReplyCount: 0, sender: nil, attachments: [], reactions: []
+            )
+        }
+        let edited = item(deleted: nil)
+        let removed = item(deleted: date.addingTimeInterval(1))
+        XCTAssertTrue(edited.isNewerDelta(than: nil))
+        XCTAssertTrue(removed.isNewerDelta(than: edited))
+        XCTAssertTrue(item(deleted: date).isNewerDelta(than: edited))
+        XCTAssertFalse(removed.isNewerDelta(than: removed))
+        XCTAssertFalse(edited.isNewerDelta(than: removed))
+    }
+}
