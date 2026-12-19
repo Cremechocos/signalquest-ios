@@ -99,8 +99,14 @@ final class CarPlayCoordinator {
         self.openURL = openURL
     }
 
+    private var engineReplacement: AnyCancellable?
+    private var rootID: UUID?
+
     func start() {
         services.setCarPlayConnected(true)
+        engineReplacement = services.driveTestReplaced.sink { [weak self] in
+            self?.observeDriveTest()
+        }
         interface.setRoot(CarPlayRootTemplateBuilder.loading(), animated: false)
 
         // Les alertes de couverture valent pour TOUT trajet, quel que soit
@@ -152,14 +158,14 @@ final class CarPlayCoordinator {
     }
 
     func stop() {
+        rootID = nil
+        engineReplacement = nil
         sessionCancellable?.cancel()
         sessionCancellable = nil
         // Le speedtest tient une assertion d'arrière-plan : le laisser courir
         // véhicule débranché maintiendrait le processus éveillé pour un écran
         // qui n'existe plus.
-        speedtestTask?.cancel()
-        speedtestTask = nil
-        speedtestTemplate = nil
+        resetSpeedtest()
         // Un trajet lancé depuis la voiture s'arrête au débranchement, avec
         // son bilan (choix d'Alexandre du 13/11) ; un trajet de l'iPhone garde
         // sa règle et continue.
@@ -200,6 +206,7 @@ final class CarPlayCoordinator {
     // MARK: - Racine
 
     private func installRoot() {
+        rootID = UUID()
         guard isAuthenticated else {
             interface.setRoot(CarPlayRootTemplateBuilder.signedOut(), animated: true)
             return
@@ -231,6 +238,11 @@ final class CarPlayCoordinator {
     }
 
     private func accountStateDidChange() {
+        resetSpeedtest()
+        layerCounts.removeAll()
+        lastAlertAt = nil
+        lastAlertCoordinate = nil
+        lastAlertCheckCoordinate = nil
         tasks.values.forEach { $0.cancel() }
         tasks.removeAll()
         generations.removeAll()
@@ -346,8 +358,12 @@ final class CarPlayCoordinator {
         tabBar.delegate = tabDelegate
         tabBarDelegate = tabDelegate
 
+        // Le refus peut arriver après un débranchement ou une nouvelle racine.
+        let account = CarPlayAccountKey(session.state)
+        guard let rootID else { return }
         interface.setRoot(tabBar, animated: true) { [weak self] success, _ in
-            guard let self, !success else { return }
+            guard let self, !success, self.rootID == rootID,
+                  CarPlayAccountKey(session.state) == account else { return }
             installListRoot()
         }
 
@@ -708,7 +724,7 @@ final class CarPlayCoordinator {
                 simPlmn: services.networkPath.simPLMN().plmn,
                 maxAge: nil
             )
-            guard !Task.isCancelled, let verdict else { return }
+            guard !Task.isCancelled, coverageAlertsActive, let verdict else { return }
 
             let context = CarPlayAlertPolicy.Context(
                 isEnabled: true,
@@ -1157,6 +1173,14 @@ final class CarPlayCoordinator {
     private var speedtestTask: Task<Void, Never>?
     private var speedtestThrottle = SpeedtestRefreshThrottle()
 
+    private func resetSpeedtest() {
+        speedtestTask?.cancel()
+        speedtestTask = nil
+        speedtestTemplate = nil
+        speedtestState = .idle(last: nil)
+        speedtestThrottle = SpeedtestRefreshThrottle()
+    }
+
     private func showSpeedtest() {
         let template = SpeedtestTemplateBuilder.make(
             state: speedtestState,
@@ -1169,7 +1193,7 @@ final class CarPlayCoordinator {
     private func runSpeedtest() {
         // Un seul test à la fois : deux mesures concurrentes se partageraient la
         // bande passante et se fausseraient l'une l'autre.
-        guard speedtestTask == nil else { return }
+        guard speedtestTask == nil, let rootID, isAuthenticated else { return }
         // Un Drive Test mesure déjà : un second test fausserait les deux (MES-18).
         guard !services.driveTest.isRunning else {
             updateSpeedtest(state: .failed(String(localized: "Un Drive Test est en cours sur l’iPhone : il mesure déjà le réseau.")))
@@ -1182,8 +1206,9 @@ final class CarPlayCoordinator {
         }
         updateSpeedtest(state: .running(SpeedtestLiveProgress(phase: .idle)))
 
+        let account = CarPlayAccountKey(session.state)
         speedtestTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled, self.rootID == rootID else { return }
             // Le test dure une dizaine de secondes, pendant lesquelles l'iPhone
             // peut se verrouiller : sans cette assertion, iOS suspendrait le
             // processus au milieu de la mesure.
@@ -1191,17 +1216,19 @@ final class CarPlayCoordinator {
             scope.begin(name: "carplay-speedtest")
             defer {
                 scope.end()
-                speedtestTask = nil
+                if self.rootID == rootID { speedtestTask = nil }
             }
 
             let location = await services.location.currentLocation()
+            guard !Task.isCancelled, CarPlayAccountKey(session.state) == account else { return }
             let coordinates = location.map {
                 Coordinates(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
             }
             guard !Task.isCancelled else { return }
             let path = services.networkPath.status
             let observer = Self.observeSpeedtestNetwork(services.networkPath.$status.map(\.connection), from: path.connection) { [weak self] in
-                guard let self, case .running = self.speedtestState, self.speedtestTask?.isCancelled == false else { return }
+                guard let self, self.rootID == rootID, case .running = self.speedtestState,
+                      self.speedtestTask?.isCancelled == false else { return }
                 self.speedtestTask?.cancel()
                 self.updateSpeedtest(state: .failed(String(localized: "Test arrêté : réseau changé")))
             }
@@ -1217,11 +1244,12 @@ final class CarPlayCoordinator {
                         // La tâche englobante tient déjà le coordinateur pendant tout le
                         // test : une référence faible ici n'évitait rien (IOS-009).
                         DispatchQueue.main.async {
+                            guard self.rootID == rootID, case .running = self.speedtestState else { return }
                             self.handleSpeedtestProgress(progress)
                         }
                     }
                 )
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, CarPlayAccountKey(session.state) == account else { return }
                 updateSpeedtest(state: .finished(result))
                 // Même intention que dans l’app : publication exacte demandée.
                 // Le service garde le VPN privé ; le serveur applique les zones
