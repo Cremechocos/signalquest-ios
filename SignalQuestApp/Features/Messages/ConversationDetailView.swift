@@ -225,6 +225,7 @@ struct ConversationDetailView: View {
     @State private var showSaved = false
     /// Médias et fichiers de la conversation (plan 3, vague 2).
     @State private var showMedia = false
+    @State private var showSplitMedia = false
     /// Messages éphémères (parité Android) : quand actif, tout ce qui part
     /// (texte, photo, note vocale, position) porte un TTL de 24 h (le backend
     /// pose `expiresAt`).
@@ -951,6 +952,13 @@ struct ConversationDetailView: View {
                 handleSearchSelection(messageId)
             }
         }
+        // La colonne de conversation sur iPad ne possède pas la pile du fil.
+        // Garder la conversation sélectionnée sous la feuille de médias.
+        .sqPresent(isPresented: $showSplitMedia) {
+            NavigationStack {
+                ConversationMediaView(conversation: conversation, service: service, subtitle: conversationTitle)
+            }
+        }
         .navigationDestination(isPresented: $showMedia) {
             ConversationMediaView(conversation: conversation, service: service, subtitle: conversationTitle)
         }
@@ -1504,7 +1512,10 @@ struct ConversationDetailView: View {
                     }
                     SQAction("Rechercher", systemImage: "magnifyingglass") { showSearch = true }
                     if !conversationIsV2 {
-                        SQAction("Médias et fichiers", systemImage: "photo.on.rectangle") { showMedia = true }
+                        SQAction("Médias et fichiers", systemImage: "photo.on.rectangle") {
+                            if inSplitDetail { showSplitMedia = true }
+                            else { showMedia = true }
+                        }
                     }
                     if EncryptedConversationSurfaces.allowsScheduling(isV2: conversationIsV2) {
                         SQAction("Messages programmés", systemImage: "clock") { showScheduled = true }
@@ -4142,15 +4153,12 @@ struct ConversationDetailView: View {
             // re-renvoie toujours les derniers messages, et markRead déclenche un
             // événement SSE read_state — sans ce garde on boucle indéfiniment.
             let knownIds = Set(messages.map(\.id))
-            let knownEditDates = Dictionary(uniqueKeysWithValues: messages.map { ($0.id, $0.editedAt ?? $0.deletedAt ?? .distantPast) })
-            let fresh = delta.filter { item in
-                !knownIds.contains(item.id) ||
-                (item.editedAt ?? item.deletedAt ?? .distantPast) > (knownEditDates[item.id] ?? .distantPast)
-            }
+            let known = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+            let fresh = delta.filter { $0.isNewerDelta(than: known[$0.id]) }
             guard !fresh.isEmpty else { return }
             MessageSyncLog.logger.debug("delta since=\(since.ISO8601Format(), privacy: .public) -> \(fresh.count) nouveau(x)")
             await MainActor.run {
-                setMessagesAnimatingArrivals(Self.normalized(messages + delta))
+                setMessagesAnimatingArrivals(Self.normalized(messages + fresh))
                 advanceLastSync(with: delta)
             }
             await decryptLoadedMessages()
@@ -4415,6 +4423,7 @@ struct ConversationDetailView: View {
         sharedPostDetail = nil
         showSearch = false
         showMedia = false
+        showSplitMedia = false
         showScheduled = false
         showReminders = false
         showSaved = false
@@ -7763,5 +7772,16 @@ enum ConversationMembershipLoss: Equatable {
         case .gone:
             return String(localized: "Elle a été supprimée et ne peut plus s’ouvrir.")
         }
+    }
+}
+
+extension MessageItem {
+    /// Le serveur peut conserver editedAt après une suppression. En cas
+    /// d’égalité de précision, la suppression l’emporte sur l’édition.
+    func isNewerDelta(than known: MessageItem?) -> Bool {
+        guard let known else { return true }
+        if (deletedAt != nil) != (known.deletedAt != nil) { return deletedAt != nil }
+        return max(editedAt ?? .distantPast, deletedAt ?? .distantPast)
+            > max(known.editedAt ?? .distantPast, known.deletedAt ?? .distantPast)
     }
 }
