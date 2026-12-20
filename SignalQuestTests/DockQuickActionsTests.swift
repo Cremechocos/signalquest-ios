@@ -5,6 +5,22 @@ import XCTest
 /// sur la barre, et l'appui long sur une icône (récents de l'onglet, puis « Nouveau… »).
 @MainActor
 final class DockQuickActionsTests: XCTestCase {
+    /// Mesure la valeur complète du TabView, sans rendre les écrans ni accéder
+    /// à leurs services. Les copies intermédiaires se cumulent sur la pile du
+    /// thread principal pendant la construction du tiroir (crash TestFlight 205).
+    func testMainTabsKeepScreenStateOutOfTheTabContainer() {
+        func stride<T>(_ make: () -> T) -> Int { MemoryLayout<T>.stride }
+        let root = MainTabView(user: nil)
+        let dock = stride { root.dockTabView }
+        print("SQTabLayout dock=\(dock)")
+        XCTAssertLessThan(dock, 16 * 1024, "Ne pas stocker les écrans complets dans la valeur du dock")
+        if #available(iOS 26.0, *) {
+            let native = stride { root.glassTabView }
+            print("SQTabLayout native=\(native)")
+            XCTAssertLessThan(native, 16 * 1024, "Même contrainte avec la barre native")
+        }
+    }
+
     func testScrubPreviewShowsTheActionOfTheHoveredTabOnlyWhenItHasOne() {
         let registry = SQTabActionRegistry()
         XCTAssertTrue(registry.previews.isEmpty)

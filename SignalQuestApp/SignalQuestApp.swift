@@ -1326,8 +1326,7 @@ struct MainTabView: View {
 
     private var speedtestTab: some View {
         NavigationStack {
-            SpeedtestView(guestMode: user == nil, user: user,
-                          showGuestReceipts: user == nil ? { showGuestReceipts = true } : nil)
+            SpeedtestTabRoot(user: user, showGuestReceipts: $showGuestReceipts)
                 .sqAccountSpaceSwipe()
                 .sqDockNavigationReserve(!router.isDockHidden)
         }
@@ -1337,12 +1336,12 @@ struct MainTabView: View {
     private var communityTab: some View {
         if user != nil {
             NavigationStack {
-                FeedView(service: services.feed, location: services.location).sqAccountSpaceSwipe()
+                CommunityTabRoot().sqAccountSpaceSwipe()
                     .sqDockNavigationReserve(!router.isDockHidden)
             }
         } else {
             // Sans pile de navigation : la réserve SwiftUI suffit.
-            LoginView(context: .community)
+            SignedOutTabRoot(context: .community)
                 .sqDockSafeArea(SQDock.isInUse && !router.isDockHidden)
         }
     }
@@ -1352,11 +1351,11 @@ struct MainTabView: View {
     private var messagesTab: some View {
         if user != nil {
             NavigationStack {
-                MessagesView(service: services.messages, e2ee: services.e2ee).sqAccountSpaceSwipe(rowsHaveSwipeActions: true)
+                MessagesTabRoot().sqAccountSpaceSwipe(rowsHaveSwipeActions: true)
                     .sqDockNavigationReserve(!router.isDockHidden)
             }
         } else {
-            LoginView(context: .messages)
+            SignedOutTabRoot(context: .messages)
                 .sqDockSafeArea(SQDock.isInUse && !router.isDockHidden)
         }
     }
@@ -1376,14 +1375,14 @@ struct MainTabView: View {
     // MARK: Tab bar Liquid Glass native (iOS 26+)
 
     @available(iOS 26.0, *)
-    private var glassTabView: some View {
+    var glassTabView: some View {
         TabView(selection: $router.tabBarSelection) {
-            NavigationStack { SignalQuestHomeView(user: user).sqAccountSpaceSwipe() }
+            NavigationStack { HomeTabRoot(user: user).sqAccountSpaceSwipe() }
                 .tabItem { Label("Accueil", systemImage: "house") }
                 .tag(AppRouter.AppTab.home)
 
             NavigationStack {
-                MapExplorerView(service: services.map, antennas: services.antennas, markets: services.markets, communityOutages: services.communityOutages)
+                MapTabRoot()
 #if DEBUG
                     .navigationDestination(isPresented: .constant(AppEnvironment.opensANFRMap)) {
                         ANFRMapView(service: services.anfr)
@@ -1425,19 +1424,19 @@ struct MainTabView: View {
     /// La tab bar système est masquée sur chaque onglet et remplacée par
     /// `SQDock`, posé à ras de la safe area, qui suit le défilement des racines
     /// d'onglet (`sqDockAutoMinimize`, iOS 18+).
-    private var dockTabView: some View {
+    var dockTabView: some View {
         TabView(selection: $router.tabBarSelection) {
             // Chaque pile garde la place du dock pour tous ses écrans (`sqDockNavigationReserve`) :
             // ils n'ont plus à l'ajouter eux-mêmes (`sqHasDock` à faux).
             NavigationStack {
-                SignalQuestHomeView(user: user).toolbar(.hidden, for: .tabBar).sqAccountSpaceSwipe()
+                HomeTabRoot(user: user).toolbar(.hidden, for: .tabBar).sqAccountSpaceSwipe()
                     .sqDockNavigationReserve(!router.isDockHidden)
             }
                 .environment(\.sqHasDock, false)
                 .tag(AppRouter.AppTab.home)
 
             NavigationStack {
-                MapExplorerView(service: services.map, antennas: services.antennas, markets: services.markets, communityOutages: services.communityOutages)
+                MapTabRoot()
                     .toolbar(.hidden, for: .tabBar)
 #if DEBUG
                     .navigationDestination(isPresented: .constant(AppEnvironment.opensANFRMap)) {
@@ -1667,6 +1666,53 @@ struct MainTabView: View {
         default: break
         }
     }
+}
+
+// TabView assemble les cinq piles avant le premier affichage. Un NavigationStack
+// stocke sa racine par valeur. Garder ici des racines légères pour que les états
+// des écrans ne se cumulent pas sur la pile du thread principal (TestFlight 205).
+// SwiftUI construit chaque écran dans le body de sa propre racine.
+private struct HomeTabRoot: View {
+    let user: AuthUser?
+
+    var body: some View { SignalQuestHomeView(user: user) }
+}
+
+private struct MapTabRoot: View {
+    @EnvironmentObject private var services: AppServices
+
+    var body: some View {
+        MapExplorerView(service: services.map, antennas: services.antennas,
+                        markets: services.markets, communityOutages: services.communityOutages)
+    }
+}
+
+private struct SpeedtestTabRoot: View {
+    let user: AuthUser?
+    @Binding var showGuestReceipts: Bool
+
+    var body: some View {
+        SpeedtestView(guestMode: user == nil, user: user,
+                      showGuestReceipts: user == nil ? { showGuestReceipts = true } : nil)
+    }
+}
+
+private struct CommunityTabRoot: View {
+    @EnvironmentObject private var services: AppServices
+
+    var body: some View { FeedView(service: services.feed, location: services.location) }
+}
+
+private struct MessagesTabRoot: View {
+    @EnvironmentObject private var services: AppServices
+
+    var body: some View { MessagesView(service: services.messages, e2ee: services.e2ee) }
+}
+
+private struct SignedOutTabRoot: View {
+    let context: LoginContext
+
+    var body: some View { LoginView(context: context) }
 }
 
 /// Au lancement à froid, la tâche de démarrage, l'arrivée de la session et le
