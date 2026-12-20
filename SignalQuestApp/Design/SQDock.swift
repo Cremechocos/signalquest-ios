@@ -203,14 +203,15 @@ struct SQDock: View {
                     .offset(x: lens.center - lens.width / 2, y: lens.lift)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                    .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.94)))
+                    // Même durée de vie que le masque noir. En sombre, un fondu
+                    // sur le verre seul laisserait une icône blanche sur fond clair.
+                    .transition(.identity)
             }
         }
-        // Le suivi du doigt est direct. L’animation ne concerne que l’entrée,
-        // le relâchement et la sélection ponctuelle.
+        // Le suivi du doigt est direct. La variation de taille se fait avec la
+        // distance au doigt. La sélection ponctuelle garde son animation.
         .animation(SQMotion.resolve(usesGlass ? SQMotion.fast : SQMotion.snappy, reduceMotion),
                    value: usesGlass && lensContact != nil ? nil : highlighted)
-        .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: lens?.active)
         .frame(width: glass?.width)
         .modifier(SQGlassRowCapsule())
         .overlay(alignment: .topLeading) { scrubLabel }
