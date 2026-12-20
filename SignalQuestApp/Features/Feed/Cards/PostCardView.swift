@@ -26,11 +26,10 @@ struct PostCardView: View {
     }
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: SQSpace.md) {
-                CardHeader(
+        VStack(alignment: .leading, spacing: SQSpace.sm2) {
+            CardHeader(
                     author: item.author,
-                    place: item.readablePlaceLabel,
+                    place: item.visibleFeedPlace,
                     createdAt: item.createdAt,
                     kindBadge: nil,
                     kindColor: SQColor.label,
@@ -40,87 +39,48 @@ struct PostCardView: View {
                     placeOnlyForMe: item.placeOnlyForMe
                 )
 
-                if !item.displayText.isEmpty {
-                    Text(item.displayText)
+            if !item.displayText.isEmpty {
+                Button(action: onTap) {
+                    Text(verbatim: item.displayText)
                         .font(SQType.body)
                         .lineSpacing(3)
                         .foregroundStyle(SQColor.label)
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
-                        .accessibilityIdentifier("feed.post.text")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
-
-                // Citation (social-quotes r3 §A-3) : le post cité en encart, sous le texte.
-                if let quote = item.quote {
-                    FeedQuoteInset(quote: quote)
-                }
-
-                // Le sondage se place APRÈS le texte et AVANT la pièce jointe :
-                // c'est l'ordre de lecture naturel, le texte posant la question
-                // que les options répondent.
-                if let poll = item.poll, let onPollVote {
-                    FeedPollView(poll: poll, onVote: onPollVote, speaksAsOneElement: true)
-                }
-
-                // Note vocale (Android, Web), avant la photo comme sur le Web.
-                if let voiceNote = FeedVoiceNote(item: item) {
-                    FeedVoiceNoteView(note: voiceNote)
-                }
-
-                // Images seulement : une vidéo ou un audio n'a rien à faire dans un
-                // chargeur d'image. Les autres photos sont signalées par une pastille.
-                let images = item.imageAttachments
-                if let attachment = images.first,
-                   let url = Self.imageURL(for: item) {
-                    RemoteImage(url: url, maxDimension: Self.imageMaxDimension, contentMode: .fill, showsFailureUI: true) {
-                        Rectangle().fill(SQColor.surfaceMuted)
-                    }
-                    .frame(height: 220)
-                    .clipShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
-                    .overlay(alignment: .topTrailing) {
-                        if images.count > 1 {
-                            Text(verbatim: "1/\(images.count)")
-                                .font(SQType.caption(.semibold))
-                                .foregroundStyle(SQColor.onGlass)
-                                .padding(.horizontal, SQSpace.sm2)
-                                .padding(.vertical, SQSpace.xs)
-                                .background(SQColor.glassDense, in: Capsule(style: .continuous))
-                                .padding(SQSpace.sm2)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .onTapGesture(count: 2) {
-                        Haptics.medium()
-                        // Double-tap = aimer, jamais retirer un like (SOC-16).
-                        if !item.likedByMe { onLike() }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(attachment.trimmedAltText ?? String(localized: "Photo de la publication"))
-                    .accessibilityValue(images.count > 1 ? String(localized: "\(images.count) photos") : "")
-                }
-
-                if !item.hashtags.isEmpty {
-                    CardHashtags(tags: item.hashtags)
-                }
-
-                if let signal = item.signal, signal.rsrp != nil || signal.technology != nil {
-                    SignalBarsView(summary: signal)
-                }
-
-                CardActionsBar(
-                    item: item,
-                    onLike: onLike,
-                    onRepost: onRepost,
-                    onComment: onComment,
-                    onFavorite: onFavorite,
-                    onShare: onShare,
-                    onReact: onReact
-                )
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("feed.post.text")
             }
-            .padding(SQSpace.lg)
-            .sqEditorialCard()
+            if let quote = item.quote { FeedQuoteInset(quote: quote) }
+            if let poll = item.poll, let onPollVote {
+                FeedPollView(poll: poll, onVote: onPollVote)
+            }
+            if let voiceNote = FeedVoiceNote(item: item) { FeedVoiceNoteView(note: voiceNote) }
+            if let album = FeedPhotoAlbum(item: item) {
+                FeedAlbumMedia(item: item, album: album, onOpen: onTap, identifier: "feed.photo.\(item.id)", onLike: onLike)
+            }
+            if !item.hashtags.isEmpty { CardHashtags(tags: item.hashtags) }
+            if let signal = item.signal, signal.rsrp != nil || signal.technology != nil {
+                SignalBarsView(summary: signal)
+            }
+            if item.displayText.isEmpty && item.imageAttachments.isEmpty {
+                FeedOpenCapsule(title: String(localized: "Voir la publication"), onOpenPost: onTap)
+            }
+            CardActionsBar(
+                item: item,
+                onLike: onLike,
+                onRepost: onRepost,
+                onComment: onComment,
+                onFavorite: onFavorite,
+                onShare: onShare,
+                onReact: onReact
+            )
         }
-        .buttonStyle(SQPressButtonStyle())
+        .padding(SQSpace.lg)
+        .feedPostSurface()
+        .accessibilityElement(children: .contain)
     }
 }
 

@@ -32,6 +32,15 @@ final class CommentsViewModel: ObservableObject {
     @Published var repliesByParent: [String: ReplyPage] = [:]
     /// Commentaires publiés depuis l'ouverture : le titre de la feuille les compte.
     @Published var postedCount = 0
+    /// Ne pas déplacer la lecture à la réception d'un envoi ancien si la saisie a changé.
+    @Published private(set) var postedAnchor: String?
+    private var replyCountDelta: [String: Int] = [:]
+
+    func replyCount(for parent: SocialComment) -> Int {
+        let page = repliesByParent[parent.id]
+        let displayed = (page?.comments.count ?? 0) + (page?.sentComments.count ?? 0)
+        return max(displayed, (parent.repliesCount ?? 0) + (replyCountDelta[parent.id] ?? 0))
+    }
     /// Commentaires supprimés depuis l'ouverture : le titre les retire.
     @Published var deletedCount = 0
     /// Commentaire publié : nourrit le classement « Pour toi » après réussite,
@@ -182,9 +191,11 @@ final class CommentsViewModel: ObservableObject {
                     hasLoaded = true
                 }
             }
+            if let parentID { replyCountDelta[parentID, default: 0] += 1 }
             if draft == submittedDraft && replyTo?.id == parentID {
                 draft = ""
                 replyTo = nil
+                postedAnchor = comment.id
             }
             Haptics.success()
             postedCount += 1
@@ -240,6 +251,11 @@ final class CommentsViewModel: ObservableObject {
             try await service.delete(postId: postId, commentId: comment.id)
             actionErrorMessage = nil
             deletedCount += 1
+            if let parentID = comment.parentId { replyCountDelta[parentID, default: 0] -= 1 }
+            if replyTo?.id == comment.id { replyTo = nil }
+            replyGenerations[comment.id] = nil
+            repliesByParent[comment.id] = nil
+            expandedParentIDs.remove(comment.id)
             onCommentDeleted?()
             withAnimation(SQMotion.resolve(SQMotion.standard, UIAccessibility.isReduceMotionEnabled)) {
                 comments.removeAll { $0.id == comment.id }
@@ -291,6 +307,9 @@ struct CommentsSheet: View {
     @State private var reportedComment: SocialComment?
     @State private var pendingCommentDeletion: SocialComment?
     @FocusState private var inputFocused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var detent = PresentationDetent.large
     @Environment(\.signedInUser) private var currentUser
     /// Nombre connu à l'ouverture (celui de la publication), affiché dans le
     /// titre. Figé : le parent peut déjà compter les commentaires envoyés ici.
@@ -343,6 +362,10 @@ struct CommentsSheet: View {
                 }
                 composer
             }
+            .onChangeCompat(of: inputFocused) { _, focused in
+                if focused { detent = .large }
+            }
+            .sqAnimation(SQMotion.standard, value: model.replyTo?.id)
             .sqAnimation(SQMotion.snappy, value: model.errorMessage)
             .sqAnimation(SQMotion.snappy, value: model.actionErrorMessage)
             // Le bandeau d'action s'efface seul : rien à fermer à la main.
@@ -352,9 +375,9 @@ struct CommentsSheet: View {
                 guard !Task.isCancelled else { return }
                 model.actionErrorMessage = nil
             }
-            .background { SQPageSurface(fallback: SQColor.surface).ignoresSafeArea() }
+            .background { SQPageSurface().ignoresSafeArea() }
             .navigationTitle("Commentaires")
-            .sqSheetBar(headerTitle, closeIdentifier: "comments.close", background: SQColor.surface)
+            .sqSheetBar(headerTitle, closeIdentifier: "comments.close")
             .navigationDestinationItemCompat($profileAuthor) { author in
                 if let profileService {
                     UserProfileView(userId: author.id, prefill: author, service: profileService)
@@ -381,8 +404,8 @@ struct CommentsSheet: View {
                 Text("Il disparaîtra pour tout le monde.")
             }
         }
-        .presentationDetents([.medium, .large])
-        .sqSheet()
+        .presentationDetents([.medium, .large], selection: $detent)
+        .sqSheet(background: SQColor.bg)
         .task { if !model.hasLoaded { await model.load() } }
     }
 
@@ -414,8 +437,11 @@ struct CommentsSheet: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: SQSpace.lg) {
+                    LazyVStack(alignment: .leading, spacing: SQSpace.sm) {
                         ForEach(model.comments) { comment in
+                            if comment.id != model.comments.first?.id {
+                                Divider().overlay(SQColor.separator).padding(.leading, replyIndent)
+                            }
                             commentThread(comment)
                                 .id(comment.id)
                                 .sqFadeUp()
@@ -436,6 +462,13 @@ struct CommentsSheet: View {
                     .padding(SQSpace.lg)
                     .sqReadableWidth(600)
                 }
+                .scrollDismissesKeyboard(.interactively)
+                .onChangeCompat(of: model.postedAnchor) { _, anchor in
+                    guard let anchor else { return }
+                    withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
+                        proxy.scrollTo(anchor, anchor: .center)
+                    }
+                }
                 .onChangeCompat(of: profileAuthor) { oldAuthor, newAuthor in
                     guard oldAuthor != nil, newAuthor == nil,
                           let anchor = authorReturnAnchorID else { return }
@@ -451,52 +484,68 @@ struct CommentsSheet: View {
         }
     }
 
-    /// Retrait des réponses : elles s'alignent sur le texte du commentaire parent.
-    private static let replyIndent: CGFloat = 34 + SQSpace.sm2
+    private var replyIndent: CGFloat { typeSize.isAccessibilitySize ? SQSpace.md : 44 + SQSpace.sm }
 
     private func commentThread(_ comment: SocialComment) -> some View {
-        VStack(alignment: .leading, spacing: SQSpace.xs) {
+        let expanded = model.expandedParentIDs.contains(comment.id)
+        let count = model.replyCount(for: comment)
+        let buttons = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: SQSpace.md))
+        return VStack(alignment: .leading, spacing: 0) {
             commentRow(comment)
-            HStack(spacing: SQSpace.lg) {
-                Button("Répondre") {
+            buttons {
+                Button {
                     model.beginReply(to: comment)
                     inputFocused = true
+                } label: {
+                    Text("Répondre")
+                        .foregroundStyle(SQColor.ink2)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                    // Le nom dans le libellé : « Répondre » se répétait sur chaque commentaire (COM-08).
-                    .accessibilityLabel(String(localized: "Répondre à \(comment.author.displayName)"))
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .frame(minHeight: 44)
-                let page = model.repliesByParent[comment.id]
-                let count = max(comment.repliesCount ?? 0,
-                    (page?.comments.count ?? 0) + (page?.sentComments.count ?? 0))
+                .accessibilityLabel(String(localized: "Répondre à \(comment.author.displayName)"))
+                .accessibilityIdentifier("comments.reply.\(comment.id)")
                 if count > 0 {
                     Button {
                         Task { await model.toggleReplies(for: comment) }
                     } label: {
-                        Group {
-                            if model.expandedParentIDs.contains(comment.id) {
+                        HStack(spacing: SQSpace.xs) {
+                            if expanded {
                                 Text("Masquer les réponses")
+                            } else if count == 1 {
+                                Text("Voir la réponse")
                             } else {
                                 Text("Voir \(count) réponses")
                             }
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                                .accessibilityHidden(true)
                         }
                         .monospacedDigit()
+                        .multilineTextAlignment(.leading)
                         .foregroundStyle(SQColor.accentInk)
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("comments.replies.\(comment.id)")
                 }
-                Spacer(minLength: 0)
-                moreButton(comment)
             }
             .font(SQType.caption(.bold))
-            .buttonStyle(.plain)
-            .padding(.leading, Self.replyIndent)
-            .padding(.top, -SQSpace.sm)
-            if model.expandedParentIDs.contains(comment.id) {
-                replies(for: comment)
+            .buttonStyle(SQPressButtonStyle())
+            .padding(.leading, typeSize.isAccessibilitySize ? 0 : replyIndent)
+            if expanded && count > 0 {
+                VStack(alignment: .leading, spacing: SQSpace.sm) { replies(for: comment) }
+                    .padding(.bottom, SQSpace.sm)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(SQColor.separator)
+                            .frame(width: 2)
+                            .padding(.leading, typeSize.isAccessibilitySize ? 0 : 21)
+                            .allowsHitTesting(false)
+                    }
+                    .transition(.opacity)
             }
         }
+        .sqAnimation(SQMotion.standard, value: expanded)
     }
 
     @ViewBuilder
@@ -525,52 +574,55 @@ struct CommentsSheet: View {
                     .accessibilityIdentifier("comments.replies.loadMore.\(parent.id)")
             }
         }
-        .padding(.leading, Self.replyIndent)
+        .padding(.leading, replyIndent)
         if let error = page.errorMessage {
-            errorBanner(error)
+            errorBanner(error).padding(.leading, replyIndent)
             Button("Réessayer") { Task { await model.retryReplies(for: parent.id) } }
-                .padding(.leading, Self.replyIndent)
+                .padding(.leading, replyIndent)
                 .frame(minHeight: 44)
         }
     }
 
-    /// Commentaire sans bulle : avatar, nom et temps, texte ; le cœur et son
-    /// compteur dans la colonne de droite.
+    /// L'avatar et le nom forment une seule cible de profil. Le texte garde la
+    /// largeur de lecture, surtout au deuxième niveau et en grande taille.
     private func commentRow(_ comment: SocialComment, isReply: Bool = false) -> some View {
-        HStack(alignment: .top, spacing: SQSpace.sm2) {
-            authorButton(comment) {
-                SQAvatar(url: comment.author.avatarUrl, name: comment.author.displayName, size: isReply ? 28 : 34)
-            }
-            // Le nom porte déjà « Voir le profil de… » : l'avatar faisait un second arrêt identique (COM-08).
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: SQSpace.xxs) {
-                HStack(spacing: SQSpace.xs) {
-                    authorButton(comment) {
-                        Text(comment.author.displayName)
-                            .font(SQType.caption(.bold))
-                            .foregroundStyle(SQColor.label)
+        let axis = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+            : AnyLayout(HStackLayout(spacing: SQSpace.xs))
+        return VStack(alignment: .leading, spacing: SQSpace.xxs) {
+            axis {
+                authorButton(comment) {
+                    HStack(spacing: SQSpace.sm) {
+                        SQAvatar(url: comment.author.avatarUrl, name: comment.author.displayName, size: isReply ? 30 : 38)
+                            .frame(width: 44).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: SQSpace.xxs) {
+                            Text(verbatim: comment.author.displayName)
+                                .font(SQType.callout(.bold))
+                                .foregroundStyle(SQColor.label)
+                            if let created = comment.createdAt {
+                                Text(created, format: .sqRelative)
+                                    .font(SQType.caption)
+                                    .foregroundStyle(SQColor.labelSecondary)
+                            }
+                        }
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let created = comment.createdAt {
-                        Text(verbatim: "·").accessibilityHidden(true)
-                        Text(created, format: .sqRelative)
-                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .font(SQType.caption)
-                .foregroundStyle(SQColor.labelSecondary)
-                Text(comment.text)
-                    .font(SQFont.body(14.5, .regular, relativeTo: .subheadline))
-                    .lineSpacing(2)
-                    .foregroundStyle(SQColor.label)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if isReply {
-                VStack(spacing: 0) {
+                HStack(spacing: SQSpace.xs) {
                     likeButton(comment)
                     moreButton(comment)
                 }
-            } else {
-                likeButton(comment)
             }
+            Text(verbatim: comment.text)
+                .font(SQType.body)
+                .lineSpacing(SQSpace.xxs)
+                .foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, typeSize.isAccessibilitySize ? 0 : replyIndent)
         }
         .contextMenu { commentMenu(comment) }
     }
@@ -631,7 +683,7 @@ struct CommentsSheet: View {
         return Button {
             model.toggleLike(comment)
         } label: {
-            VStack(spacing: SQSpace.xxs) {
+            HStack(spacing: SQSpace.xs) {
                 Image(systemName: isLiked ? "heart.fill" : "heart")
                     .font(.system(size: 15, weight: .semibold))
                     .sqLikePop(trigger: isLiked)
@@ -642,7 +694,7 @@ struct CommentsSheet: View {
             }
             .font(SQType.caption(.semibold))
             .foregroundStyle(isLiked ? SQColor.like : SQColor.labelSecondary)
-            .frame(minWidth: 44, minHeight: 44, alignment: .top)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -651,6 +703,8 @@ struct CommentsSheet: View {
             : String(localized: "J’aime le commentaire de \(comment.author.displayName)"),
             name: comment.author.displayName))
         .accessibilityValue(count > 0 ? "\(count) j’aime" : "")
+        .accessibilityIdentifier("comments.like.\(comment.id)")
+        .accessibilityAddTraits(isLiked ? .isSelected : [])
     }
 
     /// Avatar / nom tappable quand le parent fournit `onAuthorTap`.
@@ -659,6 +713,7 @@ struct CommentsSheet: View {
         if comment.author.id != "?", profileService != nil || onAuthorTap != nil {
             Button {
                 Haptics.light()
+                inputFocused = false
                 if profileService != nil {
                     authorReturnAnchorID = comment.id
                     profileAuthor = comment.author
@@ -671,6 +726,7 @@ struct CommentsSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(SQElision.apply(String(localized: "Voir le profil de \(comment.author.displayName)"), name: comment.author.displayName))
+            .accessibilityValue(Text(verbatim: comment.createdAt?.formatted(.sqRelative) ?? ""))
             .accessibilityIdentifier("comment.author.\(comment.id)")
         } else {
             content()
@@ -693,20 +749,28 @@ struct CommentsSheet: View {
         let isDisabled = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isSending
         return VStack(alignment: .leading, spacing: SQSpace.sm) {
             if let replyTo = model.replyTo {
-                HStack(spacing: SQSpace.xs) {
-                    Text("Réponse à")
-                    Text(replyTo.author.displayName).fontWeight(.semibold)
-                    Spacer()
-                    Button("Annuler") { model.cancelReply() }
-                        .frame(minHeight: 44)
+                HStack(spacing: SQSpace.sm) {
+                    Capsule().fill(SQColor.accentInk).frame(width: 3, height: 32)
+                    VStack(alignment: .leading, spacing: SQSpace.xxs) {
+                        Text("Réponse à \(replyTo.author.displayName)")
+                            .font(SQType.caption(.bold)).foregroundStyle(SQColor.accentInk)
+                        Text(verbatim: replyTo.text)
+                            .font(SQType.caption).foregroundStyle(SQColor.ink2)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    SQIconButton("xmark", label: "Annuler la réponse", identifier: "comments.cancelReply") {
+                        model.cancelReply()
+                    }
                 }
-                .font(SQType.caption)
-                .foregroundStyle(SQColor.labelSecondary)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("comments.replyTarget")
             }
             HStack(spacing: SQSpace.sm) {
-                SQAvatar(url: currentUser?.avatarUrl, name: currentUser?.displayName ?? "", size: 30)
-                    .accessibilityHidden(true)
+                if !typeSize.isAccessibilitySize {
+                    SQAvatar(url: currentUser?.avatarUrl, name: currentUser?.displayName ?? "", size: 34)
+                        .accessibilityHidden(true)
+                }
                 TextField(model.replyTo == nil
                     ? LocalizedStringKey("Ajouter un commentaire…")
                     : LocalizedStringKey("Répondre…"), text: $model.draft, axis: .vertical)
@@ -717,7 +781,7 @@ struct CommentsSheet: View {
                     .padding(.horizontal, SQSpace.md2)
                     .padding(.vertical, SQSpace.sm2)
                     .frame(minHeight: 44)
-                    .sqFieldSurface(in: RoundedRectangle(cornerRadius: SQRadius.pill, style: .continuous))
+                    .sqFieldSurface(in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
                     .accessibilityIdentifier("comments.input")
                 // Envoi rond à l'encre, comme dans la visionneuse photo.
                 Button {
@@ -725,10 +789,9 @@ struct CommentsSheet: View {
                 } label: {
                     Image(systemName: model.isSending ? "ellipsis" : "paperplane.fill")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(SQColor.onInk)
+                        .foregroundStyle(isDisabled ? SQColor.ink2 : SQColor.onAccent)
                         .frame(width: 44, height: 44)
-                        .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
-                        .opacity(isDisabled ? 0.35 : 1)
+                        .background(isDisabled ? SQColor.fill : SQColor.accent, in: Circle())
                         .sqAnimation(SQMotion.fast, value: isDisabled)
                 }
                 .buttonStyle(SQPressButtonStyle())
@@ -739,10 +802,8 @@ struct CommentsSheet: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.sm2)
-        .background { SQPageSurface(fallback: SQColor.surface) }
-        .overlay(alignment: .top) {
-            Rectangle().fill(SQColor.separator).frame(height: 1 / UIScreen.main.scale)
-        }
+        .background { SQPageSurface() }
+        .overlay(alignment: .top) { Divider().overlay(SQColor.separator) }
     }
 
 }

@@ -33,6 +33,10 @@ struct SignalDetailSheet: View {
     var onBlockAuthor: (() -> Void)? = nil
     var actionError: String? = nil
     var actionBusy = false
+    var onReact: ((String) -> Void)? = nil
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var detent = PresentationDetent.large
 
     @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
@@ -50,8 +54,12 @@ struct SignalDetailSheet: View {
     /// Premier commentaire, montré sous les actions : la conversation se lit
     /// sans ouvrir une deuxième feuille.
     @State private var firstComment: SocialComment?
-    /// Photo de la publication ouverte en plein écran.
-    @State private var viewerImage: MessageImageTarget?
+    /// Ouverture de secours pour une image que la galerie intégrée ne peut pas ouvrir.
+    @State private var viewerImages: Gallery?
+    private struct Gallery: Identifiable {
+        let id = UUID()
+        let targets: [MessageImageTarget]
+    }
     /// Session ouverte par « Voir la session ».
     @State private var openedSession: OpenedSession?
 
@@ -61,13 +69,15 @@ struct SignalDetailSheet: View {
     private var detailsHidden: Bool { signal?.detailsHidden == true || detailsHiddenByServer }
     private var accent: Color { TechAccent.color(for: signal?.technology) }
     private var isSpeedtest: Bool { item.cardKind == "speedtest" }
-    private var place: String? { signal?.city ?? item.readablePlaceLabel }
+    private var mayShowLocation: Bool {
+        !detailsHidden && item.allowsFeedLocation
+    }
+    private var place: String? { mayShowLocation ? item.cardPlace : nil }
     private var experience: FeedExperience? { FeedExperience(item: item) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                topBar
                 CardHeader(
                     author: item.author,
                     place: place,
@@ -86,6 +96,7 @@ struct SignalDetailSheet: View {
                     ProgressView("En cours")
                         .tint(SQColor.brandRed)
                 }
+                media
                 // Post automatique : le même résumé que sa carte, et le lien vers
                 // ce qu'il raconte, plutôt que le texte français du serveur (F2).
                 if let activity = FeedActivity(item: item) {
@@ -107,9 +118,11 @@ struct SignalDetailSheet: View {
                         .accessibilityIdentifier("feed.detail.activityLink")
                     }
                 } else if let text = item.cardText {
-                    Text(text)
+                    Text(verbatim: text)
                         .font(SQFont.body(16, .regular, relativeTo: .body))
-                        .lineSpacing(4)
+                        .lineSpacing(SQSpace.xs)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(SQColor.label)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -127,7 +140,6 @@ struct SignalDetailSheet: View {
                 if let voiceNote = FeedVoiceNote(item: item) {
                     FeedVoiceNoteView(note: voiceNote)
                 }
-                media
                 photoSiteLink
                 if isSpeedtest {
                     // La fiche unique du test, comme depuis l'historique (revue q34, lot C) ;
@@ -135,8 +147,8 @@ struct SignalDetailSheet: View {
                     if let speedtestResult {
                         SpeedtestDetailContent(result: speedtestResult)
                             .padding(.horizontal, -SQSpace.lg)
-                    } else {
-                        FeedMeasureBlock(signal: signal)
+                    } else if let signal {
+                        FeedSpeedReceipt(signal: signal)
                     }
                 }
                 if let experience {
@@ -158,7 +170,8 @@ struct SignalDetailSheet: View {
                     onRepost: onRepost,
                     onComment: onComment,
                     onFavorite: onFavorite,
-                    onShare: onShare
+                    onShare: onShare,
+                    onReact: onReact
                 )
                 // Hors d'une carte, la barre est un élément à part : son nom
                 // précède les compteurs et les actions qu'elle porte.
@@ -170,13 +183,23 @@ struct SignalDetailSheet: View {
             .padding(.bottom, SQSpace.xxl)
             .sqReadableWidth()
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            topBar
+                .padding(.horizontal, SQSpace.lg)
+                .padding(.top, SQSpace.md)
+                .padding(.bottom, SQSpace.xs)
+                .sqReadableWidth()
+                .background { SQPageSurface().ignoresSafeArea(edges: .top) }
+        }
+        .environment(\.networkVocabulary,
+                     NetworkVocabulary(marketCode: item.metadataString("marketCode"), mcc: item.signal?.observedPlmn))
         .task(id: speedtestId) { await loadSpeedtestDetailIfNeeded() }
         .task(id: experience?.testId) { await loadExperienceDetailIfNeeded() }
         .task(id: item.id) { await loadFirstCommentIfNeeded() }
-        .presentationDetents([.medium, .large])
-        .sqSheet()
-        .sqCover(item: $viewerImage) { target in
-            MessageImageViewer(target: target)
+        .presentationDetents([.medium, .large], selection: $detent)
+        .sqSheet(background: SQColor.bg)
+        .sqCover(item: $viewerImages) { gallery in
+            MessageImageViewer(targets: gallery.targets, initialIndex: 0, allowsSharing: item.hasPublicFeedMedia && item.offersFeedShare)
         }
         .sqPresent(item: $openedExperienceTest) { opened in
             if let experienceDetail {
@@ -200,9 +223,14 @@ struct SignalDetailSheet: View {
 
     // MARK: Header
 
-    /// ⋯ puis la croix, à droite, sans titre : l'auteur ouvre la feuille.
+    /// Le menu et la fermeture restent à portée même sous une longue légende.
     private var topBar: some View {
-        HStack {
+        HStack(spacing: SQSpace.sm) {
+            Text("Publication")
+                .font(SQType.title)
+                .foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .sqHeader()
             Spacer(minLength: 0)
             SQMenu("Publication") {
                 // Pas de `dismiss()` ici : le parent remplace la fiche par
@@ -301,7 +329,7 @@ struct SignalDetailSheet: View {
         if !scores.isEmpty {
             ExperienceOverallScoreCard(scores: scores)
         }
-        if item.canManage, let input = experienceShareInput(detail) {
+        if item.canManage, item.offersFeedShare, let input = experienceShareInput(detail) {
             GradientButton("Télécharger l’image", systemImage: "square.and.arrow.down", style: .secondary) {
                 Haptics.selection()
                 experienceShare = input
@@ -395,7 +423,7 @@ struct SignalDetailSheet: View {
 
     @ViewBuilder
     private var photoSiteLink: some View {
-        if let key = Self.photoSiteKey(of: item) {
+        if mayShowLocation, let key = Self.photoSiteKey(of: item) {
             GradientButton("Voir le site", systemImage: "mappin.and.ellipse", style: .secondary) {
                 Haptics.selection()
                 dismiss()
@@ -407,42 +435,21 @@ struct SignalDetailSheet: View {
 
     @ViewBuilder
     private var media: some View {
-        let images = Self.images(of: item)
-        if images.count == 1, let image = images.first {
-            mediaImage(id: image.id, url: image.url, label: image.label)
-        } else if images.count > 1 {
-            TabView {
-                ForEach(images, id: \.id) { image in
-                    mediaImage(id: image.id, url: image.url, label: image.label)
-                        .padding(.bottom, SQSpace.xl)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .always))
-            .indexViewStyle(.page(backgroundDisplayMode: .always))
-            .frame(height: 380)
+        if let album = FeedPhotoAlbum(item: item) {
+            FeedAlbumMedia(item: item, album: album, onOpen: openGallery, onLike: onLike)
+                .padding(.horizontal, -SQSpace.lg)
         }
     }
 
-    private func mediaImage(id: String, url: URL, label: String) -> some View {
-        Button {
-            Haptics.light()
-            viewerImage = MessageImageTarget(id: id, url: url, accountSession: nil)
-        } label: {
-            RemoteImage(url: url, maxDimension: 1200, contentMode: .fit, showsFailureUI: true) {
-                Rectangle()
-                    .fill(SQColor.surfaceMuted)
-                    .frame(height: 240)
-                    .overlay(SQSpinner())
-            }
-            .frame(maxWidth: .infinity, maxHeight: 440)
-            .background(SQColor.surfaceMuted)
-            .clipShape(RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+    private func openGallery() {
+        let session = item.hasPublicFeedMedia ? nil : LocalAccountScope.sessionSnapshot()
+        guard item.hasPublicFeedMedia || session != nil else { return }
+        let targets = Self.images(of: item).compactMap { image -> MessageImageTarget? in
+            guard let scheme = image.url.scheme?.lowercased(), ["https", "http"].contains(scheme),
+                  image.url.host?.isEmpty == false else { return nil }
+            return MessageImageTarget(id: image.id, url: image.url, accountSession: session)
         }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityLabel(label)
-        .accessibilityHint(String(localized: "Ouvre la photo en plein écran"))
-        .accessibilityIdentifier("signal.detail.photo")
+        if !targets.isEmpty { viewerImages = Gallery(targets: targets) }
     }
 
     // MARK: Details
@@ -454,7 +461,8 @@ struct SignalDetailSheet: View {
         if !pairs.isEmpty {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 Text("Détails")
-                    .sqKicker()
+                    .font(SQType.title)
+                    .foregroundStyle(SQColor.label)
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: SQSpace.sm2) {
                     ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
@@ -462,7 +470,7 @@ struct SignalDetailSheet: View {
                     }
                 }
                 .padding(SQSpace.lg)
-                .background(SQColor.surfaceMuted, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+                .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
                 .accessibilityIdentifier("signal.detail.facts")
             }
         }
@@ -475,7 +483,7 @@ struct SignalDetailSheet: View {
 
     private var detailPairs: [(String, String)] {
         // La fiche du test dit déjà tout ce qu'il y a à savoir sur la mesure.
-        guard speedtestResult == nil else { return [] }
+        guard !detailsHidden, speedtestResult == nil else { return [] }
         var pairs: [(String, String)] = []
         if let signal {
             pairs += metricPairs(for: signal)
@@ -518,7 +526,7 @@ struct SignalDetailSheet: View {
         return [
             ("Opérateur", SQBrand.operatorName(label) ?? metaString("operator") ?? ""),
             // La commune seule redirait le « Lieu » de l'en-tête : l'adresse d'abord.
-            ("Adresse", metaString("siteAddress") ?? "")
+            ("Adresse", mayShowLocation ? metaString("siteAddress") ?? "" : "")
         ]
     }
 
@@ -681,35 +689,47 @@ struct SignalDetailSheet: View {
                 VStack(alignment: .leading, spacing: SQSpace.sm2) {
                     if let comment = firstComment {
                         HStack(alignment: .top, spacing: SQSpace.sm2) {
-                            SQAvatar(url: comment.author.avatarUrl, name: comment.author.displayName, size: 30)
+                            if !typeSize.isAccessibilitySize {
+                                SQAvatar(url: comment.author.avatarUrl, name: comment.author.displayName, size: 34)
+                                    .accessibilityHidden(true)
+                            }
                             VStack(alignment: .leading, spacing: SQSpace.xxs) {
-                                HStack(spacing: SQSpace.xs) {
-                                    Text(comment.author.displayName)
-                                        .font(SQType.caption(.bold))
+                                let labels = typeSize.isAccessibilitySize
+                                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xxs))
+                                    : AnyLayout(HStackLayout(spacing: SQSpace.xs))
+                                labels {
+                                    Text(verbatim: comment.author.displayName)
+                                        .font(SQType.subhead(.bold))
                                         .foregroundStyle(SQColor.label)
                                     if let created = comment.createdAt {
-                                        Text(verbatim: "·").accessibilityHidden(true)
+                                        if !typeSize.isAccessibilitySize { Text(verbatim: "·").accessibilityHidden(true) }
                                         Text(created, format: .sqRelative)
                                     }
                                 }
                                 .font(SQType.caption)
                                 .foregroundStyle(SQColor.labelSecondary)
-                                Text(comment.text)
-                                    .font(SQType.subhead)
+                                Text(verbatim: comment.text)
+                                    .font(SQType.callout)
                                     .foregroundStyle(SQColor.label)
                                     .lineLimit(3)
                                     .multilineTextAlignment(.leading)
                             }
                         }
                     }
-                    Text(count > 0 ? "Voir les \(count) commentaires" : "Ajouter un commentaire")
-                        .font(SQType.subhead(.bold))
-                        .foregroundStyle(SQColor.accentInk)
+                    HStack(spacing: SQSpace.sm) {
+                        Image(systemName: "bubble.left").accessibilityHidden(true)
+                        Text(count > 0 ? "Voir les \(count) commentaires" : "Ajouter un commentaire")
+                        Spacer(minLength: SQSpace.sm)
+                        Image(systemName: "chevron.right").accessibilityHidden(true)
+                    }
+                    .font(SQType.callout(.bold))
+                    .foregroundStyle(SQColor.accentInk)
+                    .frame(minHeight: 44)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SQPressButtonStyle())
             .accessibilityIdentifier("signal.detail.comments")
         }
     }
@@ -758,6 +778,10 @@ struct SignalDetailSheet: View {
                 .font(SQType.subhead)
                 .foregroundStyle(SQColor.labelSecondary)
                 .accessibilityIdentifier("signal.detail.hidden")
+        } else if !mayShowLocation {
+            Label("Localisation non partagée", systemImage: "location.slash")
+                .font(SQType.subhead)
+                .foregroundStyle(SQColor.labelSecondary)
         } else if let trace = Self.trace(kind: item.kind, signal: signal) {
             if !trace.isEmpty {
                 SignalTraceMap(coordinates: trace, color: UIColor(accent), states: traceStates(count: trace.count))

@@ -76,7 +76,9 @@ struct FeedVoiceNoteView: View {
         }
         .padding(SQSpace.sm2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SQColor.chip.opacity(0.6), in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        .sqAnimation(SQMotion.snappy, value: isLoading)
+        .sqAnimation(SQMotion.standard, value: prepared != nil)
         .accessibilityIdentifier("feed.voiceNote")
     }
 
@@ -126,7 +128,7 @@ struct FeedVoiceNoteView: View {
 
     private var status: some View {
         Text(verbatim: statusText)
-            .font(SQType.micro)
+            .font(SQType.caption)
             .monospacedDigit()
             .foregroundStyle(SQColor.labelSecondary)
             .fixedSize(horizontal: false, vertical: true)

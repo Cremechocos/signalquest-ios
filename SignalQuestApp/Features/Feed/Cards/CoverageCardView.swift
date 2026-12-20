@@ -18,6 +18,8 @@ struct CoverageCardView: View {
     /// Réaction emoji (appui long sur ❤️). Repli sur onLike si absent.
     var onReact: ((String) -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.feedImmersive) private var immersive
+    @Environment(\.networkVocabulary) private var vocabulary
 
     private var signal: SocialSignalSummary? { item.signal }
     private var accent: Color { TechAccent.color(for: signal?.technology ?? bestDetectedTech) }
@@ -27,7 +29,10 @@ struct CoverageCardView: View {
 
     /// Tracé d'une session ou d'un drive test (au moins 2 points), vide sans tracé, nil sinon :
     /// la même règle que le détail, jamais de repli sur une position isolée.
-    private var trace: [CLLocationCoordinate2D]? { SignalDetailSheet.trace(kind: item.kind, signal: signal) }
+    private var trace: [CLLocationCoordinate2D]? {
+        guard item.allowsFeedLocation else { return nil }
+        return SignalDetailSheet.trace(kind: item.kind, signal: signal)
+    }
 
     /// Points du tracé avec leur signal (#957) ; vide quand le serveur ne sert pas
     /// encore la techno par point : le tracé garde alors une seule couleur.
@@ -59,26 +64,11 @@ struct CoverageCardView: View {
     }
 
     var body: some View {
-        Button(action: onTap) {
-            if let block = item.session {
-                sessionPostContent(block)
-            } else {
-                legacyContent
-            }
-        }
-        .buttonStyle(SQPressButtonStyle())
-    }
-
-    // MARK: Post de fin de trajet (DT-POST-1 r2)
-
-    /// Le résumé du trajet tel que la page Trajet le calcule : tracé, trois tuiles, une ligne
-    /// par SIM quand l'analyse est prête, speedtests et repères s'il y en a. Ni lieu ni adresse
-    /// (choix du 12/11) : le post ne dit pas d'où part le trajet.
-    private func sessionPostContent(_ block: SocialSessionPostBlock) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.md2) {
+            // Le bilan de trajet ne révèle jamais le lieu de départ.
             CardHeader(
                 author: item.author,
-                place: nil,
+                place: item.session == nil ? item.visibleFeedPlace : nil,
                 createdAt: item.createdAt,
                 kindBadge: nil,
                 kindColor: SQColor.brandRed,
@@ -87,23 +77,13 @@ struct CoverageCardView: View {
                 isEdited: item.editedAt != nil,
                 placeOnlyForMe: item.placeOnlyForMe
             )
-            FeedKindLine(symbol: block.source == .driveTest ? "car" : "point.topleft.down.curvedto.point.bottomright.up",
-                         title: SessionPostText.title(block.source), points: item.earnedPoints)
-            // Trajet privé (D2) : pas de tracé servi, la carte commence aux tuiles.
-            if let trace, !trace.isEmpty {
-                CoverageRouteThumbnail(
-                    postId: item.id, coordinates: trace, lineColor: Self.traceFallbackState.color,
-                    states: tracePoints.isEmpty ? nil : SessionSignalTrace.states(tracePoints),
-                    spokenSummary: tracePoints.isEmpty ? nil : SessionSignalTrace.spokenSummary(tracePoints)
-                )
+
+            if let block = item.session {
+                sessionPostContent(block)
+            } else {
+                legacyContent
             }
-            SessionPostSummary(block: block)
-            FeedOpenCapsule(
-                title: String(localized: "Voir le trajet"),
-                symbol: "map",
-                destination: .link(.session(id: block.id, title: nil)),
-                onOpenPost: onTap
-            )
+
             CardActionsBar(
                 item: item,
                 onLike: onLike,
@@ -115,92 +95,125 @@ struct CoverageCardView: View {
             )
         }
         .padding(SQSpace.lg)
-        .sqEditorialCard()
+        .feedPostSurface()
+        .accessibilityElement(children: .contain)
     }
 
-    private var legacyContent: some View {
-            VStack(alignment: .leading, spacing: SQSpace.md2) {
-                CardHeader(
-                    author: item.author,
-                    place: signal?.city ?? item.readablePlaceLabel,
-                    createdAt: item.createdAt,
-                    kindBadge: nil,
-                    kindColor: SQColor.brandRed,
-                    onAuthorTap: onAuthorTap,
-                    isPinned: item.isPinned,
-                    isEdited: item.editedAt != nil,
-                    placeOnlyForMe: item.placeOnlyForMe
-                )
+    private func route(_ coordinates: [CLLocationCoordinate2D]) -> some View {
+        let points = tracePoints
+        return CoverageRouteThumbnail(
+            postId: item.id, coordinates: coordinates, lineColor: Self.traceFallbackState.color,
+            states: points.isEmpty ? nil : SessionSignalTrace.states(points),
+            spokenSummary: points.isEmpty ? nil : SessionSignalTrace.spokenSummary(points)
+        )
+        .modifier(FeedPanelMap())
+    }
 
-                if let trace, !trace.isEmpty {
-                    FeedKindLine(symbol: "point.topleft.down.curvedto.point.bottomright.up",
-                                 title: String(localized: "Session de couverture"), points: item.earnedPoints)
-                    CoverageRouteThumbnail(
-                        postId: item.id, coordinates: trace, lineColor: Self.traceFallbackState.color,
-                        states: tracePoints.isEmpty ? nil : SessionSignalTrace.states(tracePoints),
-                        spokenSummary: tracePoints.isEmpty ? nil : SessionSignalTrace.spokenSummary(tracePoints)
-                    )
-                } else {
-                Group {
-                    if dynamicTypeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: SQSpace.sm) {
-                            coverageHeading
-                            if !subtitleNamesTech && !hasSessionAggregate { techTag }
-                        }
-                    } else {
-                        HStack(alignment: .center, spacing: SQSpace.md) {
-                            coverageHeading
-                            Spacer()
-                            if !subtitleNamesTech && !hasSessionAggregate { techTag }
-                        }
-                    }
-                }
-                }
+    /// Le résumé du trajet conserve l’analyse multi-SIM et ses médianes.
+    /// Trajet privé (D2) : sans tracé servi, le bilan commence aux mesures.
+    @ViewBuilder
+    private func sessionPostContent(_ block: SocialSessionPostBlock) -> some View {
+        FeedKindLine(symbol: block.source == .driveTest ? "car" : "point.topleft.down.curvedto.point.bottomright.up",
+                     title: SessionPostText.title(block.source), points: item.earnedPoints)
+        let path = trace ?? []
+        if !path.isEmpty || !SessionPostText.metrics(block).isEmpty || !block.series.isEmpty
+            || (block.speedtests?.count ?? 0) > 0 || !block.annotations.isEmpty {
+            FeedResultPanel(onTap: onTap) {
+                if !path.isEmpty { route(path) }
+                SessionPostSummary(block: block)
+            }
+        }
+        if item.allowsFeedLocation {
+            FeedOpenCapsule(title: String(localized: "Voir le trajet"), symbol: "map",
+                            destination: .link(.session(id: block.id, title: nil)), onOpenPost: onTap)
+        }
+    }
 
-                // Tuile mise en avant en accent brique (DA), pas en couleur techno.
-                FeedMetricGrid(metrics: metrics)
+    @ViewBuilder private var legacyContent: some View {
+        let path = trace ?? []
+        if !path.isEmpty {
+            FeedKindLine(symbol: "point.topleft.down.curvedto.point.bottomright.up",
+                         title: String(localized: "Session de couverture"), points: item.earnedPoints)
+        } else if immersive {
+            FeedKindLine(symbol: hasSessionAggregate ? "point.topleft.down.curvedto.point.bottomright.up" : "antenna.radiowaves.left.and.right",
+                         title: hasSessionAggregate ? String(localized: "Session de couverture")
+                                                    : String(localized: "Mesure de couverture"),
+                         points: item.earnedPoints)
+        } else {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
+                : AnyLayout(HStackLayout(spacing: SQSpace.md))
+            layout {
+                coverageHeading
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                if !subtitleNamesTech && !hasSessionAggregate { techTag }
+            }
+        }
 
+        FeedResultPanel(onTap: onTap) {
+            if !path.isEmpty { route(path) }
+            if immersive && !hasSessionAggregate {
+                singleMeasure
+            } else {
+                FeedResultMetrics(metrics: metrics)
                 if hasSessionAggregate {
                     FeedNetworkLine(operator: signal?.operator, technologies: sessionTechnologies, detail: measuresDetail)
                 }
-
-                if let footer = footer {
-                    Text(footer)
-                        .font(SQType.caption)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if let text = item.cardText {
-                    Text(text)
-                        .font(SQType.body)
-                        .lineSpacing(3)
-                        .foregroundStyle(SQColor.label)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if let trace, !trace.isEmpty {
-                    // Contrat du tracé : la carte principale, sur cette session seule ; le post sinon.
-                    FeedOpenCapsule(
-                        title: String(localized: "Voir le tracé"),
-                        symbol: "map",
-                        destination: item.metadataString("sessionId").map { .link(.session(id: $0, title: nil)) } ?? .post,
-                        onOpenPost: onTap
-                    )
-                }
-
-                CardActionsBar(
-                    item: item,
-                    onLike: onLike,
-                    onRepost: onRepost,
-                    onComment: onComment,
-                    onFavorite: onFavorite,
-                    onShare: onShare,
-                    onReact: onReact
-                )
             }
-            .padding(SQSpace.lg)
-            .sqEditorialCard()
+            if let footer, !immersive || signal?.minSignalDbm != nil && signal?.maxSignalDbm != nil {
+                Text(verbatim: footer)
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if let text = item.cardText { FeedResultCaption(text: text, onTap: onTap) }
+        if !path.isEmpty {
+            // Le lien porte sur cette session seulement, sinon il ouvre la publication.
+            FeedOpenCapsule(title: String(localized: "Voir le tracé"), symbol: "map",
+                            destination: item.metadataString("sessionId").map { .link(.session(id: $0, title: nil)) } ?? .post,
+                            onOpenPost: onTap)
+        }
+    }
+
+    /// Un relevé n’est pas un trajet. La couleur du pictogramme vient de la
+    /// mesure et de sa propre technologie, jamais de la liste des réseaux détectés.
+    private var singleMeasure: some View {
+        let dbm = (signal?.averageSignalDbm ?? signal?.rsrp).flatMap {
+            $0.isFinite && Int(exactly: $0.rounded()) != nil && $0 != 0 ? $0 : nil
+        }
+        let quality = SQQualityScale.Signal(dbm: dbm, technology: signal?.technology)
+        let layout = dynamicTypeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.md))
+            : AnyLayout(HStackLayout(spacing: SQSpace.lg))
+        return layout {
+            Image(systemName: quality.glyph, variableValue: quality.glyph == "cellularbars" ? quality.barsFraction : nil)
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(quality == .unknown ? SQColor.ink2 : quality.color)
+                .frame(width: 56, height: 56)
+                .background(quality.color.opacity(0.13), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: SQSpace.xs) {
+                let name = signal?.operator.map { SQBrand.operatorDisplayLabel(SQBrand.operatorName($0) ?? $0) }
+                let context = [name, tagTech == "—" ? nil : vocabulary.label(tagTech)].compactMap { $0 }
+                if !context.isEmpty {
+                    Text(verbatim: context.joined(separator: " · "))
+                        .font(SQType.subhead(.semibold))
+                        .foregroundStyle(SQColor.ink2)
+                }
+                Text(verbatim: SignalFormatters.dbm(dbm))
+                    .font(SQType.metricMedium)
+                    .monospacedDigit()
+                    .foregroundStyle(SQColor.label)
+                if quality != .unknown || dbm == nil {
+                    Text(verbatim: quality.label)
+                        .font(SQType.callout(.semibold))
+                        .foregroundStyle(SQColor.labelSecondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var metrics: [FeedMetricGrid.Metric] {
@@ -310,9 +323,9 @@ struct CoverageCardView: View {
         // Session : le signal reste dans le détail, la carte s'en tient à trois chiffres.
         guard !hasSessionAggregate else { return nil }
         var parts: [String] = []
-        if let min = signal?.minSignalDbm, let max = signal?.maxSignalDbm {
+        if let min = signal?.minSignalDbm, let low = Int(exactly: min.rounded()), let max = signal?.maxSignalDbm {
             // « de -118 à -81 dBm » : le plus faible puis le plus fort (F-18).
-            parts.append(String(localized: "Signal de \(Int(min.rounded())) à \(SignalFormatters.dbm(max))"))
+            parts.append(String(localized: "Signal de \(low) à \(SignalFormatters.dbm(max))"))
         } else if let avg = signal?.averageSignalDbm {
             parts.append(String(localized: "Signal \(SignalFormatters.dbm(avg))"))
         }
@@ -417,6 +430,8 @@ enum SessionPostText {
 
 /// Une ligne par série opérateur × SIM, dans l'ordre servi (celui de la page Trajet).
 private struct SessionPostSeriesList: View {
+    @Environment(\.feedImmersive) private var immersive
+    @Environment(\.dynamicTypeSize) private var typeSize
     let series: [SocialSessionPostBlock.Series]
 
     var body: some View {
@@ -426,9 +441,9 @@ private struct SessionPostSeriesList: View {
                 row(line)
             }
         }
-        .padding(SQSpace.md)
+        .padding(immersive ? 0 : SQSpace.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SQColor.fill, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        .background(immersive ? Color.clear : SQColor.fill, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
     }
 
     private func row(_ line: SocialSessionPostBlock.Series) -> some View {
@@ -439,10 +454,13 @@ private struct SessionPostSeriesList: View {
                 .padding(.top, 5)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
+                let layout = typeSize >= .xxLarge
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: SQSpace.sm))
+                layout {
                     Text(verbatim: line.operatorLabel)
-                        .font(SQFont.body(15, .semibold))
-                    Spacer(minLength: 0)
+                        .font(SQType.body(.semibold))
+                    if typeSize < .xxLarge { Spacer(minLength: 0) }
                     if let score = line.score {
                         Text(verbatim: "\(score)/100")
                             .font(SQFont.body(15, .bold))
@@ -450,6 +468,19 @@ private struct SessionPostSeriesList: View {
                     }
                 }
                 .foregroundStyle(SQColor.label)
+                if immersive, !line.isUnreliable, let score = line.score, (0...100).contains(score) {
+                    GeometryReader { proxy in
+                        Capsule().fill(SQColor.fill)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(SQBrand.operatorColor(line.operatorKey))
+                                    .frame(width: proxy.size.width * CGFloat(score) / 100)
+                            }
+                    }
+                    .frame(height: 5)
+                    .padding(.vertical, SQSpace.xs)
+                    .sqAnimation(SQMotion.standard, value: score)
+                    .accessibilityHidden(true)
+                }
                 // TRAJET-SIM : la marque de la SIM sous la ligne, jamais dans son titre.
                 ForEach(Array(SessionTripBrand.mentions(line.operatorDisplay).enumerated()), id: \.offset) { _, mention in
                     Text(verbatim: SessionTripBrand.text(mention))
@@ -834,7 +865,7 @@ struct SessionPostSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SQSpace.md2) {
-            FeedMetricGrid(metrics: SessionPostText.metrics(block))
+            FeedResultMetrics(metrics: SessionPostText.metrics(block))
             if !block.series.isEmpty {
                 SessionPostSeriesList(series: block.series)
             }

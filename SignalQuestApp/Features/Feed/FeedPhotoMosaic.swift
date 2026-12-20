@@ -12,14 +12,14 @@ struct FeedPhotoMosaic: View {
     @Environment(\.horizontalSizeClass) private var widthClass
 
     nonisolated static func hasPhotos(_ items: [UnifiedSocialFeedItem]) -> Bool {
-        items.contains { $0.attachments.contains(where: \.isDisplayableImage) }
+        items.contains { MosaicPhoto($0) != nil }
     }
 
     /// Une commune déjà visible publiquement, jamais un point, une légende,
     /// le texte alternatif ou les informations techniques d'une photo.
     nonisolated static func publicPlace(for item: UnifiedSocialFeedItem) -> String? {
         guard item.visibility == "public", (item.status ?? "active") == "active",
-              item.isShareable, item.effectiveLocationPrecision == "city" else { return nil }
+              item.isShareable, item.effectiveLocationPrecision == "city", item.allowsFeedLocation, item.cardKind != "experience" else { return nil }
         return safePlace(item.signal?.city) ?? safePlace(item.readablePlaceLabel)
     }
 
@@ -84,8 +84,8 @@ private struct MosaicPhoto: Identifiable {
     var id: String { item.id }
 
     init?(_ item: UnifiedSocialFeedItem) {
-        let photos = item.imageAttachments
-        guard let photo = photos.first, let url = photo.thumbnailUrl ?? photo.url else { return nil }
+        let photos = item.imageAttachments.compactMap { FeedPhotoAlbum.imageURL($0, thumbnail: true) }
+        guard let url = photos.first else { return nil }
         self.item = item
         self.url = url
         self.count = photos.count
@@ -122,8 +122,13 @@ private struct MosaicPhotoView: View {
         return label
     }
     private var date: String? { tile.item.createdAt?.formatted(.sqRelative) }
+    private var networkValue: String? {
+        guard tile.item.cardKind == "speedtest", let down = tile.item.signal?.downloadMbps,
+              down > 0, down.isFinite else { return nil }
+        return SQUnits.throughput(mbps: down)
+    }
     private var context: String {
-        [district == nil ? nil : place, date].compactMap { $0 }.joined(separator: " · ")
+        [district == nil && networkValue == nil ? nil : place, date].compactMap { $0 }.joined(separator: " · ")
     }
     private var liked: Bool { tile.item.hasReacted(with: FeedReaction.like.rawValue) }
     private var likes: Int {
@@ -153,7 +158,7 @@ private struct MosaicPhotoView: View {
                         ], startPoint: .top, endPoint: .bottom))
                         Spacer(minLength: SQSpace.xl)
                         VStack(alignment: .leading, spacing: SQSpace.xs) {
-                            if let title = district ?? place {
+                            if let title = networkValue ?? district ?? place {
                                 Text(verbatim: title)
                                     .font(SQType.heading)
                                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
@@ -175,7 +180,7 @@ private struct MosaicPhotoView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SQPressButtonStyle())
             .accessibilityLabel(Text(verbatim: spokenTitle))
             .accessibilityHint("Ouvre la publication")
             .accessibilityIdentifier("feed.tile.\(tile.item.id)")
@@ -203,7 +208,7 @@ private struct MosaicPhotoView: View {
     private var spokenTitle: String {
         let title = SQElision.apply(String(localized: "Photo de \(author)"), name: author)
         let count = tile.count > 1 ? String(localized: "\(tile.count) photos") : nil
-        return [title, district, place, date, count].compactMap { $0 }.joined(separator: ", ")
+        return [title, networkValue, district, place, date, count].compactMap { $0 }.joined(separator: ", ")
     }
 
     private var likeButton: some View {

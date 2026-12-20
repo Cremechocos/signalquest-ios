@@ -32,6 +32,27 @@ final class FeedComposerTests: XCTestCase {
         XCTAssertTrue(model.canPublish)
     }
 
+    func testSwitchingToObservationExcludesPhotoBytesWithoutDiscardingEdits() throws {
+        let model = ComposerViewModel(service: ComposerFeedFixture())
+        let jpeg = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 50, height: 50)).image { context in
+            UIColor.blue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 50, height: 50))
+        }.jpegData(compressionQuality: 0.9))
+        model.loadCapturedPhoto(jpeg)
+        model.chooseFormat(.observation)
+        XCTAssertNil(model.postImage)
+        XCTAssertNil(model.imageDataForUpload)
+        XCTAssertFalse(model.canPublish)
+        model.text = "Sur le quai"
+        XCTAssertTrue(model.canPublish)
+        model.chooseFormat(.photo)
+        XCTAssertNotNil(model.postImage)
+        XCTAssertEqual(model.imageDataForUpload, jpeg)
+        XCTAssertEqual(model.text, "Sur le quai")
+        model.removeImage()
+        XCTAssertNil(model.imageDataForUpload)
+    }
+
     /// Un sondage seul se publie : le bouton restait désactivé.
     func testPollAloneCanBePublished() {
         let model = ComposerViewModel(service: ComposerFeedFixture())

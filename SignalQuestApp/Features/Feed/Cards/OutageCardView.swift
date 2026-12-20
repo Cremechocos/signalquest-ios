@@ -20,6 +20,7 @@ struct OutageCardView: View {
     var onAuthorTap: (() -> Void)? = nil
     var onReact: ((String) -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.feedImmersive) private var immersive
 
     // MARK: - Lecture de la metadata
 
@@ -30,7 +31,7 @@ struct OutageCardView: View {
 
     private func int(_ key: String) -> Int? {
         guard case .number(let value)? = item.metadata?[key] else { return nil }
-        return Int(value)
+        return Int(exactly: value)
     }
 
     private func flag(_ key: String) -> Bool {
@@ -38,8 +39,8 @@ struct OutageCardView: View {
         return value
     }
 
-    private var severity: String { string("outageSeverity") ?? "down" }
-    private var state: String { string("outageState") ?? "reported" }
+    private var severity: String { OutageSeverity(rawServerValue: string("outageSeverity")).rawValue }
+    private var state: String { OutageState(rawServerValue: string("outageState")).rawValue }
     private var isResolved: Bool { state == "resolved" }
     private var operatorConfirmed: Bool { flag("outageOperatorConfirmed") }
 
@@ -72,7 +73,10 @@ struct OutageCardView: View {
         }
     }
 
-    private var place: String? { string("outageAddress") ?? item.readablePlaceLabel }
+    private var place: String? {
+        guard item.allowsFeedLocation else { return nil }
+        return string("outageAddress") ?? item.visibleFeedPlace
+    }
 
     /// Les services touchés, composés ICI à partir des trois drapeaux de la metadata.
     ///
@@ -118,87 +122,67 @@ struct OutageCardView: View {
     }
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: SQSpace.md2) {
-                CardHeader(
-                    author: item.author,
-                    place: place,
-                    createdAt: item.createdAt,
-                    // L'état est dans le bandeau : une étiquette en plus le répétait.
-                    kindBadge: nil,
-                    kindColor: ink,
-                    onAuthorTap: onAuthorTap,
-                    isPinned: item.isPinned,
-                    isEdited: item.editedAt != nil,
-                    placeOnlyForMe: item.placeOnlyForMe
-                )
+        VStack(alignment: .leading, spacing: SQSpace.md2) {
+            CardHeader(
+                author: item.author,
+                place: place,
+                createdAt: item.createdAt,
+                // L'état est dans le bandeau : une étiquette en plus le répétait.
+                kindBadge: nil,
+                kindColor: ink,
+                onAuthorTap: onAuthorTap,
+                isPinned: item.isPinned,
+                isEdited: item.editedAt != nil,
+                placeOnlyForMe: item.placeOnlyForMe
+            )
 
+            FeedResultPanel(tint: accent, onTap: onTap) {
                 hero
-
-                // L'opérateur et les générations touchées, puis ce qui ne marche plus
-                // (refonte du 04/11) : plus de tuiles « Opérateur » et « Touché ».
                 FeedNetworkLine(operator: operatorName, technologies: outageTechnologies)
-
                 serviceChips
-
-                // Les précisions sous la grille, et non dans une quatrième tuile : la grille en
-                // compte trois par rangée, et une quatrième tuile facultative repartirait sur une
-                // rangée à elle avec deux vides à sa droite — creusant un trou à chaque panne
-                // totale, où la question n'est même pas posée.
                 if !precisions.isEmpty {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 52), spacing: SQSpace.xs2)],
-                        alignment: .leading,
-                        spacing: SQSpace.xs2
-                    ) {
-                        ForEach(precisions, id: \.self) { token in
-                            Text(token)
-                                .font(SQType.caption.weight(.semibold))
+                    FlowRow(spacing: SQSpace.xs2) {
+                        ForEach(Array(precisions.enumerated()), id: \.offset) { _, token in
+                            Text(verbatim: token)
+                                .font(SQType.caption(.semibold))
                                 .foregroundStyle(ink)
-                                .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, SQSpace.sm + 1)
-                                .padding(.vertical, SQSpace.xs + 1)
-                                // Un CONTOUR teinté, jamais un aplat : l'aplat est réservé à
-                                // l'état de la panne, dans le héros. Deux aplats de la même
-                                // couleur mettraient sur le même plan le constat et son détail.
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: SQRadius.pill, style: .continuous)
-                                        .stroke(ink.opacity(0.35), lineWidth: 1)
-                                )
+                                .padding(.horizontal, SQSpace.sm2)
+                                .padding(.vertical, SQSpace.xs)
+                                .overlay { Capsule().strokeBorder(ink.opacity(0.35), lineWidth: 1) }
                         }
                     }
                 }
-
                 if let footer {
-                    Text(footer)
+                    Text(verbatim: footer)
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-
-                // Le constat se fait depuis Android ; iOS lit la panne.
+            }
+            if item.allowsFeedLocation {
                 FeedOpenCapsule(
                     title: String(localized: "Voir la panne"),
-                    destination: .link(.outage(id: string("outageId"), siteId: OutageFeedBadge.fallbackSiteId(string("siteId"), targetKind: string("outageTargetKind")),
+                    destination: .link(.outage(id: string("outageId"),
+                                               siteId: OutageFeedBadge.fallbackSiteId(string("siteId"), targetKind: string("outageTargetKind")),
                                                market: string("marketCode"))),
                     onOpenPost: onTap
                 )
-
-                CardActionsBar(
-                    item: item,
-                    onLike: onLike,
-                    onRepost: onRepost,
-                    onComment: onComment,
-                    onFavorite: onFavorite,
-                    onShare: onShare,
-                    onReact: onReact
-                )
             }
-            .padding(SQSpace.lg)
-            .sqEditorialCard()
+
+            CardActionsBar(
+                item: item,
+                onLike: onLike,
+                onRepost: onRepost,
+                onComment: onComment,
+                onFavorite: onFavorite,
+                onShare: onShare,
+                onReact: onReact
+            )
         }
-        .buttonStyle(SQPressButtonStyle())
+        .padding(SQSpace.lg)
+        .feedPostSurface()
+        .accessibilityElement(children: .contain)
     }
 
     /// Héro : la gravité, lisible d'un coup d'œil dans le défilement.
@@ -223,22 +207,22 @@ struct OutageCardView: View {
     private var hero: some View {
         // En grande taille de texte, titre et état passent l'un sous l'autre : côte à côte,
         // ils se coupaient en « Plus de r… » et « À confir… » (revue q34, constat 10).
-        let stacked = dynamicTypeSize.isAccessibilitySize
+        let stacked = dynamicTypeSize >= .xLarge || (immersive && operatorConfirmed)
         let layout = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
             : AnyLayout(HStackLayout(alignment: .center, spacing: SQSpace.md))
         return layout {
             Image(systemName: isResolved ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: immersive ? 23 : 18, weight: .semibold))
                 .foregroundStyle(ink)
-                .frame(width: 36, height: 36)
-                .background(SQColor.surface, in: Circle())
+                .frame(width: immersive ? 48 : 36, height: immersive ? 48 : 36)
+                .background(immersive ? accent.opacity(0.14) : SQColor.surface, in: Circle())
                 // Moment 3 : la coche ARRIVE. Le pictogramme et sa pastille changent ensemble.
                 .sqLikePop(trigger: isResolved)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(headline)
-                    .font(SQFont.display(17, .bold, relativeTo: .headline))
+                Text(verbatim: headline)
+                    .font(immersive ? SQType.metricSmall : SQFont.display(17, .bold, relativeTo: .headline))
                     .foregroundStyle(ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let since = bannerDetail {
@@ -257,10 +241,10 @@ struct OutageCardView: View {
                     .sqLikePop(trigger: stateTag.label)
             }
         }
-        .padding(SQSpace.md)
+        .padding(immersive ? 0 : SQSpace.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Le bandeau porte la teinte de l'état : danger, ambre, ou olive une fois rétabli.
-        .background(accent.opacity(0.13), in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+        // En plein cadre, la teinte habille le bilan complet.
+        .background(immersive ? Color.clear : accent.opacity(0.13), in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
         // Fondu de tout ce qui change d'un état à l'autre : la teinte de la pastille, l'encre du
         // pictogramme, le mot de l'étiquette. Déclencheur = `state`, dont dérivent les trois.
         .sqAnimation(SQMotion.smooth, value: state)
@@ -295,41 +279,63 @@ struct OutageCardView: View {
             .filter { !$0.isEmpty }
     }
 
-    /// Internet, appels et SMS : coupé (ou perturbé) contre « OK ». Seulement sur une
-    /// panne en cours dont le serveur donne les trois drapeaux ; sinon la phrase de repli.
-    @ViewBuilder
-    private var serviceChips: some View {
+    /// Un état absent n’est pas un « OK ». Les trois services peuvent avoir
+    /// été renseignés séparément. Les anciennes publications ont un texte seul.
+    @ViewBuilder private var serviceChips: some View {
         let flags = [("outageAffectsData", "antenna.radiowaves.left.and.right", String(localized: "Internet")),
                      ("outageAffectsVoice", "phone", String(localized: "Appels")),
                      ("outageAffectsSms", "message", String(localized: "SMS"))]
-        let hasFlags = flags.contains { item.metadata?[$0.0] != nil }
-        if isResolved {
-            EmptyView()
-        } else if hasFlags {
-            FlowRow(spacing: SQSpace.xs2) {
-                ForEach(flags, id: \.0) { key, symbol, name in
+        let known = flags.filter { key, _, _ in
+            if case .bool? = item.metadata?[key] { return true }
+            return false
+        }
+        if !isResolved, !known.isEmpty {
+            let axis = dynamicTypeSize >= .xLarge || !immersive
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: SQSpace.sm))
+            axis {
+                ForEach(known, id: \.0) { key, symbol, name in
                     let hit = flag(key)
-                    Label {
-                        Text(verbatim: hit
-                            ? (severity == "degraded" ? String(localized: "\(name) perturbé") : String(localized: "\(name) coupé"))
-                            : String(localized: "\(name) OK"))
-                    } icon: {
-                        Image(systemName: symbol).accessibilityHidden(true)
+                    let compact = immersive && dynamicTypeSize < .xLarge
+                    let placement = compact
+                        ? AnyLayout(VStackLayout(spacing: SQSpace.xs2))
+                        : AnyLayout(HStackLayout(spacing: SQSpace.sm))
+                    placement {
+                        Image(systemName: symbol)
+                            .font(.system(size: 17, weight: .semibold))
+                            .accessibilityHidden(true)
+                        Text(verbatim: serviceLabel(key: key, name: name, hit: hit))
+                            .font(SQType.caption(.semibold))
+                            .multilineTextAlignment(compact ? .center : .leading)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .font(SQType.caption(.semibold))
-                    .foregroundStyle(hit ? ink : SQColor.labelSecondary)
-                    .padding(.horizontal, SQSpace.sm2)
-                    .padding(.vertical, SQSpace.xs + 1)
-                    .background(hit ? accent.opacity(0.13) : SQColor.surfaceMuted, in: Capsule(style: .continuous))
+                    .foregroundStyle(hit ? ink : SQColor.ink2)
+                    .padding(SQSpace.sm)
+                    .frame(maxWidth: .infinity, minHeight: compact ? 76 : 44,
+                           alignment: compact ? .center : .leading)
+                    .background(hit ? accent.opacity(0.11) : SQColor.surfaceMuted,
+                                in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
                 }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("feed.outage.services")
-        } else if !affectedServices.isEmpty {
+        } else if !isResolved, !affectedServices.isEmpty {
             Text(verbatim: affectedServices)
                 .font(SQType.subhead)
                 .foregroundStyle(SQColor.labelSecondary)
         }
+    }
+
+    private func serviceLabel(key: String, name: String, hit: Bool) -> String {
+        guard hit else { return String(localized: "\(name) OK") }
+        let degraded = severity == "degraded"
+        if key == "outageAffectsVoice" {
+            return degraded ? String(localized: "Appels perturbés") : String(localized: "Appels coupés")
+        }
+        if key == "outageAffectsSms" {
+            return degraded ? String(localized: "SMS perturbés") : String(localized: "SMS coupés")
+        }
+        return degraded ? String(localized: "\(name) perturbé") : String(localized: "\(name) coupé")
     }
 
     private var operatorName: String? {

@@ -127,6 +127,7 @@ extension UnifiedSocialFeedItem {
     /// Position arrondie servie avec le post (3 décimales, environ 100 m) : celle
     /// du post, sinon celle de son résumé.
     var cardCoordinate: CLLocationCoordinate2D? {
+        guard allowsFeedLocation, cardKind != "experience" else { return nil }
         let lat = latitude ?? signal?.latitude
         let lon = longitude ?? signal?.longitude
         guard let lat, let lon, lat.isFinite, lon.isFinite, lat != 0 || lon != 0,
@@ -180,7 +181,7 @@ struct FeedNetworkLine: View {
                     .foregroundStyle(SQColor.label)
                 } else {
                     if let operatorName {
-                        Text(verbatim: SQBrand.operatorName(operatorName) ?? operatorName)
+                        Text(verbatim: SQBrand.operatorDisplayLabel(SQBrand.operatorName(operatorName) ?? operatorName))
                             .font(SQType.subhead(.semibold))
                             .foregroundStyle(SQColor.label)
                     }
@@ -211,7 +212,7 @@ struct FeedNetworkLine: View {
         if isWiFi {
             parts.append(operatorName.map { "Wi-Fi (\($0))" } ?? "Wi-Fi")
         } else {
-            if let operatorName { parts.append(SQBrand.operatorName(operatorName) ?? operatorName) }
+            if let operatorName { parts.append(SQBrand.operatorDisplayLabel(SQBrand.operatorName(operatorName) ?? operatorName)) }
             parts += generations.map { vocabulary.label($0.label) }
         }
         if let detail { parts.append(detail) }
@@ -527,5 +528,118 @@ struct FeedMapBubble<Content: View>: View {
                     .offset(y: 6)
             }
             .shadow(color: SQColor.shadowCard, radius: 10, y: 4)
+    }
+}
+
+// MARK: - Contenu spécialisé d’une publication
+
+/// L’auteur et les actions restent sur le papier. Ce panneau réunit seulement ce
+/// qui appartient au résultat. Les anciens encarts gardent leur agencement.
+struct FeedResultPanel<Content: View>: View {
+    @Environment(\.feedImmersive) private var immersive
+    var tint: Color? = nil
+    let onTap: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Button(action: onTap) {
+            let result = VStack(alignment: .leading, spacing: SQSpace.md) { content() }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .multilineTextAlignment(.leading)
+            if immersive {
+                result
+                    .padding(SQSpace.lg)
+                    .background {
+                        if let tint {
+                            LinearGradient(colors: [tint.opacity(0.08), tint.opacity(0.015)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+                    .sqCardBackground(cornerRadius: SQRadius.lg)
+                    .contentShape(Rectangle())
+            } else {
+                result.contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityHint("Ouvre la publication")
+    }
+}
+
+/// La légende, les liens métier et les interactions sont des cibles indépendantes.
+struct FeedResultCaption: View {
+    let text: String
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            Text(verbatim: text)
+                .font(SQType.body)
+                .lineSpacing(3)
+                .multilineTextAlignment(.leading)
+                .foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Ouvre la publication")
+    }
+}
+
+/// Les plans et tracés occupent toute la largeur du panneau, sans ajouter
+/// une seconde marge entre le dessin de la carte et le texte du résultat.
+struct FeedPanelMap: ViewModifier {
+    @Environment(\.feedImmersive) private var immersive
+
+    func body(content: Content) -> some View {
+        content.padding([.horizontal, .top], immersive ? -SQSpace.lg : 0)
+    }
+}
+
+/// Une seule surface et les libellés existants, sans tuile dans la tuile.
+/// Si les valeurs ne tiennent pas côte à côte, le libellé et l’unité restent entiers.
+struct FeedResultMetrics: View {
+    @Environment(\.feedImmersive) private var immersive
+    let metrics: [FeedMetricGrid.Metric]
+
+    var body: some View {
+        if immersive {
+            if !metrics.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: SQSpace.lg) {
+                        ForEach(metrics, id: \.label) { metric in
+                            readout(metric)
+                                .fixedSize()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: SQSpace.sm) {
+                        ForEach(metrics, id: \.label) { metric in readout(metric) }
+                    }
+                }
+                .sqAnimation(SQMotion.standard, value: metrics)
+            }
+        } else {
+            FeedMetricGrid(metrics: metrics)
+        }
+    }
+
+    private func readout(_ metric: FeedMetricGrid.Metric) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.xxs) {
+            Text(LocalizedStringKey(metric.label))
+                .font(SQType.caption(.medium))
+                .foregroundStyle(SQColor.labelSecondary)
+                .accessibilityIdentifier("feed.metric.label")
+            Text(verbatim: metric.value)
+                .font(SQType.metricSmall)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .foregroundStyle(metric.highlight ? SQColor.accentInk : SQColor.label)
+                .accessibilityIdentifier("feed.metric.value")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .feedTileSpeech(label: metric.label, value: metric.value)
     }
 }

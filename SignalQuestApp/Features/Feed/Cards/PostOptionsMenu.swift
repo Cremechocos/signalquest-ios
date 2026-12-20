@@ -60,7 +60,7 @@ struct PostOptionsMenu: View {
         if canViewProfile { entries.append(.profile) }
         if item.publicWebLink != nil { entries.append(.copyLink) }
         // Un post en zone privée ou « Moi seul » ne se partage à personne (`canShare`).
-        if canShare, item.allowsShare { entries.append(.share) }
+        if canShare, item.offersFeedShare { entries.append(.share) }
         if canQuote, item.allowsQuote { entries.append(.quote) }
         if item.canManage {
             // Un post automatique ne se modifie pas (403 GENERATED_POST_READ_ONLY, #694) ;
@@ -313,7 +313,7 @@ extension UnifiedSocialFeedItem {
     /// pour un post public et partageable : réservé aux amis, le lien mènerait les autres sur un
     /// refus ; en zone privée, il ne se partage à personne (règle commune aux trois apps, 25/11).
     var publicWebLink: URL? {
-        guard allowsShare, visibility == nil || visibility == "public",
+        guard offersFeedShare, visibility == nil || visibility == "public",
               sourceType == nil || sourceType == "post" else { return nil }
         return AppConfig.current.appBaseURL
             .appendingPathComponent("posts")

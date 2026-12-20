@@ -128,6 +128,23 @@ final class ComposerViewModel: ObservableObject {
         }
     }
     @Published var previewImage: UIImage?
+    @Published private(set) var keepsPhotoForLater = false
+
+    /// Une observation n’envoie pas la photo du format précédent. Conserver
+    /// les retouches dans ce brouillon pour pouvoir revenir à Photo.
+    var postImage: UIImage? { keepsPhotoForLater ? nil : previewImage }
+
+    func chooseFormat(_ format: ComposerFormat) {
+        switch format {
+        case .observation:
+            keepsPhotoForLater = previewImage != nil
+            if attachedSpeedtest != nil { detachSpeedtest() }
+        case .photo:
+            keepsPhotoForLater = false
+        case .speedtest:
+            break
+        }
+    }
     @Published private(set) var isLoadingPhoto = false
     /// Données brutes de la photo choisie : `publishPost` les ré-encode (1600 px,
     /// sans métadonnées) hors du main thread AVANT de les mettre en file.
@@ -398,7 +415,7 @@ final class ComposerViewModel: ObservableObject {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Un sondage seul suffit, comme dans `publish()` : le bouton restait
         // désactivé alors que l'envoi l'acceptait (SOC-18).
-        let hasContent = !body.isEmpty || previewImage != nil || attachedSpeedtest != nil || preparedPoll != nil
+        let hasContent = !body.isEmpty || postImage != nil || attachedSpeedtest != nil || preparedPoll != nil
             || finishedVoiceNote != nil
         // En modification, seuls le texte et la visibilité partent (`saveEdit`) :
         // une photo ajoutée ne rendait pas « Enregistrer » utile (AF-FIL-05).
@@ -531,10 +548,11 @@ final class ComposerViewModel: ObservableObject {
     /// rendue dans les pixels, downscale et suppression EXIF.
     /// Rien sans aperçu : une photo retirée partait encore avec la publication.
     var imageDataForUpload: Data? {
-        previewImage == nil ? nil : pickedImageData
+        postImage == nil ? nil : pickedImageData
     }
 
     func removeImage() {
+        keepsPhotoForLater = false
         previewImage = nil
         selectedItem = nil
         pickedImageData = nil
@@ -544,6 +562,7 @@ final class ComposerViewModel: ObservableObject {
     }
 
     private func setPickedImage(_ image: UIImage, data: Data) {
+        keepsPhotoForLater = false
         previewImage = image
         pickedImageData = data
         editSource = image
@@ -621,7 +640,7 @@ final class ComposerViewModel: ObservableObject {
         }
         if preparedPoll != nil { return String(localized: "Sondage") }
         if attachedSpeedtest != nil { return String(localized: "Mon dernier speedtest SignalQuest") }
-        if finishedVoiceNote != nil, previewImage == nil { return String(localized: "Note vocale") }
+        if finishedVoiceNote != nil, postImage == nil { return String(localized: "Note vocale") }
         return String(localized: "Photo SignalQuest")
     }
 
@@ -634,7 +653,7 @@ final class ComposerViewModel: ObservableObject {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Un sondage seul suffit : la question porte le message, exiger un
         // texte en plus obligerait à se répéter.
-        guard !body.isEmpty || previewImage != nil || attachedSpeedtest != nil || preparedPoll != nil
+        guard !body.isEmpty || postImage != nil || attachedSpeedtest != nil || preparedPoll != nil
                 || finishedVoiceNote != nil else { return }
         guard !isTextTooLong, !voiceRecorder.isRecording else { return }
         isBusy = true
@@ -1013,11 +1032,13 @@ struct ComposerSheet: View {
                         // Note vocale : la barre d'enregistrement de la messagerie, puis l'aperçu à réécouter.
                         ComposerVoiceNoteSection(recorder: model.voiceRecorder)
 
-                        if let image = model.previewImage {
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(maxHeight: 260)
+                        if let image = model.postImage {
+                            Color.clear.aspectRatio(1.55, contentMode: .fit)
+                                .background {
+                                    Image(uiImage: image)
+                                        .resizable()
+                                        .scaledToFill()
+                                }
                                 .clipShape(RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
                                 .overlay(alignment: .topTrailing) {
                                     removeButton(label: "Retirer l’image") {
@@ -1040,7 +1061,7 @@ struct ComposerSheet: View {
                                 .overlay(alignment: .topTrailing) {
                                     removeButton(label: "Retirer le speedtest") {
                                         model.detachSpeedtest()
-                                        format = model.previewImage == nil ? .observation : .photo
+                                        format = model.postImage == nil ? .observation : .photo
                                     }
                                 }
                             speedtestLocation
@@ -1072,10 +1093,13 @@ struct ComposerSheet: View {
                     PostPreviewCard(
                         author: model.previewAuthor,
                         text: model.text,
-                        image: model.previewImage,
+                        image: model.postImage,
                         speedtest: model.attachedSpeedtest,
                         visibility: model.visibility,
-                        poll: model.preparedPoll
+                        poll: model.preparedPoll,
+                        showsCity: model.locationPrecisionToSend == "city",
+                        containsVoiceNote: model.finishedVoiceNote != nil,
+                        quotedPost: model.quotedPost
                     )
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
                 }
@@ -1099,7 +1123,7 @@ struct ComposerSheet: View {
             .sqAnimation(SQMotion.smooth, value: selectedMode)
             .sqAnimation(SQMotion.snappy, value: format)
             .sqAnimation(SQMotion.standard, value: model.attachedSpeedtest?.id)
-            .sqAnimation(SQMotion.standard, value: model.previewImage != nil)
+            .sqAnimation(SQMotion.standard, value: model.postImage != nil)
             .sqAnimation(SQMotion.snappy, value: model.errorMessage)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -1115,7 +1139,7 @@ struct ComposerSheet: View {
                 if isOriginalPost {
                     GradientButton("Publier", systemImage: "paperplane", isBusy: model.isBusy, action: submit)
                         .accessibilityIdentifier("composer.publish")
-                        .disabled(!model.canPublish)
+                        .disabled(!readyToSubmit)
                         .padding(.horizontal, SQSpace.lg)
                         .padding(.vertical, SQSpace.sm)
                 }
@@ -1227,7 +1251,18 @@ struct ComposerSheet: View {
         }
     }
 
+    private var readyToSubmit: Bool {
+        guard model.canPublish else { return false }
+        guard isOriginalPost else { return true }
+        switch format {
+        case .photo: return model.postImage != nil
+        case .speedtest: return model.attachedSpeedtest != nil
+        case .observation: return true
+        }
+    }
+
     private func submit() {
+        guard readyToSubmit else { return }
         isInputFocused = false
         Task {
             let isNewPost = !model.isEditing
@@ -1245,14 +1280,8 @@ struct ComposerSheet: View {
     private func selectFormat(_ choice: ComposerFormat) {
         format = choice
         isInputFocused = choice == .observation
-        switch choice {
-        case .observation:
-            if model.attachedSpeedtest != nil { model.detachSpeedtest() }
-        case .speedtest:
-            Task { await model.attachLatestSpeedtest() }
-        case .photo:
-            break
-        }
+        model.chooseFormat(choice)
+        if choice == .speedtest { Task { await model.attachLatestSpeedtest() } }
     }
 
     private var photoSource: some View {
@@ -1467,65 +1496,93 @@ struct PostPreviewCard: View {
     let visibility: SocialVisibility
     /// Sondage prêt à l'envoi : l'aperçu le montre, il part avec la publication.
     var poll: CreatePostPoll? = nil
+    var showsCity = false
+    var containsVoiceNote = false
+    var quotedPost: UnifiedSocialFeedItem? = nil
+
+    private var displayText: String {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !value.isEmpty { return value }
+        if let question = poll?.question, !question.isEmpty { return question }
+        if poll != nil { return String(localized: "Sondage") }
+        if speedtest != nil { return String(localized: "Mon dernier speedtest SignalQuest") }
+        if image != nil { return String(localized: "Photo SignalQuest") }
+        if containsVoiceNote { return String(localized: "Note vocale") }
+        return String(localized: "Quoi de neuf sur le réseau ?")
+    }
+
+    private var byline: some View {
+        HStack(spacing: SQSpace.sm) {
+            SQAvatar(url: author.avatarUrl, name: author.displayName, size: 40)
+            VStack(alignment: .leading, spacing: SQSpace.xs) {
+                Text(author.displayName).font(SQType.rowTitle)
+                Label(visibility.label, systemImage: visibility.icon)
+                    .font(SQType.caption(.semibold))
+            }
+            Spacer(minLength: SQSpace.sm)
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md2) {
-            // Header
-            HStack(spacing: SQSpace.md) {
-                SQAvatar(url: author.avatarUrl, name: author.displayName)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(author.displayName)
-                        .font(SQType.heading)
-                        .foregroundStyle(SQColor.label)
-                    HStack(spacing: 6) {
-                        Image(systemName: visibility.icon)
-                            .font(.caption2)
-                            .accessibilityHidden(true)
-                        Text(visibility.label)
-                        Text("·")
-                        Text("Maintenant")
-                    }
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.labelSecondary)
-                }
-                Spacer()
-            }
-
-            // Body text
-            let bodyTrimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            // Même repli que `ComposerViewModel.fallbackBody` : question du sondage, sinon légende.
-            let fallbackText: String = {
-                if let question = poll?.question, !question.isEmpty { return question }
-                if poll != nil { return String(localized: "Sondage") }
-                if speedtest != nil { return String(localized: "Mon dernier speedtest SignalQuest") }
-                return String(localized: "Photo SignalQuest")
-            }()
-            let hasAttachment = image != nil || speedtest != nil || poll != nil
-            let displayText = bodyTrimmed.isEmpty
-                ? (hasAttachment ? fallbackText : String(localized: "Quoi de neuf sur le réseau ?"))
-                : bodyTrimmed
-
-            Text(displayText)
-                .font(SQType.body)
-                .foregroundStyle(bodyTrimmed.isEmpty && !hasAttachment ? SQColor.labelSecondary : SQColor.label)
-                .fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.leading)
-
-            // Image attachment
+        VStack(alignment: .leading, spacing: SQSpace.md) {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(height: 200)
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+                VStack(alignment: .leading, spacing: 0) {
+                    byline
+                        .padding(SQSpace.lg)
+                        .background(LinearGradient(colors: [.black.opacity(0.76), .black.opacity(0.5)],
+                                                   startPoint: .top, endPoint: .bottom))
+                    Spacer(minLength: 104)
+                    VStack(alignment: .leading, spacing: SQSpace.sm) {
+                        if showsCity, let city = speedtest?.city {
+                            Label(city, systemImage: "mappin").font(SQType.subhead(.semibold))
+                        }
+                        Text(verbatim: displayText)
+                            .font(SQFont.display(20, .bold, relativeTo: .title2))
+                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: SQSpace.xl) {
+                            Image(systemName: "heart")
+                            Image(systemName: "bubble.right")
+                            if visibility == .publicWorld { Image(systemName: "paperplane") }
+                            Spacer()
+                            Image(systemName: "bookmark")
+                        }
+                        .frame(minHeight: 44)
+                        .accessibilityHidden(true)
+                    }
+                    .padding([.horizontal, .top], SQSpace.lg)
+                    .padding(.bottom, SQSpace.sm)
+                    .background(LinearGradient(colors: [.black.opacity(0.57), .black.opacity(0.88)],
+                                               startPoint: .top, endPoint: .bottom))
+                }
+                .foregroundStyle(SQColor.onGlass)
+                .frame(maxWidth: .infinity, minHeight: 340)
+                .background {
+                    GeometryReader { proxy in
+                        Image(uiImage: image).resizable().scaledToFill()
+                            .frame(width: proxy.size.width, height: proxy.size.height).clipped()
+                    }
+                }
+                .padding(.horizontal, -SQSpace.lg)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("composer.preview.photo")
+                if displayText.count > 88 || displayText.contains(where: \.isNewline) {
+                    Text(verbatim: displayText).font(SQType.body).fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                byline
+                Text(verbatim: displayText).font(SQType.body).fixedSize(horizontal: false, vertical: true)
+                if showsCity, let city = speedtest?.city {
+                    Label(city, systemImage: "mappin").font(SQType.caption(.semibold))
+                }
             }
-
-            // Même bloc de mesure que dans le fil.
-            if let speedtest {
-                FeedMeasureBlock(speedtest: speedtest)
+            if let quotedPost { FeedQuoteInset(quote: .available(quotedPost)) }
+            if let speedtest { FeedSpeedReceipt(test: speedtest) }
+            if containsVoiceNote {
+                Label("Note vocale", systemImage: "waveform")
+                    .font(SQType.callout(.semibold)).padding(SQSpace.md)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.md))
             }
-
             // Sondage : question et choix, sans vote possible dans l'aperçu.
             if let poll {
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
@@ -1551,31 +1608,8 @@ struct PostPreviewCard: View {
                 .sqSurface(SQColor.surfaceMuted, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
             }
 
-            // Actions Bar
-            HStack(spacing: SQSpace.xl) {
-                HStack(spacing: 5) {
-                    Image(systemName: "heart")
-                    Text("0")
-                }
-                HStack(spacing: 5) {
-                    Image(systemName: "bubble.right")
-                    Text("0")
-                }
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.2.squarepath")
-                    Text("0")
-                }
-                Spacer()
-                Image(systemName: "bookmark")
-                Image(systemName: "paperplane")
-            }
-            .foregroundStyle(SQColor.labelSecondary)
-            .font(SQFont.archivo(14, .semibold))
-            .padding(.top, SQSpace.xs)
-            .accessibilityHidden(true)
         }
-        .padding(SQSpace.lg)
-        .sqEditorialCard()
+        .foregroundStyle(SQColor.label)
     }
 }
 

@@ -29,15 +29,17 @@ final class FeedAutomaticCardsRedesignTests: XCTestCase {
     }
 
     @MainActor
-    func testLongCaptionsAndMixedMediaStayInTheReadingCard() throws {
+    func testLongCaptionsAndMixedMediaKeepPhotosWithoutLosingTheirContent() throws {
         let note = #"{"id":"audio","kind":"audio","url":"https://media.example.test/voice.m4a"}"#
         let video = #"{"id":"video","kind":"video","url":"https://media.example.test/clip.mp4"}"#
         let mixed = try contribution(attachments: image + "," + note)
-        XCTAssertNil(FeedPhotoAlbum(item: mixed))
+        XCTAssertEqual(FeedPhotoAlbum(item: mixed)?.pages.count, 1)
+        XCTAssertEqual(mixed.attachments.count, 2)
         XCTAssertNotNil(FeedVoiceNote(item: mixed))
         XCTAssertTrue(FeedPhotoMosaic.hasPhotos([mixed]))
         let text = try contribution(text: String(repeating: "Description ", count: 15), attachments: image)
-        XCTAssertNil(FeedPhotoAlbum(item: text))
+        XCTAssertEqual(FeedPhotoAlbum(item: text)?.caption, text.displayText.trimmingCharacters(in: .whitespaces))
+        XCTAssertEqual(FeedPhotoAlbum(item: text)?.pages.count, 1)
         XCTAssertFalse(FeedPhotoMosaic.hasPhotos([try contribution(attachments: video + "," + note)]))
         let document = try contribution(attachments: image.replacingOccurrences(of: "1.jpg", with: "1.pdf"))
         XCTAssertNil(FeedPhotoAlbum(item: document))
@@ -60,6 +62,47 @@ final class FeedAutomaticCardsRedesignTests: XCTestCase {
         XCTAssertNil(FeedPhotoMosaic.publicPlace(for: hidden))
         let exact = try contribution(place: "GPS 45.5019, -73.5674", attachments: image)
         XCTAssertNil(FeedPhotoMosaic.publicPlace(for: exact))
+    }
+
+    @MainActor
+    func testPhotoOnSiteAndTestIncludesTheRelatedRecord() throws {
+        for target in ["custom_site", "speedtest"] {
+            let item = try contribution(extra: #","targetType":"\#(target)""#, attachments: image)
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder.signalQuest.encode(item)) as? [String: Any])
+            object["kind"] = "validation"
+            let post = try JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self,
+                                                           from: JSONSerialization.data(withJSONObject: object))
+            XCTAssertEqual(post.cardKind, target == "speedtest" ? "speedtest" : "validation")
+            XCTAssertEqual(FeedPhotoAlbum(item: post)?.pages.count, 1)
+            XCTAssertNotNil(FeedItemCard.companionTitle(for: post))
+            XCTAssertEqual(FeedItemCard.feedPrefetchImage(for: post)?.url.lastPathComponent, "1.jpg")
+        }
+    }
+
+    func testSharePermissionAndRelativePhotoURLs() throws {
+        let local = image.replacingOccurrences(of: "https://media.example.test/", with: "/media/")
+        let item = try contribution(extra: #","permissions":{"canShare":false}"#, attachments: local)
+        XCTAssertEqual(FeedPhotoAlbum(item: item)?.pages.first?.url.host, AppConfig.current.apiBaseURL.host)
+        XCTAssertFalse(item.offersFeedShare)
+        let hidden = try contribution(visibility: "private", attachments: image)
+        XCTAssertFalse(hidden.offersFeedShare)
+        let denied = image.replacingOccurrences(of: "https://media.example.test/", with: "file:///")
+        XCTAssertNil(FeedPhotoAlbum(item: try contribution(attachments: denied)))
+    }
+
+    @MainActor
+    func testRedactedPlaceIsNotReintroducedByTheCoverOrQuote() throws {
+        for extra in [#","signal":{"detailsHidden":true,"city":"Montréal"}"#,
+                      #","metadata":{"authorOnlyReason":"private_zone"}"#] {
+            let item = try contribution(extra: extra, attachments: image)
+            XCTAssertFalse(item.allowsFeedLocation)
+            XCTAssertNil(item.visibleFeedPlace)
+            XCTAssertNil(FeedPhotoMosaic.publicPlace(for: item))
+        }
+        let hidden = try contribution(precision: "none", attachments: image)
+        XCTAssertFalse(hidden.allowsFeedLocation)
+        XCTAssertNil(hidden.visibleFeedPlace)
+        XCTAssertNil(FeedQuoteInset.metaLine(hidden))
     }
 
     // MARK: Jauge de débit

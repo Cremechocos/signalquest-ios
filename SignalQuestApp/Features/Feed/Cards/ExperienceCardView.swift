@@ -15,64 +15,119 @@ struct ExperienceCardView: View {
     var onAuthorTap: (() -> Void)? = nil
     var onReact: ((String) -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.feedImmersive) private var immersive
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: SQSpace.md2) {
-                // Jamais de ville : le contrat ne la montre qu'à l'auteur, dans le détail.
-                CardHeader(
-                    author: item.author,
-                    place: nil,
-                    createdAt: item.createdAt,
-                    kindBadge: nil,
-                    kindColor: SQColor.brandRed,
-                    onAuthorTap: onAuthorTap,
-                    isPinned: item.isPinned,
-                    isEdited: item.editedAt != nil,
-                    placeOnlyForMe: item.placeOnlyForMe
-                )
+        VStack(alignment: .leading, spacing: SQSpace.md2) {
+            // Jamais de ville : le contrat ne la montre qu'à l'auteur, dans le détail.
+            CardHeader(
+                author: item.author,
+                place: nil,
+                createdAt: item.createdAt,
+                kindBadge: nil,
+                kindColor: SQColor.brandRed,
+                onAuthorTap: onAuthorTap,
+                isPinned: item.isPinned,
+                isEdited: item.editedAt != nil,
+                placeOnlyForMe: item.placeOnlyForMe
+            )
 
-                FeedKindLine(symbol: "play.rectangle", title: String(localized: "Test d’expérience"), points: item.earnedPoints)
+            FeedKindLine(symbol: "play.rectangle", title: String(localized: "Test d’expérience"), points: item.earnedPoints)
 
-                // Ce que la connexion permet, une ligne par usage mesuré, sans score :
-                // les notes restent dans le détail (refonte du 04/11).
-                let rows = experience.highlights.feedRows
-                if rows.isEmpty {
-                    // Publié sans aucune des valeurs (lecture sans score, envoi vidéo seul).
-                    Text("Les mesures de ce test sont dans son détail.")
-                        .font(SQType.caption)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    VStack(spacing: SQSpace.sm) {
-                        ForEach(rows, id: \.title) { row in
-                            ExperienceFeedRowView(row: row)
+            FeedResultPanel(onTap: onTap) {
+                if immersive { network }
+                measurements
+                if !immersive { network }
+            }
+            FeedOpenCapsule(title: String(localized: "Voir le détail"), onOpenPost: onTap)
+
+            CardActionsBar(
+                item: item,
+                onLike: onLike,
+                onRepost: onRepost,
+                onComment: onComment,
+                onFavorite: onFavorite,
+                onShare: onShare,
+                onReact: onReact
+            )
+        }
+        .padding(SQSpace.lg)
+        .feedPostSurface()
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var network: some View {
+        if experience.connectionType == "wifi" {
+            FeedNetworkLine(operator: nil, technology: "WIFI")
+        } else {
+            FeedNetworkLine(operator: experience.operatorKey, technology: experience.technology)
+        }
+    }
+
+    /// Une cellule par usage réellement mesuré. Une valeur seule garde toute la
+    /// largeur. À grande taille, le libellé et la méthode restent avec le résultat.
+    @ViewBuilder private var measurements: some View {
+        let rows = experience.highlights.feedRows
+        if rows.isEmpty {
+            Text("Les mesures de ce test sont dans son détail.")
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if immersive {
+            let columns = dynamicTypeSize >= .xLarge || rows.count == 1 ? 1 : 2
+            Grid(alignment: .topLeading, horizontalSpacing: SQSpace.lg, verticalSpacing: SQSpace.md) {
+                ForEach(Array(stride(from: 0, to: rows.count, by: columns)), id: \.self) { first in
+                    if first > 0 { Divider().overlay(SQColor.separator).gridCellUnsizedAxes(.horizontal) }
+                    GridRow {
+                        result(rows[first])
+                            .gridCellColumns(first + 1 == rows.count ? columns : 1)
+                        if columns == 2, first + 1 < rows.count {
+                            result(rows[first + 1])
                         }
                     }
                 }
-
-                if experience.connectionType == "wifi" {
-                    FeedNetworkLine(operator: nil, technology: "WIFI")
-                } else {
-                    FeedNetworkLine(operator: experience.operatorKey, technology: experience.technology)
-                }
-
-                FeedOpenCapsule(title: String(localized: "Voir le détail"), onOpenPost: onTap)
-
-                CardActionsBar(
-                    item: item,
-                    onLike: onLike,
-                    onRepost: onRepost,
-                    onComment: onComment,
-                    onFavorite: onFavorite,
-                    onShare: onShare,
-                    onReact: onReact
-                )
             }
-            .padding(SQSpace.lg)
-            .sqEditorialCard()
+        } else {
+            VStack(spacing: SQSpace.sm) {
+                ForEach(rows, id: \.title) { row in ExperienceFeedRowView(row: row) }
+            }
         }
-        .buttonStyle(SQPressButtonStyle())
+    }
+
+    private func result(_ row: ExperienceFeedRow) -> some View {
+        let tint: Color = switch row.symbol {
+        case "play.rectangle": SQColor.accentInk
+        case "globe": SQColor.info
+        case "gamecontroller": OutageTint.degradedInk
+        default: OutageTint.resolvedInk
+        }
+        return VStack(alignment: .leading, spacing: SQSpace.xs) {
+            HStack(spacing: SQSpace.xs2) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Image(systemName: row.symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 30, height: 30)
+                        .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: SQRadius.sm))
+                        .accessibilityHidden(true)
+                }
+                Text(verbatim: row.title).font(SQType.subhead(.semibold))
+            }
+            Text(verbatim: row.caption)
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+            Text(verbatim: row.value)
+                .font(SQType.metricSmall)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .sqAnimation(SQMotion.standard, value: row.value)
+        }
+        .foregroundStyle(SQColor.label)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(row.title), \(row.caption) \(row.value)"))
+        .accessibilityIdentifier("feed.experience.row")
     }
 
 }

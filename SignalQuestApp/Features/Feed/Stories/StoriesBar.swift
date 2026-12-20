@@ -41,6 +41,7 @@ struct StoriesBar: View {
                     .buttonStyle(SQPressButtonStyle())
                     .accessibilityLabel(SQElision.apply(String(localized: "Story de \(story.author.displayName)"), name: story.author.displayName))
                     .accessibilityValue(viewed ? "Déjà vue" : "Pas encore vue")
+                    .accessibilityIdentifier("feed.story.\(story.id)")
                     .contextMenu {
                         if story.isMine != true, let onHide {
                             Button { onHide(story) } label: {
@@ -88,15 +89,16 @@ struct StoriesBar: View {
                     .font(SQType.caption(.semibold))
                     .foregroundStyle(SQColor.label)
                     .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: max(52, columnWidth))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(minWidth: max(56, columnWidth))
                     .accessibilityIdentifier("feed.story.name")
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityLabel("Ajouter à ta story")
+        .accessibilityIdentifier("feed.story.compose")
     }
 }
 

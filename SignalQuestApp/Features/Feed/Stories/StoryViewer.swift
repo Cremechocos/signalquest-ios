@@ -3,7 +3,21 @@ import SwiftUI
 
 struct StoryViewer: View {
     let stories: [SocialStory]
-    @State private var index: Int = 0
+    var startIndex: Int = 0
+    @State private var selectedID: String?
+    @State private var manuallyPaused = false
+    @State private var reading = false
+    @State private var playedVideoID: String?
+    @State private var drafts: [String: String] = [:]
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaqueControls
+
+    private var index: Int {
+        if let selectedID, let found = stories.firstIndex(where: { $0.id == selectedID }) { return found }
+        return max(0, min(startIndex, stories.count - 1))
+    }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverOn
     /// Thème de celui qui regarde : il résout le fond `brand` d'une story texte.
@@ -64,38 +78,52 @@ struct StoryViewer: View {
             Color.black.ignoresSafeArea()
             if let story = currentStory {
                 content(for: story)
+                    .contentShape(Rectangle())
+                    .onTapGesture(coordinateSpace: .local) { location in
+                        if replyFocused { replyFocused = false; return }
+                        guard !waitingForVideo, !replySubmission.isSending else { return }
+                        if viewWidth > 0, location.x < viewWidth / 2 { back() } else { forward() }
+                    }
                     .transition(.opacity)
                     .id(story.id)
             }
-            // Voiles haut et bas : barres, auteur, légende et réponse restent
-            // lisibles sur toute photo.
             VStack(spacing: 0) {
-                LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 180)
+                VStack(spacing: 0) {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: timerPaused)) { context in
+                        progressBars(now: context.date)
+                    }
+                    header
+                }
+                .padding(.bottom, SQSpace.lg)
+                .background { veil(top: true) }
                 Spacer(minLength: 0)
-                LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 300)
+                VStack(spacing: SQSpace.sm) {
+                    if !replyFocused, let story = currentStory {
+                        storyDetails(for: story)
+                    }
+                    if currentStory?.isMine == true {
+                        ownerFooter
+                    } else {
+                        replyAffordance
+                    }
+                }
+                .padding(.top, SQSpace.xl)
+                .background { veil(top: false) }
             }
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-            VStack {
-                // PERF-STORY-01 : la barre se remplit via TimelineView (recalcul
-                // scopé aux seules barres, pas de mutation @State réévaluant tout
-                // le body). `paused` fige le rendu pendant les pauses.
-                TimelineView(.animation(minimumInterval: nil, paused: timerPaused)) { context in
-                    progressBars(now: context.date)
-                }
-                header
-                Spacer()
-                if let story = currentStory {
-                    storyDetails(for: story)
-                }
-                if currentStory?.isMine == true {
-                    ownerFooter
-                } else {
-                    replyAffordance
-                }
+        }
+        .sqAnimation(SQMotion.standard, value: currentStory?.id)
+        .sqPresent(isPresented: $reading) {
+            ScrollView {
+                Text(verbatim: currentStory?.text ?? "")
+                    .font(SQType.body)
+                    .foregroundStyle(SQColor.label)
+                    .lineSpacing(SQSpace.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(SQSpace.lg)
+                    .sqReadableWidth()
             }
+            .sqSheetBar("Story", closeIdentifier: "story.read.close")
+            .sqSheet(background: SQColor.bg)
         }
         .sqPresent(isPresented: $showViewers) {
             StoryViewersSheet(viewers: viewers, isLoading: loadingViewers, errorMessage: viewersError) {
@@ -113,9 +141,6 @@ struct StoryViewer: View {
                     .onAppear { viewWidth = proxy.size.width }
                     .onChangeCompat(of: proxy.size.width) { _, width in viewWidth = width }
             }
-        }
-        .onTapGesture(coordinateSpace: .local) { location in
-            if viewWidth > 0, location.x < viewWidth / 2 { back() } else { forward() }
         }
         // Doigt posé : pause après un court délai, reprise au relâchement.
         // Geste simultané, pour que le tap garde la navigation.
@@ -138,18 +163,43 @@ struct StoryViewer: View {
         .gesture(
             DragGesture(minimumDistance: 22)
                 .onEnded { value in
-                    if value.translation.height > 80 { dismiss() }
+                    if replyFocused { replyFocused = false; return }
+                    let delta = value.translation
+                    if delta.height > 80, abs(delta.width) < delta.height { dismiss() }
+                    else if abs(delta.width) > 65, abs(delta.height) < abs(delta.width), !replySubmission.isSending {
+                        if delta.width < 0 { forward() } else { back() }
+                    }
                 }
         )
         // A11Y-04 : la navigation repose sur des zones de tap invisibles pour
         // VoiceOver ; on l'expose en actions personnalisées « précédent/suivant ».
         .accessibilityAction(named: Text("Story suivante")) { forward() }
         .accessibilityAction(named: Text("Story précédente")) { back() }
-        .onAppear { startStory() }
-        .task(id: currentStory?.id) { await loadViewersCount() }
-        .onChangeCompat(of: index) { _, _ in
-            replySubmission.clearFeedback()
+        .accessibilityAction(.escape) { dismiss() }
+        .onAppear {
+            guard let story = currentStory else { dismiss(); return }
+            selectedID = story.id
             startStory()
+        }
+        .onDisappear {
+            holdTask?.cancel()
+            holdTask = nil
+            isHolding = false
+            pause()
+        }
+        .task(id: currentStory?.id) { await loadViewersCount() }
+        .onChangeCompat(of: currentStory?.id) { old, new in
+            // Une réponse en cours de rédaction reste attachée à son destinataire.
+            if let old { drafts[old] = replySubmission.draft }
+            replySubmission.draft = new.flatMap { drafts[$0] } ?? ""
+            replyFocused = false
+            replySubmission.clearFeedback()
+            playedVideoID = nil
+            viewers = []
+            viewersError = nil
+            loadingViewers = false
+            reading = false
+            if new == nil { dismiss() } else { startStory() }
         }
         // Pause/reprise du minuteur : saisie clavier, feuille « Vu par… », dialogue
         // de suppression, ou VoiceOver actif (auto-avancement suspendu, cf. A11Y-04).
@@ -163,25 +213,43 @@ struct StoryViewer: View {
             if remaining > 0 {
                 try? await Task.sleep(nanoseconds: UInt64((remaining * 1_000_000_000).rounded()))
             }
-            guard !Task.isCancelled else { return }
-            await MainActor.run { forward() }
+            guard !Task.isCancelled, self.deadline == deadline, !shouldPause else { return }
+            forward()
         }
+    }
+
+    /// Les voiles suivent la hauteur des textes, y compris au clavier et en AX.
+    private func veil(top: Bool) -> some View {
+        LinearGradient(stops: [
+            .init(color: .black.opacity(opaqueControls ? 1 : 0.82), location: 0),
+            .init(color: .black.opacity(opaqueControls ? 1 : 0.68), location: 0.85),
+            .init(color: .clear, location: 1)
+        ], startPoint: top ? .top : .bottom, endPoint: top ? .bottom : .top)
+        .ignoresSafeArea(edges: top ? .top : .bottom)
+        .allowsHitTesting(false)
+    }
+
+    private func imageScope(_ story: SocialStory) -> ImageCacheScope? {
+        if story.visibility == "public" { return .publicContent }
+        return LocalAccountScope.sessionSnapshot().map(ImageCacheScope.privateAccount)
     }
 
     @ViewBuilder
     private func content(for story: SocialStory) -> some View {
-        if let url = story.mediaUrl {
+        if let url = story.mediaUrl, let scope = imageScope(story) {
             if story.mediaKind?.lowercased().contains("video") == true {
                 StoryVideoPlayer(
                     url: url,
                     thumbnail: story.thumbnailUrl,
                     isPaused: contentPaused,
                     autoplays: !voiceOverOn,
-                    label: mediaLabel(for: story)
+                    label: mediaLabel(for: story),
+                    cacheScope: scope,
+                    onStart: { playedVideoID = story.id; manuallyPaused = false }
                 )
                 .ignoresSafeArea()
             } else {
-                RemoteImage(url: url, maxDimension: 1400, contentMode: .fill, showsFailureUI: true) {
+                RemoteImage(url: url, maxDimension: 1400, contentMode: .fill, cacheScope: scope, showsFailureUI: true) {
                     Color.black
                 }
                 .ignoresSafeArea()
@@ -197,9 +265,14 @@ struct StoryViewer: View {
             ZStack {
                 StoryBackgroundFill(background: background, scheme: viewerScheme).ignoresSafeArea()
                 VStack(spacing: SQSpace.lg) {
-                    SQAvatar(url: story.author.avatarUrl, name: story.author.displayName, size: 88)
+                    if !replyFocused && !typeSize.isAccessibilitySize {
+                        SQAvatar(url: story.author.avatarUrl, name: story.author.displayName, size: 76)
+                            .accessibilityHidden(true)
+                    }
                     Text(story.text ?? String(localized: "Story"))
-                        .font(SQFont.display(28, .bold))
+                        .font(SQFont.display(26, .bold, relativeTo: .title2))
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 6)
+                        .minimumScaleFactor(0.75)
                         .foregroundStyle(Color(hex: ink))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, SQSpace.xxl + 4)
@@ -210,8 +283,10 @@ struct StoryViewer: View {
     }
 
     private func progressBars(now: Date) -> some View {
-        HStack(spacing: SQSpace.xs) {
-            ForEach(stories.indices, id: \.self) { i in
+        let start = max(0, min(index - 4, stories.count - 9))
+        let end = min(start + 9, stories.count)
+        return HStack(spacing: SQSpace.xs) {
+            ForEach(start..<end, id: \.self) { i in
                 GeometryReader { proxy in
                     Capsule().fill(SQColor.onGlass.opacity(0.30))
                         .overlay(alignment: .leading) {
@@ -225,10 +300,14 @@ struct StoryViewer: View {
         }
         .padding(.horizontal, SQSpace.md2)
         .padding(.top, SQSpace.sm2)
+        .accessibilityHidden(true)
     }
 
     private var header: some View {
-        HStack(spacing: SQSpace.sm2) {
+        let axis = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+            : AnyLayout(HStackLayout(spacing: SQSpace.xs))
+        return axis {
             if let story = currentStory {
                 Button {
                     Haptics.light()
@@ -242,67 +321,86 @@ struct StoryViewer: View {
                                 .font(SQFont.body(14, .bold, relativeTo: .subheadline))
                                 .foregroundStyle(SQColor.onGlass)
                             if let date = story.createdAt {
-                                Text(date, format: .relative(presentation: .named))
+                                Text(date, format: .sqRelative)
                                     .font(SQFont.body(12, .regular, relativeTo: .caption))
-                                    .foregroundStyle(SQColor.onGlass.opacity(0.78))
+                                    .foregroundStyle(SQColor.onGlass)
                             }
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SQPressButtonStyle())
+                .frame(minHeight: 44)
                 .accessibilityLabel(SQElision.apply(String(localized: "Voir le profil de \(story.author.displayName)"), name: story.author.displayName))
             }
-            Spacer()
-            // Feuille d'actions plutôt qu'un menu : son ouverture se voit, et la
-            // story reste en pause pendant le choix.
-            if let story = currentStory, story.isMine == true || reports != nil || onHideAuthor != nil {
-                Button {
-                    showStoryActions = true
-                } label: {
-                    Image(systemName: "ellipsis")
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            HStack(spacing: SQSpace.xs) {
+                if !waitingForVideo {
+                    Button {
+                        manuallyPaused.toggle()
+                    } label: {
+                        Image(systemName: manuallyPaused ? "play.fill" : "pause.fill")
+                            .font(SQType.body(.semibold))
+                            .foregroundStyle(SQColor.onGlass)
+                            .frame(width: 44, height: 44)
+                            .background(SQColor.glass, in: Circle())
+                    }
+                    .buttonStyle(SQPressButtonStyle())
+                    .accessibilityLabel(manuallyPaused ? "Reprendre la story" : "Mettre la story en pause")
+                    .accessibilityIdentifier("story.pause")
+                }
+                // Feuille d'actions plutôt qu'un menu : son ouverture se voit, et la
+                // story reste en pause pendant le choix.
+                if let story = currentStory, story.isMine == true || reports != nil || onHideAuthor != nil {
+                    Button {
+                        showStoryActions = true
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(SQColor.onGlass)
+                            .frame(width: 44, height: 44)
+                            .background(SQColor.glass, in: Circle())
+                            .overlay { Circle().strokeBorder(SQColor.glassLine, lineWidth: 1) }
+                    }
+                    .accessibilityLabel("Plus d’options")
+                    .accessibilityIdentifier("story.more")
+                    // Feuille d'actions Halo (lot UI 4) : l'action part une fois la feuille
+                    // fermée, le signalement peut donc s'ouvrir à sa place.
+                    .sqActionSheet(Text(verbatim: SQElision.apply(String(localized: "Story de \(story.author.displayName)"), name: story.author.displayName)), isPresented: $showStoryActions) {
+                        if story.isMine == true {
+                            // La feuille d'actions vaut confirmation, comme dans Photos.
+                            SQActionSection {
+                                SQAction("Supprimer la story", systemImage: "trash", role: .destructive) {
+                                    Haptics.medium()
+                                    onDelete(story)
+                                    dismiss()
+                                }
+                            }
+                        } else {
+                            if let onHideAuthor {
+                                SQActionSection {
+                                    SQAction(SQElision.apply(String(localized: "Masquer les stories de \(story.author.displayName)"), name: story.author.displayName), systemImage: "eye.slash") { onHideAuthor(story) }
+                                }
+                            }
+                            if reports != nil {
+                                SQActionSection {
+                                    SQAction("Signaler la story", systemImage: "flag", role: .destructive) { reportedStory = story }
+                                }
+                            }
+                        }
+                    }
+                }
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(SQColor.onGlass)
                         .frame(width: 44, height: 44)
                         .background(SQColor.glass, in: Circle())
                         .overlay { Circle().strokeBorder(SQColor.glassLine, lineWidth: 1) }
                 }
-                .accessibilityLabel("Plus d’options")
-                .accessibilityIdentifier("story.more")
-                // Feuille d'actions Halo (lot UI 4) : l'action part une fois la feuille
-                // fermée, le signalement peut donc s'ouvrir à sa place.
-                .sqActionSheet(Text(verbatim: SQElision.apply(String(localized: "Story de \(story.author.displayName)"), name: story.author.displayName)), isPresented: $showStoryActions) {
-                    if story.isMine == true {
-                        // La feuille d'actions vaut confirmation, comme dans Photos.
-                        SQActionSection {
-                            SQAction("Supprimer la story", systemImage: "trash", role: .destructive) {
-                                Haptics.medium()
-                                onDelete(story)
-                                dismiss()
-                            }
-                        }
-                    } else {
-                        if let onHideAuthor {
-                            SQActionSection {
-                                SQAction(SQElision.apply(String(localized: "Masquer les stories de \(story.author.displayName)"), name: story.author.displayName), systemImage: "eye.slash") { onHideAuthor(story) }
-                            }
-                        }
-                        if reports != nil {
-                            SQActionSection {
-                                SQAction("Signaler la story", systemImage: "flag", role: .destructive) { reportedStory = story }
-                            }
-                        }
-                    }
-                }
+                .accessibilityLabel("Fermer")
+                .accessibilityIdentifier("story.close")
+                .keyboardShortcut(.cancelAction)
             }
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(SQColor.onGlass)
-                    .frame(width: 44, height: 44)
-                    .background(SQColor.glass, in: Circle())
-                    .overlay { Circle().strokeBorder(SQColor.glassLine, lineWidth: 1) }
-            }
-            .accessibilityLabel("Fermer")
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.xs2)
@@ -315,22 +413,41 @@ struct StoryViewer: View {
     private func storyDetails(for story: SocialStory) -> some View {
         let caption = story.mediaUrl == nil ? nil : story.text?.trimmingCharacters(in: .whitespacesAndNewlines)
         let pills = StorySignalSummary(metadata: story.metadata)?.pills ?? []
+        if manuallyPaused || voiceOverOn {
+            HStack(spacing: SQSpace.md) {
+                Button(action: back) {
+                    Image(systemName: "chevron.left").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Story précédente")
+                .accessibilityIdentifier("story.previous")
+                .disabled(index == 0)
+                Text("\(index + 1) / \(stories.count)").font(SQType.caption(.bold)).monospacedDigit()
+                Button(action: forward) {
+                    Image(systemName: "chevron.right").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Story suivante")
+                .accessibilityIdentifier("story.nextItem")
+            }
+            .buttonStyle(SQPressButtonStyle())
+            .foregroundStyle(SQColor.onGlass)
+            .background(SQColor.glassDense, in: Capsule())
+        }
         if (caption?.isEmpty == false) || !pills.isEmpty {
             VStack(alignment: .leading, spacing: SQSpace.md) {
                 if let caption, !caption.isEmpty {
-                    Text(caption)
+                    Text(verbatim: caption)
                         .font(SQFont.body(16, .semibold, relativeTo: .body))
                         .lineSpacing(3)
                         .foregroundStyle(SQColor.onGlass)
-                        .lineLimit(4)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 4)
                 }
                 if !pills.isEmpty {
-                    HStack(spacing: SQSpace.xs2) {
+                    FlowRow(spacing: SQSpace.xs2) {
                         ForEach(pills, id: \.self) { pill in
                             Text(verbatim: pill)
                                 .font(SQType.caption(.bold))
                                 .foregroundStyle(SQColor.onGlass)
-                                .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, SQSpace.sm2)
                                 .frame(minHeight: 26)
                                 .background(SQColor.onGlass.opacity(0.16), in: Capsule(style: .continuous))
@@ -344,6 +461,18 @@ struct StoryViewer: View {
             .padding(.horizontal, SQSpace.lg)
             .padding(.bottom, SQSpace.md)
             .allowsHitTesting(false)
+        }
+        if let text = story.text, !text.isEmpty,
+           text.count > 70 || text.contains("\n") || typeSize >= .xxLarge {
+            Button { reading = true } label: {
+                Label("Lire le texte", systemImage: "text.alignleft")
+                    .font(SQType.subhead(.semibold))
+                    .foregroundStyle(SQColor.onGlass)
+                    .padding(.horizontal, SQSpace.md)
+                    .frame(minHeight: 44)
+                    .background(SQColor.glassDense, in: Capsule())
+            }
+            .accessibilityIdentifier("story.read")
         }
     }
 
@@ -373,10 +502,13 @@ struct StoryViewer: View {
                     .foregroundStyle(SQColor.onGlass)
                     .accessibilityIdentifier("story.reply.sending")
             }
-            // Réponse et réactions sur une ligne : message privé à l'auteur.
-            HStack(spacing: SQSpace.sm) {
-                TextField("", text: $replySubmission.draft, prompt: Text(replyPrompt).foregroundColor(SQColor.onGlass.opacity(0.75)))
+            let quick = replySubmission.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let stacked = quick && (typeSize >= .xxLarge || viewWidth < 370)
+            let axis = stacked ? AnyLayout(VStackLayout(spacing: SQSpace.xs)) : AnyLayout(HStackLayout(spacing: SQSpace.xs))
+            axis {
+                TextField("", text: $replySubmission.draft, prompt: Text(replyPrompt).foregroundColor(SQColor.onGlass))
                     .focused($replyFocused)
+                    .accessibilityLabel(Text(verbatim: replyPrompt))
                     .accessibilityIdentifier("story.reply.input")
                     .disabled(replySubmission.isSending)
                     .font(SQFont.body(14, .regular, relativeTo: .body))
@@ -386,23 +518,26 @@ struct StoryViewer: View {
                     .onSubmit(sendReply)
                     .padding(.horizontal, SQSpace.lg)
                     .frame(minHeight: 44)
+                    .background(SQColor.glass, in: Capsule())
                     .overlay {
                         Capsule(style: .continuous).strokeBorder(SQColor.onGlass.opacity(0.32), lineWidth: 1)
                     }
-                if replySubmission.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    ForEach(quickReactions, id: \.self) { emoji in
-                        Button {
-                            Haptics.light()
-                            submitReply(emoji, clearDraftOnSuccess: false)
-                        } label: {
-                            Text(emoji)
-                                .font(.system(size: 24))
-                                .frame(width: 36, height: 44)
-                                .contentShape(Rectangle())
+                if quick {
+                    HStack(spacing: 0) {
+                        ForEach(quickReactions, id: \.self) { emoji in
+                            Button {
+                                Haptics.light()
+                                submitReply(emoji, clearDraftOnSuccess: false)
+                            } label: {
+                                Text(emoji)
+                                    .font(.system(size: 24))
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Réagir avec \(emoji)")
+                            .disabled(replySubmission.isSending)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Réagir avec \(emoji)")
-                        .disabled(replySubmission.isSending)
                     }
                 } else {
                     Button(action: sendReply) {
@@ -419,8 +554,8 @@ struct StoryViewer: View {
                 }
             }
             Text("Réponse privée, chiffrée de bout en bout")
-                .font(SQFont.body(11, .regular, relativeTo: .caption2))
-                .foregroundStyle(SQColor.onGlass.opacity(0.72))
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.onGlass)
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("story.reply.channel")
         }
@@ -503,9 +638,12 @@ struct StoryViewer: View {
                 try await onSendReply(story, text, requestID)
             }
             guard delivered else { return }
-            if clearDraftOnSuccess, currentStory?.id == story.id {
+            if clearDraftOnSuccess, currentStory?.id == story.id,
+               replySubmission.draft.trimmingCharacters(in: .whitespacesAndNewlines) == text {
                 replySubmission.draft = ""
                 replyFocused = false
+            } else if clearDraftOnSuccess, drafts[story.id]?.trimmingCharacters(in: .whitespacesAndNewlines) == text {
+                drafts[story.id] = nil
             }
             try? await Task.sleep(nanoseconds: 1_400_000_000)
             replySubmission.clearSuccess(storyID: story.id)
@@ -524,12 +662,19 @@ struct StoryViewer: View {
 
     /// Conditions qui suspendent le minuteur : saisie clavier, feuilles/dialogues
     /// ouverts, ou VoiceOver actif (l'utilisateur avance manuellement, cf. A11Y-04).
-    private var shouldPause: Bool { contentPaused || voiceOverOn }
+    private var waitingForVideo: Bool {
+        guard let story = currentStory, story.mediaUrl != nil, story.mediaKind?.lowercased().contains("video") == true else {
+            return false
+        }
+        return (reduceMotion || voiceOverOn) && playedVideoID != story.id
+    }
+
+    private var shouldPause: Bool { contentPaused || voiceOverOn || waitingForVideo }
 
     /// Mêmes conditions sans VoiceOver : c'est aussi ce qui suspend la lecture
     /// d'une story vidéo (VoiceOver demande, lui, un lancement manuel).
     private var contentPaused: Bool {
-        replyFocused || replySubmission.isSending
+        scenePhase != .active || manuallyPaused || reading || replyFocused || replySubmission.isSending
             || replySubmission.failedStoryID == currentStory?.id
             || showViewers
             || isHolding || reportedStory != nil || showStoryActions
@@ -591,10 +736,10 @@ struct StoryViewer: View {
     }
 
     private func forward() {
-        if index < stories.count - 1 { index += 1 } else { dismiss() }
+        if index < stories.count - 1 { selectedID = stories[index + 1].id } else { dismiss() }
     }
     private func back() {
-        if index > 0 { index -= 1 }
+        if index > 0 { selectedID = stories[index - 1].id }
     }
 }
 
@@ -608,12 +753,17 @@ private struct StoryVideoPlayer: View {
     /// Faux sous VoiceOver : la lecture attend un geste.
     let autoplays: Bool
     let label: String
+    let cacheScope: ImageCacheScope
+    let onStart: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var model: StoryVideoModel
     @State private var userStarted = false
 
-    init(url: URL, thumbnail: URL?, isPaused: Bool, autoplays: Bool, label: String) {
+    init(url: URL, thumbnail: URL?, isPaused: Bool, autoplays: Bool, label: String,
+         cacheScope: ImageCacheScope, onStart: @escaping () -> Void) {
+        self.cacheScope = cacheScope
+        self.onStart = onStart
         self.url = url
         self.thumbnail = thumbnail
         self.isPaused = isPaused
@@ -630,7 +780,7 @@ private struct StoryVideoPlayer: View {
             Color.black
             // La vignette reste dessous jusqu'à la première image de la vidéo.
             if let thumbnail {
-                RemoteImage(url: thumbnail, maxDimension: 1400, contentMode: .fill, showsFailureUI: false) {
+                RemoteImage(url: thumbnail, maxDimension: 1400, contentMode: .fill, cacheScope: cacheScope, showsFailureUI: false) {
                     Color.black
                 }
             }
@@ -653,6 +803,7 @@ private struct StoryVideoPlayer: View {
             } else if needsStart {
                 Button {
                     userStarted = true
+                    onStart()
                 } label: {
                     Label("Lire la vidéo", systemImage: "play.fill")
                         .font(SQType.subhead(.semibold))

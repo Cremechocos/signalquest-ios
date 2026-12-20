@@ -27,7 +27,7 @@ struct SpeedtestCardView: View {
     private var isWiFi: Bool { TechAccent.shortLabel(for: signal?.technology) == "Wi-Fi" }
 
     var body: some View {
-        if inFeed, let signal, let download = measuredDownload, download.isFinite {
+        if inFeed, let signal {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 header
                 Button(action: onTap) {
@@ -37,7 +37,12 @@ struct SpeedtestCardView: View {
                 .accessibilityHint("Voir le test")
                 .accessibilityIdentifier("feed.open")
                 if let text = item.cardText {
-                    Button(action: onTap) { postText(text).multilineTextAlignment(.leading) }
+                    Button(action: onTap) {
+                        postText(text)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
                         .buttonStyle(.plain)
                 }
                 if !item.hashtags.isEmpty { CardHashtags(tags: item.hashtags) }
@@ -56,7 +61,7 @@ struct SpeedtestCardView: View {
                     actions
                 }
                 .padding(SQSpace.lg)
-                .sqEditorialCard()
+                .feedPostSurface()
             }
             .buttonStyle(SQPressButtonStyle())
         }
@@ -65,7 +70,7 @@ struct SpeedtestCardView: View {
     private var header: some View {
         CardHeader(
             author: item.author,
-            place: signal?.city ?? item.readablePlaceLabel,
+            place: item.visibleFeedPlace,
             createdAt: item.createdAt,
             kindBadge: nil,
             kindColor: SQColor.brandRed,

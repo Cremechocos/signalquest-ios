@@ -27,7 +27,7 @@ struct NetworkPulseHero: View {
                 // agrégée sur douze mois : une animation qui affirmait « direct »
                 // sans que rien ne le soit.
                 Circle()
-                    .fill(SQColor.onAccent)
+                    .fill(pulseIsLive ? SQColor.success : SQColor.accentInk)
                     .frame(width: 7, height: 7)
                     .opacity(pulseIsLive ? (pulsing ? 0.35 : 1) : 0.45)
                     .sqAnimation(
@@ -40,28 +40,30 @@ struct NetworkPulseHero: View {
                     )
                 // La feuille porte déjà le titre « Pouls réseau » (F-33).
                 Text("Autour de toi")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(SQColor.onAccent)
+                    .font(SQType.heading)
+                    .foregroundStyle(SQColor.label)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
 
             // Ce que le chiffre représente, et de quand il date.
             Text(contextLine)
-                .font(.caption)
-                .foregroundStyle(SQColor.onAccent)
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.label)
                 .fixedSize(horizontal: false, vertical: true)
             stats
+                .padding(.vertical, SQSpace.md)
+                .sqSurface(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.md))
 
             if hasDetails {
                 Divider()
-                    .overlay(SQColor.onAccent.opacity(0.72))
+                    .overlay(SQColor.separator)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     if let trendText {
                         Text(trendText)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(SQColor.onAccent)
+                            .font(SQType.caption(.semibold))
+                            .foregroundStyle(SQColor.label)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     // Sans numéro : le serveur range les opérateurs par nombre de
@@ -71,14 +73,14 @@ struct NetworkPulseHero: View {
                     }
                     if let technologyLine {
                         Text(technologyLine)
-                            .font(.caption)
-                            .foregroundStyle(SQColor.onAccent)
+                            .font(SQType.caption)
+                            .foregroundStyle(SQColor.label)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let referenceLine {
                         Text(referenceLine)
-                            .font(.caption)
-                            .foregroundStyle(SQColor.onAccent)
+                            .font(SQType.caption)
+                            .foregroundStyle(SQColor.label)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -87,9 +89,8 @@ struct NetworkPulseHero: View {
         .padding(.horizontal, SQSpace.cardPadding)
         .padding(.vertical, SQSpace.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SQColor.accentTextSurface, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
+        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
         .accessibilityIdentifier("community.networkPulse")
-        .sqShadowAccent()
         // L'animation en boucle ne tourne qu'à l'écran, app active et hors
         // Économie d'énergie : elle empêchait l'app d'être jamais au repos,
         // d'où batterie et tests d'interface ralentis (SOC-45).
@@ -189,14 +190,14 @@ struct NetworkPulseHero: View {
     private func stat(value: String, label: String, compact: Bool = false) -> some View {
         VStack(spacing: 2) {
             Text(value)
-                .font(compact ? .headline.weight(.bold) : .title3.weight(.bold))
+                .font(compact ? SQType.heading : SQType.title)
                 .monospacedDigit()
-                .foregroundStyle(SQColor.onAccent)
+                .foregroundStyle(SQColor.label)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Text(LocalizedStringKey(label))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(SQColor.onAccent)
+                .font(SQType.caption(.medium))
+                .foregroundStyle(SQColor.label)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.center)
@@ -239,34 +240,36 @@ struct NetworkPulseHero: View {
     private func operatorRow(_ op: NetworkPulseOperator) -> some View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: op.label)
+                Text(verbatim: SQBrand.operatorDisplayLabel(op.label)).font(SQType.subhead(.semibold))
                 Text(operatorMetrics(op))
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(SQColor.onAccent)
+            .font(SQType.caption(.medium))
+            .foregroundStyle(SQColor.label)
         } else {
-            HStack(spacing: SQSpace.xs) {
-                Text(verbatim: op.label)
+            HStack(spacing: SQSpace.sm) {
+                Capsule().fill(SQBrand.operatorColor(op.label))
+                    .frame(width: 4, height: 16).accessibilityHidden(true)
+                Text(verbatim: SQBrand.operatorDisplayLabel(op.label)).font(SQType.subhead(.semibold))
                 Spacer(minLength: SQSpace.xs)
                 Text(operatorMetrics(op))
             }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(SQColor.onAccent)
+            .font(SQType.caption(.medium))
+            .foregroundStyle(SQColor.label)
         }
     }
 
     private var divider: some View {
         Rectangle()
-            .fill(SQColor.onAccent.opacity(0.72))
+            .fill(SQColor.separator)
             .frame(width: 1, height: 30)
             .accessibilityHidden(true)
     }
 
     private var horizontalDivider: some View {
         Rectangle()
-            .fill(SQColor.onAccent.opacity(0.72))
+            .fill(SQColor.separator)
             .frame(height: 1)
             .accessibilityHidden(true)
     }

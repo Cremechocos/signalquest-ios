@@ -101,6 +101,9 @@ final class FeedViewModel: ObservableObject {
     /// Dernier `feedSort` connu de ce compte, sur cet appareil : le fil s'ouvre dans le bon tri
     /// sans attendre le serveur. Relu à chaque changement de compte.
     func restoreFeedSort(defaults: UserDefaults = .standard) {
+        #if DEBUG && targetEnvironment(simulator)
+        if FeedHaloFixtures.isolated { return }
+        #endif
         let owner = LocalAccountScope.currentOwnerScopeId
         guard feedSortOwner != owner else { return }
         feedSortOwner = owner
@@ -109,6 +112,9 @@ final class FeedViewModel: ObservableObject {
     }
 
     private func storeFeedSort(defaults: UserDefaults = .standard) {
+        #if DEBUG && targetEnvironment(simulator)
+        if FeedHaloFixtures.isolated { return }
+        #endif
         var raw: [String: String] = [:]
         for (tab, choice) in feedSort { if let key = tab.sortKey { raw[key] = choice.rawValue } }
         defaults.set(raw, forKey: Self.feedSortKey(ownerScopeId: LocalAccountScope.currentOwnerScopeId))
@@ -158,6 +164,9 @@ final class FeedViewModel: ObservableObject {
     func restoreLastTab(defaults: UserDefaults = .standard) -> Bool {
         guard !didRestoreTab else { return false }
         didRestoreTab = true
+        #if DEBUG && targetEnvironment(simulator)
+        if FeedHaloFixtures.isolated { return false }
+        #endif
         let key = Self.lastTabKey(ownerScopeId: LocalAccountScope.currentOwnerScopeId)
         guard let raw = defaults.string(forKey: key), let saved = FeedTab(rawValue: raw),
               saved != .saved, saved != tab else { return false }
@@ -167,6 +176,9 @@ final class FeedViewModel: ObservableObject {
 
     /// N'écrit que ce qui change : une écriture inutile à chaque toucher ne sert à rien.
     private func rememberTab(defaults: UserDefaults = .standard) {
+        #if DEBUG && targetEnvironment(simulator)
+        if FeedHaloFixtures.isolated { return }
+        #endif
         guard tab != .saved else { return }
         let key = Self.lastTabKey(ownerScopeId: LocalAccountScope.currentOwnerScopeId)
         if defaults.string(forKey: key) != tab.rawValue { defaults.set(tab.rawValue, forKey: key) }
@@ -550,6 +562,10 @@ final class FeedViewModel: ObservableObject {
         if AppEnvironment.usesDemoData {
             #if DEBUG && targetEnvironment(simulator)
             page = FeedHaloFixtures.page(for: tab) ?? .demo
+            if FeedHaloFixtures.showsError(for: tab) {
+                page = nil
+                errorMessage = String(localized: "Indisponible pour l’instant")
+            }
             #else
             page = .demo
             #endif
@@ -1094,7 +1110,10 @@ struct FeedView: View {
     @EnvironmentObject private var session: AuthSessionViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var feedTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
     private static let topAnchor = "feed.top"
+    private var keepsHeader: Bool { !feedTypeSize.isAccessibilitySize && verticalSize != .compact }
 
     @State private var presentedSheet: FeedSheet?
     /// Post en attente de confirmation de suppression. La suppression est
@@ -1219,10 +1238,12 @@ struct FeedView: View {
         ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: SQSpace.sm) {
-                // La marge du haut appartient à l'ancre : revenir en tête
-                // retrouve la position de repos, pas 8 pt plus haut.
-                header
-                    .id(Self.topAnchor)
+                // En paysage et en très grand texte, rendre toute la place à la lecture.
+                if keepsHeader {
+                    Color.clear.frame(height: 0).id(Self.topAnchor).accessibilityHidden(true)
+                } else {
+                    header.id(Self.topAnchor)
+                }
                 if isTabRefreshing {
                     HStack { Spacer(); SQSpinner().tint(SQColor.brandRed); Spacer() }
                         .frame(maxWidth: .infinity)
@@ -1264,8 +1285,7 @@ struct FeedView: View {
                     if model.tab.rendersAsGallery {
                         FeedPhotoMosaicSkeleton()
                     } else {
-                        LoadingSkeleton()
-                            .sqShimmer()
+                        FeedReadingSkeleton()
                     }
                 } else {
                     if let error = model.errorMessage {
@@ -1352,6 +1372,9 @@ struct FeedView: View {
                 isTabRefreshing = false
             }
         }
+        .onChangeCompat(of: model.tab) { _, _ in
+            proxy.scrollTo(Self.topAnchor, anchor: .top)
+        }
         .sqAnimation(SQMotion.snappy, value: isTabRefreshing)
         }
         // Directement sur le ScrollView (avant le ZStack de signalQuestBackground).
@@ -1374,14 +1397,30 @@ struct FeedView: View {
         .sqTabAction("Publier", systemImage: "square.and.pencil",
                      identifier: "community.header.action.publish", tab: .community,
                      isShown: !model.emptyStateOffersPublish) {
+            #if DEBUG && targetEnvironment(simulator)
+            if let source = FeedHaloFixtures.previewURL {
+                Task {
+                    guard let photo = try? await ImagePipeline.shared.image(for: source, maxPixel: 1200),
+                          let bytes = photo.jpegData(compressionQuality: 0.95) else { return }
+                    composerRequest = ComposerRequest(start: nil, shared: ComposerSharedContent(text: "", imageData: bytes))
+                }
+                return
+            }
+            #endif
             composerRequest = ComposerRequest(start: nil)
         }
         // Les photos vont jusqu’aux bords sans passer sous la barre d’état.
         .safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear
-                .frame(height: 0)
-                .background(SQColor.bg)
-                .accessibilityHidden(true)
+            if keepsHeader {
+                header
+                    .padding(.horizontal, SQSpace.lg)
+                    .padding(.bottom, SQSpace.xs)
+                    .sqReadableWidth()
+                    .frame(maxWidth: .infinity)
+                    .background { SQColor.bg.ignoresSafeArea(edges: .top) }
+            } else {
+                Color.clear.frame(height: 0).background(SQColor.bg).accessibilityHidden(true)
+            }
         }
         .task {
             isFeedVisible = true
@@ -1583,7 +1622,11 @@ struct FeedView: View {
                             blockingAuthor = item.author
                         }
                     },
-                    actionError: model.actionError
+                    actionError: model.actionError,
+                    onReact: { emoji in
+                        if !item.hasReacted(with: emoji) { recordSignal("like", for: item) }
+                        model.react(item, emoji: emoji)
+                    }
                 )
                 .sqPresent(item: $detailOverlay) { overlaySheet($0) }
             case .comments, .report, .share:
@@ -1597,10 +1640,12 @@ struct FeedView: View {
             set: { if $0 == nil { presentedStoryStart = nil } }
         )) { _ in
             if let stories = visibleStories, !stories.isEmpty, let start = presentedStoryStart {
-                StoryViewer(stories: Array(stories[min(start, stories.count - 1)...]),
+                StoryViewer(stories: stories, startIndex: start,
                             onMarkViewed: { story in
                                 model.markStoryViewed(story.id)
-                                Task { try? await services.stories.markViewed(story.id) }
+                                if !AppEnvironment.usesDemoData {
+                                    Task { try? await services.stories.markViewed(story.id) }
+                                }
                             },
                             onAuthorTap: { story in
                                 presentedStoryStart = nil
@@ -2398,6 +2443,7 @@ struct FeedView: View {
         .environment(\.feedOpenProfile, { profileAuthor = $0 })
         .environment(\.feedOpenPost, { id in Task { await openRoutedPost(id) } })
         .sqFadeUp()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("feed.item.\(item.id)")
         .onAppear {
             // Une vue par post et par session : le collecteur
@@ -2424,7 +2470,7 @@ struct FeedView: View {
         // format de la dernière miniature mesurée, sans jamais retarder une carte visible.
         for item in FeedViewModel.upcoming(after: id, in: items)
         where FeedActivity(item: item) == nil && ["coverage", "session", "drive_test"].contains(item.cardKind) {
-            guard let trace = SignalDetailSheet.trace(kind: item.kind, signal: item.signal), !trace.isEmpty else { continue }
+            guard item.allowsFeedLocation, let trace = SignalDetailSheet.trace(kind: item.kind, signal: item.signal), !trace.isEmpty else { continue }
             RouteSnapshotCache.shared.prefetchRoute(postId: item.id, coordinates: trace)
         }
         let scale = displayScale
@@ -2668,7 +2714,7 @@ struct PostShareSheet: View {
     /// Lien web de la publication, seulement si elle est publique : un lien vers
     /// une publication réservée aux amis mènerait les autres sur un refus.
     private var publicLink: URL? {
-        guard post.visibility == nil || post.visibility == "public" else { return nil }
+        guard post.offersFeedShare, post.visibility == nil || post.visibility == "public" else { return nil }
         return AppConfig.current.appBaseURL
             .appendingPathComponent("posts")
             .appendingPathComponent(post.backendPostId)
@@ -2677,23 +2723,7 @@ struct PostShareSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.md) {
-                HStack(alignment: .center) {
-                    Text("Envoyer à")
-                        .font(SQFont.display(22, .bold, relativeTo: .title2))
-                        .foregroundStyle(SQColor.label)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    SQIconButton("xmark", label: "Fermer", identifier: "post.share.close") { dismiss() }
-                }
-
-                if !post.displayText.isEmpty {
-                    Text(post.displayText)
-                        .font(SQType.caption)
-                        .lineLimit(2)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .accessibilityLabel(Text("Publication : \(post.displayText)"))
-                }
-
+                FeedSharePreview(post: post)
                 SQSearchField(text: $query, placeholder: "Rechercher une conversation")
 
                 if isLoading {
@@ -2710,6 +2740,10 @@ struct PostShareSheet: View {
                         }
                     }
                     .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+                } else if !query.isEmpty {
+                    Label("Aucune conversation trouvée", systemImage: "magnifyingglass")
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .padding(.vertical, SQSpace.lg)
                 }
 
                 if let errorMessage {
@@ -2736,6 +2770,7 @@ struct PostShareSheet: View {
             .padding(SQSpace.lg)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sqSheetBar("Envoyer à", closeIdentifier: "post.share.close", background: SQColor.bg)
         .task { await load() }
         .sqPresent(isPresented: $showsSystemShare) {
             if let publicLink { ShareSheet(items: [publicLink]) }
@@ -2819,6 +2854,7 @@ struct PostShareSheet: View {
     }
 
     private func share(_ conversation: MessageConversation) async {
+        guard post.offersFeedShare else { return }
         let encrypted = sharesEncrypted(conversation)
         guard busyConversationId == nil, conversation.e2eeEnabled != true || encrypted else { return }
         busyConversationId = conversation.id

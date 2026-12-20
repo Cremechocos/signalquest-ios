@@ -72,8 +72,12 @@ struct FeedSpeedReceipt: View {
                         .accessibilityValue(Text(verbatim: SQUnits.throughput(mbps: download)))
                         .accessibilityIdentifier("feed.speed.download")
                         .layoutPriority(1)
-                    FeedSpeedScale(mbps: download, compact: typeSize < .xLarge, animated: !reduceMotion)
-                        .frame(minWidth: 110)
+                    if typeSize < .xLarge {
+                        FeedSpeedMeter(mbps: download)
+                            .frame(minWidth: 100, maxWidth: .infinity)
+                    } else {
+                        FeedSpeedScale(mbps: download, animated: !reduceMotion)
+                    }
                 }
             } else {
                 Text("Résultat indisponible")
@@ -107,5 +111,67 @@ struct FeedSpeedReceipt: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(label))
         .accessibilityValue(Text(verbatim: value))
+    }
+}
+
+/// Un repère de position et non une courbe temporelle. Les graduations et la couleur
+/// du dernier trait suivent le contrat de débit utilisé sur la carte.
+private struct FeedSpeedMeter: View {
+    let mbps: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+
+    var body: some View {
+        let position = FeedSpeedScale.position(mbps: mbps)
+        let active = SQQualityScale.Throughput(mbps: mbps)
+        return VStack(spacing: SQSpace.xs) {
+            GeometryReader { proxy in
+                let height = proxy.size.height
+                let width = proxy.size.width
+                let amount = CGFloat(entered || reduceMotion ? position : 0)
+                MeterBars()
+                    .fill(SQColor.fill)
+                    .overlay(alignment: .leading) {
+                        MeterBars().fill(SQColor.brandRed)
+                            .mask(alignment: .leading) { Rectangle().frame(width: width * amount) }
+                    }
+                Capsule().fill(active.color)
+                    .overlay(Capsule().strokeBorder(SQColor.label, lineWidth: 1))
+                    .frame(width: 5, height: height)
+                    .offset(x: max(0, width - 5) * amount)
+            }
+            .frame(height: 28)
+            .sqAnimation(SQMotion.smooth, value: entered)
+            GeometryReader { proxy in
+                ForEach([10, 100, 1_000], id: \.self) { value in
+                    Text(value, format: .number)
+                        .font(SQType.micro).monospacedDigit()
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize()
+                        .position(x: proxy.size.width * FeedSpeedScale.position(mbps: Double(value)), y: 7)
+                }
+            }
+            .frame(height: 15)
+        }
+        .onAppear { entered = true }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Échelle de débit")
+        .accessibilityValue(Text(active.label))
+        .accessibilityIdentifier("feed.speed.scale")
+    }
+
+    private struct MeterBars: Shape {
+        func path(in rect: CGRect) -> Path {
+            let count = max(10, Int(rect.width / 6))
+            let stride = rect.width / CGFloat(count)
+            var path = Path()
+            for index in 0..<count {
+                let height = rect.height * (0.18 + 0.8 * CGFloat(index) / CGFloat(count))
+                let x = rect.minX + CGFloat(index) * stride
+                path.addRoundedRect(in: CGRect(x: x, y: rect.maxY - height, width: stride * 0.58, height: height),
+                                    cornerSize: CGSize(width: 2, height: 2))
+            }
+            return path
+        }
     }
 }

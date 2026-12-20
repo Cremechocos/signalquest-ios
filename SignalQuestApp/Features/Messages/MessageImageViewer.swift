@@ -20,6 +20,7 @@ struct MessageImageTarget: Identifiable, Equatable {
 
 struct MessageImageViewer: View {
     let targets: [MessageImageTarget]
+    let allowsSharing: Bool
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,7 +37,8 @@ struct MessageImageViewer: View {
     }
 
     /// Plusieurs photos de la conversation, balayables ; `initialIndex` est borné.
-    init(targets: [MessageImageTarget], initialIndex: Int = 0) {
+    init(targets: [MessageImageTarget], initialIndex: Int = 0, allowsSharing: Bool = true) {
+        self.allowsSharing = allowsSharing
         self.targets = targets
         _currentIndex = State(initialValue: targets.isEmpty ? 0 : min(max(initialIndex, 0), targets.count - 1))
     }
@@ -78,7 +80,7 @@ struct MessageImageViewer: View {
         .preferredColorScheme(.dark)
         // VoiceOver : le geste d'échappement (Z à deux doigts) ferme le viewer.
         .accessibilityAction(.escape) { dismiss() }
-        .task(id: current?.id) { await loadShareImage() }
+        .task(id: current?.id) { if allowsSharing { await loadShareImage() } }
     }
 
     // MARK: Commandes
@@ -97,7 +99,7 @@ struct MessageImageViewer: View {
                     .accessibilityHidden(true)
                 Spacer(minLength: 0)
             }
-            shareButton
+            if allowsSharing { shareButton } else { Color.clear.frame(width: 44, height: 44) }
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.sm)

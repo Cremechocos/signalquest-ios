@@ -121,6 +121,7 @@ final class StoryComposerViewModel: ObservableObject {
     }
     @Published var selectedItem: PhotosPickerItem?
     @Published var previewImage: UIImage?
+    @Published private(set) var loadingPhoto = false
     @Published var isSending = false
     @Published var errorMessage: String?
     @Published var didPublish = false
@@ -200,6 +201,8 @@ final class StoryComposerViewModel: ObservableObject {
             return
         }
         selectedItem = nil
+        loadingPhoto = false
+        errorMessage = nil
         previewImage = image
         pickedImageData = data
         editSource = image
@@ -209,10 +212,13 @@ final class StoryComposerViewModel: ObservableObject {
 
     func loadPickerImage() async {
         guard let item = selectedItem else { return }
+        loadingPhoto = true
+        errorMessage = nil
+        defer { if selectedItem == item { loadingPhoto = false } }
         do {
-            // Aperçu décodé réduit, pas en pleine taille (SOC-36).
-            guard let data = try await item.loadTransferable(type: Data.self),
-                  let image = ImagePipeline.downsample(data: data, maxPixel: 1600) else {
+            let loaded = try await item.loadTransferable(type: Data.self)
+            guard !Task.isCancelled, selectedItem == item else { return }
+            guard let data = loaded, let image = ImagePipeline.downsample(data: data, maxPixel: 1600) else {
                 errorMessage = String(localized: "Photo illisible")
                 return
             }
@@ -222,7 +228,7 @@ final class StoryComposerViewModel: ObservableObject {
             originalImageData = data
             photoEdits = PhotoEdits()
         } catch {
-            errorMessage = error.userFacingMessage
+            if selectedItem == item, !error.isCancellation { errorMessage = error.userFacingMessage }
         }
     }
 
@@ -245,6 +251,8 @@ final class StoryComposerViewModel: ObservableObject {
     /// Retire la photo : la story redevient une story texte, sur son fond.
     func removePhoto() {
         selectedItem = nil
+        loadingPhoto = false
+        errorMessage = nil
         previewImage = nil
         pickedImageData = nil
         editSource = nil
@@ -270,7 +278,7 @@ final class StoryComposerViewModel: ObservableObject {
 
     func publish() async {
         let caption = text.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        guard canPublish else { return }
+        guard canPublish, !isSending, !loadingPhoto else { return }
         isSending = true
         errorMessage = nil
         defer { isSending = false }
@@ -356,9 +364,7 @@ struct StoryComposer: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing))
             }
         }
-        .onChangeCompat(of: model.selectedItem) { _, _ in
-            Task { await model.loadPickerImage() }
-        }
+        .task(id: model.selectedItem) { await model.loadPickerImage() }
         .sqCover(isPresented: $showPhotoEditor) {
             if let image = model.editSource ?? model.previewImage {
                 // Une story est verticale : le cadre 9:16 est imposé.
@@ -401,76 +407,81 @@ struct StoryComposer: View {
     private func go(to next: Step) {
         captionFocused = false
         Haptics.light()
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { step = next }
+        withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { step = next }
     }
 
     // MARK: - Étape 1 : la story
 
     private var createStep: some View {
-        VStack(spacing: SQSpace.md) {
+        VStack(spacing: SQSpace.sm) {
+            canvasTopBar
             StoryCanvas(model: model, author: author, editable: true, viewerScheme: viewerScheme, captionFocused: $captionFocused)
-                .overlay(alignment: .top) { canvasTopBar }
-                .padding(.horizontal, SQSpace.sm)
-                // La story prend la place qui reste : les outils restent toujours visibles.
-                .frame(maxHeight: .infinity)
+                .padding(.horizontal, SQSpace.md)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .layoutPriority(-1)
-
-            if !model.hasPhoto {
-                backgroundPicker
+                .overlay {
+                    if model.loadingPhoto {
+                        SQSpinner()
+                            .tint(SQColor.onInk)
+                            .padding(SQSpace.lg)
+                            .background(SQColor.label, in: Circle())
+                            .accessibilityLabel("Chargement de la photo")
+                    }
+                }
+            if captionFocused {
+                Text(verbatim: "\(model.text.utf16.count) / \(StoryComposerViewModel.maxTextLength)")
+                    .font(SQType.caption(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(SQColor.ink2)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, SQSpace.lg)
+                    .accessibilityIdentifier("story.caption.count")
+            } else {
+                if !model.hasPhoto { backgroundPicker }
+                if let error = model.errorMessage {
+                    SQInlineError(message: error).padding(.horizontal, SQSpace.lg)
+                } else if !model.canPublish {
+                    Text(verbatim: emptyHint)
+                        .font(SQType.caption)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, SQSpace.lg)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                toolBar
             }
-            // Toujours posée, masquée quand la story a un contenu : la story ne change pas de taille.
-            Text(verbatim: emptyHint)
-                .font(SQType.caption)
-                .foregroundStyle(SQColor.onGlass.opacity(0.75))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, SQSpace.lg)
-                .fixedSize(horizontal: false, vertical: true)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                .opacity(model.canPublish ? 0 : 1)
-                .accessibilityHidden(model.canPublish)
-            toolBar
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         }
         .padding(.top, SQSpace.xs)
         .padding(.bottom, SQSpace.sm)
-        .background(Color.black.ignoresSafeArea())
-        // Le clavier passe par-dessus : la story ne rétrécit pas et les boutons ne bougent pas.
-        .ignoresSafeArea(.keyboard)
-        .environment(\.colorScheme, .dark)
-        .statusBarHidden(true)
+        .sqAnimation(SQMotion.standard, value: model.background)
+        .sqAnimation(SQMotion.standard, value: model.hasPhoto)
+        .sqAnimation(SQMotion.standard, value: captionFocused)
+        .background { SQPageSurface().ignoresSafeArea() }
     }
 
     private var canvasTopBar: some View {
         HStack(spacing: SQSpace.sm) {
-            glassIconButton("xmark", label: String(localized: "Annuler"), identifier: "story.composer.close") { dismiss() }
+            SQIconButton("xmark", label: "Annuler", identifier: "story.composer.close") { dismiss() }
+            Text("Ta story")
+                .font(SQType.title)
+                .foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .sqHeader()
             Spacer(minLength: 0)
             if captionFocused {
-                // En saisie : un seul geste visible, terminer le texte.
-                Button {
-                    captionFocused = false
-                } label: {
-                    // Même verre sombre que ✕ : lisible sur un fond Crème comme sur une photo claire.
-                    Text("OK")
-                        .font(SQType.button)
-                        .foregroundStyle(SQColor.onGlass)
-                        .padding(.horizontal, SQSpace.md)
-                        .frame(height: 36)
-                        .background(.black.opacity(0.55), in: Capsule(style: .continuous))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(SQPressButtonStyle())
-                .accessibilityIdentifier("story.caption.done")
+                SQSheetActionButton("OK", identifier: "story.caption.done") { captionFocused = false }
             } else if model.hasPhoto {
-                PhotoEditButton { showPhotoEditor = true }
-                    .accessibilityIdentifier("story.edit")
-                glassIconButton("trash", label: String(localized: "Retirer la photo"), identifier: "story.removePhoto") {
+                SQIconButton("slider.horizontal.3", label: "Modifier la photo", identifier: "story.edit") {
+                    showPhotoEditor = true
+                }
+                .disabled(model.loadingPhoto)
+                SQIconButton("trash", label: "Retirer la photo", identifier: "story.removePhoto") {
                     Haptics.light()
                     model.removePhoto()
                 }
             }
         }
-        .padding(SQSpace.sm)
+        .padding(.horizontal, SQSpace.lg)
     }
 
     /// Les treize fonds du contrat, touchables sous la story ; la rangée défile.
@@ -486,10 +497,10 @@ struct StoryComposer: View {
                             StoryBackgroundFill(background: background, scheme: viewerScheme)
                                 .clipShape(Circle())
                                 .frame(width: 30, height: 30)
-                                .overlay(Circle().strokeBorder(SQColor.onGlass.opacity(0.35), lineWidth: 1))
+                                .overlay(Circle().strokeBorder(SQColor.separator, lineWidth: 1))
                                 .overlay {
                                     if model.background == background {
-                                        Circle().strokeBorder(SQColor.onGlass, lineWidth: 2.5).padding(-5)
+                                        Circle().strokeBorder(SQColor.label, lineWidth: 2.5).padding(-5)
                                     }
                                 }
                                 .frame(width: 44, height: 44)
@@ -512,7 +523,7 @@ struct StoryComposer: View {
 
     private var toolBar: some View {
         // Aux tailles d'accessibilité, « Suivant » passe sur sa ligne : sinon il sortait de l'écran.
-        let stacked = dynamicTypeSize.isAccessibilitySize
+        let stacked = dynamicTypeSize >= .xLarge
         return VStack(spacing: SQSpace.sm) {
             HStack(alignment: .center, spacing: SQSpace.xs) {
                 tools
@@ -558,28 +569,13 @@ struct StoryComposer: View {
         GradientButton("Suivant", systemImage: "arrow.right", style: .primary) {
             go(to: .share)
         }
-        .disabled(!model.canPublish)
+        .disabled(!model.canPublish || model.loadingPhoto)
         .accessibilityHint(model.canPublish ? Text("") : Text(emptyHint))
         .accessibilityIdentifier("story.next")
     }
 
     private var emptyHint: String {
         String(localized: "Ajoute une photo, un texte ou ton relevé réseau.")
-    }
-
-    private func glassIconButton(_ systemImage: String, label: String, identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(SQColor.onGlass)
-                .frame(width: 36, height: 36)
-                .background(.black.opacity(0.55), in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityLabel(Text(verbatim: label))
-        .accessibilityIdentifier(identifier)
     }
 
     // MARK: - Étape 2 : Partager
@@ -700,8 +696,8 @@ struct StoryComposer: View {
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.xs2) {
             Text(verbatim: title)
-                .font(SQType.caption(.bold))
-                .foregroundStyle(SQColor.labelSecondary)
+                .font(SQType.heading)
+                .foregroundStyle(SQColor.label)
                 .padding(.leading, SQSpace.xs)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) { content() }
@@ -718,7 +714,7 @@ struct StoryComposer: View {
             SQListRow(audience.label, subtitle: audienceDetail(audience), systemImage: audienceIcon(audience)) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 22))
-                    .foregroundStyle(isSelected ? SQColor.label : SQColor.labelTertiary)
+                    .foregroundStyle(isSelected ? SQColor.accentInk : SQColor.labelTertiary)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, SQSpace.md)
@@ -876,12 +872,12 @@ private struct StoryToolLabel: View {
         .accessibilityShowsLargeContentViewer {
             Label(title, systemImage: systemImage)
         }
-        .foregroundStyle(isOn ? Color.black : SQColor.onGlass)
+        .foregroundStyle(isOn ? SQColor.onInk : SQColor.label)
         .frame(minWidth: 60, minHeight: 52)
         .padding(.horizontal, SQSpace.xs)
         .background {
             RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous)
-                .fill(isOn ? SQColor.onGlass : SQColor.onGlass.opacity(0.12))
+                .fill(isOn ? SQColor.label : SQColor.fill)
         }
         .contentShape(Rectangle())
     }
@@ -898,12 +894,28 @@ private struct StoryCanvas: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        // Au clavier la surface de saisie occupe l'espace restant. La vue du
+        // champ reste la même, pour conserver la sélection et la première réponse.
+        Group {
+            if editable {
+                GeometryReader { proxy in
+                    let ratio = max(proxy.size.width, 1) / max(proxy.size.height, 1)
+                    canvas(ratio: isTyping ? ratio : 9.0 / 16.0)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                canvas(ratio: 9.0 / 16.0)
+            }
+        }
+    }
+
+    private func canvas(ratio: CGFloat) -> some View {
         Color.clear
-            .aspectRatio(9 / 16, contentMode: .fit)
+            .aspectRatio(ratio, contentMode: .fit)
             .overlay { content }
             .clipShape(RoundedRectangle(cornerRadius: editable ? SQRadius.xl : SQRadius.sm, style: .continuous))
-            // La story est une image de taille fixe chez ceux qui la verront : elle ne grossit pas ici.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            // La miniature est un aperçu fixe. La saisie suit la taille du texte.
+            .dynamicTypeSize(...(isTyping ? DynamicTypeSize.accessibility5 : .xxLarge))
     }
 
     /// Toucher le fond ouvre ou ferme le clavier ; le champ garde ses propres touchers.
@@ -927,14 +939,18 @@ private struct StoryCanvas: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: toggleFocus)
                 .overlay(alignment: .bottom) {
-                    LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: editable ? 220 : 40)
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black.opacity(0.68), location: 0.4),
+                        .init(color: .black.opacity(0.82), location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                        .frame(height: editable ? 272 : 40)
                         .allowsHitTesting(false)
                 }
                 // En saisie, la photo s'assombrit et la légende monte au centre, au-dessus du clavier.
                 .overlay {
                     if isTyping {
-                        Color.black.opacity(0.45)
+                        Color.black.opacity(0.66)
                             .contentShape(Rectangle())
                             .onTapGesture(perform: toggleFocus)
                     }
@@ -956,7 +972,10 @@ private struct StoryCanvas: View {
                     .contentShape(Rectangle())
                     .onTapGesture(perform: toggleFocus)
                 VStack(spacing: editable ? SQSpace.lg : SQSpace.xs) {
-                    SQAvatar(url: author?.avatarUrl, name: author?.name ?? author?.handle ?? "", size: editable ? 72 : 18)
+                    if !isTyping {
+                        SQAvatar(url: author?.avatarUrl, name: author?.name ?? author?.handle ?? "", size: editable ? 72 : 18)
+                            .accessibilityHidden(true)
+                    }
                     caption(alignment: .center, font: SQFont.display(editable ? 26 : 8, .bold, relativeTo: .title2))
                     radioPill
                 }
@@ -984,7 +1003,7 @@ private struct StoryCanvas: View {
                 if model.text.isEmpty {
                     Text(verbatim: placeholder)
                         .font(font)
-                        .foregroundStyle(inkColor.opacity(0.6))
+                        .foregroundStyle(inkColor)
                         .multilineTextAlignment(alignment)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -1005,7 +1024,7 @@ private struct StoryCanvas: View {
             .font(font)
             .foregroundStyle(inkColor)
             .multilineTextAlignment(alignment)
-            .lineLimit(1...(model.previewImage == nil ? 8 : 4))
+            .lineLimit(1...(isTyping ? (dynamicTypeSize.isAccessibilitySize ? 2 : 4) : (model.previewImage == nil ? 8 : 4)))
             .textFieldStyle(.plain)
             .tint(inkColor)
             .focused(captionFocused)
@@ -1029,7 +1048,7 @@ private struct StoryCanvas: View {
     /// Ce que le serveur joindra n'est connu qu'à l'envoi (son dernier relevé) : on ne devine pas l'opérateur.
     @ViewBuilder
     private var radioPill: some View {
-        if model.attachRadio && editable {
+        if model.attachRadio && editable && !isTyping {
             Label {
                 Text("Relevé réseau joint")
             } icon: {
@@ -1041,7 +1060,7 @@ private struct StoryCanvas: View {
             .padding(.horizontal, SQSpace.sm2)
             .frame(minHeight: 26)
             .background(inkColor.opacity(0.16), in: Capsule(style: .continuous))
-        } else if model.attachRadio {
+        } else if model.attachRadio && !editable {
             // Mini-story de « Partager » : le symbole seul.
             Image(systemName: "antenna.radiowaves.left.and.right")
                 .font(.system(size: 7, weight: .bold))

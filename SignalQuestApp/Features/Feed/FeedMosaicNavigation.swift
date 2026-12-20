@@ -8,42 +8,44 @@ struct FeedMosaicNavigation: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: SQSpace.xs2) {
-                forEachTab
+                ForEach([FeedTab.forYou, .nearby, .photos]) { option($0) }
+                Spacer(minLength: SQSpace.xs)
+                option(.saved)
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            FlowRow(spacing: SQSpace.xs2) { forEachTab }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: SQSpace.xs2) {
+                    ForEach([FeedTab.forYou, .nearby, .photos, .saved]) { option($0) }
+                }
+            }
         }
         .padding(.bottom, SQSpace.xs)
     }
 
-    @ViewBuilder private var forEachTab: some View {
-        ForEach([FeedTab.forYou, .nearby, .photos, .saved]) { tab in
-            let current = tab == .photos
-            Button {
-                if !current { select(tab) }
-            } label: {
-                Group {
-                    if tab == .saved {
-                        Image(systemName: "bookmark")
-                    } else {
-                        Text(LocalizedStringKey(tab.title))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+    private func option(_ tab: FeedTab) -> some View {
+        let current = tab == .photos
+        return Button {
+            if !current { select(tab) }
+        } label: {
+            Group {
+                if tab == .saved {
+                    Image(systemName: "bookmark")
+                } else {
+                    Text(LocalizedStringKey(tab.title))
+                        .fixedSize(horizontal: true, vertical: true)
                 }
-                .font(SQType.subhead(.semibold))
-                .foregroundStyle(current ? SQColor.onInk : SQColor.label)
-                .padding(.horizontal, tab == .saved ? SQSpace.sm : SQSpace.md)
-                .padding(.vertical, SQSpace.sm)
-                .frame(minWidth: 44, minHeight: 36)
-                .background(current ? SQColor.label : SQColor.chip, in: Capsule())
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(SQPressButtonStyle())
-            .accessibilityLabel(Text(LocalizedStringKey(tab.title)))
-            .accessibilityAddTraits(current ? .isSelected : [])
-            .accessibilityIdentifier("feed.mosaic.\(tab.rawValue)")
+            .font(SQType.subhead(.semibold))
+            .foregroundStyle(current ? SQColor.onInk : SQColor.label)
+            .padding(.horizontal, tab == .saved ? SQSpace.sm : SQSpace.md)
+            .padding(.vertical, SQSpace.sm)
+            .frame(minWidth: 44, minHeight: 36)
+            .background(current ? SQColor.label : SQColor.chip, in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityLabel(Text(LocalizedStringKey(tab.title)))
+        .accessibilityAddTraits(current ? .isSelected : [])
+        .accessibilityIdentifier("feed.mosaic.\(tab.rawValue)")
     }
 }
