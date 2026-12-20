@@ -1,4 +1,5 @@
 import XCTest
+import Vision
 
 /// Passe l'auditeur d'accessibilité d'Apple sur les écrans principaux.
 ///
@@ -39,6 +40,21 @@ final class AccessibilityAuditTests: XCTestCase {
         case .dynamicType: return "Dynamic Type"
         default: return "\(type.rawValue)"
         }
+    }
+
+    /// En très grand texte, l’auditeur iOS 27 signale parfois l’unité
+    /// même lorsqu’elle tient sur sa propre ligne. Vérifier les pixels
+    /// de cet élément uniquement, indépendamment de son libellé VoiceOver.
+    private static func displaysFullUnit(_ element: XCUIElement) -> Bool {
+        guard let image = element.screenshot().image.cgImage else { return false }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["fr-FR"]
+        request.usesLanguageCorrection = false
+        do {
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        } catch { return false }
+        let text = request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        return text == "Mb/s moyen"
     }
 
     /// L'API est iOS 17+ alors que l'app cible iOS 16 : l'ancien runtime est
@@ -216,6 +232,10 @@ final class AccessibilityAuditTests: XCTestCase {
             if screen.hasPrefix("Reçu de classement"), issue.auditType == .contrast, let element,
                element.frame.maxY > app.frame.maxY {
                 return exclude("rangée en partie sous le bas de la fenêtre", name, issue.auditType)
+            }
+            if screen == "Reçu de classement — texte accessibilité", issue.auditType == .textClipped,
+               name == "Mb/s moyen", let element, Self.displaysFullUnit(element) {
+                return exclude("unité complète lue par Vision sur la capture de l’élément", name, issue.auditType)
             }
             // Reçu en AX XXL : prédictions pour une taille plus grande, infirmées par les captures
             // du 25/11 en AX XXL et en AX5 (en-tête sur deux et trois lignes, détails empilés).
