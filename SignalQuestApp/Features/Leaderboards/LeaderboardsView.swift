@@ -1836,7 +1836,10 @@ struct LeaderboardReceiptSheet: View {
     @ViewBuilder
     private func ranked(_ category: LeaderboardMetric, _ line: SpeedtestLeaderboardReceipt.Line) -> some View {
         let value = line.rankedValue ?? 0
-        HStack(alignment: .firstTextBaseline, spacing: SQSpace.xs) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xxs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: SQSpace.xs))
+        layout {
             Text(SQUnits.throughputValue(mbps: value))
                 .font(SQFont.display(40, .bold, relativeTo: .largeTitle))
                 .monospacedDigit()
@@ -1846,8 +1849,10 @@ struct LeaderboardReceiptSheet: View {
             Text("\(SQUnits.throughputUnit(mbps: value)) moyen")
                 .font(SQType.subhead(.semibold))
                 .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Moyenne · \(SQUnits.throughput(mbps: value))"))
         if let after = line.rankAfter {
             rankMove(before: line.rankBefore, after: after, category: category)
         }

@@ -292,7 +292,7 @@ struct SpeedtestResultSummary: View {
             VStack(spacing: compact ? 0 : SQSpace.sm2) {
                 context
                 saveStatus
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 46)
                 average
             }
             transfer
@@ -600,7 +600,7 @@ private struct SpeedtestRankingRow: View {
             }
             .font(SQFont.body(13, .bold, relativeTo: .footnote))
             .foregroundStyle(SQColor.accentInk)
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: 46, minHeight: 46)
             .contentShape(Rectangle())
         }
         .buttonStyle(SQPressButtonStyle())

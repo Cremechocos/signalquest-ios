@@ -869,10 +869,18 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     func testAuditLeaderboardReceiptAtAccessibilityTextSize() throws {
+        try auditLeaderboardReceipt(size: "XXL")
+    }
+
+    func testAuditLeaderboardReceiptAtLargestTextSize() throws {
+        try auditLeaderboardReceipt(size: "XXXL")
+    }
+
+    private func auditLeaderboardReceipt(size: String) throws {
         guard #available(iOS 17.0, *) else { throw XCTSkip("Auditeur Apple indisponible avant iOS 17") }
         let app = launch([
             "--mock-auth", "--qa-leaderboard-receipt",
-            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibility" + size
         ])
         let speedTab = SignalQuestUITestSupport.tab(named: "Tester", in: app)
         XCTAssertTrue(speedTab.waitForExistence(timeout: 25), "Onglet Tester absent")
@@ -884,6 +892,10 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(app.buttons["speedtest.receipt.close"].firstMatch.waitForExistence(timeout: 15),
                       "Reçu de classement absent")
         Thread.sleep(forTimeInterval: 1)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Classement AX " + size
+        shot.lifetime = .keepAlways
+        add(shot)
         audit(app, screen: "Reçu de classement — texte accessibilité", blocking: true,
               types: Self.renderedLargeTextTypes)
     }
