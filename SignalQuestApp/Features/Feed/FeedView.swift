@@ -548,7 +548,12 @@ final class FeedViewModel: ObservableObject {
         if metadataOwner != context.owner { trendingHashtags = [] }
         defer { if context == query && loadRevision == request { isLoading = false } }
         if AppEnvironment.usesDemoData {
-            page = .demo; trendingHashtags = page?.trendingHashtags ?? []
+            #if DEBUG && targetEnvironment(simulator)
+            page = FeedHaloFixtures.page(for: tab) ?? .demo
+            #else
+            page = .demo
+            #endif
+            trendingHashtags = page?.trendingHashtags ?? []
             pendingCount = 0; pendingItems = []; pendingBaseline = nil; knownIds.removeAll()
             return
         }
@@ -1193,15 +1198,6 @@ struct FeedView: View {
         }
     }
 
-    /// Enveloppe `Hashable` d'un post pour `navigationDestination(item:)`
-    /// (deep-link), identifiée par l'id du post.
-    /// Une vignette de la galerie : la publication, et l'image qui la représente.
-    private struct GalleryTile: Identifiable {
-        let item: UnifiedSocialFeedItem
-        let url: URL
-        var id: String { item.id }
-    }
-
     private struct ComposerRequest: Identifiable {
         let id = UUID()
         let start: ComposerStartAttachment?
@@ -1222,9 +1218,7 @@ struct FeedView: View {
     private var feedWithNavigation: some View {
         ScrollViewReader { proxy in
         ScrollView {
-            // Onglets épinglés par la Section (pinnedViews) : l'en-tête et les stories partent au
-            // défilement sans qu'aucun état ne suive l'offset image par image (IOS-062).
-            LazyVStack(alignment: .leading, spacing: SQSpace.sm, pinnedViews: [.sectionHeaders]) {
+            LazyVStack(alignment: .leading, spacing: SQSpace.sm) {
                 // La marge du haut appartient à l'ancre : revenir en tête
                 // retrouve la position de repos, pas 8 pt plus haut.
                 header
@@ -1253,6 +1247,12 @@ struct FeedView: View {
                     // scroll fuie sous les bords (1re bulle alignée à 20 pt).
                     .padding(.horizontal, -SQSpace.lg)
                 }
+                if model.tab.rendersAsGallery {
+                    FeedMosaicNavigation { tab in
+                        Haptics.selection()
+                        Task { await model.select(tab) }
+                    }
+                }
                 Section {
                 if let tag = model.selectedHashtag { hashtagFilter(tag) }
                 if model.tab == .nearby, model.selectedHashtag == nil, model.nearbyPosition == .ready {
@@ -1262,26 +1262,12 @@ struct FeedView: View {
                 if model.page == nil && model.errorMessage == nil {
                     // Photos se charge en grille : son squelette aussi (recette de l'audit, 24/11).
                     if model.tab.rendersAsGallery {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: SQSpace.xs), count: 3),
-                                  spacing: SQSpace.xs) {
-                            ForEach(0..<12, id: \.self) { _ in
-                                RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous)
-                                    .fill(SQColor.surfaceMuted)
-                                    .aspectRatio(1, contentMode: .fit)
-                            }
-                        }
-                        .sqShimmer()
-                        .accessibilityHidden(true)
+                        FeedPhotoMosaicSkeleton()
                     } else {
                         LoadingSkeleton()
                             .sqShimmer()
                     }
                 } else {
-                    // Le pouls décrit la zone, pas un filtre : il n'ouvre que
-                    // « Pour toi ».
-                    if let pulse = model.pulse, model.tab == .forYou, model.selectedHashtag == nil {
-                        pulseCard(pulse)
-                    }
                     if let error = model.errorMessage {
                         ErrorStateView(title: "Fil indisponible", message: error) {
                             // Le pouls a échoué avec le fil : il revient avec lui.
@@ -1343,7 +1329,6 @@ struct FeedView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        // Publier, depuis n'importe où dans le fil (Fil Communauté, haut du fil du 25/11).
         .sqAnimation(SQMotion.snappy, value: model.pendingCount > 0)
         // Pastille annoncée sans déplacer le focus de VoiceOver (C7).
         .onChangeCompat(of: model.pendingCount) { old, new in
@@ -1385,17 +1370,13 @@ struct FeedView: View {
             }
         }
         .signalQuestBackground()
-        // Publier, depuis n'importe où dans le fil (Fil Communauté, haut du fil du 25/11). Posé
-        // ici et non sur le ScrollView : celui-ci s'étend jusqu'au bord de l'écran, sous la barre
-        // d'accueil ; ici, le bas suit la marge de sécurité de l'appareil.
+        // La commande adjacente au dock reste accessible pendant le défilement.
         .sqTabAction("Publier", systemImage: "square.and.pencil",
                      identifier: "community.header.action.publish", tab: .community,
                      isShown: !model.emptyStateOffersPublish) {
             composerRequest = ComposerRequest(start: nil)
         }
-        // Sous la barre d'état, un fond opaque : le contenu défile jusque-là, et l'en-tête parti
-        // transparaissait au-dessus des onglets épinglés. Encart de hauteur nulle posé sur la zone
-        // sûre, dont le fond s'étend à la barre d'état : aucune mesure au défilement.
+        // Les photos vont jusqu’aux bords sans passer sous la barre d’état.
         .safeAreaInset(edge: .top, spacing: 0) {
             Color.clear
                 .frame(height: 0)
@@ -1973,60 +1954,40 @@ struct FeedView: View {
 
     // MARK: Header custom — titre, actions rondes, menu secondaire
 
-    /// « Autour de toi » : une ligne de chiffres, le détail dans une feuille.
-    private func pulseCard(_ pulse: NetworkPulse) -> some View {
-        Button {
-            Haptics.selection()
-            isPulseExpanded = true
-        } label: {
-            HStack(spacing: SQSpace.md) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Autour de toi · \(pulse.windowLabel)")
-                        .font(SQType.subhead(.semibold))
-                        .foregroundStyle(SQColor.label)
-                        .accessibilityIdentifier("community.networkPulse.title")
-                    if !pulseSummary(pulse).isEmpty {
-                        ViewThatFits(in: .horizontal) {
-                            Text(pulseSummary(pulse)).fixedSize()
-                            Text(pulseSummary(pulse, includeLeader: false))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                            .font(SQType.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(SQColor.ink2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("community.networkPulse.summary")
-                    }
+    /// Le pouls reste à côté du choix du fil. Les chiffres sont accessibles
+    /// au toucher et à VoiceOver, sans bandeau entre les stories et la photo.
+    @ViewBuilder private var modeAndPulse: some View {
+        HStack(spacing: SQSpace.xs) {
+            feedModeButton.layoutPriority(1)
+            if let pulse = model.pulse, model.tab == .forYou, model.selectedHashtag == nil {
+                Button {
+                    Haptics.selection()
+                    isPulseExpanded = true
+                } label: {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(SQColor.accentInk)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                Spacer(minLength: SQSpace.xs)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .accessibilityHidden(true)
+                .buttonStyle(SQPressButtonStyle())
+                .accessibilityLabel("Pouls réseau · autour de toi")
+                .accessibilityValue(pulseSummary(pulse))
+                .accessibilityHint("Ouvre le détail")
+                .accessibilityIdentifier("community.networkPulse.toggle")
             }
-            .padding(.horizontal, SQSpace.md)
-            .padding(.vertical, SQSpace.xs2)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .sqSurface(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.md))
         }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Pouls réseau · autour de toi")
-        .accessibilityValue(pulseSummary(pulse))
-        .accessibilityHint("Ouvre le détail")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("community.networkPulse.toggle")
     }
 
     /// Débit médian · mesures · opérateur en tête ; chaque élément absent se tait.
-    private func pulseSummary(_ pulse: NetworkPulse, includeLeader: Bool = true) -> String {
+    private func pulseSummary(_ pulse: NetworkPulse) -> String {
         var parts: [String] = []
         if let median = pulse.medianDownloadMbps {
             parts.append(String(localized: "\(median) Mbit/s médian"))
         }
         parts.append(String(localized: "\(pulse.measurementsCount) mesures"))
-        if includeLeader, let best = pulse.bestOperator, !best.isEmpty {
-            parts.append(String(localized: "\(best) en tête"))
+        if let best = pulse.bestOperator, !best.isEmpty {
+            parts.append(String(localized: "\(SQBrand.operatorDisplayLabel(best)) en tête"))
         }
         return parts.joined(separator: " · ")
     }
@@ -2100,7 +2061,7 @@ struct FeedView: View {
             searchIdentifier: "community.header.action.explore",
             onSearch: { services.router.openSearch() },
             onNotifications: { showNotifications = true },
-            mode: AnyView(feedModeButton)
+            mode: AnyView(modeAndPulse)
         )
         // La marge du haut des autres onglets (8 pt) : l'avatar et le titre tombaient 8 pt plus haut
         // que sur l'Accueil, Tester et Messages (retour d'Alexandre du 17/12). Portée par l'ancre.
@@ -2349,24 +2310,18 @@ struct FeedView: View {
         .accessibilityIdentifier("feed.empty.follow")
     }
 
-    /// L'onglet « Photos », en galerie.
-    ///
-    /// Trois colonnes, vignettes carrées, sans chrome : ce qu'on regarde ici,
-    /// c'est l'image. Les cartes du fil portent l'auteur, le texte, les
-    /// métriques et six actions — nécessaires pour un speedtest, du bruit pour
-    /// une photo. Un appui ouvre la publication complète, où tout cela revient.
+    /// Le bouton de la photo ouvre le même détail que dans le fil.
     @ViewBuilder
     private func photoGallery(_ items: [UnifiedSocialFeedItem]) -> some View {
-        let tiles: [GalleryTile] = items.compactMap { item in
-            // Images seulement : une vidéo n'a pas de vignette décodable ici.
-            guard let url = item.imageAttachments.lazy
-                .compactMap({ $0.thumbnailUrl ?? $0.url })
-                .first
-            else { return nil }
-            return GalleryTile(item: item, url: url)
-        }
-        if tiles.isEmpty, !items.isEmpty, !model.isLoadingMore, !model.loadMoreStalled {
-            // Des publications sans image : la grille resterait vide sans rien dire.
+        if FeedPhotoMosaic.hasPhotos(items) {
+            FeedPhotoMosaic(items: items, onOpen: { item in
+                routedPostItem = RoutedPost(item: item)
+                Haptics.light()
+            }, onLike: like, onEnd: {
+                Task { await model.loadMore() }
+            })
+        } else if !items.isEmpty, !model.isLoadingMore, !model.loadMoreStalled {
+            // Le filtre média peut renvoyer une page de vidéos sans vignette.
             EmptyStateView(
                 title: String(localized: "Rien ici pour l’instant"),
                 message: model.tab.emptyMessage,
@@ -2375,42 +2330,13 @@ struct FeedView: View {
             .padding(.top, SQSpace.xxl)
             .onAppear { Task { await model.loadMore() } }
         }
-        LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: SQSpace.xs), count: 3),
-            spacing: SQSpace.xs
-        ) {
-            ForEach(tiles) { tile in
-                Button {
-                    routedPostItem = RoutedPost(item: tile.item)
-                    Haptics.light()
-                } label: {
-                    // 320 pt de côté max : une vignette de grille ne dépasse
-                    // jamais le tiers de la largeur, décoder du 1500 px pour
-                    // l'afficher à 120 remplirait le cache pour rien.
-                    RemoteImage(url: tile.url, maxDimension: 320, contentMode: .fill, showsFailureUI: true) {
-                        RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous)
-                            .fill(SQColor.surfaceMuted)
-                    }
-                    .aspectRatio(1, contentMode: .fill)
-                    .frame(maxWidth: .infinity)
-                    .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(SQElision.apply(String(localized: "Photo de \(tile.item.author.displayName)"), name: tile.item.author.displayName)))
-                .onAppear {
-                    // La grille n'a pas de cartes : c'est sa dernière tuile qui demande la suite.
-                    if tile.id == tiles.last?.id {
-                        Task { await model.loadMore() }
-                    }
-                }
-            }
-        }
     }
 
-    /// `⋯` — les destinations de la communauté qui ne méritent pas un bouton
-    /// permanent, mais qu'on cherchait jusqu'ici dans l'onglet Profil.
+    private func like(_ item: UnifiedSocialFeedItem) {
+        if !item.likedByMe { recordSignal("like", for: item) }
+        model.react(item)
+    }
+
     private var chronologicalBinding: Binding<Bool> {
         Binding(
             get: { model.sort(for: model.tab) == .latest },
@@ -2441,10 +2367,7 @@ struct FeedView: View {
             // qu'une simple vue.
             // Un signal seulement quand l'action AJOUTE (retirer son like
             // envoyait « like ») ; commentaire et partage après réussite.
-            onLike: {
-                if !item.likedByMe { recordSignal("like", for: item) }
-                model.react(item)
-            },
+            onLike: { like(item) },
             onRepost: {
                 if !item.repostedByMe { recordSignal("repost", for: item) }
                 repostWithUndo(item)
@@ -2460,7 +2383,8 @@ struct FeedView: View {
                 if !item.hasReacted(with: emoji) { recordSignal("like", for: item) }
                 model.react(item, emoji: emoji)
             },
-            onPollVote: { option in model.votePoll(item, option: option) }
+            onPollVote: { option in model.votePoll(item, option: option) },
+            fullBleed: true
         )
         .contextMenu { postMenu(for: item) }
         // Même menu derrière le ⋯ de la carte, et en dernières actions VoiceOver,
@@ -2504,7 +2428,7 @@ struct FeedView: View {
             RouteSnapshotCache.shared.prefetchRoute(postId: item.id, coordinates: trace)
         }
         let scale = displayScale
-        let targets = FeedViewModel.upcoming(after: id, in: items).compactMap(FeedItemCard.prefetchImage(for:))
+        let targets = FeedViewModel.upcoming(after: id, in: items).compactMap(FeedItemCard.feedPrefetchImage(for:))
         guard !targets.isEmpty else { return }
         Task.detached(priority: .utility) {
             for target in targets {

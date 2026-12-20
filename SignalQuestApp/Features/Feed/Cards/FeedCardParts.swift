@@ -355,6 +355,9 @@ struct FeedOpenCapsule: View {
 /// souvent 1 000 et ne doit pas rester collée au bord.
 struct FeedSpeedScale: View {
     let mbps: Double
+    var compact = false
+    var animated = false
+    @State private var revealed = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption2) private var tickHeight: CGFloat = 14
@@ -391,7 +394,8 @@ struct FeedSpeedScale: View {
                         .fill(SQColor.label)
                         .frame(width: 4, height: 18)
                         .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).stroke(SQColor.surface, lineWidth: 2))
-                        .offset(x: min(max(width * Self.position(mbps: mbps) - 2, 0), width - 4))
+                        .offset(x: animated && !revealed ? 0 : min(max(width * Self.position(mbps: mbps) - 2, 0), width - 4))
+                        .animation(animated ? SQMotion.smooth : nil, value: revealed)
                 }
                 .frame(height: 18)
             }
@@ -400,7 +404,8 @@ struct FeedSpeedScale: View {
                 ZStack(alignment: .topLeading) {
                     ForEach(Array(Self.tiers.dropFirst().enumerated()), id: \.offset) { offset, tier in
                         // Aux tailles AX, seules les décades tiennent sans se chevaucher.
-                        if !dynamicTypeSize.isAccessibilitySize || [10, 100, 1_000].contains(Int(tier.lowerBoundMbps)) {
+                        if (!compact && !dynamicTypeSize.isAccessibilitySize)
+                            || [10, 100, 1_000].contains(Int(tier.lowerBoundMbps)) {
                             tick(Int(tier.lowerBoundMbps).formatted())
                                 .position(x: proxy.size.width * CGFloat(offset + 1) / CGFloat(Self.tiers.count), y: tickHeight / 2)
                         }
@@ -414,6 +419,7 @@ struct FeedSpeedScale: View {
         .accessibilityLabel(Text("Échelle de débit"))
         .accessibilityValue(Text(SQQualityScale.Throughput(mbps: mbps).label))
         .accessibilityIdentifier("feed.speed.scale")
+        .onAppear { if animated { revealed = true } }
     }
 
     private func tick(_ value: String) -> some View {

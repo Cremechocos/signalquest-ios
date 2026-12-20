@@ -13,6 +13,25 @@ final class FeedComposerTests: XCTestCase {
         super.tearDown()
     }
 
+    func testPendingMeasurementBlocksSendingThenReturnsToAnObservation() {
+        let model = ComposerViewModel(service: ComposerFeedFixture())
+        model.text = "Sur le quai"
+        model.isLoadingSpeedtest = true
+        XCTAssertFalse(model.canPublish)
+        model.isLoadingSpeedtest = false
+        var test = SocialShareableSpeedtest(id: "test", downloadSpeed: 123, uploadSpeed: 15,
+                                           ping: 8, networkType: "5G", mobileOperator: "Vidéotron", timestamp: Date())
+        test.city = "Montréal"
+        test.isSharedOnMap = false
+        model.attachedSpeedtest = test
+        model.locationPrecision = ComposerViewModel.defaultLocationPrecision(for: test)
+        XCTAssertEqual(model.locationPrecisionToSend, "none")
+        model.detachSpeedtest()
+        XCTAssertNil(model.locationPrecisionToSend)
+        XCTAssertEqual(model.text, "Sur le quai")
+        XCTAssertTrue(model.canPublish)
+    }
+
     /// Un sondage seul se publie : le bouton restait désactivé.
     func testPollAloneCanBePublished() {
         let model = ComposerViewModel(service: ComposerFeedFixture())

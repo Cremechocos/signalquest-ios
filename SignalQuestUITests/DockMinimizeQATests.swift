@@ -119,10 +119,8 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(waitForSelected(home))
     }
 
-    /// Le crayon « Créer une publication » de Communauté se pose au-dessus du dock ET de son
-    /// fondu (remarque d'Alexandre du 16/12) : il se calait à 12 pt du bas de l'écran, derrière
-    /// le dock, dont la réserve n'atteint pas ce calque.
-    func testCommunityComposeButtonSitsAboveTheDock() throws {
+    /// La commande Publier partage la hauteur du dock sans chevaucher ses cinq cibles.
+    func testCommunityComposeButtonSitsBesideTheDock() throws {
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-legacy-dock", "--qa-tab-community"],
                                         locale: "fr")
@@ -139,15 +137,15 @@ final class DockMinimizeQATests: XCTestCase {
         if scale.exists && app.frame.contains(scale.frame) {
             XCTAssertFalse(scale.frame.intersects(compose.frame), "Publier masque une graduation de débit")
         }
-        // Le cadre du dock commence en haut de son fondu : le crayon doit rester au-dessus.
-        // La pilule se pose juste au-dessus des icônes, sur le fondu de la barre (16/12) : le cadre
-        // du dock compte ce fondu, on compare donc au haut des icônes.
-        let icons = dock.buttons.allElementsBoundByIndex.map(\.frame.minY).filter { $0 > 0 }
-        let iconsTop = icons.min() ?? dock.frame.minY
-        XCTAssertLessThanOrEqual(compose.frame.maxY, iconsTop + 1,
-                                 "Pilule sur les icônes : \(compose.frame) / haut des icônes \(iconsTop)")
-        XCTAssertGreaterThan(compose.frame.maxY, iconsTop - 40,
-                             "Pilule trop haute au-dessus de la barre : \(compose.frame) / \(iconsTop)")
+        let icons = dock.buttons.allElementsBoundByIndex.map(\.frame).filter { !$0.isEmpty }
+        XCTAssertEqual(icons.count, 5)
+        for icon in icons {
+            XCTAssertFalse(compose.frame.intersects(icon), "Le crayon empiète sur le dock")
+            XCTAssertEqual(compose.frame.midY, icon.midY, accuracy: 3)
+            XCTAssertGreaterThanOrEqual(icon.width, 43.9)
+        }
+        XCTAssertGreaterThanOrEqual(compose.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(compose.frame.height, 44)
         XCTAssertTrue(compose.isHittable, "Crayon hors d'atteinte")
         compose.tap()
         let close = app.buttons["composer.close"].firstMatch

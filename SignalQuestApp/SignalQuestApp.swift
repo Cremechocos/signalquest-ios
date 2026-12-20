@@ -1473,6 +1473,7 @@ struct MainTabView: View {
                     selection: $router.tabBarSelection,
                     messagesBadge: user == nil ? 0 : services.unreadConversations,
                     scroll: router.dockScroll,
+                    actions: router.tabActions,
                     quickActions: { dockQuickActions(for: $0) }
                 )
                 .padding(.bottom, SQDock.bottomGap)

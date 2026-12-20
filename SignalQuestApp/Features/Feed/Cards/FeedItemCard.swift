@@ -16,6 +16,8 @@ struct FeedItemCard: View {
     var onReact: ((String) -> Void)? = nil
     /// Vote sur un sondage. Seules les publications ordinaires en portent.
     var onPollVote: ((FeedPoll.Option) -> Void)? = nil
+    /// Réservé au fil. Les profils, citations, résultats de recherche et détails gardent leur carte.
+    var fullBleed: Bool = false
 
     var body: some View {
         repostEnvironment(content)
@@ -32,6 +34,9 @@ struct FeedItemCard: View {
                 onComment: onComment, onFavorite: onFavorite, onShare: onShare,
                 onAuthorTap: onAuthorTap, onReact: onReact
             )
+        } else if fullBleed, let album = FeedPhotoAlbum(item: item) {
+            FeedFullBleedPhoto(card: self, album: album)
+                .padding(.horizontal, -SQSpace.lg)
         } else {
             kindCard
         }
@@ -53,7 +58,7 @@ struct FeedItemCard: View {
                 item: item,
                 onTap: onTap, onLike: onLike, onRepost: onRepost,
                 onComment: onComment, onFavorite: onFavorite, onShare: onShare,
-                onAuthorTap: onAuthorTap, onReact: onReact
+                onAuthorTap: onAuthorTap, onReact: onReact, inFeed: fullBleed
             )
         case "experience":
             if let experience = FeedExperience(item: item) {
@@ -113,6 +118,10 @@ struct FeedItemCard: View {
     /// précharge quelques cartes avant. Seules les cartes photo et publication en montrent.
     static func prefetchImage(for item: UnifiedSocialFeedItem) -> (url: URL, maxDimension: CGFloat)? {
         guard FeedActivity(item: item) == nil else { return nil }
+        return inlineImage(for: item)
+    }
+
+    private static func inlineImage(for item: UnifiedSocialFeedItem) -> (url: URL, maxDimension: CGFloat)? {
         switch item.cardKind {
         case "photo", "antenna_photo":
             return PhotoCardView.heroURL(for: item).map { ($0, PhotoCardView.heroMaxDimension) }
@@ -121,6 +130,16 @@ struct FeedItemCard: View {
         default:
             return PostCardView.imageURL(for: item).map { ($0, PostCardView.imageMaxDimension) }
         }
+    }
+
+    /// Même source et même décodage que la première page en plein cadre.
+    /// Les autres pages se chargent à l’approche du doigt dans la galerie.
+    static func feedPrefetchImage(for item: UnifiedSocialFeedItem) -> (url: URL, maxDimension: CGFloat)? {
+        guard item.hasPublicFeedMedia, FeedActivity(item: item) == nil else { return nil }
+        if let page = FeedPhotoAlbum(item: item)?.pages.first {
+            return (page.url, FeedPhotoAlbum.maxDimension)
+        }
+        return inlineImage(for: item)
     }
 
     private var normalizedKind: String {

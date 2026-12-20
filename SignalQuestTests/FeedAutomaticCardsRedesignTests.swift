@@ -4,6 +4,64 @@ import XCTest
 /// Refonte des cartes de posts automatiques (04/11) : jauge de débit, mots des
 /// étoiles et tracé coloré d'une session.
 final class FeedAutomaticCardsRedesignTests: XCTestCase {
+    private func contribution(text: String = "Toits de Montréal", visibility: String = "public",
+                              precision: String = "city", place: String = "Montréal",
+                              extra: String = "", attachments: String) throws -> UnifiedSocialFeedItem {
+        let data = Data("""
+        {"id":"p","kind":"post","sourceType":"post","sourceId":"p","author":{"id":"a","name":"Camille"},
+         "text":"\(text)","visibility":"\(visibility)","locationPrecision":"\(precision)","status":"active",
+         "placeLabel":"\(place)","attachments":[\(attachments)]\(extra)}
+        """.utf8)
+        return try JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: data)
+    }
+
+    private let image = #"{"id":"photo","kind":"image","url":"https://media.example.test/1.jpg","thumbnailUrl":"https://media.example.test/s.jpg","altText":"Antenne sur le toit"}"#
+
+    @MainActor
+    func testAlbumPreservesOrderAndPrefetchesOnlyTheFirstFullImage() throws {
+        let second = #"{"id":"photo2","kind":"photo","thumbnailUrl":"https://media.example.test/2.jpg"}"#
+        let post = try contribution(attachments: image + "," + second)
+        let album = try XCTUnwrap(FeedPhotoAlbum(item: post))
+        XCTAssertEqual(album.pages.map { $0.url.lastPathComponent }, ["1.jpg", "2.jpg"])
+        XCTAssertEqual(album.pages.first?.label, "Antenne sur le toit")
+        XCTAssertEqual(FeedItemCard.feedPrefetchImage(for: post)?.url, album.pages.first?.url)
+        XCTAssertEqual(FeedPhotoMosaic.publicPlace(for: post), "Montréal")
+    }
+
+    @MainActor
+    func testLongCaptionsAndMixedMediaStayInTheReadingCard() throws {
+        let note = #"{"id":"audio","kind":"audio","url":"https://media.example.test/voice.m4a"}"#
+        let video = #"{"id":"video","kind":"video","url":"https://media.example.test/clip.mp4"}"#
+        let mixed = try contribution(attachments: image + "," + note)
+        XCTAssertNil(FeedPhotoAlbum(item: mixed))
+        XCTAssertNotNil(FeedVoiceNote(item: mixed))
+        XCTAssertTrue(FeedPhotoMosaic.hasPhotos([mixed]))
+        let text = try contribution(text: String(repeating: "Description ", count: 15), attachments: image)
+        XCTAssertNil(FeedPhotoAlbum(item: text))
+        XCTAssertFalse(FeedPhotoMosaic.hasPhotos([try contribution(attachments: video + "," + note)]))
+        let document = try contribution(attachments: image.replacingOccurrences(of: "1.jpg", with: "1.pdf"))
+        XCTAssertNil(FeedPhotoAlbum(item: document))
+        XCTAssertFalse(FeedPhotoMosaic.hasPhotos([document]))
+        let pdf = #"{"id":"f","kind":"file","url":"https://media.example.test/f","metadata":{"contentType":"application/pdf"}}"#
+        XCTAssertFalse(FeedPhotoMosaic.hasPhotos([try contribution(attachments: pdf)]))
+    }
+
+    @MainActor
+    func testMosaicDoesNotRevealHiddenLocationsOrPrefetchPrivateImages() throws {
+        for item in [
+            try contribution(visibility: "friends", attachments: image),
+            try contribution(extra: #","metadata":{"authorOnlyReason":"private_zone"}"#, attachments: image)
+        ] {
+            XCTAssertNil(FeedPhotoMosaic.publicPlace(for: item))
+            XCTAssertNil(FeedItemCard.feedPrefetchImage(for: item))
+            XCTAssertFalse(item.hasPublicFeedMedia)
+        }
+        let hidden = try contribution(precision: "none", attachments: image)
+        XCTAssertNil(FeedPhotoMosaic.publicPlace(for: hidden))
+        let exact = try contribution(place: "GPS 45.5019, -73.5674", attachments: image)
+        XCTAssertNil(FeedPhotoMosaic.publicPlace(for: exact))
+    }
+
     // MARK: Jauge de débit
 
     func testSpeedScaleSitsOnTheTierBoundaries() {
@@ -33,8 +91,11 @@ final class FeedAutomaticCardsRedesignTests: XCTestCase {
     // MARK: Note de signal
 
     func testStarsHaveWords() {
-        XCTAssertEqual((0...6).map { RatingCardView.starsWords($0) },
-                       [nil, "Très mal", "Plutôt mal", "Correct", "Plutôt bien", "Très bien", nil])
+        let english = Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true
+        let expected: [String?] = english
+            ? [nil, "Very poor", "Rather poor", "Okay", "Rather good", "Very good", nil]
+            : [nil, "Très mal", "Plutôt mal", "Correct", "Plutôt bien", "Très bien", nil]
+        XCTAssertEqual((0...6).map { RatingCardView.starsWords($0) }, expected)
     }
 
     // MARK: Tracé d'une session (contrat session-signal-trace v1, #958)

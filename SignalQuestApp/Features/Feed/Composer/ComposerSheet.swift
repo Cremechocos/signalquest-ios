@@ -121,8 +121,14 @@ final class ComposerViewModel: ObservableObject {
     /// Relire le brouillon n'écrit rien : chaque `didSet` réenregistrait l'état
     /// à moitié relu.
     private var isRestoringDraft = false
-    @Published var selectedItem: PhotosPickerItem?
+    @Published var selectedItem: PhotosPickerItem? {
+        didSet {
+            // Le retour de caméra ou le retrait invalide la lecture iCloud précédente.
+            if selectedItem == nil { isLoadingPhoto = false }
+        }
+    }
     @Published var previewImage: UIImage?
+    @Published private(set) var isLoadingPhoto = false
     /// Données brutes de la photo choisie : `publishPost` les ré-encode (1600 px,
     /// sans métadonnées) hors du main thread AVANT de les mettre en file.
     private var pickedImageData: Data?
@@ -388,6 +394,7 @@ final class ComposerViewModel: ObservableObject {
     }
 
     var canPublish: Bool {
+        guard !isLoadingPhoto, !isLoadingSpeedtest else { return false }
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Un sondage seul suffit, comme dans `publish()` : le bouton restait
         // désactivé alors que l'envoi l'acceptait (SOC-18).
@@ -443,16 +450,20 @@ final class ComposerViewModel: ObservableObject {
 
     func loadPickerImage() async {
         guard let item = selectedItem else { return }
+        isLoadingPhoto = true
+        defer { if selectedItem == item { isLoadingPhoto = false } }
         do {
             // Aperçu décodé réduit : une photo de 48 Mpx pleine taille pour une
             // vignette coûtait des centaines de Mo et figeait l'écran (SOC-36).
-            guard let data = try await item.loadTransferable(type: Data.self),
-                  let image = ImagePipeline.downsample(data: data, maxPixel: 1600) else {
+            let picked = try await item.loadTransferable(type: Data.self)
+            guard !Task.isCancelled, selectedItem == item else { return }
+            guard let data = picked, let image = ImagePipeline.downsample(data: data, maxPixel: 1600) else {
                 errorMessage = String(localized: "Photo illisible")
                 return
             }
             setPickedImage(image, data: data)
         } catch {
+            guard !Task.isCancelled, selectedItem == item else { return }
             errorMessage = error.userFacingMessage
         }
     }
@@ -615,6 +626,7 @@ final class ComposerViewModel: ObservableObject {
     }
 
     func publish() async {
+        guard !isBusy, !isLoadingPhoto, !isLoadingSpeedtest else { return }
         if let quoted = quotedPost {
             await publishQuote(of: quoted)
             return
@@ -744,6 +756,8 @@ struct ComposerSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @State private var selectedMode: ComposerMode = .edit
+    @State private var format: ComposerFormat = .observation
+    @State private var didStart = false
     /// Éditeur « Flouter » de la photo jointe (plan 3, vague 1).
     @State private var showBlurEditor = false
     @State private var confirmsClearDraft = false
@@ -800,6 +814,7 @@ struct ComposerSheet: View {
                 HStack(spacing: SQSpace.sm) {
                     TextField("Choix \(position)", text: $option.text)
                         .font(SQType.body)
+                        .frame(minHeight: 44)
                     // Le retrait n'est offert qu'au-dessus du minimum : le
                     // proposer puis refuser l'action serait pire que l'absence.
                     if model.pollOptions.count > CreatePostPoll.minimumOptions {
@@ -946,10 +961,28 @@ struct ComposerSheet: View {
             .sqGlassFill(SQColor.chip, in: Capsule(style: .continuous), interactive: false)
     }
 
-    var body: some View {
+    private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
-                if selectedMode == .edit { authorRow }
+                if selectedMode == .edit {
+                    authorRow
+                    if model.pollEnabled {
+                        pollEditor
+                            .overlay(alignment: .topTrailing) {
+                                removeButton(label: "Retirer le sondage") {
+                                    Haptics.selection()
+                                    model.pollEnabled = false
+                                }
+                            }
+                    }
+                    if isOriginalPost {
+                        ComposerFormatBar(selection: format, busy: model.isLoadingSpeedtest, choose: selectFormat)
+                            .disabled(model.isBusy || model.isLoadingPhoto)
+                        if format == .photo {
+                            photoSource.transition(.opacity)
+                        }
+                    }
+                }
                 if selectedMode == .edit {
                     VStack(alignment: .leading, spacing: SQSpace.md) {
                         TextField(
@@ -959,10 +992,13 @@ struct ComposerSheet: View {
                         ) {
                             model.isQuoting ? Text("Ton commentaire sur la publication citée") : Text("Quoi de neuf sur le réseau ?")
                         }
-                            .lineLimit(4...20)
+                            .lineLimit(3...20)
                             .font(SQFont.body(17, .regular, relativeTo: .body))
                             .textFieldStyle(.plain)
                             .focused($isInputFocused)
+                            .padding(isOriginalPost ? SQSpace.md : 0)
+                            .background(isOriginalPost ? SQColor.surface : .clear,
+                                        in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
                             .accessibilityIdentifier("feed.composer.text")
 
                         typingSuggestions
@@ -977,16 +1013,6 @@ struct ComposerSheet: View {
                         // Note vocale : la barre d'enregistrement de la messagerie, puis l'aperçu à réécouter.
                         ComposerVoiceNoteSection(recorder: model.voiceRecorder)
 
-                        if model.pollEnabled {
-                            pollEditor
-                                .overlay(alignment: .topTrailing) {
-                                    removeButton(label: "Retirer le sondage") {
-                                        Haptics.selection()
-                                        model.pollEnabled = false
-                                    }
-                                }
-                        }
-
                         if let image = model.previewImage {
                             Image(uiImage: image)
                                 .resizable()
@@ -996,11 +1022,13 @@ struct ComposerSheet: View {
                                 .overlay(alignment: .topTrailing) {
                                     removeButton(label: "Retirer l’image") {
                                         model.removeImage()
+                                        format = model.attachedSpeedtest == nil ? .observation : .speedtest
                                         Haptics.medium()
                                     }
                                 }
                                 .overlay(alignment: .topLeading) {
                                     PhotoEditButton { showBlurEditor = true }
+                                        .disabled(model.isLoadingPhoto || model.isBusy)
                                         .accessibilityIdentifier("composer.edit")
                                 }
                                 .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -1008,10 +1036,14 @@ struct ComposerSheet: View {
 
                         // Même bloc de mesure que dans le fil, avec sa croix.
                         if let speedtest = model.attachedSpeedtest {
-                            FeedMeasureBlock(speedtest: speedtest)
+                            FeedSpeedReceipt(test: speedtest)
                                 .overlay(alignment: .topTrailing) {
-                                    removeButton(label: "Retirer le speedtest") { model.detachSpeedtest() }
+                                    removeButton(label: "Retirer le speedtest") {
+                                        model.detachSpeedtest()
+                                        format = model.previewImage == nil ? .observation : .photo
+                                    }
                                 }
+                            speedtestLocation
                             if let date = speedtest.timestamp {
                                 // C'est la dernière mesure enregistrée : sa date se voit
                                 // avant de publier, surtout si elle n'est pas récente.
@@ -1063,13 +1095,34 @@ struct ComposerSheet: View {
             .padding(.horizontal, SQSpace.lg)
             .padding(.top, SQSpace.md)
             .padding(.bottom, SQSpace.xxl)
+            .sqReadableWidth()
             .sqAnimation(SQMotion.smooth, value: selectedMode)
+            .sqAnimation(SQMotion.snappy, value: format)
+            .sqAnimation(SQMotion.standard, value: model.attachedSpeedtest?.id)
+            .sqAnimation(SQMotion.standard, value: model.previewImage != nil)
             .sqAnimation(SQMotion.snappy, value: model.errorMessage)
         }
-        .safeAreaInset(edge: .bottom) {
-            if selectedMode == .edit {
-                bottomToolbar
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    var body: some View {
+        // Réserver la hauteur réelle du pied au-dessus du clavier. Les champs
+        // du sondage ne défilent jamais sous les outils, y compris au focus.
+        VStack(spacing: 0) {
+            form
+            VStack(spacing: 0) {
+                if selectedMode == .edit { bottomToolbar }
+                if isOriginalPost {
+                    GradientButton("Publier", systemImage: "paperplane", isBusy: model.isBusy, action: submit)
+                        .accessibilityIdentifier("composer.publish")
+                        .disabled(!model.canPublish)
+                        .padding(.horizontal, SQSpace.lg)
+                        .padding(.vertical, SQSpace.sm)
+                }
             }
+            .sqReadableWidth()
+            .background { SQPageSurface(fallback: isOriginalPost ? SQColor.bg : SQColor.surface) }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .task {
             await model.loadUserProfile()
@@ -1084,9 +1137,16 @@ struct ComposerSheet: View {
             if startingWith == .speedtest { await model.attachLatestSpeedtest() }
         }
         .onAppear {
+            guard !didStart else { return }
+            didStart = true
             if startingWith == .photo {
+                format = .photo
                 showStartPhotoPicker = true
-            } else {
+            } else if startingWith == .speedtest {
+                format = .speedtest
+            } else if model.previewImage != nil {
+                format = .photo
+            } else if !isOriginalPost {
                 isInputFocused = true
             }
         }
@@ -1108,7 +1168,10 @@ struct ComposerSheet: View {
         }
         .sqCover(isPresented: $showBlurEditor) {
             if let image = model.editSource ?? model.previewImage {
-                PhotoEditorView(image: image, edits: model.photoEdits) { edited, edits in model.applyEdits(edited, edits) }
+                PhotoEditorView(image: image, edits: model.photoEdits) { edited, edits in
+                    guard !model.isLoadingPhoto, model.editSource === image else { return }
+                    model.applyEdits(edited, edits)
+                }
             }
         }
         .onDisappear {
@@ -1120,10 +1183,10 @@ struct ComposerSheet: View {
         .onChangeCompat(of: scenePhase) { _, phase in
             if phase == .background, model.voiceRecorder.isRecording { model.voiceRecorder.stop() }
         }
-        .sqSheetBar(sheetTitle, closeIdentifier: "composer.close", background: SQColor.surface) {
+        .sqSheetBar(sheetTitle, closeIdentifier: "composer.close", background: isOriginalPost ? SQColor.bg : SQColor.surface) {
             sheetActions
         }
-        .sqSheet()
+        .sqSheet(background: isOriginalPost ? SQColor.bg : SQColor.surface)
     }
 
     /// §8 : la valeur connue d'abord, puis celle du serveur si rien n'est encore
@@ -1141,7 +1204,7 @@ struct ComposerSheet: View {
     /// Titre de l'en-tête : la citation, la modification ou une nouvelle publication.
     private var sheetTitle: Text {
         if model.isQuoting { return Text("Citer") }
-        return model.isEditing ? Text("Publication") : Text("Nouvelle publication")
+        return model.isEditing ? Text("Publication") : Text("Publier")
     }
 
     /// Avant la croix : brouillon à vider, « Aperçu » et « Publier » (ou « Enregistrer »).
@@ -1157,29 +1220,92 @@ struct ComposerSheet: View {
             isInputFocused = false
             selectedMode = selectedMode == .edit ? .preview : .edit
         }
-        publishButton
+        if !isOriginalPost {
+            SQSheetActionButton(model.isEditing ? "Enregistrer" : "Publier", isBusy: model.isBusy,
+                                identifier: "composer.publish", action: submit)
+                .disabled(!model.canPublish)
+        }
     }
 
-    /// Encre pleine, grisé tant qu'il n'y a rien à publier.
-    private var publishButton: some View {
-        SQSheetActionButton(model.isEditing ? "Enregistrer" : "Publier", isBusy: model.isBusy,
-                            identifier: "composer.publish") {
-            isInputFocused = false
-            Task {
-                // Même bouton pour les deux modes : l'action change,
-                // pas la place ni le geste.
-                let isNewPost = !model.isEditing
-                if model.isEditing { await model.saveEdit() } else { await model.publish() }
-                guard model.didPublish else { return }
-                dismiss()
-                // Premier post : proposer d'être prévenu des réactions
-                // (TRX-01) ; la feuille attend la fermeture du compositeur.
-                if isNewPost {
-                    Task { await services.notificationPriming.considerPriming(after: .postPublished) }
-                }
+    private func submit() {
+        isInputFocused = false
+        Task {
+            let isNewPost = !model.isEditing
+            if model.isEditing { await model.saveEdit() } else { await model.publish() }
+            guard model.didPublish else { return }
+            dismiss()
+            if isNewPost {
+                Task { await services.notificationPriming.considerPriming(after: .postPublished) }
             }
         }
-        .disabled(!model.canPublish)
+    }
+
+    private var isOriginalPost: Bool { !model.isEditing && !model.isQuoting }
+
+    private func selectFormat(_ choice: ComposerFormat) {
+        format = choice
+        isInputFocused = choice == .observation
+        switch choice {
+        case .observation:
+            if model.attachedSpeedtest != nil { model.detachSpeedtest() }
+        case .speedtest:
+            Task { await model.attachLatestSpeedtest() }
+        case .photo:
+            break
+        }
+    }
+
+    private var photoSource: some View {
+        HStack(spacing: SQSpace.sm) {
+            Button { showStartPhotoPicker = true } label: {
+                Label(model.previewImage == nil ? "Ajouter une photo" : "Changer la photo", systemImage: "photo")
+                    .font(SQType.callout(.semibold))
+                    .padding(.horizontal, SQSpace.md)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.md))
+            }
+            .accessibilityIdentifier("composer.photo.library")
+            if model.isLoadingPhoto { SQSpinner() }
+            if CameraCapturePicker.isAvailable {
+                Button { showsCamera = true } label: {
+                    Image(systemName: "camera").font(SQType.heading)
+                        .frame(width: 48, height: 48)
+                        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.md))
+                }
+                .accessibilityLabel("Prendre une photo")
+                .accessibilityIdentifier("composer.feed.camera")
+            }
+        }
+        .foregroundStyle(SQColor.label)
+        .buttonStyle(SQPressButtonStyle())
+        .disabled(model.isLoadingPhoto || model.isBusy)
+    }
+
+    @ViewBuilder private var speedtestLocation: some View {
+        if let city = model.attachedSpeedtest?.city {
+            let shown = model.locationPrecision == "city"
+            Button {
+                Haptics.selection()
+                model.locationPrecision = shown ? "none" : "city"
+            } label: {
+                HStack(spacing: SQSpace.md) {
+                    Image(systemName: shown ? "mappin.and.ellipse" : "mappin.slash")
+                    Text(verbatim: shown ? city : String(localized: "Sans lieu")).font(SQType.callout(.semibold))
+                    Spacer()
+                    Image(systemName: shown ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(shown ? SQColor.accentInk : SQColor.labelSecondary)
+                }
+                .padding(.horizontal, SQSpace.md)
+                .frame(minHeight: 48)
+                .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.md))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Lieu affiché")
+            .accessibilityValue(shown ? Text(verbatim: city) : Text("Aucun lieu"))
+            .accessibilityHint(shown ? "Masque le lieu aux autres" : "Affiche la commune aux autres")
+            .accessibilityAddTraits(shown ? [.isButton, .isSelected] : .isButton)
+            .accessibilityIdentifier("composer.location")
+        }
     }
 
     /// Ton nom et l'audience, avant d'écrire : on sait qui lira.
@@ -1264,71 +1390,34 @@ struct ComposerSheet: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.xs)
-        .background { SQPageSurface(fallback: SQColor.surface) }
+        .background { SQPageSurface(fallback: isOriginalPost ? SQColor.bg : SQColor.surface) }
         .overlay(alignment: .top) {
             Rectangle().fill(SQColor.separator).frame(height: 1 / UIScreen.main.scale)
         }
     }
 
-    /// Photo, Speedtest et Sondage, avec leur nom ; plein encre quand actifs.
+    /// Outils complémentaires et pièces jointes autorisées pour une citation.
     private func attachmentTools(showsLabels: Bool) -> some View {
         // L'étiquette de PhotosPicker est une fermeture `@Sendable` : l'état du modèle
         // (fil principal) est lu avant, pas dedans (IOS-009).
         let photoChip = ComposerToolChip(title: "Photo", systemImage: "photo", isOn: model.previewImage != nil, showsLabel: showsLabels)
         return HStack(spacing: SQSpace.xs2) {
-            PhotosPicker(selection: $model.selectedItem, matching: .images) {
-                photoChip
-            }
-            .accessibilityLabel("Ajouter une photo")
-
-            if CameraCapturePicker.isAvailable {
-                Button { showsCamera = true } label: {
-                    ComposerToolChip(title: "Appareil photo", systemImage: "camera", isOn: false, showsLabel: showsLabels)
+            if model.isQuoting {
+                PhotosPicker(selection: $model.selectedItem, matching: .images) { photoChip }
+                    .accessibilityLabel("Ajouter une photo")
+                if CameraCapturePicker.isAvailable {
+                    Button { showsCamera = true } label: {
+                        ComposerToolChip(title: "Appareil photo", systemImage: "camera", isOn: false, showsLabel: showsLabels)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Prendre une photo")
+                    .accessibilityIdentifier("composer.feed.camera")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Prendre une photo")
-                .accessibilityIdentifier("composer.feed.camera")
-            }
-
-            // Une citation ne joint pas de speedtest : la cible serait le speedtest, pas le post cité.
-            if !model.isQuoting {
-            Button {
-                if model.attachedSpeedtest == nil {
-                    Task { await model.attachLatestSpeedtest() }
-                } else {
-                    model.detachSpeedtest()
-                }
-            } label: {
-                ComposerToolChip(title: "Speedtest", systemImage: "speedometer", isOn: model.attachedSpeedtest != nil,
-                                 showsLabel: showsLabels, isLoading: model.isLoadingSpeedtest)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(model.attachedSpeedtest == nil ? "Joindre un speedtest" : "Retirer le speedtest")
-            .disabled(model.isLoadingSpeedtest)
-
-            // Le lieu du test, à côté du speedtest : un toucher l'affiche ou le masque
-            // (Alexandre, 26/11 : un bouton discret plutôt qu'un choix « Paris / Aucun lieu »).
-            if let city = model.attachedSpeedtest?.city {
-                let shown = model.locationPrecision == "city"
-                Button {
-                    Haptics.selection()
-                    model.locationPrecision = shown ? "none" : "city"
-                } label: {
-                    ComposerToolChip(title: shown ? LocalizedStringKey(city) : "Sans lieu",
-                                     systemImage: shown ? "mappin.and.ellipse" : "mappin.slash",
-                                     isOn: shown, showsLabel: showsLabels)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Lieu affiché")
-                .accessibilityValue(shown ? Text(verbatim: city) : Text("Aucun lieu"))
-                .accessibilityHint(shown ? "Masque le lieu aux autres" : "Affiche la commune aux autres")
-                .accessibilityAddTraits(shown ? [.isButton, .isSelected] : .isButton)
-                .accessibilityIdentifier("composer.location")
-            }
             }
 
             Button {
                 Haptics.selection()
+                isInputFocused = false
                 model.pollEnabled.toggle()
             } label: {
                 ComposerToolChip(title: "Sondage", systemImage: "chart.bar.xaxis", isOn: model.pollEnabled, showsLabel: showsLabels)
@@ -1520,7 +1609,7 @@ private struct ComposerToolChip: View {
         .overlay {
             Capsule(style: .continuous).strokeBorder(isOn ? Color.clear : SQColor.separator, lineWidth: 1)
         }
-        .frame(minHeight: 44)
+        .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
     }
 }

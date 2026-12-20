@@ -221,7 +221,18 @@ extension SocialPostAttachment {
     /// qu'une vidéo ne parte jamais dans un chargeur d'image.
     var isDisplayableImage: Bool {
         let lowered = kind.lowercased()
-        return !lowered.contains("video") && !lowered.contains("audio") && (url != nil || thumbnailUrl != nil)
+        guard !lowered.contains("video"), !lowered.contains("audio"),
+              let source = url ?? thumbnailUrl else { return false }
+        // Une miniature JPEG ne transforme pas le document original en photo.
+        // Les anciens médias sans type MIME ni extension restent autorisés.
+        if case .string(let mime)? = metadata?["contentType"] {
+            let type = mime.lowercased().split(separator: ";").first?.trimmingCharacters(in: .whitespaces)
+            if let type, !type.isEmpty, type != "application/octet-stream", !type.hasPrefix("image/") { return false }
+        }
+        switch source.pathExtension.lowercased() {
+        case "pdf", "doc", "docx", "xls", "xlsx", "zip", "mp4", "mov", "mp3", "m4a", "webm": return false
+        default: return true
+        }
     }
 
     /// Texte alternatif saisi par l'auteur, nil s'il est vide.

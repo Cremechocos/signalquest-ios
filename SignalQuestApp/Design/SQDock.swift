@@ -16,6 +16,7 @@ struct SQDock: View {
     var messagesBadge: Int = 0
     /// Position de masquage, observée par le dock SEUL (voir `SQDockScroll`).
     @ObservedObject var scroll: SQDockScroll
+    @ObservedObject var actions: SQTabActionRegistry
     /// Appui long sur une icône (lot 2 de la refonte, façon Claude) : les récents de l'onglet,
     /// puis ses actions « Nouveau… », dans une carte posée au-dessus de la barre. Le doigt peut
     /// ensuite glisser sur la barre : la carte suit l'icône survolée et change de contenu, ou
@@ -127,12 +128,15 @@ struct SQDock: View {
     var body: some View {
         let _ = SQRenderProbe.hit("dock")
         let progress = glassProgress
+        // Conserver cet espace pendant le glissé, même quand le crayon
+        // disparaît. Sinon les symboles sautent sous la lentille.
+        let compose = selection == .community && actions.entries[.community] != nil
         let fades = selection != .map && !scroll.isScrubbing
         let glassScrim = fades ? 0.78 - 0.5 * Double(progress) : 0
         Group {
             if usesGlass {
                 GeometryReader { proxy in
-                    let layout = SQGlassDockLayout(containerWidth: proxy.size.width, progress: progress)
+                    let layout = SQGlassDockLayout(containerWidth: proxy.size.width, progress: progress, besideAction: compose)
                     row(glass: layout)
                         .position(x: layout.centerX, y: proxy.size.height / 2)
                         // Le verre suit le doigt, même si un geste rapide saute plusieurs positions.
@@ -147,9 +151,15 @@ struct SQDock: View {
             } else {
                 row(glass: nil)
                     .background(frameReader)
+                    .background {
+                        if compose {
+                            Capsule().fill(SQColor.surface).sqHaloShadowSoft()
+                        }
+                    }
                     .padding(.horizontal, SQSpace.md)
             }
         }
+        .padding(.trailing, compose ? Self.rowHeight + SQSpace.sm : 0)
         .padding(.top, SQSpace.sm)
         .padding(.bottom, Self.rowBottomPadding)
         // Sur iPad, les onglets restent groupés au centre de la barre.
@@ -281,7 +291,7 @@ struct SQDock: View {
         .foregroundStyle(isHighlighted ? SQColor.label : SQColor.dockInactive)
         .background {
             // Le verre a une seule lentille mobile pour la rangée entière.
-            if isHighlighted && !usesGlass {
+            if isHighlighted && !usesGlass && !(selection == .community && actions.entries[.community] != nil) {
                 Capsule()
                     .fill(SQColor.chip)
                     .frame(width: 60, height: 44)
@@ -614,14 +624,18 @@ struct SQDockLensMask: Shape {
 /// Le bord gauche du verre reste fixe, y compris dans la colonne centrée de l’iPad.
 struct SQGlassDockLayout {
     static let diameter: CGFloat = 50
-    private static let sideInset: CGFloat = 23
+    private let sideInset: CGFloat
     let progress: CGFloat
     let expandedContentWidth: CGFloat
     let width: CGFloat
-    var centerX: CGFloat { Self.sideInset + width / 2 }
+    var centerX: CGFloat { sideInset + width / 2 }
 
-    init(containerWidth: CGFloat, progress: CGFloat) {
-        let expanded = max(Self.diameter, containerWidth - 2 * Self.sideInset)
+    init(containerWidth: CGFloat, progress: CGFloat, besideAction: Bool = false) {
+        // Même ancrage qu’avant le repli. Réduire les marges uniquement
+        // si les cinq cibles de 44 points et le bord du verre ne tiennent pas.
+        let minimum = 5 * CGFloat(44) + 2 * SQSpace.xs
+        sideInset = besideAction ? min(23, max(0, (containerWidth - minimum) / 2)) : 23
+        let expanded = max(Self.diameter, containerWidth - 2 * sideInset)
         self.progress = min(1, max(0, progress))
         expandedContentWidth = expanded - 2 * SQSpace.xs
         width = expanded + (Self.diameter - expanded) * self.progress

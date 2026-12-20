@@ -17,6 +17,8 @@ struct SpeedtestCardView: View {
     /// Réaction emoji (appui long sur ❤️). Repli sur onLike si absent.
     var onReact: ((String) -> Void)? = nil
 
+    var inFeed = false
+
     private var signal: SocialSignalSummary? { item.signal }
 
     /// Post de membre joint à un test : il arrive en `validation` (revue q34, constat 3).
@@ -25,40 +27,65 @@ struct SpeedtestCardView: View {
     private var isWiFi: Bool { TechAccent.shortLabel(for: signal?.technology) == "Wi-Fi" }
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: SQSpace.md) {
-                CardHeader(
-                    author: item.author,
-                    place: signal?.city ?? item.readablePlaceLabel,
-                    createdAt: item.createdAt,
-                    kindBadge: nil,
-                    kindColor: SQColor.brandRed,
-                    onAuthorTap: onAuthorTap,
-                    isPinned: item.isPinned,
-                    isEdited: item.editedAt != nil,
-                    placeOnlyForMe: item.placeOnlyForMe
-                )
-
-                if isMemberPost {
-                    memberContent
-                } else {
-                    automaticContent
+        if inFeed, let signal, let download = measuredDownload, download.isFinite {
+            VStack(alignment: .leading, spacing: SQSpace.sm) {
+                header
+                Button(action: onTap) {
+                    FeedSpeedReceipt(signal: signal)
                 }
-
-                CardActionsBar(
-                    item: item,
-                    onLike: onLike,
-                    onRepost: onRepost,
-                    onComment: onComment,
-                    onFavorite: onFavorite,
-                    onShare: onShare,
-                    onReact: onReact
-                )
+                .buttonStyle(SQPressButtonStyle())
+                .accessibilityHint("Voir le test")
+                .accessibilityIdentifier("feed.open")
+                if let text = item.cardText {
+                    Button(action: onTap) { postText(text).multilineTextAlignment(.leading) }
+                        .buttonStyle(.plain)
+                }
+                if !item.hashtags.isEmpty { CardHashtags(tags: item.hashtags) }
+                if let points = item.earnedPoints {
+                    FeedKindLine(symbol: "speedometer", title: String(localized: "Test de débit"), points: points)
+                }
+                actions
             }
-            .padding(SQSpace.lg)
-            .sqEditorialCard()
+            .padding(.vertical, SQSpace.sm)
+            .accessibilityElement(children: .contain)
+        } else {
+            Button(action: onTap) {
+                VStack(alignment: .leading, spacing: SQSpace.md) {
+                    header
+                    if isMemberPost { memberContent } else { automaticContent }
+                    actions
+                }
+                .padding(SQSpace.lg)
+                .sqEditorialCard()
+            }
+            .buttonStyle(SQPressButtonStyle())
         }
-        .buttonStyle(SQPressButtonStyle())
+    }
+
+    private var header: some View {
+        CardHeader(
+            author: item.author,
+            place: signal?.city ?? item.readablePlaceLabel,
+            createdAt: item.createdAt,
+            kindBadge: nil,
+            kindColor: SQColor.brandRed,
+            onAuthorTap: onAuthorTap,
+            isPinned: item.isPinned,
+            isEdited: item.editedAt != nil,
+            placeOnlyForMe: item.placeOnlyForMe
+        )
+    }
+
+    private var actions: some View {
+        CardActionsBar(
+            item: item,
+            onLike: onLike,
+            onRepost: onRepost,
+            onComment: onComment,
+            onFavorite: onFavorite,
+            onShare: onShare,
+            onReact: onReact
+        )
     }
 
     // MARK: Post automatique
