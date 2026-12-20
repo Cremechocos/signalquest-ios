@@ -72,11 +72,25 @@ final class DockMinimizeQATests: XCTestCase {
             "--mock-auth", "--qa-tab-community", "-sq_liquidGlass_enabled", "YES",
             "-sq_fieldMode_enabled", "NO"
         ]
-        // En portrait sur iPad, les deux publications de démo tiennent presque sans défilement.
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        // Sans photo vide de 200 pt, les deux publications de démo peuvent
+        // tenir sans défilement. Utiliser le fil illustré si disponible, sinon
+        // faire grandir le texte comme sur iPad pour exercer un vrai défilement.
+        let env = ProcessInfo.processInfo.environment
+        var environment = ["SQ_COMMUNITY_QA_SCOPE": UUID().uuidString]
+        var firstID = "feed.item.demo-post-1"
+        #if DEBUG && targetEnvironment(simulator)
+        if let raw = env["SQ_COMMUNITY_QA_PORT"] ?? env["TEST_RUNNER_SQ_COMMUNITY_QA_PORT"],
+           let port = UInt16(raw), port > 1023 {
+            environment["SQ_COMMUNITY_QA"] = "1"
+            environment["SQ_COMMUNITY_QA_PORT"] = raw
+            environment["SQ_COMMUNITY_QA_SCENARIO"] = "matrix"
+            firstID = "feed.item.halo-photo-1"
+        }
+        #endif
+        if environment["SQ_COMMUNITY_QA"] == nil {
             arguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityLarge.rawValue]
         }
-        SignalQuestUITestSupport.launch(app, arguments: arguments, locale: "fr")
+        SignalQuestUITestSupport.launch(app, arguments: arguments, environment: environment, locale: "fr")
         defer { app.terminate() }
         let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
         let community = dock.buttons["Communauté"].firstMatch
@@ -85,7 +99,7 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(community.waitForExistence(timeout: 20))
         XCTAssertTrue(community.isSelected)
         XCTAssertTrue(SignalQuestUITestSupport.selectFeed("forYou", in: app))
-        XCTAssertTrue(app.descendants(matching: .any)["feed.item.demo-post-1"].firstMatch
+        XCTAssertTrue(app.descendants(matching: .any)[firstID].firstMatch
             .waitForExistence(timeout: 15))
 
         // La colonne des onglets reste centrée sur iPad et mesure au plus 560 pt.

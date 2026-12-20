@@ -42,7 +42,6 @@ struct StoriesBar: View {
                         StoryBubble(story: story, viewed: viewed, labelWidth: max(52, columnWidth))
                     }
                     .buttonStyle(SQPressButtonStyle())
-                    .accessibilityElement(children: .ignore)
                     .accessibilityLabel(SQElision.apply(String(localized: "Story de \(story.author.displayName)"), name: story.author.displayName))
                     .accessibilityInputLabels([Text(verbatim: story.author.displayName)])
                     .accessibilityValue(viewed ? "Déjà vue" : "Pas encore vue")
@@ -131,16 +130,13 @@ struct StoryBubble: View {
                         .background(SQColor.label, in: SQAvatarShape())
                 }
             }
-                .padding(Self.ringGap)
-                .overlay {
-                    if isViewed {
-                        SQAvatarShape().strokeBorder(SQColor.separator, lineWidth: 2)
-                    } else {
-                        SQStoryRing(lineWidth: 2.5)
-                    }
-                }
-                .sqAnimation(SQMotion.standard, value: isViewed)
-                .accessibilityHidden(true)
+            .padding(Self.ringGap)
+            .overlay {
+                // L’anneau marque uniquement les stories à découvrir.
+                if !isViewed { SQStoryRing(lineWidth: 2.5) }
+            }
+            .sqAnimation(SQMotion.standard, value: isViewed)
+            .accessibilityHidden(true)
             Text(verbatim: story.author.displayName)
                 .font(SQType.caption(.semibold))
                 .foregroundStyle(SQColor.label)

@@ -49,10 +49,26 @@ final class CommunityHaloTests: XCTestCase {
         capture("field-trip")
         scrollPartOfPage()
         let hidden = require("feed.item.halo-hidden")
-        for _ in 0..<4 where hidden.frame.midY > app.frame.height * 0.72 { scrollPartOfPage() }
-        XCTAssertFalse(app.staticTexts["Ville masquée"].exists)
+        let result = hidden.buttons["feed.speed.open"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        // Le milieu de la publication peut se retrouver sous le bandeau fixe
+        // après deux gestes sur SE. Viser la partie lisible du résultat lui-même.
+        let viewport = app.frame.insetBy(dx: 0, dy: 120)
+        for _ in 0..<4 where !viewport.contains(result.frame) {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.52))
+            let up = result.frame.midY > viewport.midY
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.34 : 0.70))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        let visible = result.frame.intersection(viewport)
+        XCTAssertGreaterThanOrEqual(visible.height, 44)
+        XCTAssertTrue(result.isHittable)
+        XCTAssertFalse(hidden.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Ville masquée")).firstMatch.exists)
         capture("field-test")
-        hidden.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.48)).tap()
+        result.coordinate(withNormalizedOffset: CGVector(
+            dx: 0.5, dy: (visible.midY - result.frame.minY) / result.frame.height
+        )).tap()
         XCTAssertTrue(require("signal.detail.hidden").isHittable)
         XCTAssertFalse(app.descendants(matching: .any)["feed.speed.curve"].exists)
         capture("field-hidden")
