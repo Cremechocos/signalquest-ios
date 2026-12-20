@@ -14,6 +14,29 @@ final class HomeNetworkNewsTests: XCTestCase {
                                frequency: nil, timestamp: age.map { now.addingTimeInterval(-$0) }, operator: nil)
     }
 
+    func testCanadianOperatorKeyUsesVideotronInNewsAndRankingWithoutChangingTheKey() throws {
+        let raw = "Videotron_Freedom"
+        let measure = AndroidSpeedtestMarker(id: "mtl", lat: montreal.coordinate.latitude, lng: montreal.coordinate.longitude,
+                                            downloadMbps: 80, uploadMbps: nil, pingMs: nil, tech: "4G", band: nil,
+                                            frequency: nil, timestamp: now, operator: raw)
+        let feed = HomeNetworkNews.items(market: "CA", location: montreal, planned: nil, canadian: [],
+                                         measures: [measure], now: now)
+        let title = try XCTUnwrap(feed.first?.title)
+        XCTAssertTrue(title.hasPrefix("Vidéotron · "), title)
+        XCTAssertEqual(measure.operator, raw)
+        XCTAssertEqual(MarketRegistryEntry.operatorLabel(raw, in: nil), "Vidéotron")
+        let data = Data(#"{"key":"VIDEOTRON_FREEDOM","label":"Videotron/Freedom","shortLabel":"Video/Freedom"}"#.utf8)
+        let carrier = try JSONDecoder.signalQuest.decode(MarketRegistryOperator.self, from: data)
+        XCTAssertEqual(carrier.displayShortLabel, "Vidéotron")
+        XCTAssertEqual(carrier.key, "VIDEOTRON_FREEDOM")
+        XCTAssertEqual(carrier.label, "Videotron/Freedom")
+        XCTAssertEqual(SQBrand.operatorShortName(raw), "Vidéotron")
+        XCTAssertEqual(SQBrand.operatorName("VIDEOTRON_FREEDOM"), "Vidéotron")
+        XCTAssertEqual(SQBrand.operatorShortName("Freedom Mobile"), "Freedom Mobile")
+        XCTAssertEqual(SQBrand.operatorDisplayLabel("Free Mobile"), "Free Mobile")
+        XCTAssertEqual(SQBrand.operatorDisplayLabel("Shaw"), "Shaw")
+    }
+
     private func plannedSites() throws -> [PlannedSiteLive] {
         let json = #"""
         [{"plannedKey":"one","operator":"ORANGE","lat":45.765,"lon":4.837,"technologies":["5G"],"activation":{"status":"declared"}},

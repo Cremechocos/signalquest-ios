@@ -488,7 +488,7 @@ struct HomeOperators: View {
         let entry = registry?.operatorEntry(forKey: raw) ?? registry?.selectableOperators.first { item in
             item.label.caseInsensitiveCompare(raw) == .orderedSame || item.shortLabel.caseInsensitiveCompare(raw) == .orderedSame
         }
-        if let entry { return (entry.shortLabel.isEmpty ? entry.label : entry.shortLabel, entry.swiftUIColor) }
-        return (SQBrand.operatorShortName(raw) ?? raw, SQBrand.operatorColor(raw))
+        if let entry { return (entry.displayShortLabel, entry.swiftUIColor) }
+        return (SQBrand.operatorShortName(raw) ?? SQBrand.operatorDisplayLabel(raw), SQBrand.operatorColor(raw))
     }
 }

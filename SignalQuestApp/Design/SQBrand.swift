@@ -138,6 +138,17 @@ enum SQBrand {
         return luminance >= 0.1791287847 ? .black : .white
     }
 
+    /// Les mesures canadiennes peuvent contenir la clé du groupe, son nom ou
+    /// le libellé court du registre. Ne transformer que le texte à afficher.
+    static func operatorDisplayLabel(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "VIDEOTRON_FREEDOM", "VIDÉOTRON_FREEDOM", "VIDEOTRON/FREEDOM",
+             "VIDÉOTRON/FREEDOM", "VIDEO/FREEDOM", "VIDEOTRON", "VIDÉOTRON":
+            return "Vidéotron"
+        default: return raw
+        }
+    }
+
     /// Nom d'affichage de l'opérateur, ou `nil` quand la clé n'est pas reconnue.
     ///
     /// ⚠️ À utiliser plutôt que `operatorColors(_:).name` pour du TEXTE :
@@ -146,12 +157,16 @@ enum SQBrand {
     /// opérateur absent de la palette. Une couleur approximative est
     /// acceptable ; un faux nom ne l'est pas.
     static func operatorName(_ rawName: String?) -> String? {
-        knownOperator(rawName)?.name
+        guard let rawName, let brand = knownOperator(rawName) else { return nil }
+        // Une teinte commune ne suffit pas à identifier la marque commerciale.
+        return brand.name == operators["videotron"]?.name ? operatorDisplayLabel(rawName) : brand.name
     }
 
     /// Nom court, pour une pastille ou une puce où le nom complet ne tient pas.
     static func operatorShortName(_ rawName: String?) -> String? {
-        knownOperator(rawName)?.shortName
+        guard let rawName, let brand = knownOperator(rawName) else { return nil }
+        // Une teinte commune ne suffit pas à identifier la marque commerciale.
+        return brand.name == operators["videotron"]?.name ? operatorDisplayLabel(rawName) : brand.shortName
     }
 
     private static func knownOperator(_ rawName: String?) -> OperatorColors? {

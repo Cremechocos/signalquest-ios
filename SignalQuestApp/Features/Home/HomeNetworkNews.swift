@@ -123,7 +123,7 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
                 let speed = SQUnits.throughput(mbps: test.downloadMbps)
                 let when = test.hourPrecision ? SignalFormatters.approximateDate(date) : SignalFormatters.date(date, relative: true)
                 return Self(id: "measure-\(test.id)", source: .measure, latitude: test.lat, longitude: test.lng,
-                            title: joined(test.operator, tech, speed),
+                            title: joined(test.operator.map(SQBrand.operatorDisplayLabel), tech, speed),
                             attribution: String(localized: "Communauté"),
                             details: joined(String(localized: "Communauté"), when), place: nil, distance: distance)
             }
@@ -184,8 +184,9 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
             guard let change = site.summary?.ised?.items.first(where: { ANFRMapMarket.ca.modTypes.contains($0.type) }) else {
                 return nil
             }
-            let name = diff.operators.first { $0.key == change.operatorKey }?.label
+            let label = diff.operators.first { $0.key == change.operatorKey }?.label
                 ?? ANFRStatsOperator.canada.first { $0.key == change.operatorKey }?.label
+            let name = label.map(SQBrand.operatorDisplayLabel)
             let tech = NetworkVocabulary(marketCode: "CA").label(change.technology)
             return Self(id: "ised-\(site.supId)", source: .ised, latitude: site.latitude, longitude: site.longitude,
                         title: joined(change.type.label(in: .ca), tech),

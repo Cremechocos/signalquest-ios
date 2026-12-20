@@ -562,7 +562,7 @@ private struct ZoneMetricsRow: View {
                         .fill(color)
                         .frame(width: 4, height: 18)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: item.label)
+                        Text(verbatim: SQBrand.operatorDisplayLabel(item.label))
                             .font(SQType.callout(.bold))
                             .foregroundStyle(SQColor.label)
                             .lineLimit(2)
@@ -627,11 +627,11 @@ private struct ZoneMetricsRow: View {
 
     private var accessibilityText: String {
         guard item.hasMeasurements else {
-            return String(localized: "\(item.label), pas de mesure dans ce rayon.")
+            return String(localized: "\(SQBrand.operatorDisplayLabel(item.label)), pas de mesure dans ce rayon.")
         }
-        guard let median = item.median, rank != nil else { return "\(item.label), \(detailText)." }
+        guard let median = item.median, rank != nil else { return "\(SQBrand.operatorDisplayLabel(item.label)), \(detailText)." }
         let position = rank.map { "\($0). " } ?? ""
-        return position + "\(item.label), \(ZoneMetricFormat.text(median, metric: metric)), \(detailText)."
+        return position + "\(SQBrand.operatorDisplayLabel(item.label)), \(ZoneMetricFormat.text(median, metric: metric)), \(detailText)."
     }
 }
 
@@ -706,7 +706,7 @@ private struct ZoneOperatorDetailSheet: View {
         // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant de la croix.
         .accessibilityIdentifier("home.compare.detail")
         // En-tête fixe : l'opérateur en titre ; sa pastille de couleur et le contexte restent en tête du contenu.
-        .sqSheetBar(Text(verbatim: item.label), closeIdentifier: "home.compare.detail.close", background: SQColor.surface)
+        .sqSheetBar(Text(verbatim: SQBrand.operatorDisplayLabel(item.label)), closeIdentifier: "home.compare.detail.close", background: SQColor.surface)
         .presentationDetents([.medium, .large])
         .sqSheet()
     }
@@ -1470,7 +1470,7 @@ private struct ZoneAntennasSection: View {
     }
 
     private func shortName(_ key: String) -> String {
-        model.marketEntry?.operatorEntry(forKey: key)?.shortLabel
+        model.marketEntry?.operatorEntry(forKey: key)?.displayShortLabel
             ?? MarketRegistryEntry.operatorLabel(key, in: model.marketEntry)
     }
 

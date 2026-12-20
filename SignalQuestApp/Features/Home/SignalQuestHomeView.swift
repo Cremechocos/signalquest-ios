@@ -812,7 +812,7 @@ struct SignalQuestHomeView: View {
     /// L'opérateur n'a de sens qu'en cellulaire ; il reste « estimé » (IP/ASN ou SIM).
     private var cellularOperator: String? {
         guard networkStatus.connection == .cellular else { return nil }
-        return networkQuality?.operatorLabel ?? networkStatus.operatorName
+        return networkQuality?.operatorLabel ?? networkStatus.operatorName.map(SQBrand.operatorDisplayLabel)
     }
 
     /// « 5G » suffit en un coup d'œil : la nuance NSA/SA reste aux écrans de mesure (TRX-28).
@@ -1565,7 +1565,7 @@ struct SignalQuestHomeView: View {
     /// « Orange · il y a 2 h · à 450 m » — ce qui est connu, dans cet ordre.
     private func nearbyContext(for measure: AndroidSpeedtestMarker) -> String {
         var parts: [String] = []
-        if let op = measure.`operator`, !op.isEmpty { parts.append(op) }
+        if let op = measure.`operator`, !op.isEmpty { parts.append(SQBrand.operatorDisplayLabel(op)) }
         if let date = measure.timestamp {
             parts.append(measure.hourPrecision ? SignalFormatters.approximateDate(date) : date.formatted(.relative(presentation: .named)))
         }
