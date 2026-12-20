@@ -136,7 +136,11 @@ struct OutageCardView: View {
                 placeOnlyForMe: item.placeOnlyForMe
             )
 
-            FeedResultPanel(tint: accent, onTap: onTap) {
+            let outageID = string("outageId")
+            let siteID = OutageFeedBadge.fallbackSiteId(string("siteId"), targetKind: string("outageTargetKind"))
+            let link: FeedActivity.Link? = item.allowsFeedLocation && (outageID != nil || siteID != nil)
+                ? .outage(id: outageID, siteId: siteID, market: string("marketCode")) : nil
+            FeedResultPanel(tint: accent, link: link, onTap: onTap) {
                 hero
                 FeedNetworkLine(operator: operatorName, technologies: outageTechnologies)
                 serviceChips
@@ -159,15 +163,6 @@ struct OutageCardView: View {
                         .foregroundStyle(SQColor.labelSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            }
-            if item.allowsFeedLocation {
-                FeedOpenCapsule(
-                    title: String(localized: "Voir la panne"),
-                    destination: .link(.outage(id: string("outageId"),
-                                               siteId: OutageFeedBadge.fallbackSiteId(string("siteId"), targetKind: string("outageTargetKind")),
-                                               market: string("marketCode"))),
-                    onOpenPost: onTap
-                )
             }
 
             CardActionsBar(

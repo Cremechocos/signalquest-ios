@@ -170,6 +170,7 @@
 		2698AE67961378ED1E5BFC57 /* CallConversationDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = C23E92F42FC8A768FC760A98 /* CallConversationDirectory.swift */; };
 		27716B1D29B95E6CEC69013E /* SQShareCardBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C73D107A725F2C0EFEA9221 /* SQShareCardBuilder.swift */; };
 		27D2E1F55983085A8E4C501B /* AntennaReportThreadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65484622445B106E95030CE3 /* AntennaReportThreadView.swift */; };
+		27DF2141767A9CD4B925998F /* FeedSpeedTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DDC41732E6464235DAF521E /* FeedSpeedTrace.swift */; };
 		280856D3EB97C75ED97A90A4 /* LaunchLoadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B1F180671AE87E17BF1EC7A /* LaunchLoadingView.swift */; };
 		281E03A4709C9B5885EC9E07 /* SQShareCardBuilderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F39F4F70B46A0A5DEC1FD984 /* SQShareCardBuilderTests.swift */; };
 		28A9C3FB65C33F76B28B1BC0 /* FeedFullBleedPhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05A2C02BD11A40E85F61B950 /* FeedFullBleedPhoto.swift */; };
@@ -759,6 +760,7 @@
 		AFCF285F3A9D181434BDB320 /* CommunityFirstContentQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E69486C7604BF325A3D24CED /* CommunityFirstContentQATests.swift */; };
 		AFEA862A5C0C8720ACEE0A0C /* FollowedAntennaIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 887BA35C4B8B1BD36ECD57D2 /* FollowedAntennaIntents.swift */; };
 		B08E0E2192F630A0ECEECCE9 /* DirectionsRequestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DD63B04CFDED17637F04A03 /* DirectionsRequestTests.swift */; };
+		B0A97C7F0E868A6C8C4CA3F0 /* FeedSpeedTraceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A47082965318B64869D2AE6 /* FeedSpeedTraceTests.swift */; };
 		B0BBE590A19696BDDB28C4ED /* HomeLocalMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = F66F71C45940458C771275B8 /* HomeLocalMap.swift */; };
 		B11527ED2AE1705CF5EAA4AD /* NotificationsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAB0F4B51977FF72375533F /* NotificationsService.swift */; };
 		B1553F600EEACD650C4103BE /* AntennaGlossaryIllustrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67298253C20F58314208B87 /* AntennaGlossaryIllustrations.swift */; };
@@ -1409,6 +1411,7 @@
 		3D454E35F1134B2689C8BF45 /* SignatureSpeedDial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignatureSpeedDial.swift; sourceTree = "<group>"; };
 		3D4C2BA72CA1AFEBA4B1D088 /* OutageReportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutageReportSheet.swift; sourceTree = "<group>"; };
 		3D7BF38DB5FA04ADB702CE27 /* JetBrainsMono-Variable.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMono-Variable.ttf"; sourceTree = "<group>"; };
+		3DDC41732E6464235DAF521E /* FeedSpeedTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedSpeedTrace.swift; sourceTree = "<group>"; };
 		3E2756E12B4DD8420E4E6FC4 /* GroupSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupSettingsView.swift; sourceTree = "<group>"; };
 		3EA0F4928A4EE54E1DA290E5 /* E2EEV2MessagingRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEV2MessagingRuntime.swift; sourceTree = "<group>"; };
 		3EA322151D883D6520E30D61 /* OfficialNearbyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficialNearbyTests.swift; sourceTree = "<group>"; };
@@ -1737,6 +1740,7 @@
 		896071B7533980CBAF23DA8A /* ICMPPingerLiveCallbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICMPPingerLiveCallbackTests.swift; sourceTree = "<group>"; };
 		89A5969A125BADB1D129BA35 /* PendingPostDeletions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingPostDeletions.swift; sourceTree = "<group>"; };
 		89BA5EE9C0B99DE64018088D /* IPerfCatalogService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPerfCatalogService.swift; sourceTree = "<group>"; };
+		8A47082965318B64869D2AE6 /* FeedSpeedTraceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedSpeedTraceTests.swift; sourceTree = "<group>"; };
 		8A4F1A6B2D39931723BEF026 /* NetworkWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkWidget.swift; sourceTree = "<group>"; };
 		8A63679F3E6F19323B749EE7 /* E2EEAutoMediaOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoMediaOutbox.swift; sourceTree = "<group>"; };
 		8A6CC4C4B7849B372FC67B44 /* E2EEAutoHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoHistory.swift; sourceTree = "<group>"; };
@@ -3140,6 +3144,7 @@
 				AAAA9C04892786E2C4EBC961 /* FeedPresentation.swift */,
 				368ECDA45717D4835F946426 /* FeedQuoteParts.swift */,
 				4A9360B6ADEF57A28772CED4 /* FeedSpeedReceipt.swift */,
+				3DDC41732E6464235DAF521E /* FeedSpeedTrace.swift */,
 				60ACB464C0377414FD3BDB89 /* FeedTextKey.swift */,
 				7EB38434B870DC0639E72AEC /* FeedVoiceNote.swift */,
 				B011EA71E876281201D74D11 /* OutageCardView.swift */,
@@ -3506,6 +3511,7 @@
 				471BBD3476D3E3F324B13A9E /* FeedAutomaticCardsRedesignTests.swift */,
 				4723D6E89F076CD2D9B55B9B /* FeedComposerTests.swift */,
 				1CDCE02F16F705D9A8F45953 /* FeedContextTests.swift */,
+				8A47082965318B64869D2AE6 /* FeedSpeedTraceTests.swift */,
 				3142722FE504FC0934903C62 /* FeedTabsAndSignalsTests.swift */,
 				513F70A15505AFF1865BF9E4 /* FeedTextKeysContractTests.swift */,
 				B6CDFC9B733DFA3110A9F32D /* FeedVoiceNoteTests.swift */,
@@ -4468,6 +4474,7 @@
 				7F13D387920914E8ABE310A6 /* FeedQuoteParts.swift in Sources */,
 				623A16DE37C1CE236F74BD81 /* FeedSignalsCollector.swift in Sources */,
 				B9A6F71F0956061192FB4425 /* FeedSpeedReceipt.swift in Sources */,
+				27DF2141767A9CD4B925998F /* FeedSpeedTrace.swift in Sources */,
 				CFBA45A0F84A42EAA877DE8A /* FeedTab.swift in Sources */,
 				4D7D406164F6C2F1CB3AFB81 /* FeedTextKey.swift in Sources */,
 				E156E1B5171E02B1878DA63A /* FeedView.swift in Sources */,
@@ -5069,6 +5076,7 @@
 				A339433FB34A409716D8D419 /* FeedAutomaticCardsRedesignTests.swift in Sources */,
 				D66392994075971AAE636C1A /* FeedComposerTests.swift in Sources */,
 				416E530A51D50131F275D2E4 /* FeedContextTests.swift in Sources */,
+				B0A97C7F0E868A6C8C4CA3F0 /* FeedSpeedTraceTests.swift in Sources */,
 				4F72E61936BCDEFC7E1147C9 /* FeedTabsAndSignalsTests.swift in Sources */,
 				8A79A6193F12C524B36E046F /* FeedTextKeysContractTests.swift in Sources */,
 				2B6418EDD311423CC965229A /* FeedVoiceNoteTests.swift in Sources */,
@@ -5340,7 +5348,7 @@
 			baseConfigurationReference = C5B4A61B546243ACDB9EAA06 /* Staging.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SignalQuestWidget/SignalQuestWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestWidget/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5399,7 +5407,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestShare/SignalQuestShare.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestShare/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5421,7 +5429,7 @@
 			baseConfigurationReference = 53482F595BA7C9973BE76955 /* Debug.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SignalQuestWidget/SignalQuestWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestWidget/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5529,7 +5537,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestShare/SignalQuestShare.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestShare/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5552,7 +5560,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestNotificationService/SignalQuestNotificationService.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestNotificationService/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5574,7 +5582,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestNotificationService/SignalQuestNotificationService.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestNotificationService/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5597,7 +5605,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(SQ_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				INFOPLIST_FILE = SignalQuestApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5637,7 +5645,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestShare/SignalQuestShare.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestShare/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5661,7 +5669,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(SQ_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				INFOPLIST_FILE = SignalQuestApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5682,7 +5690,7 @@
 			baseConfigurationReference = 0412AAD8AE4FABC8AFE66ADE /* Release.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SignalQuestWidget/SignalQuestWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestWidget/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5722,7 +5730,7 @@
 			baseConfigurationReference = 9752903ED64C1C7546E4C054 /* DebugBeta.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SignalQuestWidget/SignalQuestWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestWidget/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5806,7 +5814,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(SQ_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				INFOPLIST_FILE = SignalQuestApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5864,7 +5872,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestNotificationService/SignalQuestNotificationService.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestNotificationService/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5886,7 +5894,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestShare/SignalQuestShare.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestShare/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5909,7 +5917,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestNotificationService/SignalQuestNotificationService.entitlements;
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				INFOPLIST_FILE = SignalQuestNotificationService/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5932,7 +5940,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(SQ_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 212;
+				CURRENT_PROJECT_VERSION = 213;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				INFOPLIST_FILE = SignalQuestApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

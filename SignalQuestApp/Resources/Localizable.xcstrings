@@ -1,6 +1,79 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "SQEnGB|Bannière de profil et couleur dans le fil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profile banner and feed accent colour."
+          }
+        }
+      }
+    },
+    "SQEnCA|Bannière de profil et couleur dans le fil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profile banner and feed accent colour."
+          }
+        }
+      }
+    },
+    "Bannière de profil et couleur dans le fil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bannière de profil et couleur dans le fil."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profile banner and feed accent color."
+          }
+        }
+      }
+    },
+    "La courbe des derniers débits apparaît uniquement sur le profil, sans lieu." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La courbe des derniers débits apparaît uniquement sur le profil, sans lieu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent speeds appear as a chart on the profile only, with no locations."
+          }
+        }
+      }
+    },
+    "Évolution du débit en réception" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Évolution du débit en réception"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download speed over time"
+          }
+        }
+      }
+    },
     "Actions de la publication" : {
       "extractionState" : "manual",
       "localizations" : {

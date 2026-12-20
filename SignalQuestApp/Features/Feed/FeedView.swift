@@ -1444,7 +1444,6 @@ struct FeedView: View {
             if keepsHeader {
                 header
                     .padding(.horizontal, SQSpace.lg)
-                    .padding(.bottom, SQSpace.xs)
                     .sqReadableWidth()
                     .frame(maxWidth: .infinity)
                     .background { SQColor.bg.ignoresSafeArea(edges: .top) }
@@ -2476,7 +2475,8 @@ struct FeedView: View {
         // Citations (social-quotes r3) : le profil de qui a repartagé, le post cité.
         .environment(\.feedOpenProfile, { profileAuthor = $0 })
         .environment(\.feedOpenPost, { id in Task { await openRoutedPost(id) } })
-        .sqFadeUp()
+        // Une photo pleine largeur reste bord à bord pendant le défilement.
+        // Les animations ciblent les interactions, sans déplacer chaque cellule.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("feed.item.\(item.id)")
         .onAppear {

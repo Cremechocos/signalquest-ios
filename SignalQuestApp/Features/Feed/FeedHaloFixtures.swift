@@ -78,6 +78,25 @@ enum FeedHaloFixtures {
         return true
     }
 
+    /// Intervalles fictifs du test illustré, 24 × 500 ms, moyenne 412 Mb/s.
+    /// La carte utilise le même calcul de fenêtres et de segments qu’en production.
+    static func measurementTrace(for id: String) -> SpeedtestMeasurementTrace? {
+        guard isolated, ["halo-speed", "demo-speedtest"].contains(id) else { return nil }
+        let rates: [Int64] = [96, 125, 117, 175, 198, 227, 297, 259, 327, 371, 397, 438,
+                              384, 439, 532, 504, 542, 609, 602, 629, 661, 661, 654, 644]
+        let samples = rates.enumerated().map { index, rate in
+            let start = Int64(index) * 500
+            return SpeedtestMeasurementInterval(startMs: start, endMs: start + 500, bytes: rate * 62_500)
+        }
+        let total = samples.reduce(Int64.zero) { $0 + $1.bytes }
+        let phase = SpeedtestPhaseTrace(
+            phase: "download", attemptId: id, startOffsetMs: 0, warmupEndOffsetMs: 0,
+            measurementEndOffsetMs: 12_000, totalEndOffsetMs: 12_000, measuredBytes: total,
+            totalTransferredBytes: total, byteSource: "demo", sampleByteSource: "demo",
+            liveWindowMs: 1000, peakWindowMs: 1000, samples: samples)
+        return SpeedtestMeasurementTrace(runId: id, phases: [phase], abandonedAttempts: [])
+    }
+
     static func page(for tab: FeedTab) -> SocialFeedPage? {
         guard let port else { return nil }
         let scenario = process.environment["SQ_COMMUNITY_QA_SCENARIO"]
@@ -99,10 +118,19 @@ enum FeedHaloFixtures {
         ]
         func author(_ index: Int, story: Bool = false) -> JSONValue {
             let name = story ? String(names[index].prefix { $0 != " " }) : names[index]
-            return .object([
+            var fields: [String: JSONValue] = [
                 "id": .string("halo-author-\(index)"), "name": .string(name),
                 "avatarUrl": .string("\(origin)/faces-\(index).jpg")
-            ])
+            ]
+            if !story, scenario == "premium" || scenario == "field" {
+                fields["badges"] = .array([.object(["kind": .string("premium")])])
+                fields["spotlight"] = .object([
+                    "accent": .string("gold"),
+                    "banner": .object(["kind": .string("measures"),
+                        "series": .array([0.3, 0.6, 0.35, 0.85, 0.48, 0.45, 0.65, 0.95].map(JSONValue.number))])
+                ])
+            }
+            return .object(fields)
         }
 
         func post(_ id: String, by index: Int, minutes: Int, likes: Int, replies: Int,
@@ -145,7 +173,8 @@ enum FeedHaloFixtures {
             post("halo-test", by: 3, minutes: 19, likes: 21, replies: 3, area: "Abbesses", kind: "speedtest",
                  body: text("Premier test au pied du site. Ça change de la semaine dernière !",
                             "First test at street level. Quite a change since last week!"),
-                 extra: ["signal": .object(["city": .string("Paris"), "type": .string("speedtest"),
+                 extra: ["metadata": .object(["speedtestId": .string("halo-speed")]),
+                         "signal": .object(["city": .string("Paris"), "type": .string("speedtest"),
                           "technology": .string("5G"), "operator": .string("Orange"),
                           "downloadMbps": .number(412), "uploadMbps": .number(64), "pingMs": .number(18)])]),
             post("halo-photo-2", by: 5, minutes: 34, likes: 16, replies: 4, photos: [2],
@@ -161,6 +190,37 @@ enum FeedHaloFixtures {
                  body: text("Une nouvelle antenne entre les toits de l’Alfama. Vous captez mieux aussi ?",
                             "A new site between the rooftops of Alfama. Better signal for you too?"))
         ]
+        if scenario == "field" {
+            // Le vrai fil peut commencer par des trajets et des tests automatiques.
+            // Le tracé est fictif et distinct de toute position du compte.
+            let track: [JSONValue] = [(-0.006, -0.02), (0.008, -0.013), (0.004, -0.008),
+                                      (0.007, 0.001), (0.002, 0.006), (0.009, 0.012), (0.011, 0.020)]
+                .enumerated().map { index, offset in
+                    .object(["latitude": .number(48.86 + offset.0), "longitude": .number(2.34 + offset.1),
+                             "technology": .string("5G"), "signalStrength": .number(Double(-76 - index * 6))])
+                }
+            items = [
+                post("halo-trip", by: 0, minutes: 9, likes: 0, replies: 0, kind: "drive_test",
+                     extra: ["session": driveSummary, "signal": .object(["mapPoints": .array(track)])]),
+                post("halo-hidden", by: 3, minutes: 25, likes: 0, replies: 0, kind: "speedtest",
+                     extra: ["metadata": .object(["speedtestId": .string("halo-hidden-test"), "points": .number(6)]),
+                             "signal": .object(["type": .string("speedtest"), "detailsHidden": .bool(true),
+                                 "city": .string("Ville masquée"), "technology": .string("Wi-Fi"), "operator": .string("Videotron_freedom"),
+                                 "downloadMbps": .number(1520), "uploadMbps": .number(545),
+                                 "pingMs": .number(9), "maxDownloadMbps": .number(1657)])]),
+                post("halo-site", by: 4, minutes: 35, likes: 1, replies: 0, city: "Montréal", area: "Mont Royal",
+                     photos: [1], kind: "antenna_photo", extra: [
+                        "metadata": .object(["marketCode": .string("CA"), "siteCommune": .string("Montréal"),
+                                             "siteId": .string("DEMO-QC"), "operatorKey": .string("VIDEOTRON"),
+                                             "operator": .string("Vidéotron")])]),
+                post("halo-legacy", by: 2, minutes: 42, likes: 1, replies: 0, city: "Québec", kind: "speedtest",
+                     extra: ["signal": .object(["city": .string("Québec"), "technology": .string("4G"),
+                         "operator": .string("BELL"), "downloadMbps": .number(193), "uploadMbps": .number(38),
+                         "pingMs": .number(16), "maxDownloadMbps": .number(232)]),
+                         "metadata": .object(["marketCode": .string("CA"), "points": .number(3),
+                                              "speedtestId": .string("halo-no-trace")])])
+            ]
+        }
         if scenario == "matrix" || scenario == "caption" {
             let caption = text(
                 "Les deux antennes du secteur vues depuis le belvédère au coucher du soleil. J’ai repris la seconde photo depuis la rue pour mieux distinguer les panneaux et leur orientation.",
@@ -266,7 +326,7 @@ enum FeedHaloFixtures {
             items.insert(post("halo-clip", by: 3, minutes: 3, likes: 1, replies: 0, video: true), at: 0)
         }
 
-        let stories: [JSONValue] = (0..<5).map { index in
+        let stories: [JSONValue] = (0..<(scenario == "field" ? 0 : 5)).map { index in
             .object([
                 "id": .string("halo-story-\(index)"), "author": author(index, story: true),
                 "mediaKind": .string("text"), "text": .string(captions[index % captions.count]),
@@ -279,6 +339,13 @@ enum FeedHaloFixtures {
         guard let data = try? JSONEncoder.signalQuest.encode(payload),
               let page = try? JSONDecoder.signalQuest.decode(SocialFeedPage.self, from: data),
               page.items.count == items.count, page.stories.count == stories.count else { return nil }
+        if scenario == "premium" || scenario == "field" {
+            guard case .measures? = page.items.first?.author.spotlight?.banner else { return nil }
+        }
+        if scenario == "field" {
+            guard page.items.first?.signal?.mapPoints.count == 7, page.items.first?.session != nil,
+                  page.items[1].signal?.detailsHidden == true else { return nil }
+        }
         // Les champs facultatifs sont décodés de façon tolérante. Un sondage ou
         // un trajet illisible ne doit pas compter comme couvert dans la matrice.
         if scenario == "matrix" {

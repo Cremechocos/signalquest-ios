@@ -1526,36 +1526,39 @@ struct PostPreviewCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             if let image {
-                VStack(alignment: .leading, spacing: 0) {
-                    byline
-                        .padding(SQSpace.lg)
-                        .background(LinearGradient(colors: [.black.opacity(0.76), .black.opacity(0.5)],
-                                                   startPoint: .top, endPoint: .bottom))
-                    Spacer(minLength: 104)
-                    VStack(alignment: .leading, spacing: SQSpace.sm) {
-                        if showsCity, let city = speedtest?.city {
-                            Label(city, systemImage: "mappin").font(SQType.subhead(.semibold))
+                FeedPhotoFrame {
+                    VStack(alignment: .leading, spacing: 0) {
+                        byline
+                            .padding(.horizontal, SQSpace.lg)
+                            .padding(.top, SQSpace.md)
+                            .padding(.bottom, SQSpace.xs)
+                            .background { FeedPhotoScrim(top: true) }
+                        Spacer(minLength: 94)
+                        VStack(alignment: .leading, spacing: SQSpace.sm) {
+                            if showsCity, let city = speedtest?.city {
+                                Label(city, systemImage: "mappin").font(SQType.subhead(.semibold))
+                            }
+                            Text(verbatim: displayText)
+                                .font(SQFont.display(20, .semibold, relativeTo: .title2))
+                                .tracking(-0.75)
+                                .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: SQSpace.xl) {
+                                Image(systemName: "heart")
+                                Image(systemName: "bubble.right")
+                                if visibility == .publicWorld { Image(systemName: "paperplane") }
+                                Spacer()
+                                Image(systemName: "bookmark")
+                            }
+                            .frame(minHeight: 44)
+                            .accessibilityHidden(true)
                         }
-                        Text(verbatim: displayText)
-                            .font(SQFont.display(20, .bold, relativeTo: .title2))
-                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: SQSpace.xl) {
-                            Image(systemName: "heart")
-                            Image(systemName: "bubble.right")
-                            if visibility == .publicWorld { Image(systemName: "paperplane") }
-                            Spacer()
-                            Image(systemName: "bookmark")
-                        }
-                        .frame(minHeight: 44)
-                        .accessibilityHidden(true)
+                        .padding(.horizontal, SQSpace.lg)
+                        .padding(.bottom, SQSpace.sm)
+                        .background { FeedPhotoScrim(top: false) }
                     }
-                    .padding([.horizontal, .top], SQSpace.lg)
-                    .padding(.bottom, SQSpace.sm)
-                    .background(LinearGradient(colors: [.black.opacity(0.57), .black.opacity(0.88)],
-                                               startPoint: .top, endPoint: .bottom))
                 }
                 .foregroundStyle(SQColor.onGlass)
-                .frame(maxWidth: .infinity, minHeight: 340)
+                .frame(maxWidth: .infinity)
                 .background {
                     GeometryReader { proxy in
                         Image(uiImage: image).resizable().scaledToFill()

@@ -818,7 +818,7 @@ final class FeedContextTests: XCTestCase {
     }
 
     nonisolated private static func item(_ id: String) -> UnifiedSocialFeedItem {
-        let raw = #"{"id":"\#(id)","kind":"post","author":{"id":"qa-author","name":"Recette"},"text":"\#(id)"}"#
+        let raw = #"{"id":"\#(id)","kind":"post","visibility":"public","author":{"id":"qa-author","name":"Recette"},"text":"\#(id)"}"#
         return try! JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: Data(raw.utf8))
     }
 

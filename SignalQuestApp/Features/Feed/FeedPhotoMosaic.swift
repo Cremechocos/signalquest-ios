@@ -20,10 +20,11 @@ struct FeedPhotoMosaic: View {
     nonisolated static func publicPlace(for item: UnifiedSocialFeedItem) -> String? {
         guard item.visibility == "public", (item.status ?? "active") == "active",
               item.isShareable, item.effectiveLocationPrecision == "city", item.allowsFeedLocation, item.cardKind != "experience" else { return nil }
-        return safePlace(item.signal?.city) ?? safePlace(item.readablePlaceLabel)
+        let commune = ["photo", "antenna_photo"].contains(item.cardKind) ? item.metadataString("siteCommune") : nil
+        return safePlace(item.signal?.city) ?? safePlace(item.readablePlaceLabel) ?? safePlace(commune)
     }
 
-    fileprivate nonisolated static func safePlace(_ raw: String?) -> String? {
+    nonisolated static func safePlace(_ raw: String?) -> String? {
         guard let label = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
               !label.isEmpty, label.count <= 80,
               label.rangeOfCharacter(from: .letters) != nil,

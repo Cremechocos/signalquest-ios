@@ -135,12 +135,18 @@ struct FeedItemCard: View {
                 onAuthorTap: onAuthorTap, onReact: onReact
             )
         case "photo", "antenna_photo":
-            PhotoCardView(
-                item: item,
-                onTap: onTap, onLike: onLike, onRepost: onRepost,
-                onComment: onComment, onFavorite: onFavorite, onShare: onShare,
-                onAuthorTap: onAuthorTap, onReact: onReact
-            )
+            if fullBleed {
+                // Une photo valide a déjà été rendue par FeedFullBleedPhoto.
+                // Ici il reste le texte et les interactions, sans image exploitable.
+                ordinaryPost
+            } else {
+                PhotoCardView(
+                    item: item,
+                    onTap: onTap, onLike: onLike, onRepost: onRepost,
+                    onComment: onComment, onFavorite: onFavorite, onShare: onShare,
+                    onAuthorTap: onAuthorTap, onReact: onReact
+                )
+            }
         case "outage":
             OutageCardView(
                 item: item,

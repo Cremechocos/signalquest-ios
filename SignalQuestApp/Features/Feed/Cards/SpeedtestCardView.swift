@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// Carte d'un test de débit. Post automatique : le débit de réception en grand,
-/// sa place sur l'échelle de la carte, puis envoi, latence et pointe. Post d'un
-/// membre joint à un test (`telecom`) : son texte d'abord, le test en pièce
-/// jointe compacte (refonte du 04/11).
+/// Dans le fil, le test joint conserve son résultat, ses mesures secondaires
+/// et son texte. Seul un test public peut déclencher une lecture automatique.
 struct SpeedtestCardView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let item: UnifiedSocialFeedItem
@@ -31,11 +29,12 @@ struct SpeedtestCardView: View {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 header
                 Button(action: onTap) {
-                    FeedSpeedReceipt(signal: signal)
+                    FeedSpeedReceipt(signal: signal, testID: item.inlineSpeedtestID,
+                                     points: item.earnedPoints, opensDetail: true)
                 }
                 .buttonStyle(SQPressButtonStyle())
                 .accessibilityHint("Voir le test")
-                .accessibilityIdentifier("feed.open")
+                .accessibilityIdentifier("feed.speed.open")
                 if let text = item.cardText {
                     Button(action: onTap) {
                         postText(text)
@@ -46,12 +45,9 @@ struct SpeedtestCardView: View {
                         .buttonStyle(.plain)
                 }
                 if !item.hashtags.isEmpty { CardHashtags(tags: item.hashtags) }
-                if let points = item.earnedPoints {
-                    FeedKindLine(symbol: "speedometer", title: String(localized: "Test de débit"), points: points)
-                }
                 actions
             }
-            .padding(.vertical, SQSpace.sm)
+            .padding(.vertical, SQSpace.xs)
             .accessibilityElement(children: .contain)
         } else {
             Button(action: onTap) {

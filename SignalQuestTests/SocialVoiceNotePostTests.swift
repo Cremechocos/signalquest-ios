@@ -116,7 +116,7 @@ final class SocialVoiceNotePostTests: XCTestCase {
             XCTFail("au-delà de 5 Mo, refus local")
         } catch {
             XCTAssertEqual(error as? SocialPostOutboxError, .audioTooLarge)
-            XCTAssertEqual(error.localizedDescription, "Note vocale trop volumineuse. Limite : 5 Mo.")
+            XCTAssertEqual(error.localizedDescription, SQAddress.appIsFrench ? "Note vocale trop volumineuse. Limite : 5 Mo." : "Voice note too large. Limit: 5 MB.")
         }
         XCTAssertEqual(requests.withLock { $0 }, 0)
     }

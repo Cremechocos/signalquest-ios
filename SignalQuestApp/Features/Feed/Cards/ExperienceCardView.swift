@@ -35,11 +35,19 @@ struct ExperienceCardView: View {
             FeedKindLine(symbol: "play.rectangle", title: String(localized: "Test d’expérience"), points: item.earnedPoints)
 
             FeedResultPanel(onTap: onTap) {
-                if immersive { network }
+                if immersive {
+                    HStack {
+                        network
+                        Spacer(minLength: SQSpace.sm)
+                        Image(systemName: "chevron.right")
+                            .font(SQType.caption(.bold))
+                            .foregroundStyle(SQColor.labelSecondary)
+                            .accessibilityHidden(true)
+                    }
+                }
                 measurements
                 if !immersive { network }
             }
-            FeedOpenCapsule(title: String(localized: "Voir le détail"), onOpenPost: onTap)
 
             CardActionsBar(
                 item: item,

@@ -133,9 +133,9 @@ final class DockMinimizeQATests: XCTestCase {
         snap(app, "dock-crayon")
         let mode = app.buttons["feed.mode"].firstMatch
         XCTAssertGreaterThanOrEqual(mode.frame.height, 43.99)
-        let scale = app.descendants(matching: .any)["feed.speed.scale"].firstMatch
-        if scale.exists && app.frame.contains(scale.frame) {
-            XCTAssertFalse(scale.frame.intersects(compose.frame), "Publier masque une graduation de débit")
+        let result = app.buttons["feed.speed.open"].firstMatch
+        if result.exists && app.frame.contains(result.frame) {
+            XCTAssertFalse(result.frame.intersects(compose.frame), "Publier masque le résultat d’un test")
         }
         let icons = dock.buttons.allElementsBoundByIndex.map(\.frame).filter { !$0.isEmpty }
         XCTAssertEqual(icons.count, 5)

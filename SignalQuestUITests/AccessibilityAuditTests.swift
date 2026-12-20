@@ -642,6 +642,33 @@ final class AccessibilityAuditTests: XCTestCase {
         return app
     }
 
+    /// Rejoue l’en-tête du fil et la carte sans média. Le compte de démo
+    /// n’a ni avatar ni image pour la deuxième publication.
+    func testAuditCommunityCards() throws {
+        guard #available(iOS 17.0, *) else { throw XCTSkip("Auditeur Apple indisponible avant iOS 17") }
+        for large in [false, true] {
+            let app = XCUIApplication()
+            defer { app.terminate() }
+            let size = large ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"] : []
+            SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-tab-community"] + size,
+                                           environment: ["SQ_COMMUNITY_QA_SCOPE": UUID().uuidString], locale: "fr")
+            XCTAssertTrue(SignalQuestUITestSupport.selectFeed("forYou", in: app))
+            let result = app.buttons["feed.speed.open"].firstMatch
+            XCTAssertTrue(result.waitForExistence(timeout: 10))
+            let name = large ? "Communauté — texte accessibilité" : "Communauté"
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+            audit(app, screen: name, blocking: true, types: large ? Self.renderedLargeTextTypes : Self.auditedTypes)
+            if !large {
+                let post = app.descendants(matching: .any)["feed.item.demo-post-2"].firstMatch
+                XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(post, in: app))
+                XCTAssertTrue(post.descendants(matching: .any)["feed.action.comment.demo-post-2"].firstMatch.exists)
+            }
+        }
+    }
+
     func testAuditPrimaryTabs() throws {
         guard #available(iOS 17.0, *) else { throw XCTSkip("Auditeur Apple indisponible avant iOS 17") }
         let app = launch()

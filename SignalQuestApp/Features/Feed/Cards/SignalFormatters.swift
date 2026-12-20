@@ -305,7 +305,12 @@ struct CardHeader: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: SQSpace.xs) {
-            if let spotlight, spotlight.banner != .empty { spotlightBanner(spotlight) }
+            // La série du profil décrit plusieurs tests. Sur une publication, seul
+            // le test joint peut porter une courbe. Conserver la photo de profil
+            // personnalisée sur les cartes qui n’ont pas déjà une photo en fond.
+            if let spotlight, case .photo = spotlight.banner, !onImage {
+                spotlightBanner(spotlight)
+            }
             // Repartage (social-quotes r3 §B-2) : qui a fait remonter la carte d'origine.
             if let repost { FeedRepostLine(repost: repost) }
             if isPinned { pinnedTag }
@@ -317,8 +322,6 @@ struct CardHeader: View {
     /// ni les résultats. Coins hauts de la carte ; le bas est coupé net.
     private func spotlightBanner(_ spotlight: ProfileSpotlight) -> some View {
         let radius = SQRadius.xl
-        // Le masque, plus haut que le bandeau, arrondit les coins hauts et laisse le bas droit ;
-        // la courbe reste dessinée dans les 36 pt.
         return SQSpotlightBanner(spotlight: spotlight)
             .frame(height: Self.bannerHeight)
             .mask(alignment: .top) {
@@ -345,8 +348,7 @@ struct CardHeader: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
                     HStack(alignment: .top) {
-                        authorContent
-                        Spacer(minLength: 0)
+                        authorContent.frame(maxWidth: .infinity, alignment: .leading)
                         menuButton
                     }
                     if let kindBadge {
@@ -374,8 +376,7 @@ struct CardHeader: View {
                 }
             } else {
                 HStack(spacing: SQSpace.sm) {
-                    authorContent
-                    Spacer(minLength: SQSpace.xs)
+                    authorContent.frame(maxWidth: .infinity, alignment: .leading)
                     menuButton
                 }
             }
@@ -460,7 +461,7 @@ struct CardHeader: View {
     }
 
     private var authorBlock: some View {
-        HStack(alignment: .top, spacing: SQSpace.md) {
+        HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: SQSpace.sm2) {
             SQAvatar(url: author.avatarUrl, name: author.displayName, size: 38)
                 .overlay {
                     // Premium mis en valeur : l'anneau de SON encre, dessiné hors du cadre pour
@@ -469,7 +470,7 @@ struct CardHeader: View {
                         SQAvatarShape(inset: -4).strokeBorder(spotlight.accent.ink, lineWidth: 2.5)
                     }
                 }
-            VStack(alignment: .leading, spacing: SQSpace.xs + 1) {
+            VStack(alignment: .leading, spacing: SQSpace.xxs) {
                 HStack(spacing: 5) {
                     Text(author.displayName)
                         .font(SQType.rowTitle)
@@ -481,9 +482,10 @@ struct CardHeader: View {
                                  premiumArcAnimationKey: spotlight == nil ? nil : spotlightPostId)
                 }
                 metadata
-                .font(SQType.caption)
-                .foregroundStyle(onImage ? SQColor.onGlass : SQColor.labelSecondary)
+                    .font(SQType.caption)
+                    .foregroundStyle(onImage ? SQColor.onGlass : SQColor.labelSecondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -497,6 +499,7 @@ struct CardHeader: View {
             }
             .fixedSize(horizontal: true, vertical: false)
             VStack(alignment: .leading, spacing: 3) { metadataItems() }
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("feed.metadata")
@@ -512,7 +515,7 @@ struct CardHeader: View {
                     Text(place)
                 }
             }
-            .sqSingleLine()
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("feed.metadata.place")
         }
         if let createdAt {
@@ -982,8 +985,7 @@ extension EnvironmentValues {
     }
 
     /// Identifiant de la publication quand la carte est dans le fil : seul le fil montre la
-    /// mise en valeur d'un auteur Premium (bandeau, anneau d'encre, arc du badge tracé une fois
-    /// par publication), comme Android. Ailleurs (détail, profil, recherche) la carte reste nue.
+    /// couleur et l’arc du badge Premium, ainsi que la bannière photo hors couverture.
     var feedCardSpotlightPostId: String? {
         get { self[FeedCardSpotlightPostIdKey.self] }
         set { self[FeedCardSpotlightPostIdKey.self] = newValue }

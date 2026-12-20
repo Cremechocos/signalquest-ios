@@ -65,6 +65,32 @@ final class FeedAutomaticCardsRedesignTests: XCTestCase {
     }
 
     @MainActor
+    func testSiteFallbackUsesOnlyTheVisibleMunicipalityAndAnExplicitLink() throws {
+        func photo(precision: String, missing: Bool) throws -> UnifiedSocialFeedItem {
+            let attachments = missing ? "" : image
+            let data = Data("""
+            {"id":"p","kind":"antenna_photo","sourceType":"post","sourceId":"p",
+             "author":{"id":"a","name":"Camille"},"text":"","visibility":"public",
+             "locationPrecision":"\(precision)","status":"active","placeLabel":"12345",
+             "metadata":{"siteId":"12345","siteCommune":"Lyon"},"attachments":[\(attachments)]}
+            """.utf8)
+            return try JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: data)
+        }
+        let visible = try photo(precision: "city", missing: false)
+        XCTAssertEqual(FeedPhotoMosaic.publicPlace(for: visible), "Lyon")
+        XCTAssertEqual(visible.photoSiteLink, .site(id: "12345", market: nil, operatorKey: nil))
+        let missing = try photo(precision: "city", missing: true)
+        XCTAssertNil(FeedPhotoAlbum(item: missing))
+        XCTAssertNil(FeedItemCard.feedPrefetchImage(for: missing))
+        XCTAssertEqual(missing.photoSiteLink, visible.photoSiteLink)
+        for missing in [true, false] {
+            let hidden = try photo(precision: "none", missing: missing)
+            XCTAssertNil(hidden.photoSiteLink)
+            XCTAssertNil(FeedPhotoMosaic.publicPlace(for: hidden))
+        }
+    }
+
+    @MainActor
     func testPhotoOnSiteAndTestIncludesTheRelatedRecord() throws {
         for target in ["custom_site", "speedtest"] {
             let item = try contribution(extra: #","targetType":"\#(target)""#, attachments: image)

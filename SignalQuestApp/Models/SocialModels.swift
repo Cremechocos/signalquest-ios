@@ -756,14 +756,19 @@ struct UnifiedSocialFeedItem: Codable, Identifiable, Equatable {
 
     /// Citer (§C) : `permissions.canQuote`, sinon la règle locale (post public, actif, hors zone privée).
     var allowsQuote: Bool {
+        guard isShareable, visibility != "private" else { return false }
         if let canQuote = permissions?.canQuote { return canQuote }
-        return sourceType == "post" && visibility == "public" && (status ?? "active") == "active" && isShareable
+        return sourceType == "post" && visibility == "public" && (status ?? "active") == "active"
     }
 
     /// Bouton Repartager (§C) : `permissions.canRepost`, jamais sur un speedtest ou une panne.
     var allowsRepost: Bool {
         guard !isMeasureOrOutage else { return false }
-        return permissions?.canRepost ?? true
+        // Un changement de visibilité ne doit pas bloquer le retrait d’un
+        // repartage existant. Sans permissions, seul un post public se relaie.
+        if repostedByMe { return permissions?.canRepost ?? true }
+        guard isShareable, visibility != "private" else { return false }
+        return permissions?.canRepost ?? (visibility == "public" && (status ?? "active") == "active")
     }
 
     /// Vrai si l'utilisateur peut éditer, supprimer ou épingler ce post.

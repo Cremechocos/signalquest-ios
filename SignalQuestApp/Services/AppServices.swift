@@ -123,6 +123,21 @@ final class AppServices: ObservableObject {
     let experienceTests: ExperienceTestsService
     let anfr: ANFRServicing
     let speedtest: SpeedtestService
+    /// Même contrôle de session et de visibilité que pour l’ouverture du test.
+    /// En économie de données ou hors connexion, garder le résumé déjà servi.
+    private(set) lazy var feedSpeedTraces = FeedSpeedTraceReader { [speedtest, networkPath] id in
+        if AppEnvironment.usesDemoData {
+            #if DEBUG && targetEnvironment(simulator)
+            return FeedHaloFixtures.measurementTrace(for: id)
+            #else
+            return nil
+            #endif
+        }
+        guard networkPath.isOnline, !networkPath.status.isConstrained,
+              LocalAccountScope.sessionSnapshot() != nil else { return nil }
+        let detail = try await speedtest.details(id: id)
+        return detail.id == id ? detail.measurementTrace : nil
+    }
     /// Catalogue des POPs iPerf3 servi par l'API : permet de corriger un POP mort
     /// côté serveur sans release. Rafraîchi à l'ouverture de l'écran Speedtest.
     let iperfCatalog: IPerfCatalogService

@@ -179,7 +179,7 @@ struct EditProfileView: View {
                     Text("Mise en valeur du profil")
                         .font(SQType.callout(.bold))
                         .foregroundStyle(SQColor.label)
-                    Text("Bannière et couleur sur ton profil et dans le fil.")
+                    Text("Bannière de profil et couleur dans le fil.")
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -704,7 +704,7 @@ struct ProfileSpotlightSettingsView: View {
             sectionLabel("Bannière")
             VStack(spacing: 0) {
                 kindRow(.measures, title: "Mes mesures",
-                        hint: "La courbe de tes derniers débits mesurés. Aucun lieu n’y figure.")
+                        hint: "La courbe des derniers débits apparaît uniquement sur le profil, sans lieu.")
                 Divider().overlay(SQColor.separator)
                 HStack(spacing: SQSpace.sm) {
                     // Sans photo déjà choisie, la ligne ouvre le sélecteur : « Photo » seule n'a rien à montrer.

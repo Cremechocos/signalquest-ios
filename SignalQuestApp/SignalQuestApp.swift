@@ -177,6 +177,7 @@ struct AppRootView: View {
             .onAppear { onboardingScene.attach(to: onboardingEntry) }
             .environmentObject(onboardingEntry)
             .environmentObject(services)
+            .environment(\.feedSpeedTraceReader, services.feedSpeedTraces)
             .environmentObject(session)
             .environmentObject(windowRouter)
             .environmentObject(services.callManager)

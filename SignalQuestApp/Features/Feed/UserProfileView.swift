@@ -174,6 +174,7 @@ final class UserProfileViewModel: ObservableObject {
     }
 
     func repost(_ item: UnifiedSocialFeedItem) {
+        guard item.allowsRepost else { return }
         let previous = item
         updateItem(id: item.id) { current in
             var copy = current

@@ -146,8 +146,11 @@ struct FeedNetworkLine: View {
     var detail: String? = nil
     @Environment(\.networkVocabulary) private var vocabulary
 
-    init(operator rawOperator: String?, technology: String?, detail: String? = nil) {
+    private var neutral = false
+
+    init(operator rawOperator: String?, technology: String?, detail: String? = nil, neutral: Bool = false) {
         self.init(operator: rawOperator, technologies: technology.map { [$0] } ?? [], detail: detail)
+        self.neutral = neutral
     }
 
     init(operator rawOperator: String?, technologies: [String], detail: String? = nil) {
@@ -189,10 +192,11 @@ struct FeedNetworkLine: View {
                         Text(verbatim: vocabulary.label(generation.label))
                             .font(SQFont.body(11.5, .bold, relativeTo: .caption))
                             // Teintes foncées du contrat : le blanc y reste lisible.
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(neutral ? SQColor.chipInk : Color.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(generation.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .background(neutral ? SQColor.chip : generation.color,
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                 }
                 if let detail {
@@ -533,37 +537,87 @@ struct FeedMapBubble<Content: View>: View {
 
 // MARK: - Contenu spécialisé d’une publication
 
-/// L’auteur et les actions restent sur le papier. Ce panneau réunit seulement ce
-/// qui appartient au résultat. Les anciens encarts gardent leur agencement.
+/// Cible indépendante de la publication, y compris pour VoiceOver.
+/// Le cercle visible est plus petit que sa zone tactile de 44 points.
+struct FeedShortcut: View {
+    let title: String
+    let symbol: String
+    var onMap = false
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(onMap ? SQColor.label : SQColor.accentInk)
+                .frame(width: 34, height: 34)
+                .background(onMap ? SQColor.surface : SQColor.accentSoft, in: Circle())
+                .shadow(color: onMap ? SQColor.shadowCard : .clear, radius: 4, y: 1)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityLabel(Text(verbatim: title))
+    }
+}
+
+/// Une seule surface. Le panneau ouvre la publication, le raccourci son objet.
+/// Les deux boutons sont frères afin que les gestes et libellés restent distincts.
 struct FeedResultPanel<Content: View>: View {
     @Environment(\.feedImmersive) private var immersive
+    @Environment(\.feedOpenLink) private var openLink
     var tint: Color? = nil
+    var link: FeedActivity.Link? = nil
+    var hasMap = false
     let onTap: () -> Void
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        if immersive {
+            HStack(spacing: 0) {
+                publication
+                if !hasMap, let link, let openLink {
+                    shortcut(link, open: openLink)
+                        .padding(.trailing, SQSpace.sm)
+                }
+            }
+            .background {
+                if let tint {
+                    LinearGradient(colors: [tint.opacity(0.08), tint.opacity(0.015)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+            .sqCardBackground(cornerRadius: SQRadius.lg)
+            .overlay(alignment: .topTrailing) {
+                if hasMap, let link, let openLink {
+                    shortcut(link, open: openLink).padding(SQSpace.xs)
+                }
+            }
+        } else {
+            publication
+        }
+    }
+
+    private func shortcut(_ link: FeedActivity.Link, open: @escaping (FeedActivity.Link) -> Void) -> some View {
+        FeedShortcut(title: link.title, symbol: link.symbol, onMap: hasMap) { open(link) }
+            .accessibilityIdentifier("feed.shortcut.\(link.accessibilityKey)")
+    }
+
+    private var publication: some View {
         Button(action: onTap) {
-            let result = VStack(alignment: .leading, spacing: SQSpace.md) { content() }
+            VStack(alignment: .leading, spacing: SQSpace.md) { content() }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .multilineTextAlignment(.leading)
-            if immersive {
-                result
-                    .padding(SQSpace.lg)
-                    .background {
-                        if let tint {
-                            LinearGradient(colors: [tint.opacity(0.08), tint.opacity(0.015)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
-                    .sqCardBackground(cornerRadius: SQRadius.lg)
-                    .contentShape(Rectangle())
-            } else {
-                result.contentShape(Rectangle())
-            }
+                .padding(immersive ? SQSpace.lg : 0)
+                .contentShape(Rectangle())
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityHint("Ouvre la publication")
+        .accessibilityIdentifier("feed.result")
     }
 }
 

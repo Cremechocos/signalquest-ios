@@ -86,11 +86,7 @@ struct PostDetailView: View {
                 .environment(\.feedQuoteAction, { quotingPost = actions.item })
                 .environment(\.feedOpenProfile, { profileAuthor = $0 })
                 .environment(\.feedOpenPost, openQuote)
-                // Post automatique : le lien vers ce qu'il raconte (site, progression).
-                if let link = FeedActivity(item: actions.item)?.link {
-                    GradientButton(link.title, systemImage: link.symbol, style: .secondary) { follow(link) }
-                        .accessibilityIdentifier("post.detail.activityLink")
-                }
+                .environment(\.feedOpenLink, { $0.open(with: services.router) })
                 // Le geste principal d'une photo ouvre son zoom. Le détail de la
                 // publication et sa légende intégrale restent accessibles au clavier.
                 if !actions.item.imageAttachments.isEmpty || actions.item.signal != nil {
@@ -443,6 +439,7 @@ final class PostDetailActions: ObservableObject {
 
     func mutate(_ action: Mutation, emoji: String? = nil) async {
         guard !isMutating else { return }
+        if case .repost = action, !item.allowsRepost { return }
         isMutating = true
         errorMessage = nil
         defer { isMutating = false }

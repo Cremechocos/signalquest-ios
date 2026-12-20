@@ -9,6 +9,7 @@ struct StoriesBar: View {
     var viewedIds: Set<String> = []
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .caption) private var columnWidth: CGFloat = 56
 
     var body: some View {
@@ -28,8 +29,10 @@ struct StoriesBar: View {
 
     private var rail: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: SQSpace.xs2) {
-                composeBubble
+            LazyHStack(alignment: .top, spacing: typeSize.isAccessibilitySize ? SQSpace.lg : SQSpace.xs2) {
+                // Séparer le raccourci de création de la première story. Les
+                // noms voisins doivent rester distincts, même au format compact.
+                composeBubble.padding(.trailing, SQSpace.sm2)
                 ForEach(stories) { story in
                     let viewed = story.viewedByMe == true || viewedIds.contains(story.id)
                     Button {
@@ -39,7 +42,9 @@ struct StoriesBar: View {
                         StoryBubble(story: story, viewed: viewed, labelWidth: max(52, columnWidth))
                     }
                     .buttonStyle(SQPressButtonStyle())
+                    .accessibilityElement(children: .ignore)
                     .accessibilityLabel(SQElision.apply(String(localized: "Story de \(story.author.displayName)"), name: story.author.displayName))
+                    .accessibilityInputLabels([Text(verbatim: story.author.displayName)])
                     .accessibilityValue(viewed ? "Déjà vue" : "Pas encore vue")
                     .accessibilityIdentifier("feed.story.\(story.id)")
                     .contextMenu {
@@ -53,7 +58,7 @@ struct StoriesBar: View {
                 }
             }
             .padding(.horizontal, SQSpace.lg)
-            .padding(.vertical, SQSpace.xs)
+            .padding(.vertical, SQSpace.xxs)
         }
     }
 
@@ -97,7 +102,8 @@ struct StoriesBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SQPressButtonStyle())
-        .accessibilityLabel("Ajouter à ta story")
+        .accessibilityLabel("Ta story")
+        .accessibilityHint("Ajouter à ta story")
         .accessibilityIdentifier("feed.story.compose")
     }
 }
@@ -113,7 +119,18 @@ struct StoryBubble: View {
     var body: some View {
         let isViewed = viewed ?? (story.viewedByMe == true)
         VStack(spacing: SQSpace.xs2) {
-            SQAvatar(url: story.author.avatarUrl, name: story.author.displayName, size: Self.avatarSize)
+            Group {
+                if let url = story.author.avatarUrl {
+                    SQAvatar(url: url, name: story.author.displayName, size: Self.avatarSize)
+                } else {
+                    Text(verbatim: String(story.author.displayName.prefix(1)).uppercased())
+                        .font(SQType.callout(.bold))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .foregroundStyle(SQColor.onInk)
+                        .frame(width: Self.avatarSize, height: Self.avatarSize)
+                        .background(SQColor.label, in: SQAvatarShape())
+                }
+            }
                 .padding(Self.ringGap)
                 .overlay {
                     if isViewed {
@@ -123,9 +140,10 @@ struct StoryBubble: View {
                     }
                 }
                 .sqAnimation(SQMotion.standard, value: isViewed)
+                .accessibilityHidden(true)
             Text(verbatim: story.author.displayName)
                 .font(SQType.caption(.semibold))
-                .foregroundStyle(isViewed ? SQColor.labelSecondary : SQColor.label)
+                .foregroundStyle(SQColor.label)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -133,6 +151,5 @@ struct StoryBubble: View {
                 .accessibilityIdentifier("feed.story.name")
         }
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 }

@@ -659,14 +659,7 @@ struct SignalDetailSheet: View {
         ]
     }
 
-    /// Le test d'un post speedtest : `sourceId` est l'identifiant du post, jamais
-    /// celui du test (revue q34, constat 13). Un post de membre joint à un test
-    /// le désigne par sa cible.
-    private var speedtestId: String? {
-        if case .string(let id)? = item.metadata?["speedtestId"], !id.isEmpty { return id }
-        guard item.targetType?.lowercased() == "speedtest" else { return nil }
-        return item.targetId.flatMap { $0.isEmpty ? nil : $0 }
-    }
+    private var speedtestId: String? { item.linkedSpeedtestID }
 
     /// Détail serveur mis à la forme de la fiche unique ; sans adresse, position
     /// ni appareil quand le test est celui d'un autre membre.
@@ -790,22 +783,22 @@ struct SignalDetailSheet: View {
                     .accessibilityElement()
                     .accessibilityLabel(Text("Carte du parcours"))
                     .accessibilityIdentifier("signal.detail.trace")
-                // Post de trajet : « Voir le trajet », comme sa carte, vers la carte du trajet.
-                if let block = item.session {
-                    GradientButton("Voir le trajet", systemImage: "map", style: .secondary) {
-                        Haptics.selection()
-                        dismiss()
-                        FeedActivity.Link.session(id: block.id, title: nil).open(with: services.router)
+                    .overlay(alignment: .topTrailing) {
+                        if let block = item.session, !block.id.isEmpty {
+                            FeedShortcut(title: String(localized: "Voir le tracé"), symbol: "map", onMap: true) {
+                                dismiss()
+                                FeedActivity.Link.session(id: block.id, title: nil).open(with: services.router)
+                            }
+                            .accessibilityIdentifier("signal.detail.openTrip")
+                            .padding(SQSpace.xs)
+                        } else if let sessionId = metaString("sessionId") {
+                            FeedShortcut(title: String(localized: "Voir la session"), symbol: "map", onMap: true) {
+                                openedSession = OpenedSession(id: sessionId)
+                            }
+                            .accessibilityIdentifier("signal.detail.openSession")
+                            .padding(SQSpace.xs)
+                        }
                     }
-                    .accessibilityIdentifier("signal.detail.openTrip")
-                // Seulement avec un tracé : sans point, la session n'a rien de plus à montrer.
-                } else if let sessionId = metaString("sessionId") {
-                    GradientButton("Voir la session", systemImage: "point.topleft.down.to.point.bottomright.curvepath", style: .secondary) {
-                        Haptics.selection()
-                        openedSession = OpenedSession(id: sessionId)
-                    }
-                    .accessibilityIdentifier("signal.detail.openSession")
-                }
             }
         } else if let lat = item.latitude ?? signal?.latitude ?? (item.canManage ? speedtestDetail?.latitude : nil),
            let lng = item.longitude ?? signal?.longitude ?? (item.canManage ? speedtestDetail?.longitude : nil) {

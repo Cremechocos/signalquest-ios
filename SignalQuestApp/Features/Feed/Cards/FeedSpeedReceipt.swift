@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// La publication fournit un résultat, sans série temporelle. Le repère animé
-/// suit les six paliers de débit de la carte, sur la même échelle logarithmique.
+/// Même lecture dans le fil, la fiche restreinte et l’aperçu de rédaction.
+/// Le résultat et ses unités sont disponibles avant toute lecture de la courbe.
 struct FeedSpeedReceipt: View {
     private let download: Double?
     private let upload: Double?
@@ -10,12 +10,18 @@ struct FeedSpeedReceipt: View {
     private let carrier: String?
     private let technology: String?
     private let roamingSIM: String?
+    private let points: Int?
     private let composing: Bool
+    private let opensDetail: Bool
+    private let testID: String?
 
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.feedSpeedTraceReader) private var reader
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @State private var visible = false
+    @State private var displayed: (request: FeedSpeedTraceReader.Request, trace: FeedSpeedTrace?)?
 
-    init(signal: SocialSignalSummary) {
+    init(signal: SocialSignalSummary, testID: String? = nil, points: Int? = nil, opensDetail: Bool = false) {
         download = signal.downloadMbps
         upload = signal.uploadMbps
         latency = signal.pingMs
@@ -23,6 +29,9 @@ struct FeedSpeedReceipt: View {
         carrier = signal.servingOperator ?? signal.operator
         technology = signal.technology
         roamingSIM = signal.isRoaming == true ? signal.simOperator : nil
+        self.testID = testID
+        self.points = points
+        self.opensDetail = opensDetail
         composing = false
     }
 
@@ -34,36 +43,34 @@ struct FeedSpeedReceipt: View {
         carrier = SpeedtestAccountHistory.operatorLabel(display: test.operatorDisplay, raw: test.mobileOperator)
         technology = test.networkType
         roamingSIM = nil
+        testID = test.id
+        points = nil
+        opensDetail = false
         composing = true
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm) {
-            HStack(spacing: SQSpace.sm) {
-                if let carrier, !carrier.isEmpty {
-                    Capsule().fill(SQBrand.operatorColor(carrier))
-                        .frame(width: 4, height: 17)
-                        .accessibilityHidden(true)
-                }
-                let line = FeedNetworkLine(operator: carrier.map(SQBrand.operatorDisplayLabel),
-                                           technology: technology,
-                                           detail: roamingSIM.map { String(localized: "SIM \($0)") })
-                if line.isEmpty {
-                    Label("Test de débit", systemImage: "speedometer")
-                        .font(SQType.callout(.semibold))
-                } else { line }
-                Spacer(minLength: SQSpace.sm)
-                if !composing {
-                    Image(systemName: "chevron.right")
-                        .font(SQType.caption(.bold))
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.trailing, composing ? SQSpace.xxxl : 0)
+    private var measuredPeak: Double? {
+        guard let peak, let download, peak.isFinite, peak > download, download > 0 else { return nil }
+        return peak
+    }
 
+    private var allowsRead: Bool {
+        if #available(iOS 18, *), opensDetail { return visible }
+        return true
+    }
+
+    var body: some View {
+        let request = FeedSpeedTraceReader.Request(testID)
+        let trace = displayed?.request == request ? displayed?.trace : nil
+        let stacked = typeSize >= .xxLarge
+        // Une ancienne mesure peut n’avoir que ses agrégats. Mettre la
+        // pointe ou l’envoi à droite sans laisser une zone de graphique vide.
+        let summaryOnly = request == nil || reader == nil || (displayed?.request == request && trace == nil)
+        let showSide = summaryOnly && !stacked && (download ?? 0) > 0
+        VStack(alignment: .leading, spacing: SQSpace.sm) {
+            network
             if let download, download.isFinite, download > 0 {
-                let layout = typeSize >= .xLarge
+                let layout = stacked
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
                     : AnyLayout(HStackLayout(spacing: SQSpace.md))
                 layout {
@@ -72,11 +79,16 @@ struct FeedSpeedReceipt: View {
                         .accessibilityValue(Text(verbatim: SQUnits.throughput(mbps: download)))
                         .accessibilityIdentifier("feed.speed.download")
                         .layoutPriority(1)
-                    if typeSize < .xLarge {
-                        FeedSpeedMeter(mbps: download)
-                            .frame(minWidth: 100, maxWidth: .infinity)
-                    } else {
-                        FeedSpeedScale(mbps: download, animated: !reduceMotion)
+                    if let trace {
+                        FeedSpeedCurve(trace: trace)
+                            .frame(minWidth: 76, maxWidth: .infinity)
+                            .frame(height: stacked || widthClass == .regular ? 64 : 50)
+                    } else if showSide {
+                        if let measuredPeak {
+                            secondaryRate("Pointe", measuredPeak)
+                        } else if let upload, upload.isFinite, upload > 0 {
+                            secondaryRate("Envoi", upload)
+                        }
                     }
                 }
             } else {
@@ -84,22 +96,84 @@ struct FeedSpeedReceipt: View {
                     .font(SQType.callout(.semibold))
             }
             FlowRow(spacing: SQSpace.md) {
-                if let upload, upload.isFinite, upload > 0 {
+                if let upload, upload.isFinite, upload > 0, !showSide || measuredPeak != nil {
                     metric("Envoi", "arrow.up", SQUnits.throughput(mbps: upload))
                 }
                 if let latency, latency.isFinite, latency > 0, Int(exactly: latency.rounded()) != nil {
                     metric("Latence", "waveform.path.ecg", SQUnits.milliseconds(latency))
                 }
-                if let peak, let download, peak.isFinite, peak > download, download > 0 {
-                    metric("Pointe", "arrow.up.to.line", SQUnits.throughput(mbps: peak))
+                if let measuredPeak, !showSide {
+                    metric("Pointe", "arrow.up.to.line", SQUnits.throughput(mbps: measuredPeak))
                 }
             }
         }
-        .padding(SQSpace.lg)
+        .padding(.horizontal, SQSpace.lg)
+        .padding(.vertical, SQSpace.md2)
         .foregroundStyle(SQColor.label)
         .frame(maxWidth: .infinity, alignment: .leading)
         .sqCardBackground(cornerRadius: SQRadius.lg)
         .contentShape(Rectangle())
+        .background {
+            if #available(iOS 18, *), opensDetail, request != nil {
+                // Une pile paresseuse peut préparer plusieurs éléments hors champ.
+                Color.clear.onScrollVisibilityChange(threshold: 0.15) { visible = $0 }
+            }
+        }
+        .task(id: allowsRead ? request : nil) {
+            guard let request, let reader else { displayed = nil; return }
+            guard allowsRead else { return }
+            guard displayed?.request != request else { return }
+            displayed = nil
+            // Ne pas demander le détail de chaque cellule lors d’un balayage.
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            let trace = await reader.read(request)
+            guard !Task.isCancelled, request.isCurrent else { return }
+            displayed = (request, trace)
+        }
+    }
+
+    private func secondaryRate(_ label: LocalizedStringKey, _ rate: Double) -> some View {
+        VStack(alignment: .trailing, spacing: SQSpace.xxs) {
+            Text(label)
+                .font(SQType.caption(.semibold))
+                .foregroundStyle(SQColor.labelSecondary)
+            Text(verbatim: SQUnits.throughput(mbps: rate))
+                .font(SQType.callout(.bold)).monospacedDigit()
+                .foregroundStyle(SQColor.accentInk)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(minWidth: 84, maxWidth: .infinity, alignment: .trailing)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var network: some View {
+        HStack(spacing: SQSpace.sm) {
+            if let carrier, !carrier.isEmpty {
+                Capsule().fill(SQBrand.operatorColor(carrier))
+                    .frame(width: 4, height: 16)
+                    .accessibilityHidden(true)
+            }
+            let line = FeedNetworkLine(operator: carrier.map(SQBrand.operatorDisplayLabel),
+                                       technology: technology,
+                                       detail: roamingSIM.map { String(localized: "SIM \($0)") },
+                                       neutral: true)
+            if line.isEmpty {
+                Label("Test de débit", systemImage: "speedometer")
+                    .font(SQType.callout(.semibold))
+            } else { line }
+            Spacer(minLength: SQSpace.xs)
+            if let points {
+                SQEditorialTag(text: String(localized: "+\(points) pts"), color: SQColor.success)
+                    .accessibilityLabel(String(localized: "\(points) points gagnés"))
+            }
+            if opensDetail {
+                Image(systemName: "chevron.right")
+                    .font(SQType.caption(.bold))
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.trailing, composing ? SQSpace.xxxl : 0)
     }
 
     private func metric(_ label: LocalizedStringKey, _ symbol: String, _ value: String) -> some View {
@@ -111,67 +185,5 @@ struct FeedSpeedReceipt: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(label))
         .accessibilityValue(Text(verbatim: value))
-    }
-}
-
-/// Un repère de position et non une courbe temporelle. Les graduations et la couleur
-/// du dernier trait suivent le contrat de débit utilisé sur la carte.
-private struct FeedSpeedMeter: View {
-    let mbps: Double
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var entered = false
-
-    var body: some View {
-        let position = FeedSpeedScale.position(mbps: mbps)
-        let active = SQQualityScale.Throughput(mbps: mbps)
-        return VStack(spacing: SQSpace.xs) {
-            GeometryReader { proxy in
-                let height = proxy.size.height
-                let width = proxy.size.width
-                let amount = CGFloat(entered || reduceMotion ? position : 0)
-                MeterBars()
-                    .fill(SQColor.fill)
-                    .overlay(alignment: .leading) {
-                        MeterBars().fill(SQColor.brandRed)
-                            .mask(alignment: .leading) { Rectangle().frame(width: width * amount) }
-                    }
-                Capsule().fill(active.color)
-                    .overlay(Capsule().strokeBorder(SQColor.label, lineWidth: 1))
-                    .frame(width: 5, height: height)
-                    .offset(x: max(0, width - 5) * amount)
-            }
-            .frame(height: 28)
-            .sqAnimation(SQMotion.smooth, value: entered)
-            GeometryReader { proxy in
-                ForEach([10, 100, 1_000], id: \.self) { value in
-                    Text(value, format: .number)
-                        .font(SQType.micro).monospacedDigit()
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize()
-                        .position(x: proxy.size.width * FeedSpeedScale.position(mbps: Double(value)), y: 7)
-                }
-            }
-            .frame(height: 15)
-        }
-        .onAppear { entered = true }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Échelle de débit")
-        .accessibilityValue(Text(active.label))
-        .accessibilityIdentifier("feed.speed.scale")
-    }
-
-    private struct MeterBars: Shape {
-        func path(in rect: CGRect) -> Path {
-            let count = max(10, Int(rect.width / 6))
-            let stride = rect.width / CGFloat(count)
-            var path = Path()
-            for index in 0..<count {
-                let height = rect.height * (0.18 + 0.8 * CGFloat(index) / CGFloat(count))
-                let x = rect.minX + CGFloat(index) * stride
-                path.addRoundedRect(in: CGRect(x: x, y: rect.maxY - height, width: stride * 0.58, height: height),
-                                    cornerSize: CGSize(width: 2, height: 2))
-            }
-            return path
-        }
     }
 }

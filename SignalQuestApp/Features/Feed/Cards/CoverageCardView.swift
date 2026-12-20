@@ -116,16 +116,20 @@ struct CoverageCardView: View {
         FeedKindLine(symbol: block.source == .driveTest ? "car" : "point.topleft.down.curvedto.point.bottomright.up",
                      title: SessionPostText.title(block.source), points: item.earnedPoints)
         let path = trace ?? []
+        let link: FeedActivity.Link? = item.allowsFeedLocation && !block.id.isEmpty
+            ? .session(id: block.id, title: nil) : nil
         if !path.isEmpty || !SessionPostText.metrics(block).isEmpty || !block.series.isEmpty
             || (block.speedtests?.count ?? 0) > 0 || !block.annotations.isEmpty {
-            FeedResultPanel(onTap: onTap) {
+            FeedResultPanel(link: link, hasMap: !path.isEmpty, onTap: onTap) {
                 if !path.isEmpty { route(path) }
                 SessionPostSummary(block: block)
             }
-        }
-        if item.allowsFeedLocation {
-            FeedOpenCapsule(title: String(localized: "Voir le trajet"), symbol: "map",
-                            destination: .link(.session(id: block.id, title: nil)), onOpenPost: onTap)
+        } else {
+            // Le serveur peut livrer uniquement le type du trajet.
+            FeedResultPanel(link: link, onTap: onTap) {
+                Label("Détails de la publication", systemImage: "doc.text")
+                    .font(SQType.callout(.semibold))
+            }
         }
     }
 
@@ -150,7 +154,10 @@ struct CoverageCardView: View {
             }
         }
 
-        FeedResultPanel(onTap: onTap) {
+        let link: FeedActivity.Link? = path.isEmpty ? nil : item.metadataString("sessionId").map {
+            .session(id: $0, title: nil)
+        }
+        FeedResultPanel(link: link, hasMap: !path.isEmpty, onTap: onTap) {
             if !path.isEmpty { route(path) }
             if immersive && !hasSessionAggregate {
                 singleMeasure
@@ -168,12 +175,6 @@ struct CoverageCardView: View {
             }
         }
         if let text = item.cardText { FeedResultCaption(text: text, onTap: onTap) }
-        if !path.isEmpty {
-            // Le lien porte sur cette session seulement, sinon il ouvre la publication.
-            FeedOpenCapsule(title: String(localized: "Voir le tracé"), symbol: "map",
-                            destination: item.metadataString("sessionId").map { .link(.session(id: $0, title: nil)) } ?? .post,
-                            onOpenPost: onTap)
-        }
     }
 
     /// Un relevé n’est pas un trajet. La couleur du pictogramme vient de la

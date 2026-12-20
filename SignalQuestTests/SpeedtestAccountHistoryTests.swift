@@ -248,7 +248,9 @@ final class AccountSpeedtestDetailTests: XCTestCase {
         XCTAssertEqual(owner.packetLossPct, 12.5)
         XCTAssertEqual(owner.pingSampleCount, 8)
         XCTAssertEqual(owner.streamCount, 16)
-        XCTAssertEqual(SpeedtestDetailContent.packetLossText(12.5, pings: 8), "12,5 % sur 8 pings")
+        let loss = Locale.current.decimalSeparator == "," ? "12,5" : "12.5"
+        XCTAssertEqual(SpeedtestDetailContent.packetLossText(12.5, pings: 8),
+                       SQAddress.appIsFrench ? "\(loss) % sur 8 pings" : "\(loss) % over 8 pings")
         XCTAssertNil(SpeedtestAccountHistory.runResult(from: served, includesPrivateDetails: false).wifiSSID)
         let bogus = try detail(#"{"id":"x","bufferbloatGrade":"Z","packetLossPct":140}"#)
         XCTAssertNil(bogus.bufferbloatGrade)
@@ -330,7 +332,9 @@ final class AccountSpeedtestDetailTests: XCTestCase {
     /// marque (vrai MVNO, test Android), sinon le réseau reconnu seul.
     func testServedBrandReadsBrandThenNetwork() throws {
         let display = SpeedtestServedOperatorDisplay(brand: "La Poste Mobile", network: "Bouygues Telecom", networkKey: "BOUYGUES")
-        XCTAssertEqual(SpeedtestAccountHistory.operatorLabel(display: display, raw: "La Poste Mobile"), "La Poste Mobile · réseau Bouygues Telecom")
+        let brand = SQAddress.appIsFrench
+            ? "La Poste Mobile · réseau Bouygues Telecom" : "La Poste Mobile · Bouygues Telecom network"
+        XCTAssertEqual(SpeedtestAccountHistory.operatorLabel(display: display, raw: "La Poste Mobile"), brand)
         XCTAssertEqual(SpeedtestAccountHistory.operatorLabel(display: .init(brand: nil, network: "Orange", networkKey: "ORANGE"), raw: "Sosh"), "Orange")
         XCTAssertEqual(SpeedtestAccountHistory.operatorLabel(display: .init(brand: "La Poste Mobile", network: "Cloudflare, Inc.", networkKey: nil), raw: nil), "La Poste Mobile")
         XCTAssertNil(SpeedtestAccountHistory.operatorLabel(display: .init(brand: nil, network: "Cloudflare, Inc.", networkKey: nil), raw: "Cloudflare, Inc."))
@@ -339,13 +343,13 @@ final class AccountSpeedtestDetailTests: XCTestCase {
         let base = #""id":"x","timestamp":"2026-11-10T10:00:00.000Z","averageSpeed":80,"connectionType":"CELLULAR","networkType":"LTE""#
         let result = SpeedtestAccountHistory.runResult(from: try detail("{\(base),\"mobileOperator\":\"Bouygues Telecom\",\"operatorDisplay\":{\"brand\":\"La Poste Mobile\",\"brandSource\":\"sim-column\",\"network\":\"Bouygues Telecom\",\"networkKey\":\"BOUYGUES\"}}"))
         XCTAssertEqual(result.networkOperatorName, "Bouygues Telecom", "le partage nomme le réseau")
-        XCTAssertEqual(result.networkShareDisplayName, "La Poste Mobile · réseau Bouygues Telecom 4G")
+        XCTAssertEqual(result.networkShareDisplayName, "\(brand) 4G")
 
         let listed = try JSONDecoder.signalQuest.decode(SocialShareableSpeedtest.self, from: Data("""
         {"id":"y","averageSpeed":50,"networkType":"LTE","mobileOperator":"Bouygues Telecom",
          "operatorDisplay":{"brand":"La Poste Mobile","brandSource":"sim-column","network":"Bouygues Telecom","networkKey":"BOUYGUES"}}
         """.utf8))
-        XCTAssertEqual(AccountSpeedtestRow(test: listed).subtitleLine, "4G · La Poste Mobile · réseau Bouygues Telecom")
+        XCTAssertEqual(AccountSpeedtestRow(test: listed).subtitleLine, "4G · \(brand)")
     }
 
     /// AIRMOB-1 (servi le 20/11) : un MVNO multi-réseaux reconnu à son AS s'affiche par sa

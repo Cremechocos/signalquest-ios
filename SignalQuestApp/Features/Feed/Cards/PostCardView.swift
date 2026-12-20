@@ -26,6 +26,8 @@ struct PostCardView: View {
     }
 
     var body: some View {
+        let album = FeedPhotoAlbum(item: item)
+        let missingPhoto = album == nil && ["photo", "antenna_photo"].contains(item.cardKind)
         VStack(alignment: .leading, spacing: SQSpace.sm2) {
             CardHeader(
                     author: item.author,
@@ -39,7 +41,20 @@ struct PostCardView: View {
                     placeOnlyForMe: item.placeOnlyForMe
                 )
 
-            if !item.displayText.isEmpty {
+            if missingPhoto {
+                FeedResultPanel(link: item.photoSiteLink, onTap: onTap) {
+                    FeedKindLine(symbol: "photo.badge.exclamationmark",
+                                 title: String(localized: "Photo indisponible"), points: item.earnedPoints)
+                    if let caption = item.cardText {
+                        Text(verbatim: caption)
+                            .font(SQType.body)
+                            .foregroundStyle(SQColor.label)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    FeedNetworkLine(operator: item.signal?.operator ?? item.metadataString("operator"), technology: nil)
+                }
+                .accessibilityIdentifier("feed.photo.unavailable")
+            } else if !item.displayText.isEmpty {
                 Button(action: onTap) {
                     Text(verbatim: item.displayText)
                         .font(SQType.body)
@@ -58,15 +73,26 @@ struct PostCardView: View {
                 FeedPollView(poll: poll, onVote: onPollVote)
             }
             if let voiceNote = FeedVoiceNote(item: item) { FeedVoiceNoteView(note: voiceNote) }
-            if let album = FeedPhotoAlbum(item: item) {
+            if let album {
                 FeedAlbumMedia(item: item, album: album, onOpen: onTap, identifier: "feed.photo.\(item.id)", onLike: onLike)
             }
             if !item.hashtags.isEmpty { CardHashtags(tags: item.hashtags) }
             if let signal = item.signal, signal.rsrp != nil || signal.technology != nil {
                 SignalBarsView(summary: signal)
             }
-            if item.displayText.isEmpty && item.imageAttachments.isEmpty {
-                FeedOpenCapsule(title: String(localized: "Voir la publication"), onOpenPost: onTap)
+            if !missingPhoto, item.displayText.isEmpty, album == nil {
+                Button(action: onTap) {
+                    HStack(spacing: SQSpace.sm) {
+                        Text("Voir la publication")
+                        Image(systemName: "chevron.right").font(SQType.caption(.bold))
+                    }
+                    .font(SQType.callout(.semibold))
+                    .foregroundStyle(SQColor.accentInk)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(SQPressButtonStyle())
+                .accessibilityIdentifier("feed.open")
             }
             CardActionsBar(
                 item: item,

@@ -471,9 +471,11 @@ final class FeedActivityTests: XCTestCase {
         XCTAssertEqual(quest.cadence, .weekly)
         XCTAssertEqual(quest.goal, FeedActivity.questGoal(metric: "coverage_distance_km", target: 10))
         XCTAssertEqual(quest.description, "Terminer 10 km de sessions couverture ou drive test.")
-        // La suite tourne en français (comme le runner) : le pluriel du catalogue est résolu.
-        XCTAssertEqual(FeedActivity.questGoal(metric: "coverage_points", target: 1), "1 point de couverture")
-        XCTAssertEqual(FeedActivity.questGoal(metric: "coverage_points", target: 25), "25 points de couverture")
+        // Le pluriel du catalogue est résolu dans la langue active de l’application.
+        XCTAssertEqual(FeedActivity.questGoal(metric: "coverage_points", target: 1),
+                       SQAddress.appIsFrench ? "1 point de couverture" : "1 coverage point")
+        XCTAssertEqual(FeedActivity.questGoal(metric: "coverage_points", target: 25),
+                       SQAddress.appIsFrench ? "25 points de couverture" : "25 coverage points")
 
         let english = try XCTUnwrap(FeedActivity(item: item(kind: "badge", metadata), appIsFrench: false))
         XCTAssertNil(english.quest?.description, "the French-only description is not shown in English")

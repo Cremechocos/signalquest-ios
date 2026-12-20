@@ -270,15 +270,14 @@ struct ActivityCardView: View {
             case .customSite:
                 CustomSiteActivityContent(item: item, activity: activity, onTap: onTap)
             case .quest, .level, .badge:
-                FeedResultPanel(tint: accent, onTap: onTap) {
+                FeedResultPanel(tint: accent, link: activity.link, onTap: onTap) {
                     ProgressionActivityContent(activity: activity)
                 }
-                if let link = activity.link { open(link) }
+                if !immersive, let link = activity.link { open(link) }
             default:
-                FeedResultPanel(tint: accent, onTap: onTap) {
+                FeedResultPanel(tint: accent, link: activity.link, onTap: onTap) {
                     ActivitySummaryRow(activity: activity)
                 }
-                if immersive, let link = activity.link { open(link) }
             }
 
             CardActionsBar(
@@ -390,6 +389,16 @@ extension FeedActivity.Link {
         }
     }
 
+    var accessibilityKey: String {
+        switch self {
+        case .site: return "site"
+        case .progression: return "progression"
+        case .bug: return "bug"
+        case .outage: return "outage"
+        case .session: return "session"
+        }
+    }
+
     var symbol: String {
         switch self {
         case .site: return "mappin.and.ellipse"
@@ -456,7 +465,8 @@ private struct CustomSiteActivityContent: View {
                     .font(SQType.metricSmall)
                     .foregroundStyle(SQColor.label)
                     .fixedSize(horizontal: false, vertical: true)
-                if item.allowsFeedLocation, let place = item.visibleFeedPlace ?? item.metadataString("placeLabel") {
+                if item.allowsFeedLocation, let place = item.visibleFeedPlace ?? item.metadataString("placeLabel"),
+                   item.placeOnlyForMe || place.localizedCaseInsensitiveCompare(activity.subtitle ?? activity.title) != .orderedSame {
                     Text(verbatim: item.placeOnlyForMe ? String(localized: "\(place), visible de toi seul") : place)
                         .font(SQType.subhead)
                         .foregroundStyle(SQColor.labelSecondary)

@@ -37,7 +37,8 @@ final class SQDateTimeFormatTests: XCTestCase {
     func testServerHourIsShownAsAnApproximateHour() {
         let text = SignalFormatters.dateAroundHour(night)
         XCTAssertFalse(text.contains(":"), text)
-        XCTAssertTrue(text.hasPrefix("2 nov. 2026 vers "), text)
+        let prefixes = SQAddress.appIsFrench ? ["2 nov. 2026 vers "] : ["2 Nov 2026 around ", "Nov 2, 2026 around "]
+        XCTAssertTrue(prefixes.contains(where: text.hasPrefix), text)
     }
 
     /// Règle A : `timestampPrecision` est en tête de `/map/antenna/{id}`, à côté de `nearbySpeedtests`.
@@ -57,14 +58,14 @@ final class SQDateTimeFormatTests: XCTestCase {
         let calendar = Calendar.current
         let thisHour = try XCTUnwrap(calendar.dateInterval(of: .hour, for: Date())?.start)
         let today = SignalFormatters.approximateDate(thisHour)
-        XCTAssertTrue(today.hasPrefix("aujourd’hui vers "), today)
+        XCTAssertTrue(today.hasPrefix(SQAddress.appIsFrench ? "aujourd’hui vers " : "today around "), today)
         XCTAssertFalse(today.contains(":") || today.contains("min"), today)
         let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: thisHour))
-        XCTAssertTrue(SignalFormatters.approximateDate(yesterday).hasPrefix("hier vers "))
+        XCTAssertTrue(SignalFormatters.approximateDate(yesterday).hasPrefix(SQAddress.appIsFrench ? "hier vers " : "yesterday around "))
         let older = try XCTUnwrap(calendar.date(byAdding: .day, value: -3, to: thisHour))
-        XCTAssertEqual(SignalFormatters.approximateDate(older), "il y a 3 jours")
+        XCTAssertEqual(SignalFormatters.approximateDate(older), SQAddress.appIsFrench ? "il y a 3 jours" : "3 days ago")
         let old = try XCTUnwrap(calendar.date(byAdding: .day, value: -60, to: thisHour))
-        XCTAssertTrue(SignalFormatters.approximateDate(old).contains(" vers "))
+        XCTAssertTrue(SignalFormatters.approximateDate(old).contains(SQAddress.appIsFrench ? " vers " : " around "))
     }
 
     /// IOS-036 : une date d'historique porte son année dès qu'elle n'est pas de l'année en cours.

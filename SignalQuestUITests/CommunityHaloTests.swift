@@ -12,7 +12,7 @@ final class CommunityHaloTests: XCTestCase {
             ?? (Locale.preferredLanguages.first?.hasPrefix("en") == true ? "en" : "fr")
     }
 
-    private func launchIllustrated(_ scenario: String) throws {
+    private func launchIllustrated(_ scenario: String, arguments: [String] = []) throws {
         let env = ProcessInfo.processInfo.environment
         guard let raw = env["SQ_COMMUNITY_QA_PORT"] ?? env["TEST_RUNNER_SQ_COMMUNITY_QA_PORT"] else {
             throw XCTSkip("Démarrer le serveur de photos et transmettre TEST_RUNNER_SQ_COMMUNITY_QA_PORT")
@@ -20,7 +20,144 @@ final class CommunityHaloTests: XCTestCase {
         let port = try XCTUnwrap(UInt16(raw))
         XCTAssertGreaterThan(port, 1023)
         launch(environment: ["SQ_COMMUNITY_QA": "1", "SQ_COMMUNITY_QA_PORT": String(port),
-                             "SQ_COMMUNITY_QA_SCENARIO": scenario])
+                             "SQ_COMMUNITY_QA_SCENARIO": scenario], arguments: arguments)
+    }
+
+    func testPremiumAuthorAndSpeedResult() throws {
+        try launchIllustrated("premium")
+        defer { app.terminate() }
+        let hero = require("feed.hero.halo-photo-1")
+        XCTAssertTrue(hero.isHittable)
+        capture("premium-cover")
+        scrollPartOfPage()
+        let speed = require("feed.item.halo-test")
+        XCTAssertTrue(speed.isHittable)
+        assertVisibleCurve()
+        capture("premium-test")
+    }
+
+    func testTripAndRestrictedResult() throws {
+        try launchIllustrated("field")
+        defer { app.terminate() }
+        let trip = require("feed.item.halo-trip")
+        XCTAssertTrue(trip.isHittable)
+        let shortcut = require("feed.shortcut.session")
+        XCTAssertTrue(shortcut.isHittable)
+        XCTAssertGreaterThanOrEqual(shortcut.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(shortcut.frame.height, 44)
+        XCTAssertFalse(app.buttons["Voir le trajet"].exists)
+        capture("field-trip")
+        scrollPartOfPage()
+        let hidden = require("feed.item.halo-hidden")
+        for _ in 0..<4 where hidden.frame.midY > app.frame.height * 0.72 { scrollPartOfPage() }
+        XCTAssertFalse(app.staticTexts["Ville masquée"].exists)
+        capture("field-test")
+        hidden.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.48)).tap()
+        XCTAssertTrue(require("signal.detail.hidden").isHittable)
+        XCTAssertFalse(app.descendants(matching: .any)["feed.speed.curve"].exists)
+        capture("field-hidden")
+        require("signal.detail.close").tap()
+        let site = require("feed.hero.halo-site")
+        for _ in 0..<5 where site.frame.midY > app.frame.height * 0.66 { scrollPartOfPage() }
+        XCTAssertTrue(site.isHittable)
+        XCTAssertTrue(require("feed.shortcut.site").exists)
+        capture("field-site")
+        scrollPartOfPage()
+        capture("field-legacy")
+    }
+
+    /// Toucher le tracé et le raccourci doivent mener à deux destinations
+    /// différentes. Le simulateur n’a pas de session serveur pour charger le trajet.
+    func testTripOpensPostAndMapIndependently() throws {
+        try launchIllustrated("field")
+        defer { app.terminate() }
+        let shortcut = require("feed.shortcut.session")
+        let panel = require("feed.result")
+        XCTAssertTrue(panel.frame.contains(CGPoint(x: shortcut.frame.midX, y: shortcut.frame.midY)))
+        panel.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.14)).tap()
+        let close = require("signal.detail.close")
+        XCTAssertTrue(require("signal.detail.sessionPost").exists)
+        let map = require("signal.detail.openTrip")
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(map, in: app))
+        capture("field-detail")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        shortcut.tap()
+        let exit = require("map.session.exit")
+        XCTAssertTrue(exit.isHittable)
+        XCTAssertFalse(close.exists)
+        exit.tap()
+        XCTAssertTrue(exit.waitForNonExistence(timeout: 5))
+    }
+
+    private func assertVisibleCurve() {
+        let button = require("feed.speed.open")
+        let label = locale == "en" ? "Download speed over time" : "Évolution du débit en réception"
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", label), object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 5), .completed, "Courbe absente de la carte de test")
+    }
+
+    func testLargeTextKeepsAuthorAndResultInsideViewport() throws {
+        try launchIllustrated("premium", arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"])
+        defer { app.terminate() }
+        let hero = require("feed.hero.halo-photo-1")
+        XCTAssertLessThanOrEqual(hero.frame.width, app.frame.width + 2)
+        capture("large-cover")
+        let speed = app.descendants(matching: .any)["feed.speed.open"].firstMatch
+        for _ in 0..<8 {
+            if speed.exists, speed.frame.midY <= app.frame.height * 0.66 { break }
+            scrollPartOfPage()
+        }
+        XCTAssertTrue(speed.isHittable)
+        assertVisibleCurve()
+        XCTAssertLessThanOrEqual(speed.frame.maxX, app.frame.maxX + 1)
+        XCTAssertGreaterThanOrEqual(speed.frame.minX, app.frame.minX - 1)
+        capture("large-result")
+    }
+
+    /// L’apparence sombre du simulateur est réglée avant le lancement du test.
+    /// Les préférences du thème restent limitées au processus de l’application.
+    func testReadingWithDisplayOptions() throws {
+        let dark = XCUIDevice.shared.appearance == .dark
+        let theme = dark ? "oled" : "outdoor"
+        try launchIllustrated("premium", arguments: [
+            "-app_pure_black", dark ? "YES" : "NO", "-sq_fieldMode_enabled", dark ? "NO" : "YES",
+            "-sq_liquidGlass_enabled", "YES"
+        ])
+        defer { app.terminate() }
+        XCTAssertTrue(require("feed.hero.halo-photo-1").isHittable)
+        capture(theme + "-cover")
+        scrollPartOfPage()
+        assertVisibleCurve()
+        capture(theme + "-result")
+        XCTAssertTrue(SignalQuestUITestSupport.selectFeed("photos", in: app))
+        XCTAssertTrue(require("feed.tile.halo-photo-1").isHittable)
+        capture(theme + "-gallery")
+    }
+
+    /// Mesure sur le même fil illustré et isolé, sans compte utilisateur.
+    /// Les valeurs d’un simulateur ne se transposent pas à un appareil physique.
+    func testScrollIllustratedFeed() throws {
+        try launchIllustrated("matrix")
+        defer { app.terminate() }
+        let first = require("feed.hero.halo-photo-1")
+        XCTAssertTrue(first.isHittable)
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        var metrics: [any XCTMetric] = [XCTClockMetric(), XCTCPUMetric(application: app)]
+        if #available(iOS 26.0, *) { metrics.append(XCTHitchMetric(application: app)) }
+        measure(metrics: metrics, options: options) {
+            app.swipeUp(velocity: .fast)
+            app.swipeUp(velocity: .fast)
+            app.swipeDown(velocity: .fast)
+            app.swipeDown(velocity: .fast)
+        }
+    }
+
+    private func scrollPartOfPage() {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.18)
     }
 
     func testAlbumZoomAndPhotoMosaic() throws {
@@ -118,9 +255,7 @@ final class CommunityHaloTests: XCTestCase {
             previous = visible
 
             // Un glissement mesuré sans lancer d’inertie, y compris sur l’iPhone SE.
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
-            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.18)
+            scrollPartOfPage()
         }
         XCTAssertTrue(seen.contains(attachedPoll), "Le sondage joint au test illustré doit rester visible")
         let missing = required.subtracting(seen).sorted()
@@ -376,11 +511,11 @@ final class CommunityHaloTests: XCTestCase {
         capture("comments-sent-demo")
     }
 
-    private func launch(environment: [String: String] = [:]) {
+    private func launch(environment: [String: String] = [:], arguments: [String] = []) {
         continueAfterFailure = false
         var isolated = environment
         isolated["SQ_COMMUNITY_QA_SCOPE"] = UUID().uuidString
-        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data", "--qa-tab-community"],
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--demo-data", "--qa-tab-community"] + arguments,
                                        environment: isolated, locale: locale)
         // Le choix du fil est mémorisé par compte entre deux tests.
         XCTAssertTrue(SignalQuestUITestSupport.selectFeed("forYou", in: app))

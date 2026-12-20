@@ -36,9 +36,9 @@ final class SocialQuotesTests: XCTestCase {
 
     func testTheInsetReadsWhoThenTheText() throws {
         let quoted = try item(post("1"))
-        XCTAssertEqual(FeedQuoteText.insetLabel(quoted), "Publication citée d’Auteur 1 : texte 1")
+        XCTAssertEqual(FeedQuoteText.insetLabel(quoted), SQAddress.appIsFrench ? "Publication citée d’Auteur 1 : texte 1" : "Quoted post by Auteur 1: texte 1")
         let elided = try item(#"{"id":"post-9","kind":"post","sourceType":"post","sourceId":"9","author":{"id":"a","name":"Alexandre"},"text":""}"#)
-        XCTAssertEqual(FeedQuoteText.insetLabel(elided), "Publication citée d’Alexandre", "élision, et rien après sans texte")
+        XCTAssertEqual(FeedQuoteText.insetLabel(elided), SQAddress.appIsFrench ? "Publication citée d’Alexandre" : "Quoted post by Alexandre", "élision, et rien après sans texte")
     }
 
     // MARK: §B, repartages
@@ -54,8 +54,8 @@ final class SocialQuotesTests: XCTestCase {
         XCTAssertEqual(repost.orderDate, repost.repostedBy?.createdAt, "date de rang : celle du repartage")
         XCTAssertNotEqual(repost.orderDate, repost.createdAt)
         let attribution = try XCTUnwrap(repost.repostedBy)
-        XCTAssertEqual(FeedQuoteText.repostLine(attribution, currentUserId: "moi"), "Léa a repartagé")
-        XCTAssertEqual(FeedQuoteText.repostLine(attribution, currentUserId: "lea"), "Tu as repartagé")
+        XCTAssertEqual(FeedQuoteText.repostLine(attribution, currentUserId: "moi"), SQAddress.appIsFrench ? "Léa a repartagé" : "Léa reposted")
+        XCTAssertEqual(FeedQuoteText.repostLine(attribution, currentUserId: "lea"), SQAddress.appIsFrench ? "Tu as repartagé" : "You reposted")
         XCTAssertNil(try item(post("1")).repostedBy)
     }
 
@@ -128,5 +128,15 @@ final class SocialQuotesTests: XCTestCase {
         XCTAssertTrue(legacyPublic.allowsRepost)
         let legacyFriends = try item(#"{"id":"post-5","kind":"post","sourceType":"post","sourceId":"5","author":{"id":"a"},"text":"t","visibility":"friends"}"#)
         XCTAssertFalse(legacyFriends.allowsQuote, "posts publics seulement")
+        XCTAssertFalse(legacyFriends.allowsRepost)
+        var hidden = try item(post("6", extra: #","metadata":{"authorOnlyReason":"private_zone"}"#))
+        XCTAssertFalse(hidden.allowsRepost)
+        XCTAssertFalse(hidden.allowsQuote)
+        hidden.repostedByMe = true
+        XCTAssertTrue(hidden.allowsRepost, "un repartage existant peut être retiré après masquage")
+        var changed = open
+        changed.visibility = "private"
+        XCTAssertFalse(changed.allowsRepost)
+        XCTAssertFalse(changed.allowsQuote)
     }
 }

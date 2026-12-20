@@ -6,6 +6,11 @@ extension UnifiedSocialFeedItem {
         visibility == "public" && (status ?? "active") == "active" && isShareable
     }
 
+    var photoSiteLink: FeedActivity.Link? {
+        guard ["photo", "antenna_photo"].contains(cardKind), allowsFeedLocation, let key = antennaLink else { return nil }
+        return .site(id: key.siteId, market: key.market, operatorKey: key.operatorKey)
+    }
+
     var feedImageScope: ImageCacheScope? {
         if hasPublicFeedMedia { return .publicContent }
         return LocalAccountScope.sessionSnapshot().map(ImageCacheScope.privateAccount)
@@ -63,7 +68,7 @@ struct FeedFullBleedPhoto: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.feedOpenLink) private var openLink
     @State private var page = 0
     var companionTitle: String?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -73,7 +78,7 @@ struct FeedFullBleedPhoto: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PhotoFrame {
+            FeedPhotoFrame {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     if album.pages.count > 1 { nextButton }
@@ -94,24 +99,10 @@ struct FeedFullBleedPhoto: View {
         .onChangeCompat(of: album.pages.map(\.url)) { _, _ in page = 0; expanded = false }
     }
 
-    /// Dans la pile verticale du fil la hauteur proposée est libre. L’auteur reste
-    /// au bord haut et les actions au bord bas, même sur une grande largeur iPad.
-    private struct PhotoFrame: Layout {
-        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-            let width = proposal.width ?? FeedPhotoAlbum.maxDimension
-            let content = subviews.first?.sizeThatFits(.init(width: width, height: nil)) ?? .zero
-            return CGSize(width: width, height: max(content.height, min(width / 1.13, 550)))
-        }
-
-        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-            subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: .init(bounds.size))
-        }
-    }
-
     private var header: some View {
         CardHeader(
             author: item.author,
-            place: item.visibleFeedPlace,
+            place: featuredPlace == nil ? item.visibleFeedPlace : nil,
             createdAt: item.createdAt,
             kindBadge: nil,
             kindColor: SQColor.onGlass,
@@ -121,9 +112,9 @@ struct FeedFullBleedPhoto: View {
             placeOnlyForMe: item.placeOnlyForMe
         )
         .padding(.horizontal, SQSpace.lg)
-        .padding(.top, SQSpace.lg)
+        .padding(.top, SQSpace.md)
         .padding(.bottom, SQSpace.xs)
-        .background { scrim(top: true) }
+        .background { FeedPhotoScrim(top: true) }
         .accessibilitySortPriority(3)
     }
 
@@ -158,38 +149,61 @@ struct FeedFullBleedPhoto: View {
         companionTitle == nil && (album.caption.count > 88 || album.caption.contains(where: \.isNewline))
     }
 
+    /// Sans texte, la ville déjà publique peut devenir le titre de la photo.
+    /// Ne jamais utiliser un identifiant, une position privée ou le texte alternatif.
+    private var featuredPlace: String? {
+        guard companionTitle == nil, album.caption.isEmpty else { return nil }
+        return FeedPhotoMosaic.publicPlace(for: item)
+    }
+
+    private var siteOperator: String? {
+        guard album.isSite, let name = item.signal?.operator ?? item.metadataString("operator"),
+              !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return SQBrand.operatorDisplayLabel(SQBrand.operatorName(name) ?? name)
+    }
+
     private var caption: String {
         if expanded { return String(localized: "Voir la publication") }
         if let companionTitle { return companionTitle }
         if album.caption.isEmpty {
-            return album.isSite ? String(localized: "Photo d’un support") : String(localized: "Voir la publication")
+            return featuredPlace ?? siteOperator ?? String(localized: "Photo partagée")
         }
         return album.caption
     }
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: SQSpace.xs) {
-            Button(action: card.onTap) {
-                VStack(alignment: .leading, spacing: SQSpace.xs2) {
-                    if let place = contextualPlace {
-                        Label(place, systemImage: "mappin")
-                            .font(SQType.subhead(.semibold))
-                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            HStack(alignment: .bottom, spacing: SQSpace.sm) {
+                Button(action: card.onTap) {
+                    VStack(alignment: .leading, spacing: SQSpace.xs2) {
+                        if let place = contextualPlace {
+                            Label(place, systemImage: place == siteOperator ? "antenna.radiowaves.left.and.right" : "mappin")
+                                .font(SQType.subhead(.semibold))
+                                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        }
+                        Text(verbatim: caption)
+                            .font(expanded || (album.caption.isEmpty && featuredPlace == nil && companionTitle == nil)
+                                  ? SQType.callout(.semibold) : SQFont.display(20, .semibold, relativeTo: .title2))
+                            .tracking(-0.75)
+                            .lineLimit(longCaption ? 3 : nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("feed.post.text")
                     }
-                    Text(verbatim: caption)
-                        .font(expanded ? SQType.callout(.semibold) : SQFont.display(20, .bold, relativeTo: .title2))
-                        .lineLimit(longCaption ? 3 : nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("feed.post.text")
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(SQColor.onGlass)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .multilineTextAlignment(.leading)
-                .foregroundStyle(SQColor.onGlass)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityHint("Voir la publication")
+                .accessibilityIdentifier("feed.hero.caption.\(item.id)")
+                if let link = item.photoSiteLink {
+                    FeedShortcut(title: link.title, symbol: "map", onMap: true) {
+                        if let openLink { openLink(link) } else { card.onTap() }
+                    }
+                    .accessibilityIdentifier("feed.shortcut.site")
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Voir la publication")
-            .accessibilityIdentifier("feed.hero.caption.\(item.id)")
             if longCaption {
                 Button {
                     withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) { expanded.toggle() }
@@ -210,7 +224,7 @@ struct FeedFullBleedPhoto: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.bottom, SQSpace.sm)
-        .background { scrim(top: false) }
+        .background { FeedPhotoScrim(top: false) }
     }
 
     /// Ne jamais empiler les informations techniques sur le sujet de la photo.
@@ -218,8 +232,10 @@ struct FeedFullBleedPhoto: View {
     @ViewBuilder private var supplements: some View {
         let note = FeedVoiceNote(item: item)
         let hasSignal = item.signal?.rsrp != nil || item.signal?.technology != nil
-        if album.isSite || expanded || item.quote != nil || item.poll != nil || note != nil ||
-            !item.hashtags.isEmpty || hasSignal {
+        let showSiteInfo = album.isSite && (shotLabel != nil || item.earnedPoints != nil ||
+            (siteOperator != nil && contextualPlace != siteOperator && caption != siteOperator))
+        if showSiteInfo || expanded || item.quote != nil || item.poll != nil || note != nil ||
+            !item.hashtags.isEmpty || (!album.isSite && hasSignal) {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 if expanded {
                     Text(verbatim: album.caption).font(SQType.body).foregroundStyle(SQColor.label)
@@ -232,9 +248,13 @@ struct FeedFullBleedPhoto: View {
                     FeedPollView(poll: poll, onVote: vote)
                 }
                 if let note { FeedVoiceNoteView(note: note) }
-                if album.isSite {
-                    siteDetails
-                } else if let signal = item.signal, hasSignal {
+                if showSiteInfo {
+                    if let points = item.earnedPoints {
+                        FeedKindLine(symbol: "camera", title: String(localized: "Photo d’un support"), points: points)
+                    }
+                    FeedNetworkLine(operator: contextualPlace == siteOperator || caption == siteOperator ? nil : siteOperator,
+                                    technology: nil, detail: shotLabel)
+                } else if !album.isSite, let signal = item.signal, hasSignal {
                     SignalBarsView(summary: signal)
                 }
                 if !item.hashtags.isEmpty { CardHashtags(tags: item.hashtags) }
@@ -245,33 +265,14 @@ struct FeedFullBleedPhoto: View {
         }
     }
 
-    private var siteDetails: some View {
-        let layout = typeSize >= .xxLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
-            : AnyLayout(HStackLayout(spacing: SQSpace.sm))
-        return layout {
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                if let points = item.earnedPoints {
-                    FeedKindLine(symbol: "camera", title: String(localized: "Photo d’un support"), points: points)
-                }
-                FeedNetworkLine(operator: item.signal?.operator ?? item.metadataString("operator"),
-                                technology: nil, detail: shotLabel)
-            }
-            if item.allowsFeedLocation, let key = item.antennaLink {
-                Spacer(minLength: 0)
-                FeedOpenCapsule(title: String(localized: "Voir le site"),
-                                destination: .link(.site(id: key.siteId, market: key.market, operatorKey: key.operatorKey)),
-                                prominent: false, onOpenPost: card.onTap)
-            }
-        }
-    }
-
     // L’en-tête annonce déjà la ville et la visibilité. Ne pas répéter le lieu
     // et ne pas afficher une seconde indication si la localisation est masquée.
     private var contextualPlace: String? {
         guard item.allowsFeedLocation, item.cardKind != "experience", item.effectiveLocationPrecision != "none" else { return nil }
-        let place = album.isSite ? item.metadataString("siteCommune") : item.readablePlaceLabel
-        return place == item.cardPlace ? nil : place
+        if featuredPlace != nil, let siteOperator { return siteOperator }
+        let raw = album.isSite ? item.metadataString("siteCommune") : item.readablePlaceLabel
+        guard let place = FeedPhotoMosaic.safePlace(raw), place != item.cardPlace, place != featuredPlace else { return nil }
+        return place
     }
 
     private var shotLabel: String? {
@@ -279,16 +280,36 @@ struct FeedFullBleedPhoto: View {
         return PhotoCardView.shotLabel(meters: item.metadataNumber("photoDistanceMeters"),
                                        degrees: item.metadataNumber("photoDirectionDegrees"))
     }
+}
 
-    /// Le voile se dissipe dans la partie libre de la photo, sans ligne
-    /// de séparation. En contraste renforcé le texte repose sur du noir.
-    private func scrim(top: Bool) -> some View {
+/// Dans la pile verticale du fil la hauteur proposée est libre. L’auteur reste
+/// au bord haut et les actions au bord bas, même sur une grande largeur iPad.
+struct FeedPhotoFrame: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? FeedPhotoAlbum.maxDimension
+        let content = subviews.first?.sizeThatFits(.init(width: width, height: nil)) ?? .zero
+        return CGSize(width: width, height: max(content.height, min(width / 1.13, 550)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: .init(bounds.size))
+    }
+}
+
+/// Le dégradé suit la hauteur du texte. Il s’estompe dans la partie libre
+/// de la photo, y compris dans l’aperçu de rédaction.
+struct FeedPhotoScrim: View {
+    let top: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
         let solid = reduceTransparency || contrast == .increased
-        let outer = Color.black.opacity(solid ? 1 : (top ? 0.72 : 0.88))
-        let inner = Color.black.opacity(solid ? 1 : 0.59)
-        let fade: CGFloat = top ? 74 : 85
-        return LinearGradient(colors: [outer, inner], startPoint: top ? .top : .bottom,
-                              endPoint: top ? .bottom : .top)
+        let outer = Color.black.opacity(solid ? 1 : (top ? 0.63 : 0.87))
+        let inner = Color.black.opacity(solid ? 1 : (top ? 0.48 : 0.56))
+        let fade: CGFloat = top ? 58 : 78
+        LinearGradient(colors: [outer, inner], startPoint: top ? .top : .bottom,
+                       endPoint: top ? .bottom : .top)
             .overlay(alignment: top ? .bottom : .top) {
                 LinearGradient(colors: [inner, .clear],
                                startPoint: top ? .top : .bottom, endPoint: top ? .bottom : .top)
@@ -297,7 +318,6 @@ struct FeedFullBleedPhoto: View {
             }
             .allowsHitTesting(false)
     }
-
 }
 
 /// Le fil et le détail utilisent le même album et le même ordre de photos.

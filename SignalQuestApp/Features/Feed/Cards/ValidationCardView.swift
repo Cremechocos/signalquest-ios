@@ -33,7 +33,10 @@ struct ValidationCardView: View {
                 placeOnlyForMe: item.placeOnlyForMe
             )
 
-            FeedResultPanel(tint: SQColor.success, onTap: onTap) {
+            let link: FeedActivity.Link? = item.allowsFeedLocation ? item.antennaLink.map {
+                .site(id: $0.siteId, market: $0.market, operatorKey: $0.operatorKey)
+            } : nil
+            FeedResultPanel(tint: SQColor.success, link: link, onTap: onTap) {
                 if immersive {
                     identity
                 } else {
@@ -45,11 +48,6 @@ struct ValidationCardView: View {
                 FeedNetworkLine(operator: signal?.operator, technology: signal?.technology, detail: frequency)
             }
             if let text = item.cardText { FeedResultCaption(text: text, onTap: onTap) }
-            if item.allowsFeedLocation, let key = item.antennaLink {
-                FeedOpenCapsule(title: String(localized: "Voir sur la carte"), symbol: "map",
-                                destination: .link(.site(id: key.siteId, market: key.market, operatorKey: key.operatorKey)),
-                                onOpenPost: onTap)
-            }
 
             CardActionsBar(
                 item: item,
