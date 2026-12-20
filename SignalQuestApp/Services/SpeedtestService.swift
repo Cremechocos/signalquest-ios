@@ -864,16 +864,27 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                                probe: SpeedtestFailureProbe, pathStatus: NetworkPathStatus) {
         guard SpeedtestFailureReporter.isLiveEnvironment,
               let code = SpeedtestFailure.code(for: error, cancelled: cancelled, stop: stop) else { return }
-        let viaVpn = vpnIsActive()
         let reached = probe.snapshot
+        queueFailureLine(code: code, phase: reached.phase, engine: reached.engine, pathStatus: pathStatus)
+    }
+
+    /// Envoi iPerf3 qui n'a rien mesuré : le test aboutit sans envoi, et cette ligne le compte.
+    private func recordUnverifiedUpload(pathStatus: NetworkPathStatus) {
+        guard SpeedtestFailureReporter.isLiveEnvironment else { return }
+        queueFailureLine(code: "UPLOAD_UNVERIFIED", phase: .upload, engine: "iperf3", pathStatus: pathStatus)
+    }
+
+    private func queueFailureLine(code: String, phase: SpeedtestFailure.Phase, engine: String?,
+                                  pathStatus: NetworkPathStatus) {
+        let viaVpn = vpnIsActive()
         let known = lastResolvedOperatorKey.withLock { value -> String? in
             guard let value, Date().timeIntervalSince(value.at) < 30 * 60 else { return nil }
             return value.key
         }
         let line = SpeedtestFailure.Line(
             code: code,
-            phase: reached.phase,
-            engine: reached.engine,
+            phase: phase,
+            engine: engine,
             technology: SpeedtestFailure.technology(pathStatus, viaVpn: viaVpn),
             operatorKey: SpeedtestFailure.operatorKey(known, status: pathStatus, viaVpn: viaVpn),
             quarterStart: SpeedtestFailure.quarterStart(Date())
@@ -1416,6 +1427,21 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             }
             if !didUpload, let lastULError {
                 sqDebugLog("[SpeedtestService] Upload failed (best-effort, DL only): \(lastULError)")
+            }
+            // Envoi figé : au moins 90 % des fenêtres d'une seconde sans aucun octet remis à TCP,
+            // donc un P90 nul. Ce n'est pas un débit de 0 mais un envoi raté : il part vide et une
+            // ligne UPLOAD_UNVERIFIED le signale. Même règle que le serveur (#2086, servi le 20/12),
+            // qui stocke ce P90 comme débit d'envoi. Pas de second essai : le temps est déjà passé.
+            if ulAverageMbps != nil, iperf3UploadStalled(p90Mbps: ulStats.p90) {
+                ulAverageMbps = nil
+                ulPeakMbps = nil
+                ulStats = SpeedtestSamplesBox.PublicStats(p90: nil, p95: nil, peak: 0, windowCount: 0, seriesMbps: [])
+                ulGraphSeries = []
+                ulGraceCount = 0
+                uploadPings = []
+                successfulUploadStreams = nil
+                sqDebugLog("[SpeedtestService] Upload stalled (P90 = 0, DL only, UPLOAD_UNVERIFIED)")
+                recordUnverifiedUpload(pathStatus: pathStatus)
             }
         } catch is CancellationError {
             throw CancellationError()
@@ -4698,6 +4724,14 @@ func iperf3ExchangeResult(clientBytes: Int, totalBytes: Int, clientDuration: Dou
     }
     return iperf3SelectMeasurement(clientBytes: clientBytes, clientDuration: clientDuration,
                                    wallDuration: wallDuration, isDownload: isDownload, server: receipt)
+}
+
+/// Envoi figé : un P90 nul (au moins 90 % des fenêtres d'une seconde sans octet remis à TCP).
+/// Un tel envoi ne vaut pas 0 Mb/s : il est absent. Sans P90 (rien d'écrit pendant la mesure,
+/// seul le relevé du serveur existe), ce n'est pas cette règle.
+func iperf3UploadStalled(p90Mbps: Double?) -> Bool {
+    guard let p90Mbps else { return false }
+    return p90Mbps <= 0
 }
 
 func iperf3SelectMeasurement(clientBytes: Int, clientDuration: Double, wallDuration: Double,

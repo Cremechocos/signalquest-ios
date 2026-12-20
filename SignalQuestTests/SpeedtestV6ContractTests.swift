@@ -349,6 +349,31 @@ extension SpeedtestV6ContractTests {
 
 
 extension SpeedtestV6ContractTests {
+    /// 20/12 : un envoi iPerf3 figé part vide, pas à 0 Mb/s. Cas réels : Rogers 5G SA vers GoCo
+    /// Montréal (un seul bloc de 128 Kio remis à TCP en 10 s) et 7 envois vers Toulouse BBR ; le
+    /// serveur stocke le P90 comme débit d'envoi et, depuis #2086, un P90 nul comme envoi absent.
+    func testStalledUploadIsAbsentLikeOnTheServer() {
+        // Relevés toutes les 150 ms pendant 10 s, comme la boucle de mesure iPerf3.
+        let ticks = stride(from: 0.0, to: 10_000, by: 150).map { ($0, $0 + 150) }
+        let stalled = SpeedtestSamplesBox()
+        for (index, tick) in ticks.enumerated() {
+            stalled.append(start: tick.0, end: tick.1, bytes: index == 0 ? 131_072 : 0)
+        }
+        let stalledStats = stalled.publicStats(windowMs: 1_000, graceMs: 0, endMs: 10_000)
+        XCTAssertEqual(stalledStats.p90, 0, "un seul bloc dès le départ, puis plus rien : P90 nul, comme le stocke le serveur")
+        XCTAssertTrue(iperf3UploadStalled(p90Mbps: stalledStats.p90), "P90 nul : envoi absent")
+
+        let slow = SpeedtestSamplesBox()
+        for tick in ticks {
+            slow.append(start: tick.0, end: tick.1, bytes: 18_750)
+        }
+        let slowStats = slow.publicStats(windowMs: 1_000, graceMs: 0, endMs: 10_000)
+        XCTAssertEqual(slowStats.p90 ?? 0, 1, accuracy: 0.01)
+        XCTAssertFalse(iperf3UploadStalled(p90Mbps: slowStats.p90), "un envoi lent mais régulier reste une mesure")
+        XCTAssertFalse(iperf3UploadStalled(p90Mbps: nil), "sans P90, seul le relevé du serveur existe : autre règle")
+        XCTAssertTrue(SpeedtestFailure.codes.contains("UPLOAD_UNVERIFIED"), "code du contrat SPEEDTEST-FAIL-1")
+    }
+
     func testIPerfServerReceiptUsesItsOwnDurationAndPreservesZero() throws {
         let data = Data("{\"streams\":[{\"bytes\":80000000,\"start_time\":0,\"end_time\":10}]}".utf8)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
