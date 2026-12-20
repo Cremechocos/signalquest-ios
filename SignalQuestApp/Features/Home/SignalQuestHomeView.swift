@@ -25,6 +25,7 @@ struct SignalQuestHomeView: View {
     @State private var contextModule: HomeModule?
     @State private var settingsModule: HomeModule?
     @State private var quickEdit: QuickEdit?
+    @State private var visibleUndo: UUID?
     @State private var editFocus: HomeModule?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var friendsFailed = false
@@ -135,7 +136,7 @@ struct SignalQuestHomeView: View {
             reader
                 .accessibilityHidden(contextModule != nil)
                 .overlay(alignment: .bottom) {
-                    if let quickEdit, contextModule == nil {
+                    if let quickEdit, visibleUndo == quickEdit.id, contextModule == nil {
                         Button {
                             withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
                                 self.quickEdit = nil
@@ -152,14 +153,21 @@ struct SignalQuestHomeView: View {
                         .buttonStyle(SQPressButtonStyle())
                         .accessibilityIdentifier("home.context.undo")
                         .padding(.bottom, SQSpace.lg)
-                        .task(id: quickEdit.id) {
-                            do { try await Task.sleep(for: .seconds(6)) } catch { return }
-                            withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
-                                self.quickEdit = nil
-                            }
-                        }
-                        .transition(.opacity)
+                        .transition(.identity)
                     }
+                }
+                .task(id: router.isDockHidden || settingsModule != nil ? nil : quickEdit?.id) {
+                    guard let quickEdit, !router.isDockHidden, settingsModule == nil else { return }
+                    // À la fermeture du menu, la barre rétablit la marge basse.
+                    // Exposer la commande seulement à sa position tactile définitive.
+                    do {
+                        try await Task.sleep(for: .milliseconds(320))
+                        try Task.checkCancellation()
+                        visibleUndo = quickEdit.id
+                        try await Task.sleep(for: .seconds(6))
+                        try Task.checkCancellation()
+                        self.quickEdit = nil
+                    } catch { return }
                 }
                 .overlay { quickMenu }
                 .transition(.opacity)
@@ -190,10 +198,8 @@ struct SignalQuestHomeView: View {
         contextModule = nil
         guard edited != layout else { return }
         Haptics.selection()
-        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
-            quickEdit = QuickEdit(previous: layout)
-            saveLayout(edited)
-        }
+        quickEdit = QuickEdit(previous: layout)
+        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) { saveLayout(edited) }
     }
 
     var body: some View {

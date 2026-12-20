@@ -11,6 +11,10 @@ final class HomeCustomizationTests: XCTestCase {
         home.require("home.network.title").press(forDuration: 0.8)
         home.tap("home.context.size.medium")
         home.tap("home.context.undo")
+        // Sur iPad, le titre existe aussi dans la demi-colonne qui disparaît.
+        // Vérifier le retour du contenu grand format avant de viser le titre.
+        home.expectDismissed("home.context.undo")
+        home.require("home.network.verdict")
         home.require("home.network.title").press(forDuration: 0.8)
         home.expectSelected("home.context.size.large")
         home.tap("home.context.settings")
