@@ -2,8 +2,8 @@ import SwiftUI
 import CoreLocation
 
 /// Accueil Halo modulable : une suite de modules que chaque compte choisit, range et
-/// dimensionne (« Modifier l'accueil »). Par défaut, la communauté passe devant : pannes
-/// proches, ce qui bouge sur le réseau, le fil et la semaine.
+/// dimensionne (« Modifier l’accueil »). La carte, les pannes et les nouveautés ouvrent la
+/// disposition par défaut. Une disposition personnalisée reste propre à chaque compte.
 ///
 /// « Mon réseau » ne montre que ce qu'iOS sait vraiment : le type de connexion, la
 /// génération et l'opérateur, signalé comme estimé. Aucune valeur radio ici ; l'avis de la
@@ -22,8 +22,25 @@ struct SignalQuestHomeView: View {
         horizontalSize == .regular && dynamicTypeSize < .xxLarge
     }
     @State private var showEditor = false
+    @State private var contextModule: HomeModule?
+    @State private var settingsModule: HomeModule?
+    @State private var quickEdit: QuickEdit?
+    @State private var visibleUndo: UUID?
+    @State private var editFocus: HomeModule?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var friendsFailed = false
+    @State private var communityFailed = false
+    @State private var layoutOwner = LocalAccountScope.currentOwnerScopeId
+    @State private var showAreaPicker = false
+    @State private var selectedPlace: PlaceResult?
+    @State private var deviceMarket: String?
+    @State private var canadianNews: [HomeNetworkNews]?
+    @State private var areaGeneration = UUID()
+    @State private var areaLoaded = false
+    @State private var measuresFailed = false
+    @State private var rankingFailed = false
 
-    @State private var latestMeasurement: SpeedtestRunResult?
+    @State private var testHistory: [SpeedtestRunResult] = []
     @State private var networkStatus: NetworkPathStatus = .unknown
     /// `nil` = pas encore chargées ; vide = rien d'assez récent à moins d'un kilomètre.
     @State private var nearbyMeasures: [AndroidSpeedtestMarker]?
@@ -44,6 +61,7 @@ struct SignalQuestHomeView: View {
     /// Pannes ouvertes à moins de 5 km, la plus proche d'abord. `nil` = pas encore chargées.
     @State private var nearbyOutages: [CommunityOutage]?
     @State private var showOutages = false
+    @State private var showNearbyReports = false
     /// Échecs des modules de zone : sans eux, un fix de position manqué ou une requête en erreur
     /// laisserait le squelette affiché indéfiniment. Remis à faux à chaque nouvelle tentative.
     @State private var locationFixFailed = false
@@ -52,6 +70,7 @@ struct SignalQuestHomeView: View {
     /// Sites prévus ou en cours d'activation à moins de 5 km. `nil` = pas encore chargés.
     @State private var evolutions: [PlannedSiteLive]?
     @State private var lastEvolutionsRefreshAt: Date = .distantPast
+    @State private var lastSitesCenter: CLLocation?
     @State private var operatorStats: [OperatorMetricStat]?
     @State private var marketEntry: MarketRegistryEntry?
     /// Dernier test du compte côté serveur : l'historique local est vide après une
@@ -96,54 +115,179 @@ struct SignalQuestHomeView: View {
     /// servi par un pylône à plusieurs kilomètres.
     private static let wideRadiusMeters = 5000.0
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SQSpace.md) {
-                header
-                if user == nil {
-                    guestContent
-                } else {
-                    modulesContent
-                }
+    private struct QuickEdit {
+        let id = UUID()
+        let previous: HomeLayout
+    }
+
+    private var hidesDock: Bool { showEditor || contextModule != nil }
+
+    @ViewBuilder private var dashboard: some View {
+        if showEditor && user != nil {
+            HomeLayoutEditor(initial: layout, focus: editFocus, onCancel: { endEditing() },
+                             onSave: { edited in
+                endEditing()
+                if edited != layout { saveLayout(edited) }
+            }) { entry, source in
+                module(entry, source: source, preview: true)
             }
-            .padding(.horizontal, SQSpace.lg)
-            .padding(.top, SQSpace.sm)
-            .padding(.bottom, SQSpace.xxl)
-            .sqReadableWidth(wideDashboard ? 980 : 700)
-            // Jamais plus large que l'écran : un texte renvoyé à la ligne peut déborder
-            // d'une fraction de point à l'arrondi, et le défilement deviendrait horizontal.
-            .frame(minWidth: 0, maxWidth: .infinity)
+            .transition(.opacity)
+        } else {
+            reader
+                .accessibilityHidden(contextModule != nil)
+                .overlay(alignment: .bottom) {
+                    if let quickEdit, visibleUndo == quickEdit.id, contextModule == nil {
+                        Button {
+                            withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
+                                self.quickEdit = nil
+                                saveLayout(quickEdit.previous)
+                            }
+                        } label: {
+                            Label("Annuler la modification", systemImage: "arrow.uturn.backward")
+                                .font(SQType.callout(.semibold))
+                                .foregroundStyle(SQColor.onInk)
+                                .padding(.horizontal, SQSpace.lg)
+                                .frame(minHeight: 48)
+                                .background(SQColor.label, in: Capsule())
+                        }
+                        .buttonStyle(SQPressButtonStyle())
+                        .accessibilityIdentifier("home.context.undo")
+                        .padding(.bottom, SQSpace.lg)
+                        .transition(.identity)
+                    }
+                }
+                .task(id: router.isDockHidden || settingsModule != nil ? nil : quickEdit?.id) {
+                    guard let quickEdit, !router.isDockHidden, settingsModule == nil else { return }
+                    // À la fermeture du menu, la barre rétablit la marge basse.
+                    // Exposer la commande seulement à sa position tactile définitive.
+                    do {
+                        try await Task.sleep(for: .milliseconds(320))
+                        try Task.checkCancellation()
+                        visibleUndo = quickEdit.id
+                        try await Task.sleep(for: .seconds(6))
+                        try Task.checkCancellation()
+                        self.quickEdit = nil
+                    } catch { return }
+                }
+                .overlay { quickMenu }
+                .transition(.opacity)
         }
-        // Directement sur le ScrollView : signalQuestBackground() enveloppe
-        // dans un ZStack, et onScrollGeometryChange n'observe que la vue à
-        // laquelle il est appliqué.
-        .sqDockAutoMinimize()
+    }
+
+    @ViewBuilder private var quickMenu: some View {
+        if let contextModule, let entry = layout.entries.first(where: { $0.module == contextModule }) {
+            HomeWidgetMenu(entry: entry, editing: false, cancel: { self.contextModule = nil }, resize: { size in
+                var edited = layout
+                edited.setSize(size, for: contextModule)
+                applyQuickEdit(edited)
+            }, settings: {
+                self.contextModule = nil
+                settingsModule = contextModule
+            }, organize: {
+                self.contextModule = nil
+                startEditing(contextModule)
+            }, remove: {
+                var edited = layout
+                edited.remove(contextModule)
+                applyQuickEdit(edited)
+            }) { module(entry, source: layout, preview: true) }
+        }
+    }
+
+    private func applyQuickEdit(_ edited: HomeLayout) {
+        contextModule = nil
+        guard edited != layout else { return }
+        Haptics.selection()
+        quickEdit = QuickEdit(previous: layout)
+        withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) { saveLayout(edited) }
+    }
+
+    var body: some View {
+        dashboard
+        .onChangeCompat(of: hidesDock) { _, hidden in
+            if router.selectedTab == .home { router.isDockHidden = hidden }
+        }
+        .onDisappear {
+            if hidesDock && router.selectedTab == .home { router.isDockHidden = false }
+        }
+        .onAppear {
+            if hidesDock && router.selectedTab == .home { router.isDockHidden = true }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .signalQuestBackground()
         // Pas de pilule « Lancer un test » (choix d'Alexandre du 16/12) : le bouton « Tester » de
         // la carte réseau fait déjà la même chose, juste au-dessus.
         .task { await refresh() }
-        .sqRefreshable { await refresh(forceFresh: true) }
         .onChangeCompat(of: scenePhase) { _, phase in
             if phase == .active { Task { await refresh() } }
         }
         // Revenir sur l'onglet Accueil (après un test, une visite carte…) rafraîchit
         // les données de zone sans attendre un pull manuel.
         .onChangeCompat(of: router.selectedTab) { _, tab in
-            if tab == .home { Task { await refreshNearby(forceFresh: false) } }
+            if tab == .home {
+                Task { await refreshNearby(forceFresh: false) }
+            } else if hidesDock || settingsModule != nil || quickEdit != nil {
+                contextModule = nil
+                settingsModule = nil
+                quickEdit = nil
+                showEditor = false
+                router.isDockHidden = false
+            }
         }
         .onChangeCompat(of: user?.id) { _, _ in
             // Inscription réussie depuis l'Accueil invité : la feuille n'a plus lieu d'être.
             if user != nil { showSignup = false }
-            layout = HomeLayoutStore.layout()
+            showEditor = false
+            contextModule = nil
+            settingsModule = nil
+            quickEdit = nil
+            showAreaPicker = false
+            showNearbyReports = false
+            showOperatorComparison = false
+            showQualityDetail = false
+            accountLatestFailed = false
+            friendsFailed = false
+            communityFailed = false
+            deviceMarket = nil
+            selectedPlace = nil
+            clearArea()
+            layoutOwner = LocalAccountScope.currentOwnerScopeId
+            layout = HomeLayoutStore.layout(ownerScopeId: layoutOwner)
+            stories = []
+            trending = []
+            feedPreview = []
+            accountLatest = nil
+            week = nil
+            liveFriends = nil
+            testHistory = []
             Task { await refresh(forceFresh: true) }
         }
         .onReceive(NotificationCenter.default.publisher(for: HomeLayoutStore.didChange)) { _ in
-            layout = HomeLayoutStore.layout()
+            guard layoutOwner == LocalAccountScope.currentOwnerScopeId else { return }
+            let saved = HomeLayoutStore.layout(ownerScopeId: layoutOwner)
+            if layout != saved {
+                // Une autre fenêtre a validé sa disposition. Un ancien brouillon
+                // ne doit plus pouvoir écraser cette modification.
+                showEditor = false
+                contextModule = nil
+                settingsModule = nil
+                quickEdit = nil
+                layout = saved
+                Task { await refresh(forceFresh: true) }
+            }
+        }
+        .onReceive(services.networkPath.$status) { status in networkStatus = status }
+        .onReceive(services.networkPath.$isOnline) { online in
+            if online && !wasOnline { Task { await refresh(forceFresh: true) } }
+            wasOnline = online
         }
         .onReceive(services.location.$authorizationStatus) { status in
             let previous = locationStatus
             locationStatus = status
+            guard selectedPlace == nil else { return }
+            if let previous, Self.isAuthorized(previous), !Self.isAuthorized(status) {
+                clearArea()
+            }
             // Autorisation tout juste accordée : les modules de zone se remplissent sans
             // attendre le prochain retour sur l'onglet. La première valeur reçue n'est pas
             // un changement : `.task` charge déjà l'écran.
@@ -163,12 +307,17 @@ struct SignalQuestHomeView: View {
         .navigationDestination(isPresented: $showNotifications) {
             NotificationsCenterView(service: services.notifications, badge: services)
         }
-        .sqPresent(isPresented: $showEditor) {
-            HomeLayoutEditor(initial: layout) { edited in
-                HomeLayoutStore.save(edited)
-                layout = edited.reconciled()
-                Task { await refresh(forceFresh: true) }
+        .sqPresent(isPresented: $showNearbyReports) {
+            ScrollView {
+                LazyVStack(spacing: SQSpace.md) {
+                    ForEach(nearbyOutages ?? []) { outage in outageRow(outage) }
+                }.padding(SQSpace.lg)
             }
+            .sqSheetBar("Pannes à proximité", closeIdentifier: "home.outages.close", background: SQColor.surface)
+            .sqSheet()
+        }
+        .sqPresent(isPresented: $showAreaPicker) {
+            HomeAreaPicker(choose: selectArea)
         }
         .sqPresent(isPresented: $showQualityDetail) {
             if let quality = networkQuality {
@@ -181,14 +330,66 @@ struct SignalQuestHomeView: View {
                     metric: comparisonMetric,
                     latitude: location.coordinate.latitude,
                     longitude: location.coordinate.longitude,
-                    radiusMeters: Self.nearbyRadiusMeters
+                    radiusMeters: Self.nearbyRadiusMeters,
+                    isChosenPoint: selectedPlace != nil
                 )
                 .environmentObject(services)
+            }
+        }
+        .sqPresent(item: $settingsModule) { target in
+            HomeWidgetSettings(initial: layout, module: target, commit: applyQuickEdit) { entry, source in
+                module(entry, source: source, preview: true)
             }
         }
         .sqPresent(isPresented: $showSignup) {
             NavigationStack { SignupView() }
         }
+    }
+
+    private var reader: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SQSpace.md) {
+                header
+                if user == nil {
+                    guestContent
+                } else {
+                    modulesContent(layout)
+                }
+            }
+            .padding(.horizontal, SQSpace.lg)
+            .padding(.top, SQSpace.sm)
+            .padding(.bottom, SQSpace.xxl)
+            .sqReadableWidth(wideDashboard ? 980 : 700)
+            // Jamais plus large que l'écran : un texte renvoyé à la ligne peut déborder
+            // d'une fraction de point à l'arrondi, et le défilement deviendrait horizontal.
+            .frame(minWidth: 0, maxWidth: .infinity)
+        }
+        // Directement sur le ScrollView : signalQuestBackground() enveloppe
+        // dans un ZStack, et onScrollGeometryChange n'observe que la vue à
+        // laquelle il est appliqué.
+        .sqDockAutoMinimize()
+        .sqRefreshable { await refresh(forceFresh: true) }
+    }
+
+    private func startEditing(_ module: HomeModule? = nil) {
+        guard user != nil, !showEditor else { return }
+        quickEdit = nil
+        editFocus = module
+        Haptics.light()
+        withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { showEditor = true }
+    }
+
+    private func endEditing() {
+        withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { showEditor = false }
+    }
+
+    private func editGesture(_ module: HomeModule) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.44, maximumDistance: 12)
+            .onEnded { _ in
+                guard user != nil, !showEditor, contextModule == nil, settingsModule == nil else { return }
+                Haptics.light()
+                contextModule = module
+            }
     }
 
     private static func isAuthorized(_ status: CLAuthorizationStatus) -> Bool {
@@ -201,7 +402,7 @@ struct SignalQuestHomeView: View {
 
     /// Sans position et sans autorisation : les modules de zone le disent au lieu de rester vides.
     private var needsLocation: Bool {
-        userLocation == nil && (currentLocationStatus == .notDetermined || currentLocationStatus == .denied
+        !AppEnvironment.usesDemoData && selectedPlace == nil && userLocation == nil && (currentLocationStatus == .notDetermined || currentLocationStatus == .denied
                                 || locationRestricted)
     }
 
@@ -225,118 +426,279 @@ struct SignalQuestHomeView: View {
             searchLabel: "Rechercher",
             searchIdentifier: "home.search",
             onSearch: user == nil ? nil : { router.openSearch() },
-            onNotifications: user == nil ? nil : { showNotifications = true }
+            onNotifications: user == nil ? nil : { showNotifications = true },
+            onCustomize: user == nil ? nil : { startEditing() },
+            mode: user == nil ? nil : AnyView(
+                Button { showAreaPicker = true } label: { SQTabModeLabel(text: areaTitle) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: areaTitle))
+                    .accessibilityHint("Choisir une ville")
+                    .accessibilityIdentifier("home.area")
+            )
         )
     }
 
     // MARK: Modules
 
-    @ViewBuilder
-    private var modulesContent: some View {
-        let rows = layout.rows(pairingSmall: !dynamicTypeSize.isAccessibilitySize)
-        if rows.isEmpty {
-            moduleCard {
-                VStack(alignment: .leading, spacing: SQSpace.sm) {
-                    Text("Ton accueil est vide")
-                        .font(SQType.stateTitle)
-                        .foregroundStyle(SQColor.label)
-                    Text("Ajoute les modules qui t’intéressent : ton réseau, les pannes proches, la communauté…")
-                        .font(SQType.callout)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        if wideDashboard {
-            if let first = rows.first { homeRow(first) }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 354), spacing: SQSpace.md, alignment: .top)],
-                      alignment: .leading, spacing: SQSpace.md) {
-                ForEach(rows.dropFirst(), id: \.first?.id) { row in homeRow(row) }
-            }
+    private var areaTitle: String {
+        if let selectedPlace { return selectedPlace.name }
+        if AppEnvironment.usesDemoData { return "Lyon" }
+        if needsLocation { return String(localized: "Choisir une ville") }
+        return String(localized: "Autour de moi")
+    }
+
+    private func selectArea(_ place: PlaceResult?) {
+        selectedPlace = place
+        clearArea()
+        if place == nil && currentLocationStatus == .notDetermined {
+            services.location.requestWhenInUse()
         } else {
-            ForEach(rows, id: \.first?.id) { row in homeRow(row) }
+            Task { await refreshNearby(forceFresh: true) }
         }
-        editButton
+    }
+
+    private func saveLayout(_ edited: HomeLayout) {
+        guard user != nil, layoutOwner == LocalAccountScope.currentOwnerScopeId else { return }
+        let previous = layout
+        layout = edited.reconciled()
+        HomeLayoutStore.save(layout, ownerScopeId: layoutOwner)
+        // Le format et l’ordre ne changent aucune des données à charger.
+        guard Set(previous.entries.map(\.module)) != Set(layout.entries.map(\.module))
+                || previous.mapLayers != layout.mapLayers else { return }
+        areaGeneration = UUID()
+        nearbyRefreshInFlight = false
+        Task { await refresh(forceFresh: true) }
+    }
+
+    private var areaUnavailable: String? {
+        if !isOnline && !AppEnvironment.usesDemoData { return String(localized: "Hors connexion") }
+        if marketUncovered { return String(localized: "SignalQuest ne couvre pas encore cette zone.") }
+        if needsLocation { return String(localized: "Choisis une ville ou utilise ta position pour consulter les données locales.") }
+        return nil
+    }
+
+    private func visibleMeasures(_ source: HomeLayout) -> Set<String> {
+        guard let entry = source.entries.first(where: { $0.module == .nearbyMeasures }) else { return [] }
+        let count = entry.size == .small ? 1 : entry.size == .medium ? 2 : 3
+        return Set((nearbyMeasures ?? []).prefix(count).map(\.id))
+    }
+
+    private func news(_ source: HomeLayout) -> [HomeNetworkNews] {
+        HomeNetworkNews.items(market: marketEntry?.code, location: userLocation, planned: evolutions,
+                              canadian: canadianNews, measures: nearbyMeasures, registry: marketEntry,
+                              excludingMeasureIDs: visibleMeasures(source))
+    }
+
+    private func communityPosts(_ source: HomeLayout) -> [UnifiedSocialFeedItem] {
+        let measures = visibleMeasures(source)
+        let updates = source.entries.contains { $0.module == .evolutions }
+            ? Set(news(source).filter(\.isMeasure).map(\.id)) : []
+        return feedPreview.filter { item in
+            guard item.cardKind == "speedtest", let id = item.sourceId else { return true }
+            return !measures.contains(id) && !updates.contains("measure-" + id)
+        }
+    }
+
+    /// Une absence confirmée peut être masquée. Les erreurs, les chargements et le
+    /// bilan « aucune panne » restent explicites. Le brouillon contient tous les modules.
+    private func empty(_ module: HomeModule, in source: HomeLayout) -> Bool {
+        guard source.hideEmpty else { return false }
+        if module.isAreaModule && (areaUnavailable != nil || locationFixFailed) { return false }
+        switch module {
+        case .liveFriends:
+            return !friendsFailed && liveFriends?.contains(where: { $0.location != nil }) == false
+        case .nearbyMeasures: return !measuresFailed && nearbyMeasures?.isEmpty == true
+        case .operators: return !rankingFailed && operatorStats?.isEmpty == true
+        case .evolutions: return areaLoaded && !evolutionsFailed && !measuresFailed && news(source).isEmpty
+        case .community:
+            let profilesEmpty = !source.showsDetails(.community) || storyAuthors.isEmpty
+            return !communityFailed && profilesEmpty && trending.isEmpty && communityPosts(source).isEmpty
+        default: return false
+        }
+    }
+
+    /// Une seule explication remplace les blocs locaux indisponibles. L’ordre mémorisé ne change pas.
+    private func visibleLayout(_ source: HomeLayout) -> HomeLayout {
+        var visible = source
+        var explained = false
+        visible.entries = source.entries.compactMap { entry in
+            if empty(entry.module, in: source) {
+                return nil
+            }
+            guard entry.module.isAreaModule, areaUnavailable != nil || locationFixFailed else { return entry }
+            if explained { return nil }
+            explained = true
+            return HomeModuleEntry(module: entry.module, size: .medium)
+        }
+        return visible
     }
 
     @ViewBuilder
-    private func homeRow(_ row: [HomeModuleEntry]) -> some View {
+    private func modulesContent(_ source: HomeLayout, preview: Bool = false) -> some View {
+        let visible = visibleLayout(source)
+        let rows = visible.displayRows(pairingSmall: dynamicTypeSize < .xxLarge)
+        if rows.isEmpty {
+            moduleCard {
+                Text(source.entries.isEmpty ? "Ton accueil est vide" : "Rien de nouveau pour le moment").font(SQType.stateTitle).foregroundStyle(SQColor.label)
+                moduleMessage("Ajoute les modules qui t’intéressent : ton réseau, les pannes proches, la communauté…")
+            }
+        }
+        let join = (!preview || (userLocation != nil && (nearbyOutages != nil || outagesFailed)))
+            && rows.first?.first?.module == .localMap && rows.first?.first?.size == .large
+            && rows.dropFirst().first?.first?.module == .outages && rows.dropFirst().first?.first?.size == .medium
+        let full = join ? 2 : (wideDashboard && rows.first?.first?.size == .large ? 1 : 0)
+        if join {
+            VStack(spacing: 0) {
+                mapContent(size: .large, layers: source.mapLayers)
+                    .simultaneousGesture(editGesture(.localMap))
+                outageContent(size: .medium, showDetails: source.showsDetails(.outages))
+                    .padding(.horizontal, SQSpace.cardPadding)
+                    .padding(.vertical, nearbyOutages?.isEmpty == true ? SQSpace.sm : SQSpace.md)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .simultaneousGesture(editGesture(.outages))
+                    .accessibilityIdentifier("home.module.outages")
+            }
+            .clipShape(RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
+            .sqCardBackground()
+        } else if full == 1, let first = rows.first {
+            homeRow(first, source: source, preview: preview)
+        }
+        let rest = Array(rows.dropFirst(full))
+        if wideDashboard {
+            Grid(alignment: .topLeading, horizontalSpacing: SQSpace.md, verticalSpacing: SQSpace.md) {
+                ForEach(HomeDashboardRow.columns(rest), id: \.id) { group in
+                    GridRow(alignment: .top) {
+                        homeRow(group.first, source: source, preview: preview)
+                            .gridCellColumns(group.fullWidth ? 2 : 1)
+                        if let second = group.second {
+                            homeRow(second, source: source, preview: preview)
+                        } else if !group.fullWidth {
+                            Color.clear.frame(height: 1)
+                        }
+                    }
+                }
+            }
+        } else {
+            ForEach(rest, id: \.first?.id) { row in
+                homeRow(row, source: source, preview: preview)
+            }
+        }
+        if !preview { editButton }
+    }
+
+    @ViewBuilder
+    private func homeRow(_ row: [HomeModuleEntry], source: HomeLayout, preview: Bool) -> some View {
         if row.count == 2 {
             HStack(alignment: .top, spacing: SQSpace.md) {
-                module(row[0]).frame(maxHeight: .infinity)
-                module(row[1]).frame(maxHeight: .infinity)
+                ForEach(row) { entry in
+                    module(entry, source: source, preview: preview)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
         } else if let entry = row.first {
-            module(entry)
+            module(entry, source: source, preview: preview)
         }
     }
 
     @ViewBuilder
-    private func module(_ entry: HomeModuleEntry) -> some View {
+    private func module(_ entry: HomeModuleEntry, source: HomeLayout, preview: Bool) -> some View {
+        let details = source.showsDetails(entry.module)
         Group {
-            switch entry.module {
-            case .network: networkModule
-            case .outages: outagesModule
-            case .latestTest: latestTestModule(size: entry.size)
-            case .week: weekModule(size: entry.size)
-            case .evolutions:
-                // Pas de prévisionnel dans ce pays : le module annoncerait « rien de nouveau ».
-                if marketEntry?.capabilities.previsionnel ?? true { evolutionsModule }
-            case .community:
-                // Rien à montrer (ni story, ni tendance, ni post) : le module se retire
-                // plutôt que d'afficher une phrase de remplissage (choix du 21/11).
-                if !storyAuthors.isEmpty || !trending.isEmpty || !feedPreview.isEmpty { communityModule }
-            case .followedSites:
-                HomeFollowedSitesModule(favorites: services.favoriteAntennas, registry: marketEntry)
-            case .operators: operatorsModule
-            case .nearbyMeasures: nearbyMeasuresModule
-            case .liveFriends: liveFriendsModule
-            case .shortcuts: shortcutsModule
-            }
-        }
-        // L'appui long ouvre le menu natif du module : l'entrée en édition, sa taille, son retrait.
-        .contextMenu {
-            Button {
-                showEditor = true
-            } label: {
-                Label("Modifier l’accueil", systemImage: "pencil")
-            }
-            if entry.module.supportedSizes.count > 1 {
-                Button {
-                    updateLayout { $0.toggleSize(entry.module) }
-                } label: {
-                    Label(entry.size == .small ? "Passer en Large" : "Passer en Petit",
-                          systemImage: entry.size == .small ? "rectangle" : "square.split.2x1")
+            if entry.module.isAreaModule && (areaUnavailable != nil || locationFixFailed) {
+                areaNotice
+            } else if preview && !has(entry.module) && entry.module != .shortcuts
+                        && !(entry.module == .localMap && userLocation != nil) {
+                moduleCard {
+                    Label(entry.module.title, systemImage: entry.module.systemImage).font(SQType.heading)
+                    moduleMessage("Les données seront chargées après validation.")
+                }
+            } else {
+                switch entry.module {
+                case .localMap:
+                    mapContent(size: entry.size, layers: source.mapLayers)
+                        .clipShape(RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
+                        .sqCardBackground()
+                case .network: networkModule(size: entry.size, showDetails: details)
+                case .outages:
+                    if nearbyOutages?.isEmpty == true && !outagesFailed && entry.size != .small {
+                        quietOutages
+                    } else {
+                        moduleCard { outageContent(size: entry.size, showDetails: details) }
+                            .accessibilityIdentifier("home.module.outages")
+                    }
+                case .latestTest:
+                    HomeLatestTest(size: entry.size, showDetails: details, measurement: displayedMeasurement,
+                                   history: testHistory, failed: accountLatestFailed, isOnline: isOnline,
+                                   onTest: { router.selectedTab = .speed })
+                case .week:
+                    HomeWeek(size: entry.size, showDetails: details, week: week, onOpen: { showLeaderboards = true })
+                case .evolutions:
+                    HomeNetworkNewsView(size: entry.size, showDetails: details, items: news(source), loading: !areaLoaded,
+                                        failed: evolutionsFailed || measuresFailed, unavailable: areaUnavailable,
+                                        retry: { Task { await refreshNearby(forceFresh: true) } })
+                case .community: communityModule(size: entry.size, posts: communityPosts(source), showDetails: details)
+                case .followedSites:
+                    HomeFollowedSitesModule(favorites: services.favoriteAntennas, registry: marketEntry,
+                                            size: entry.size, preview: preview, hideEmpty: source.hideEmpty && !showEditor,
+                                            showDetails: details)
+                case .operators:
+                    HomeOperators(size: entry.size, showDetails: details, stats: operatorStats, registry: marketEntry,
+                                  failed: rankingFailed, onRetry: { Task { await refreshNearby(forceFresh: true) } },
+                                  onCompare: {
+                                      comparisonMetric = .download
+                                      showOperatorComparison = true
+                                  })
+                case .nearbyMeasures: nearbyMeasuresModule(size: entry.size, showDetails: details)
+                case .liveFriends: liveFriendsModule(size: entry.size, showDetails: details)
+                case .shortcuts: shortcutsModule(size: entry.size, showDetails: details)
                 }
             }
-            Button(role: .destructive) {
-                updateLayout { $0.remove(entry.module) }
-            } label: {
-                Label("Retirer de l’accueil", systemImage: "minus.circle")
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(editGesture(entry.module), including: preview ? .none : .all)
+        #if DEBUG && targetEnvironment(simulator)
+        .modifier(HomeGridIdentifier(entry: entry))
+        #endif
+    }
+
+    private var areaNotice: some View {
+        moduleCard {
+            if locationFixFailed && areaUnavailable == nil {
+                moduleFailure()
+            } else if let areaUnavailable {
+                Label("Autour de moi", systemImage: "location")
+                    .font(SQType.heading)
+                Text(verbatim: areaUnavailable).font(SQType.callout).foregroundStyle(SQColor.ink2)
             }
+            Button("Choisir une ville") { showAreaPicker = true }
+                .font(SQType.callout(.bold)).foregroundStyle(SQColor.accentInk)
+                .frame(minHeight: 44)
         }
     }
 
-    private func updateLayout(_ change: (inout HomeLayout) -> Void) {
-        var edited = layout
-        change(&edited)
-        HomeLayoutStore.save(edited)
-        layout = edited.reconciled()
+    @ViewBuilder
+    private func mapContent(size: HomeModuleSize, layers: Set<HomeMapLayer>) -> some View {
+        if let userLocation {
+            HomeLocalMap(center: userLocation.coordinate, isManual: selectedPlace != nil,
+                         size: size, layers: layers, outages: nearbyOutages ?? [],
+                         news: news(layout), measures: nearbyMeasures ?? [])
+                .accessibilityIdentifier("home.module.localMap")
+        } else {
+            moduleCard { loadingRows(size == .small ? 1 : 2) }
+        }
     }
 
     private var editButton: some View {
         Button {
-            Haptics.selection()
-            showEditor = true
+            startEditing()
         } label: {
-            Label("Modifier l’accueil", systemImage: "pencil")
+            Label("Modifier l’accueil", systemImage: "slider.horizontal.3")
                 .font(SQType.callout(.bold))
                 .foregroundStyle(SQColor.label)
                 .padding(.horizontal, SQSpace.lg)
                 .frame(minHeight: 44)
-                .sqSurface(SQColor.surface, in: Capsule(style: .continuous))
-                .overlay { Capsule(style: .continuous).strokeBorder(SQColor.separator, lineWidth: 1) }
+                .sqSurface(SQColor.chip, in: Capsule(style: .continuous))
         }
         .buttonStyle(SQPressButtonStyle(scale: 0.97))
         .frame(maxWidth: .infinity)
@@ -352,7 +714,7 @@ struct SignalQuestHomeView: View {
             .sqCardBackground()
     }
 
-    /// Surtitre d'un module : icône, nom en capitales, et ce qui se range à droite.
+    /// En-tête compact, en casse naturelle pour garder un seul niveau de lecture.
     private func moduleHeader<Trailing: View>(
         _ title: LocalizedStringKey,
         systemImage: String,
@@ -366,10 +728,10 @@ struct SignalQuestHomeView: View {
                     .foregroundStyle(SQColor.ink2)
                     .accessibilityHidden(true)
             }
-            // Le surtitre en capitales espacées ne se coupe pas au milieu d'un mot : plafonné à AX3.
-            Text(title).sqKicker()
+            Text(title)
+                .font(SQType.subhead(.semibold))
                 .foregroundStyle(SQColor.ink2)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                .fixedSize(horizontal: false, vertical: true)
                 .sqHeader()
             Spacer(minLength: SQSpace.sm)
             trailing()
@@ -444,12 +806,13 @@ struct SignalQuestHomeView: View {
 
     // MARK: Mon réseau
 
-    private var isOnline: Bool { services.networkPath.isOnline }
+    @State private var wasOnline = true
+    private var isOnline: Bool { wasOnline }
 
     /// L'opérateur n'a de sens qu'en cellulaire ; il reste « estimé » (IP/ASN ou SIM).
     private var cellularOperator: String? {
         guard networkStatus.connection == .cellular else { return nil }
-        return networkQuality?.operatorLabel ?? networkStatus.operatorName
+        return networkQuality?.operatorLabel ?? networkStatus.operatorName.map(SQBrand.operatorDisplayLabel)
     }
 
     /// « 5G » suffit en un coup d'œil : la nuance NSA/SA reste aux écrans de mesure (TRX-28).
@@ -457,7 +820,7 @@ struct SignalQuestHomeView: View {
     /// iOS ne dit pas le réseau servant, la SIM ne le prouve pas.
     private var generation: String? {
         networkStatus.cellularTechnology.map {
-            $0 == .fiveGNSA || $0 == .fiveGSA ? "5G" : $0.displayName(in: NetworkVocabulary(marketCode: marketEntry?.code))
+            $0 == .fiveGNSA || $0 == .fiveGSA ? "5G" : $0.displayName(in: NetworkVocabulary(marketCode: deviceMarket))
         }
     }
 
@@ -488,8 +851,29 @@ struct SignalQuestHomeView: View {
         }
     }
 
-    private var networkModule: some View {
-        moduleCard {
+    @ViewBuilder
+    private func networkModule(size: HomeModuleSize, showDetails: Bool = true) -> some View {
+        if size == .small {
+            moduleCard {
+                HStack(spacing: SQSpace.sm) {
+                    Image(systemName: !isOnline ? "wifi.slash" : networkStatus.connection == .cellular
+                          ? "antenna.radiowaves.left.and.right" : "wifi")
+                        .foregroundStyle(isOnline ? SQColor.accentInk : SQColor.dangerInk)
+                        .accessibilityHidden(true)
+                    Text(verbatim: networkTitle)
+                        .font(SQType.callout(.bold)).foregroundStyle(SQColor.label)
+                        .accessibilityIdentifier("home.network.title")
+                }
+                Text(verbatim: networkSubtitle).font(SQType.caption).foregroundStyle(SQColor.ink2)
+                if showDetails { testButton }
+            }
+        } else {
+            regularNetwork(size: size, showDetails: showDetails)
+        }
+    }
+
+    private func regularNetwork(size: HomeModuleSize, showDetails: Bool) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm) {
             HStack(spacing: SQSpace.md) {
                 networkSquare
                 VStack(alignment: .leading, spacing: 2) {
@@ -501,7 +885,6 @@ struct SignalQuestHomeView: View {
                             .font(SQType.title)
                             .foregroundStyle(SQColor.label)
                             .lineLimit(2)
-                            .accessibilityIdentifier("home.network.title")
                     }
                     Text(verbatim: networkSubtitle)
                         .font(SQType.caption)
@@ -510,10 +893,11 @@ struct SignalQuestHomeView: View {
                         .accessibilityIdentifier("home.network.subtitle")
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("home.network.title")
                 Spacer(minLength: 0)
-                if !dynamicTypeSize.isAccessibilitySize { testButton }
+                if showDetails && dynamicTypeSize < .xxLarge { testButton }
             }
-            if dynamicTypeSize.isAccessibilitySize { testButton }
+            if showDetails && dynamicTypeSize >= .xxLarge { testButton }
             if !isOnline {
                 Text("Disponible au retour du réseau. Le verdict et les mesures autour de toi reviendront d’eux-mêmes.")
                     .font(SQType.caption)
@@ -523,13 +907,17 @@ struct SignalQuestHomeView: View {
                 Text("Le test fonctionne sans compte.")
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.ink2)
-            } else if needsLocation {
+            } else if needsLocation && !layout.entries.contains(where: { $0.module.isAreaModule }) {
                 locationTile
-            } else if let quality = networkQuality, quality.level != .unknown, !networkStatus.isConstrained {
+            } else if size == .large, let quality = networkQuality, quality.level != .unknown, !networkStatus.isConstrained {
                 Divider().overlay(SQColor.separator)
                 verdictRow(quality)
             }
         }
+        .padding(.vertical, SQSpace.sm2)
+        .padding(.horizontal, SQSpace.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
     }
 
     @ViewBuilder
@@ -684,56 +1072,87 @@ struct SignalQuestHomeView: View {
 
     // MARK: Pannes près de toi
 
-    private var outagesModule: some View {
-        moduleCard {
-            moduleHeader("Pannes près de toi", systemImage: "exclamationmark.triangle") {
+    private var quietOutages: some View {
+        Label("Aucune panne signalée dans un rayon de 5 km", systemImage: "checkmark.circle.fill")
+            .font(SQType.subhead(.semibold))
+            .foregroundStyle(OutageTint.resolvedInk)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, SQSpace.xs)
+            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+            .accessibilityIdentifier("home.module.outages")
+    }
+
+    @ViewBuilder
+    private func outageContent(size: HomeModuleSize, showDetails: Bool) -> some View {
+        if size == .large && nearbyOutages?.isEmpty != true {
+            moduleHeader("Pannes à proximité", systemImage: "exclamationmark.triangle") {
                 Text(verbatim: SQUnits.distanceCompact(meters: Self.wideRadiusMeters))
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.ink2)
-            }
-            if let outages = nearbyOutages {
-                if marketUncovered {
-                    moduleMessage("SignalQuest ne couvre pas encore cette zone.")
-                } else if outages.isEmpty {
-                    HStack(spacing: SQSpace.sm2) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(OutageTint.resolvedInk)
-                            .accessibilityHidden(true)
-                        Text("Aucune panne signalée autour de toi")
-                            .font(SQType.callout(.semibold))
-                            .foregroundStyle(SQColor.label)
-                    }
-                } else {
-                    ForEach(outages.prefix(2)) { outage in
-                        outageRow(outage)
-                    }
-                    if outages.count > 2 {
-                        Button {
-                            showOutages = true
-                        } label: {
-                            Text("Voir les \(outages.count) pannes")
-                                .font(SQType.callout(.bold))
-                                .foregroundStyle(SQColor.accentInk)
-                                .frame(minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            } else if needsLocation {
-                locationNeededMessage("Active la localisation pour voir les pannes autour de toi.")
-            } else if locationFixFailed || outagesFailed {
-                moduleFailure()
-            } else {
-                loadingRows()
+                    .font(SQType.caption).foregroundStyle(SQColor.ink2)
             }
         }
-        .accessibilityIdentifier("home.module.outages")
+        if outagesFailed {
+            moduleFailure()
+        } else if let outages = nearbyOutages {
+            if size == .small {
+                Button {
+                    if outages.isEmpty { router.selectedTab = .map }
+                    else { showNearbyReports = true }
+                } label: {
+                    VStack(alignment: .leading, spacing: SQSpace.sm) {
+                        Label("Pannes", systemImage: "exclamationmark.triangle").font(SQType.caption(.bold))
+                        if let first = outages.first {
+                            Text(verbatim: operatorLabel(first.operatorKey) ?? first.operatorKey).font(SQType.heading)
+                            Text(first.severity == .degraded ? "service dégradé" : "aucun service")
+                                .font(SQType.caption(.semibold))
+                                .foregroundStyle(OutageTint.inkOf(first.severity))
+                            if showDetails, let distance = distanceText(to: first.latitude, first.longitude) {
+                                Text(verbatim: distance).font(SQType.caption).foregroundStyle(SQColor.ink2)
+                            }
+                        } else {
+                            Text("Aucune panne signalée dans un rayon de 5 km").font(SQType.callout)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }.buttonStyle(.plain)
+            } else if outages.isEmpty {
+                quietOutages
+            } else {
+                let limit = size == .large ? 3 : 1
+                let compactCount = size == .medium && outages.count > 1 && !dynamicTypeSize.isAccessibilitySize
+                VStack(alignment: .leading, spacing: SQSpace.sm) {
+                    ForEach(outages.prefix(limit)) { outage in
+                        HStack(spacing: SQSpace.xs) {
+                            outageRow(outage, showChevron: !compactCount, showDetails: showDetails)
+                            if compactCount {
+                                Button { showNearbyReports = true } label: {
+                                    Text(verbatim: "+" + (outages.count - 1).formatted())
+                                        .font(SQType.callout(.bold))
+                                        .foregroundStyle(SQColor.accentInk)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .sqSurface(SQColor.accentSoft, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Voir les \(outages.count) pannes")
+                            }
+                        }
+                    }
+                    if !compactCount && outages.count > limit {
+                        Button { showNearbyReports = true } label: {
+                            Text("Voir les \(outages.count) pannes")
+                                .font(SQType.callout(.bold)).foregroundStyle(SQColor.accentInk)
+                                .frame(minHeight: 44)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+        } else {
+            loadingRows(1)
+        }
     }
 
     /// Plein si la panne est confirmée, évidé tant qu'elle n'est que signalée ; rouge sans
     /// service, ambre en service dégradé.
-    private func outageRow(_ outage: CommunityOutage) -> some View {
+    private func outageRow(_ outage: CommunityOutage, showChevron: Bool = true, showDetails: Bool = true) -> some View {
         let confirmed = outage.state == .confirmed
         let tint = OutageTint.of(outage.severity)
         let what = outage.severity == .degraded
@@ -744,11 +1163,12 @@ struct SignalQuestHomeView: View {
             ? String(localized: "confirmée")
             : SignalFormatters.date(outage.startedAt, includingTime: true, relative: true)
                 .map { String(localized: "signalée \($0)") } ?? String(localized: "signalée")
-        let place = outage.address ?? outage.siteName
-        let subtitle = [place, distanceText(to: outage.latitude, outage.longitude), state]
+        let place = showDetails && showChevron ? (outage.address ?? outage.siteName) : nil
+        let subtitle = [place, showDetails ? distanceText(to: outage.latitude, outage.longitude) : nil, state]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return Button {
             Haptics.selection()
+            showNearbyReports = false
             router.route(toCommunityOutage: outage)
         } label: {
             HStack(spacing: SQSpace.md) {
@@ -774,7 +1194,7 @@ struct SignalQuestHomeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                chevron()
+                if showChevron { chevron() }
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -787,9 +1207,10 @@ struct SignalQuestHomeView: View {
     // MARK: Ton test
 
     /// Ce que montre « Ton test », quelle que soit sa source.
-    private struct DisplayedMeasurement {
+    struct DisplayedMeasurement {
         let date: Date?
         let downloadMbps: Double
+        let uploadMbps: Double?
         let latencyMs: Double?
         let technology: String?
         let operatorName: String?
@@ -799,16 +1220,16 @@ struct SignalQuestHomeView: View {
     /// compte, qui voit aussi les tests d'un autre appareil ou d'avant une
     /// réinstallation (UI-06, UI-12).
     private var displayedMeasurement: DisplayedMeasurement? {
-        let local = latestMeasurement.map {
+        let local = testHistory.first.map {
             DisplayedMeasurement(date: $0.createdAt, downloadMbps: $0.downloadAverageMbps,
-                                 latencyMs: $0.primaryPingMs, technology: measurementTech($0),
+                                 uploadMbps: $0.uploadAverageMbps, latencyMs: $0.primaryPingMs, technology: measurementTech($0),
                                  operatorName: $0.displayOperatorName)
         }
         let account = accountLatest.flatMap { test -> DisplayedMeasurement? in
             guard let download = test.downloadAverageMbps else { return nil }
             // Heure de mesure (MEASURED-AT-1), comme le widget et la liste du compte.
-            return DisplayedMeasurement(date: test.displayedDate, downloadMbps: download, latencyMs: test.ping,
-                                        technology: TechAccent.shortLabel(for: test.networkType),
+            return DisplayedMeasurement(date: test.displayedDate, downloadMbps: download, uploadMbps: test.uploadSpeed, latencyMs: test.ping,
+                                        technology: TechAccent.shortLabel(for: test.networkType).map { NetworkVocabulary(marketCode: test.marketCode).label($0) },
                                         operatorName: SpeedtestAccountHistory.operatorLabel(display: test.operatorDisplay, raw: test.mobileOperator))
         }
         guard let account else { return local }
@@ -829,199 +1250,6 @@ struct SignalQuestHomeView: View {
         case .wired: return "Ethernet"
         default: return nil
         }
-    }
-
-    /// Grand chiffre Halo : valeur 26/800 et unité grise.
-    private func bigValue(_ value: String, unit: String?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(verbatim: value)
-                .font(SQFont.display(26, .bold, relativeTo: .title))
-                .monospacedDigit()
-                .foregroundStyle(SQColor.label)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            if let unit {
-                Text(verbatim: unit)
-                    .font(SQType.caption(.semibold))
-                    .foregroundStyle(SQColor.ink2)
-            }
-        }
-    }
-
-    private func latestTestModule(size: HomeModuleSize) -> some View {
-        Button {
-            Haptics.selection()
-            router.selectedTab = .speed
-        } label: {
-            moduleCard {
-                moduleHeader(size == .small ? "Ton test" : "Ton dernier test", systemImage: "speedometer")
-                if let measurement = displayedMeasurement {
-                    let line = [
-                        [measurement.technology, measurement.operatorName].compactMap { $0 }.joined(separator: " "),
-                        measurement.date.map { $0.formatted(.relative(presentation: .named)) },
-                    ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                    HStack(alignment: .firstTextBaseline) {
-                        // Un débit nul est un test sans mesure : « — », pas « 0,0 Mbit/s ».
-                        if measurement.downloadMbps > 0 {
-                            bigValue(SQUnits.throughputValue(mbps: measurement.downloadMbps),
-                                     unit: SQUnits.throughputUnit(mbps: measurement.downloadMbps))
-                        } else {
-                            bigValue("—", unit: nil)
-                        }
-                        if size == .large, let latency = measurement.latencyMs {
-                            Spacer(minLength: SQSpace.sm)
-                            Text(verbatim: SQUnits.milliseconds(latency))
-                                .font(SQType.caption(.semibold))
-                                .foregroundStyle(SQColor.label)
-                                .padding(.horizontal, SQSpace.sm2)
-                                .padding(.vertical, SQSpace.xs)
-                                .sqSurface(SQColor.chip, in: Capsule(style: .continuous))
-                        }
-                    }
-                    Text(verbatim: line)
-                        .font(SQType.caption)
-                        .foregroundStyle(SQColor.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    bigValue("—", unit: nil)
-                    Group {
-                        if accountLatestFailed {
-                            Text("Indisponible pour l’instant")
-                        } else {
-                            Text("Lance un premier test pour créer ton repère.")
-                        }
-                    }
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Ouvre le Speedtest")
-        .accessibilityIdentifier("home.latestMeasurement")
-    }
-
-    // MARK: Ta semaine
-
-    private func weekModule(size: HomeModuleSize) -> some View {
-        Button {
-            Haptics.selection()
-            showLeaderboards = true
-        } label: {
-            moduleCard {
-                moduleHeader("Ta semaine", systemImage: "trophy")
-                bigValue(week?.points.map { $0.formatted(.number) } ?? "—", unit: String(localized: "pts"))
-                Text(verbatim: weekLine)
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Ouvre les classements")
-        .accessibilityIdentifier("home.module.week")
-    }
-
-    private var weekLine: String {
-        guard let week else { return String(localized: "Classement de tes amis") }
-        if let rank = week.rank, week.friendsCount > 1 {
-            return String(localized: "\(rank)e de tes amis")
-        }
-        return String(localized: "Invite des amis pour te comparer")
-    }
-
-    // MARK: Ça bouge près de toi
-
-    private var evolutionsModule: some View {
-        moduleCard {
-            moduleHeader("Ça bouge près de toi", systemImage: "sparkles")
-            if let sites = evolutions {
-                if marketUncovered {
-                    moduleMessage("SignalQuest ne couvre pas encore cette zone.")
-                } else if sites.isEmpty {
-                    moduleMessage("Rien de nouveau déclaré autour de toi pour l’instant.")
-                } else {
-                    ForEach(sites.prefix(3), id: \.id) { site in
-                        evolutionRow(site)
-                    }
-                }
-            } else if needsLocation {
-                locationNeededMessage("Active la localisation pour voir les sites qui évoluent autour de toi.")
-            } else if locationFixFailed || evolutionsFailed {
-                moduleFailure()
-            } else {
-                loadingRows()
-            }
-        }
-        .accessibilityIdentifier("home.module.evolutions")
-    }
-
-    private func evolutionRow(_ site: PlannedSiteLive) -> some View {
-        let name = operatorLabel(site.operator) ?? String(localized: "Opérateur")
-        let pending = site.activation?.pendingTechnologies ?? []
-        let upgrade = site.activation?.status == .upgradePending ? Self.highestGeneration(pending) : nil
-        let title = upgrade.map { String(localized: "\(name) passe en \($0)") }
-            ?? String(localized: "Nouveau site \(name)")
-        let status: String = {
-            switch site.activation?.status {
-            case .upgradePending: return String(localized: "activation déclarée")
-            case .declared: return String(localized: "déclaré à l’ANFR")
-            default: return String(localized: "prévu par l’opérateur")
-            }
-        }()
-        let subtitle = [site.commune, distanceText(to: site.lat, site.lon), status]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        return Button {
-            Haptics.selection()
-            if let lat = site.lat, let lon = site.lon {
-                router.pendingMapFocus = Coordinates(latitude: lat, longitude: lon)
-                router.pendingMapLayer = .planned
-            }
-            router.selectedTab = .map
-        } label: {
-            let badge = Group {
-                if let upgrade {
-                    TechBadge(text: upgrade, color: TechAccent.color(for: upgrade))
-                } else {
-                    Text("Prévu")
-                        .font(SQType.chip)
-                        .foregroundStyle(SQColor.chipInk)
-                        .padding(.horizontal, SQSpace.sm2)
-                        .padding(.vertical, SQSpace.xs2)
-                        .sqSurface(SQColor.chip, in: Capsule(style: .continuous))
-                }
-            }
-            .fixedSize()
-            HStack(spacing: SQSpace.md) {
-                // En grandes tailles de texte, la pastille passe au-dessus du titre :
-                // en colonne, elle laissait au texte une largeur qui coupait les mots.
-                if !dynamicTypeSize.isAccessibilitySize {
-                    // Même colonne pour « 5G » et « Prévu » : les titres restent alignés.
-                    badge.frame(minWidth: 58, alignment: .leading)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    if dynamicTypeSize.isAccessibilitySize { badge }
-                    Text(verbatim: title)
-                        .font(SQType.callout(.bold))
-                        .foregroundStyle(SQColor.label)
-                    Text(verbatim: subtitle)
-                        .font(SQType.caption)
-                        .foregroundStyle(SQColor.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("home.evolution.subtitle")
-                }
-                Spacer(minLength: 0)
-                chevron()
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Montre le site sur la carte")
     }
 
     /// La génération la plus récente parmi des jetons comme « 4G », « 5G ».
@@ -1060,103 +1288,164 @@ struct SignalQuestHomeView: View {
         return order.compactMap { byAuthor[$0] }.sorted { !$0.viewed && $1.viewed }
     }
 
-    private var communityModule: some View {
-        moduleCard {
-            moduleHeader("Communauté", systemImage: "person.2") {
-                Button {
-                    Haptics.selection()
-                    router.selectedTab = .community
-                } label: {
-                    HStack(spacing: SQSpace.xs) {
-                        Text("Le fil").font(SQType.caption(.bold)).foregroundStyle(SQColor.ink2)
-                        chevron()
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Ouvrir le fil")
-            }
-            .padding(.vertical, -SQSpace.sm)
-            let authors = storyAuthors
-            if !authors.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: SQSpace.sm) {
-                        ForEach(authors.prefix(10), id: \.story.id) { item in
-                            Button {
-                                Haptics.light()
-                                router.selectedTab = .community
-                            } label: {
-                                StoryBubble(story: item.story, viewed: item.viewed)
+    private func communityModule(size: HomeModuleSize, posts: [UnifiedSocialFeedItem], showDetails: Bool) -> some View {
+        let authors = storyAuthors
+        let profiles = showDetails && !authors.isEmpty
+        let empty = authors.isEmpty && posts.isEmpty && trending.isEmpty
+        let openFeed = {
+            Haptics.selection()
+            router.selectedTab = .community
+        }
+        return VStack(alignment: .leading, spacing: SQSpace.xs) {
+            if size == .small {
+                Button(action: openFeed) {
+                    VStack(alignment: .leading, spacing: SQSpace.sm) {
+                        Label("Communauté", systemImage: "person.2")
+                            .font(SQType.caption(.semibold))
+                            .foregroundStyle(SQColor.ink2)
+                        if let first = posts.first {
+                            let preview = HomeFeedPreview(item: first)
+                            Text(verbatim: preview.line ?? String(localized: "Publication"))
+                                .font(SQType.callout(.bold))
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                            if showDetails {
+                                Text(verbatim: first.author.displayName)
+                                    .font(SQType.caption)
+                                    .foregroundStyle(SQColor.labelSecondary)
+                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(SQElision.apply(String(localized: "Story de \(item.story.author.displayName)"), name: item.story.author.displayName))
-                            .accessibilityValue(item.viewed ? "Déjà vue" : "Pas encore vue")
-                            .accessibilityHint("Ouvre le fil")
+                        } else if empty {
+                            Text(communityFailed ? "Indisponible pour l’instant" : "Aucune publication")
+                                .font(SQType.subhead).foregroundStyle(SQColor.ink2)
+                        } else {
+                            Text("Le fil").font(SQType.heading)
+                            if profiles, let first = authors.first {
+                                Text(verbatim: first.story.author.displayName)
+                                    .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
+                            }
                         }
                     }
-                }
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            }
-            if !trending.isEmpty {
-                Button {
-                    Haptics.selection()
-                    router.selectedTab = .community
-                } label: {
-                    // Autant de tendances que la largeur en tient, jamais une coupée.
-                    ViewThatFits(in: .horizontal) {
-                        trendingRow(3)
-                        trendingRow(2)
-                        trendingRow(1)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(SQSpace.cardPadding)
+                    .frame(maxWidth: .infinity, minHeight: 116, maxHeight: .infinity, alignment: .topLeading)
+                    .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SQPressButtonStyle())
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Ouvre le fil")
-            }
-            if !feedPreview.isEmpty {
-                VStack(alignment: .leading, spacing: SQSpace.xs) {
-                    ForEach(feedPreview) { item in feedPreviewRow(item) }
+            } else {
+                let header = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                    : AnyLayout(HStackLayout(spacing: SQSpace.sm))
+                header {
+                    Text("Communauté")
+                        .font(SQType.title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .sqHeader()
+                    Button(action: openFeed) {
+                        HStack(spacing: SQSpace.xs) {
+                            Text("Le fil")
+                            Image(systemName: "chevron.right").font(SQType.caption(.semibold))
+                        }
+                        .font(SQType.subhead(.bold))
+                        .foregroundStyle(SQColor.accentInk)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Ouvrir le fil")
+                }
+                .padding(.horizontal, SQSpace.xs)
+                if empty {
+                    moduleMessage(communityFailed ? "Indisponible pour l’instant" : "Aucune publication récente.")
+                } else if profiles || !posts.isEmpty || !trending.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if profiles {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(alignment: .top, spacing: SQSpace.sm) {
+                                    ForEach(authors.prefix(10), id: \.story.id) { item in
+                                        Button(action: openFeed) {
+                                            StoryBubble(story: item.story, viewed: item.viewed)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel(SQElision.apply(String(localized: "Story de \(item.story.author.displayName)"), name: item.story.author.displayName))
+                                        .accessibilityValue(item.viewed ? "Déjà vue" : "Pas encore vue")
+                                        .accessibilityHint("Ouvre le fil")
+                                    }
+                                }
+                            }
+                            .padding(.vertical, SQSpace.sm)
+                        }
+                        if !trending.isEmpty && (posts.isEmpty || (size == .large && !profiles)) {
+                            Button(action: openFeed) {
+                                ViewThatFits(in: .horizontal) {
+                                    trendingRow(3)
+                                    trendingRow(2)
+                                    trendingRow(1)
+                                    Text("Tendances").font(SQType.callout(.bold))
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityHint("Ouvre le fil")
+                        }
+                        ForEach(posts.prefix(size == .large ? 2 : 1)) { item in
+                            if item.id != posts.first?.id { Divider().overlay(SQColor.separator) }
+                            feedPreviewRow(item, showDetails: showDetails)
+                        }
+                    }
+                    .padding(.horizontal, SQSpace.cardPadding)
+                    .padding(.vertical, SQSpace.xs)
+                    .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
                 }
             }
         }
+        .foregroundStyle(SQColor.label)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("home.module.community")
     }
 
-    /// Un post en une ligne d'en-tête et une de texte ; le toucher l'ouvre dans le fil.
-    private func feedPreviewRow(_ item: UnifiedSocialFeedItem) -> some View {
+    private func feedPreviewRow(_ item: UnifiedSocialFeedItem, showDetails: Bool) -> some View {
         let preview = HomeFeedPreview(item: item)
+        let when = item.createdAt.map { $0.formatted(.relative(presentation: .named)) }
+        let title = preview.line ?? String(localized: "Publication")
+        let subtitle = showDetails ? preview.header : when
         return Button {
             Haptics.selection()
             router.route(toPost: item.id)
         } label: {
-            HStack(alignment: .top, spacing: SQSpace.sm) {
-                Image(systemName: preview.symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(SQColor.accentInk)
-                    .frame(width: 28, height: 28)
-                    .background(SQColor.accentSoft, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: preview.header)
-                        .font(SQType.caption(.semibold))
+            HStack(spacing: SQSpace.sm2) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    let isTest = item.cardKind == "speedtest"
+                    Image(systemName: preview.symbol)
+                        .font(SQType.body(.semibold))
+                        .foregroundStyle(isTest ? SQColor.success : SQColor.accentInk)
+                        .frame(width: 36, height: 36)
+                        .background(isTest ? SQColor.successSoft : SQColor.accentSoft, in: Circle())
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: SQSpace.xxs) {
+                    Text(verbatim: title)
+                        .font(SQType.callout(.bold))
                         .foregroundStyle(SQColor.label)
-                        .lineLimit(2)
-                    if let line = preview.line {
-                        Text(verbatim: line)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(verbatim: subtitle)
                             .font(SQType.caption)
-                            .foregroundStyle(SQColor.ink2)
-                            .lineLimit(2)
+                            .foregroundStyle(SQColor.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                chevron()
             }
             .frame(minHeight: 44)
+            .padding(.vertical, SQSpace.sm)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SQPressButtonStyle())
         .accessibilityElement(children: .combine)
         .accessibilityHint("Ouvre le fil")
         .accessibilityIdentifier("home.community.post")
@@ -1180,85 +1469,27 @@ struct SignalQuestHomeView: View {
         }
     }
 
-    // MARK: Opérateurs ici
-
-    private var operatorsModule: some View {
-        moduleCard {
-            moduleHeader("Opérateurs ici", systemImage: "chart.bar") {
-                Text(verbatim: SQUnits.distanceCompact(meters: Double(Self.nearbyRadiusMeters)))
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.ink2)
-            }
-            if let stats = operatorStats {
-                if stats.isEmpty {
-                    moduleMessage("Pas encore assez de mesures autour de toi pour comparer les opérateurs.")
-                } else {
-                    Button {
-                        Haptics.selection()
-                        comparisonMetric = .download
-                        showOperatorComparison = true
-                    } label: {
-                        VStack(spacing: SQSpace.sm2) {
-                            let best = Double(stats.map(\.value).max() ?? 1)
-                            ForEach(stats.prefix(4)) { stat in
-                                HStack(spacing: SQSpace.sm) {
-                                    opBar(stat.operatorName, height: 20)
-                                    Text(verbatim: stat.operatorName)
-                                        .font(SQType.callout(.semibold))
-                                        .foregroundStyle(SQColor.label)
-                                        .frame(width: 92, alignment: .leading)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.8)
-                                    GeometryReader { proxy in
-                                        Capsule()
-                                            .fill(SQColor.label.opacity(0.75))
-                                            .frame(width: max(6, proxy.size.width * Double(stat.value) / max(best, 1)), height: 6)
-                                            .frame(maxHeight: .infinity, alignment: .center)
-                                    }
-                                    .frame(height: 20)
-                                    .accessibilityHidden(true)
-                                    Text(verbatim: SQUnits.throughput(mbps: Double(stat.value)))
-                                        .font(SQType.caption(.semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(SQColor.label)
-                                }
-                                .accessibilityElement(children: .combine)
-                            }
-                            HStack {
-                                Text("Débit médian · comparer en détail")
-                                    .font(SQType.caption)
-                                    .foregroundStyle(SQColor.ink2)
-                                Spacer(minLength: 0)
-                                chevron()
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Compare les opérateurs autour de toi")
-                }
-            } else if needsLocation {
-                locationNeededMessage("Active la localisation pour comparer les opérateurs autour de toi.")
-            } else if locationFixFailed {
-                moduleFailure()
-            } else {
-                loadingRows(3)
-            }
-        }
-        .accessibilityIdentifier("home.module.operators")
-    }
-
     // MARK: Mesures autour de toi
 
-    private var nearbyMeasuresModule: some View {
-        moduleCard {
-            moduleHeader("Mesures autour de toi", systemImage: "mappin.and.ellipse")
-            if let measures = nearbyMeasures {
+    private func nearbyMeasuresModule(size: HomeModuleSize, showDetails: Bool) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm) {
+            HStack(spacing: SQSpace.xs) {
+                if size == .small {
+                    Image(systemName: "mappin.and.ellipse").foregroundStyle(SQColor.accentInk)
+                        .accessibilityHidden(true)
+                }
+                Text("Mesures locales").foregroundStyle(SQColor.label)
+            }
+            .font(size == .small ? SQType.caption(.semibold) : SQType.title)
+            .sqHeader()
+            if measuresFailed {
+                moduleFailure()
+            } else if let measures = nearbyMeasures {
                 if measures.isEmpty {
                     moduleMessage("Aucune mesure récente à moins d’un kilomètre.")
                 } else {
-                    ForEach(measures) { measure in
-                        nearbyMeasureRow(measure)
+                    ForEach(measures.prefix(size == .small ? 1 : size == .medium ? 2 : 3)) { measure in
+                        nearbyMeasureRow(measure, compact: size == .small, showDetails: showDetails)
                     }
                 }
             } else if needsLocation {
@@ -1269,11 +1500,15 @@ struct SignalQuestHomeView: View {
                 loadingRows()
             }
         }
+        .padding(.horizontal, size == .small ? SQSpace.cardPadding : SQSpace.xs)
+        .padding(.vertical, size == .small ? SQSpace.cardPadding : 0)
+        .frame(maxWidth: .infinity, maxHeight: size == .small ? .infinity : nil, alignment: .topLeading)
+        .background(size == .small ? SQColor.surface : .clear, in: RoundedRectangle(cornerRadius: SQRadius.xl))
         .accessibilityIdentifier("home.module.nearbyMeasures")
     }
 
     /// Une mesure communautaire proche : techno, débit, contexte, distance.
-    private func nearbyMeasureRow(_ measure: AndroidSpeedtestMarker) -> some View {
+    private func nearbyMeasureRow(_ measure: AndroidSpeedtestMarker, compact: Bool, showDetails: Bool) -> some View {
         Button {
             Haptics.selection()
             router.pendingMapFocus = Coordinates(latitude: measure.lat, longitude: measure.lng)
@@ -1284,33 +1519,40 @@ struct SignalQuestHomeView: View {
                 // Texte à l'encre sur une teinte douce, couleur de la techno portée par
                 // l'anneau : en blanc sur la teinte pleine, « 4G » restait sous 4,5:1 (TRX-04).
                 let tint = TechAccent.color(for: measure.tech)
-                ZStack {
-                    Circle().fill(tint.opacity(0.16))
-                    Circle().strokeBorder(tint, lineWidth: 2)
-                    if let label = TechAccent.shortLabel(for: measure.tech) {
-                        Text(LocalizedStringKey(label))
-                            .font(SQFont.body(13, .bold))
-                            .foregroundStyle(SQColor.label)
+                if !compact {
+                    ZStack {
+                        Circle().fill(tint.opacity(0.16))
+                        Circle().strokeBorder(tint, lineWidth: 2)
+                        if let label = TechAccent.shortLabel(for: measure.tech) {
+                            Text(verbatim: NetworkVocabulary(marketCode: marketEntry?.code).label(label))
+                                .font(SQFont.body(13, .bold))
+                                .foregroundStyle(SQColor.label)
+                        } else {
+                            Image(systemName: "antenna.radiowaves.left.and.right")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(SQColor.label)
+                        }
+                    }
+                    .frame(width: 38, height: 38)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    if compact {
+                        HomeFigure.rate(measure.downloadMbps)
                     } else {
-                        Image(systemName: "antenna.radiowaves.left.and.right")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(SQColor.label)
+                        Text(verbatim: SQUnits.throughput(mbps: measure.downloadMbps)
+                             + (showDetails ? measure.pingMs.map { " · \(SQUnits.milliseconds($0))" } ?? "" : ""))
+                            .font(SQType.callout(.bold)).foregroundStyle(SQColor.label)
+                    }
+                    if showDetails {
+                        Text(verbatim: nearbyContext(for: measure))
+                            .font(SQType.caption)
+                            .foregroundStyle(SQColor.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("home.nearby.context")
                     }
                 }
-                .frame(width: 38, height: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: SQUnits.throughput(mbps: measure.downloadMbps)
-                         + (measure.pingMs.map { " · \(SQUnits.milliseconds($0))" } ?? ""))
-                        .font(SQType.callout(.bold))
-                        .foregroundStyle(SQColor.label)
-                    Text(verbatim: nearbyContext(for: measure))
-                        .font(SQType.caption)
-                        .foregroundStyle(SQColor.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("home.nearby.context")
-                }
                 Spacer(minLength: 0)
-                chevron()
+                if !compact { chevron() }
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -1323,7 +1565,7 @@ struct SignalQuestHomeView: View {
     /// « Orange · il y a 2 h · à 450 m » — ce qui est connu, dans cet ordre.
     private func nearbyContext(for measure: AndroidSpeedtestMarker) -> String {
         var parts: [String] = []
-        if let op = measure.`operator`, !op.isEmpty { parts.append(op) }
+        if let op = measure.`operator`, !op.isEmpty { parts.append(SQBrand.operatorDisplayLabel(op)) }
         if let date = measure.timestamp {
             parts.append(measure.hourPrecision ? SignalFormatters.approximateDate(date) : date.formatted(.relative(presentation: .named)))
         }
@@ -1335,71 +1577,123 @@ struct SignalQuestHomeView: View {
 
     // MARK: Amis en direct
 
-    private var liveFriendsModule: some View {
-        moduleCard {
-            moduleHeader("Amis en direct", systemImage: "location.circle")
-            if let friends = liveFriends {
-                let located = friends.filter { $0.location != nil }
-                if located.isEmpty {
-                    moduleMessage("Aucun ami ne partage sa position en ce moment.")
-                } else {
-                    ForEach(located.prefix(3)) { friend in
-                        Button {
-                            Haptics.selection()
-                            if let location = friend.location {
-                                router.pendingMapFocus = Coordinates(latitude: location.lat, longitude: location.lng)
-                            }
-                            router.selectedTab = .map
-                        } label: {
-                            HStack(spacing: SQSpace.md) {
-                                SQAvatar(url: friend.avatarUrl, name: friend.name ?? "?", size: 38)
-                                    .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: friend.name ?? String(localized: "Ami"))
-                                        .font(SQType.callout(.bold))
-                                        .foregroundStyle(SQColor.label)
-                                    Text(verbatim: [
-                                        distanceText(to: friend.location?.lat, friend.location?.lng).map { String(localized: "à \($0)") },
-                                        friend.location?.updatedAt.map { $0.formatted(.relative(presentation: .named)) },
-                                    ].compactMap { $0 }.joined(separator: " · "))
-                                        .font(SQType.caption)
-                                        .foregroundStyle(SQColor.ink2)
-                                }
-                                Spacer(minLength: 0)
-                                chevron()
-                            }
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityHint("Montre sa position sur la carte")
-                    }
+    private func liveFriendsModule(size: HomeModuleSize, showDetails: Bool) -> some View {
+        let located = (liveFriends ?? []).filter { $0.location != nil }
+        return VStack(alignment: .leading, spacing: SQSpace.sm) {
+            HStack(spacing: SQSpace.sm) {
+                Image(systemName: "person.2")
+                    .font(SQType.body(.semibold))
+                    .foregroundStyle(SQColor.accentInk)
+                    .accessibilityHidden(true)
+                Text("Amis en direct")
+                    .font(size == .small ? SQType.caption(.semibold) : SQType.heading)
+                    .foregroundStyle(SQColor.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .sqHeader()
+                if !located.isEmpty && size != .small {
+                    Text(located.count, format: .number)
+                        .font(SQType.caption(.bold))
+                        .foregroundStyle(SQColor.ink2)
+                        .padding(.horizontal, SQSpace.sm2).padding(.vertical, SQSpace.xs)
+                        .background(SQColor.fill, in: Capsule())
+                        .accessibilityLabel("Partages en cours")
+                        .accessibilityValue(Text(located.count, format: .number))
                 }
+            }
+            if friendsFailed && liveFriends == nil {
+                moduleMessage("Indisponible pour l’instant")
+            } else if liveFriends == nil {
+                moduleMessage("Chargement…")
+            } else if located.isEmpty {
+                moduleMessage(size == .small ? "Aucun partage" : "Aucun ami ne partage sa position en ce moment.")
             } else {
-                loadingRows()
+                ForEach(located.prefix(size == .small ? 1 : size == .medium ? 2 : 3)) { friend in
+                    if friend.id != located.first?.id { Divider().overlay(SQColor.separator) }
+                    Button {
+                        Haptics.selection()
+                        if let location = friend.location {
+                            router.pendingMapFocus = Coordinates(latitude: location.lat, longitude: location.lng)
+                        }
+                        router.selectedTab = .map
+                    } label: {
+                        HStack(spacing: SQSpace.sm2) {
+                            if size != .small && !dynamicTypeSize.isAccessibilitySize {
+                                SQAvatar(url: friend.avatarUrl, name: friend.name ?? "?", size: 36)
+                                    .accessibilityHidden(true)
+                            }
+                            VStack(alignment: .leading, spacing: SQSpace.xxs) {
+                                Text(verbatim: friend.name ?? String(localized: "Ami"))
+                                    .font(SQType.callout(.bold))
+                                    .foregroundStyle(SQColor.label)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if showDetails {
+                                    let details = [
+                                        distanceText(to: friend.location?.lat, friend.location?.lng).map { String(localized: "à \($0)") },
+                                        friend.location?.updatedAt.map { $0.formatted(.relative(presentation: .named)) }
+                                    ].compactMap { $0 }.joined(separator: " · ")
+                                    if !details.isEmpty {
+                                        Text(verbatim: details)
+                                            .font(SQType.caption)
+                                            .foregroundStyle(SQColor.labelSecondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            chevron()
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SQPressButtonStyle())
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Montre sa position sur la carte")
+                }
             }
         }
+        .padding(SQSpace.cardPadding)
+        .frame(maxWidth: .infinity, minHeight: size == .small ? 116 : 44, maxHeight: .infinity, alignment: .topLeading)
+        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
         .accessibilityIdentifier("home.module.liveFriends")
     }
 
     // MARK: Raccourcis
 
-    private var shortcutsModule: some View {
-        moduleCard {
-            moduleHeader("Raccourcis", systemImage: "square.grid.2x2")
-            let columns = dynamicTypeSize.isAccessibilitySize
-                ? [GridItem(.flexible())]
-                : [GridItem(.flexible(), spacing: SQSpace.sm), GridItem(.flexible(), spacing: SQSpace.sm)]
-            LazyVGrid(columns: columns, spacing: SQSpace.sm) {
-                shortcut("driveTest", title: "Drive Test", systemImage: "location.north.line") {
+    private func shortcutsModule(size: HomeModuleSize, showDetails: Bool) -> some View {
+        let count = size == .small ? 2 : size == .medium ? 4 : 3
+        let columns = showDetails && dynamicTypeSize.isAccessibilitySize ? 1 :
+            (showDetails && dynamicTypeSize >= .xxLarge ? min(count, 2) : count)
+        return VStack(alignment: .leading, spacing: SQSpace.md) {
+            Text("Raccourcis")
+                .font(size == .small ? SQType.subhead(.bold) : SQType.heading)
+                .foregroundStyle(SQColor.label)
+                .sqHeader()
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 44), alignment: .top), count: columns),
+                      spacing: SQSpace.md) {
+                shortcut("driveTest", title: "Drive Test", systemImage: "location.north.line", showDetails: showDetails) {
                     router.selectedTab = .speed
                     router.pendingDriveTest = true
                 }
-                shortcut("outages", title: "Pannes", systemImage: "exclamationmark.triangle") { showOutages = true }
-                shortcut("leaderboards", title: "Classements", systemImage: "trophy") { showLeaderboards = true }
+                shortcut("outages", title: "Pannes", systemImage: "exclamationmark.triangle", showDetails: showDetails) {
+                    showOutages = true
+                }
+                if size != .small {
+                    shortcut("leaderboards", title: "Classements", systemImage: "trophy", showDetails: showDetails) {
+                        showLeaderboards = true
+                    }
+                    shortcut("map", title: "Carte", systemImage: "map", showDetails: showDetails) { router.selectedTab = .map }
+                }
+                if size == .large {
+                    shortcut("test", title: "Tester", systemImage: "speedometer", showDetails: showDetails) { router.selectedTab = .speed }
+                    shortcut("community", title: "Communauté", systemImage: "person.2", showDetails: showDetails) { router.selectedTab = .community }
+                }
             }
         }
+        .padding(SQSpace.cardPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
+        .accessibilityIdentifier("home.module.shortcuts")
     }
 
     private func shortcut(
@@ -1407,30 +1701,38 @@ struct SignalQuestHomeView: View {
         title: LocalizedStringKey,
         systemImage: String,
         badge: Int = 0,
+        showDetails: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button {
+        let primary = identifier == "driveTest"
+        return Button {
             Haptics.selection()
             action()
         } label: {
-            HStack(spacing: SQSpace.sm) {
-                SQIconPastille(systemImage: systemImage, size: 34)
+            VStack(spacing: SQSpace.xs2) {
+                Image(systemName: systemImage)
+                    .font(SQType.title)
+                    .foregroundStyle(primary ? SQColor.onInk : SQColor.label)
+                    .frame(width: 44, height: 44)
+                    .sqSurface(primary ? SQColor.label : SQColor.fill, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
                     .overlay(alignment: .topTrailing) {
                         if badge > 0 { SQCountBadge(count: badge).offset(x: 6, y: -4) }
                     }
-                Text(title)
-                    .font(SQType.callout(.bold))
-                    .foregroundStyle(SQColor.label)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
+                if showDetails {
+                    Text(title)
+                        .font(SQType.caption(.semibold))
+                        .foregroundStyle(SQColor.label)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                        .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(SQSpace.sm2)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-            .sqSurface(SQColor.surfaceMuted, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(SQPressButtonStyle())
+        .accessibilityLabel(Text(title))
         .accessibilityValue(badge > 0 ? Text("\(badge) non lus") : Text(""))
         .accessibilityIdentifier("home.action.\(identifier)")
     }
@@ -1441,7 +1743,7 @@ struct SignalQuestHomeView: View {
     /// communauté apporte, et les modules des membres estompés, sans fausses données.
     @ViewBuilder
     private var guestContent: some View {
-        networkModule
+        networkModule(size: .large)
         moduleCard {
             moduleHeader("La communauté autour de toi", systemImage: "person.2")
             Text("Pannes proches, sites qui évoluent, le fil et les classements : crée un compte pour les voir ici.")
@@ -1477,7 +1779,10 @@ struct SignalQuestHomeView: View {
     private func refresh(forceFresh: Bool = false) async {
         services.networkPath.refreshNow()
         networkStatus = services.networkPath.status
-        latestMeasurement = await services.speedtest.history().first
+        let owner = layoutOwner
+        let history = await services.speedtest.history().prefix(12)
+        guard owner == layoutOwner, owner == LocalAccountScope.currentOwnerScopeId else { return }
+        testHistory = Array(history)
         guard user != nil else { return }
         async let account: Void = refreshAccountLatest(forceFresh: forceFresh)
         async let social: Void = refreshSocial(forceFresh: forceFresh)
@@ -1495,21 +1800,35 @@ struct SignalQuestHomeView: View {
     private func refreshAccountLatest(forceFresh: Bool) async {
         guard user != nil, has(.latestTest) else { return }
         if AppEnvironment.usesDemoData {
+            #if DEBUG && targetEnvironment(simulator)
+            if HomeLayoutStore.gridSizeQA != nil {
+                let now = Date()
+                accountLatest = nil
+                testHistory = SpeedtestDemoHistory.tests(now: now).compactMap { test in
+                    guard let detail = SpeedtestDemoHistory.detail(id: test.id, now: now) else { return nil }
+                    return SpeedtestAccountHistory.runResult(from: detail)
+                }
+                return
+            }
+            #endif
             accountLatest = SocialShareableSpeedtest(
                 id: "demo", downloadSpeed: 214.6, uploadSpeed: 48.2, ping: 18,
                 networkType: "5G", mobileOperator: "Orange", timestamp: Date().addingTimeInterval(-3_600))
             return
         }
+        let owner = layoutOwner
         if !forceFresh, Date().timeIntervalSince(lastAccountRefreshAt) < 60 { return }
         lastAccountRefreshAt = Date()
         do {
-            if let latest = try await services.feed.myLatestSpeedtest() {
+            let result = try await services.feed.myLatestSpeedtest()
+            guard owner == layoutOwner, owner == LocalAccountScope.currentOwnerScopeId else { return }
+            if let latest = result {
                 accountLatest = latest
                 SpeedtestAccountHistory.refreshWidget(with: latest)
             }
             accountLatestFailed = false
         } catch {
-            if !error.isCancellation { accountLatestFailed = true }
+            if owner == layoutOwner && !error.isCancellation { accountLatestFailed = true }
         }
     }
 
@@ -1523,10 +1842,21 @@ struct SignalQuestHomeView: View {
             feedPreview = HomeFeedPreview.others(in: SocialFeedPage.demo.items)
             week = WeekSummary(points: 1_240, rank: 3, friendsCount: 8)
             liveFriends = []
+            #if DEBUG && targetEnvironment(simulator)
+            if HomeLayoutStore.gridSizeQA != nil {
+                liveFriends = ["Camille", "Rayan", "Alex"].enumerated().map { index, name in
+                    let point = SocialLiveLocation(lat: 45.765 + Double(index) * 0.002, lng: 4.834,
+                                                   accuracy: nil, heading: nil, speed: nil, updatedAt: Date())
+                    return SocialFriendLive(id: "qa-\(index)", name: name, avatarUrl: nil,
+                                            presence: nil, location: point, radio: nil, privacy: nil)
+                }
+            }
+            #endif
             return
         }
         if !forceFresh, Date().timeIntervalSince(lastSocialRefreshAt) < 60 { return }
         lastSocialRefreshAt = Date()
+        let owner = layoutOwner
         let wantsCommunity = has(.community)
         let wantsWeek = has(.week)
         let wantsFriends = has(.liveFriends)
@@ -1537,90 +1867,154 @@ struct SignalQuestHomeView: View {
         async let weekTask: PointsLeaderboardResult? = wantsWeek
             ? try? await services.leaderboards.pointsLeaderboard(period: "week", scope: "friends") : nil
         async let friendsTask: [SocialFriendLive]? = wantsFriends ? try? await services.map.friendsSnapshot() : nil
-        if let value = await storiesTask { stories = value }
-        if let page = await previewTask {
+        let (value, page, result, friends) = await (storiesTask, previewTask, weekTask, friendsTask)
+        guard owner == layoutOwner, owner == LocalAccountScope.currentOwnerScopeId else { return }
+        if let value { stories = value }
+        if let page {
             trending = page.trendingHashtags
             feedPreview = HomeFeedPreview.others(in: page.items)
         }
-        if let result = await weekTask {
+        if let result {
             let mine = result.entries.first { $0.userId == user.id }
-            week = WeekSummary(points: mine?.periodPoints ?? mine?.points ?? (mine == nil ? nil : 0),
+            week = WeekSummary(points: mine?.periodPoints ?? mine?.points,
                                rank: result.currentUserRank ?? mine?.rank,
                                friendsCount: result.entries.count)
         }
-        if wantsFriends { liveFriends = await friendsTask ?? liveFriends ?? [] }
+        if wantsFriends {
+            friendsFailed = friends == nil
+            liveFriends = friends
+        }
+        if wantsCommunity { communityFailed = page == nil && value == nil }
     }
 
-    /// Charge le verdict, les pannes, les évolutions et les mesures autour de la position.
-    /// Best-effort : sans position ou sans données, chaque module le dit sobrement (jamais
-    /// d'erreur affichée sur l'Accueil). `forceFresh` (pull-to-refresh) contourne les caches.
+    private func clearArea() {
+        areaGeneration = UUID()
+        nearbyRefreshInFlight = false
+        lastNearbyRefreshAt = .distantPast
+        lastEvolutionsRefreshAt = .distantPast
+        lastSitesCenter = nil
+        areaLoaded = false
+        userLocation = nil
+        networkQuality = nil
+        marketEntry = nil
+        marketUncovered = false
+        nearbyOutages = nil
+        evolutions = nil
+        canadianNews = nil
+        nearbyMeasures = nil
+        operatorStats = nil
+        locationFixFailed = false
+        outagesFailed = false
+        evolutionsFailed = false
+        measuresFailed = false
+        rankingFailed = false
+    }
+
+    /// Une réponse tardive de Paris ne doit pas écraser Montréal. Un seul chargement
+    /// mutualise les données des modules et des repères demandés.
     private func refreshNearby(forceFresh: Bool) async {
-        guard user != nil else { return }
-        if AppEnvironment.usesDemoData {
+        guard user != nil, layoutOwner == LocalAccountScope.currentOwnerScopeId, layout.entries.contains(where: {
+            $0.module.isAreaModule || $0.module == .network
+        }) else { return }
+        if AppEnvironment.usesDemoData && selectedPlace == nil {
             applyDemoNearby()
             marketEntry = await services.markets.marketForLocation(latitude: 45.764, longitude: 4.8357)
+            areaLoaded = true
             return
         }
-        if !forceFresh, Date().timeIntervalSince(lastNearbyRefreshAt) < 20 { return }
-        if !forceFresh, nearbyRefreshInFlight { return }
+        guard isOnline else { return }
+        if !forceFresh, nearbyRefreshInFlight || Date().timeIntervalSince(lastNearbyRefreshAt) < 20 { return }
+        let session = LocalAccountScope.sessionSnapshot()
+        let generation = UUID()
+        areaGeneration = generation
         nearbyRefreshInFlight = true
-        defer { nearbyRefreshInFlight = false }
-        // Ne JAMAIS déclencher le prompt système de localisation depuis l'Accueil (UXP-01) :
-        // on n'interroge la position que si l'autorisation est déjà accordée ou qu'un fix
-        // est déjà connu.
-        let status = services.location.authorizationStatus
-        guard Self.isAuthorized(status) || services.location.lastLocation != nil else { return }
-        locationFixFailed = false
-        guard let location = await services.location.currentLocation(timeoutSeconds: 6) else {
-            locationFixFailed = true
-            return
+        defer {
+            if areaGeneration == generation { nearbyRefreshInFlight = false }
         }
-        userLocation = location
-        lastNearbyRefreshAt = Date()
+        // Une ville ne requiert jamais le GPS. Sans sélection, ne pas déclencher de
+        // demande de permission automatique, ni réutiliser un fix après révocation.
+        let location: CLLocation
+        if let place = selectedPlace {
+            location = CLLocation(latitude: place.latitude, longitude: place.longitude)
+        } else {
+            guard Self.isAuthorized(services.location.authorizationStatus) else { return }
+            let fix = await services.location.currentLocation(timeoutSeconds: 6)
+            guard areaGeneration == generation, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return }
+            guard let fix else { locationFixFailed = true; return }
+            location = fix
+        }
         let lat = location.coordinate.latitude
         let lng = location.coordinate.longitude
+        let market = await services.markets.marketForLocation(latitude: lat, longitude: lng)
+        guard areaGeneration == generation, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return }
+        let moved = userLocation.map { $0.distance(from: location) > 250 } ?? true
+        if moved || market?.code != marketEntry?.code {
+            nearbyOutages = nil
+            nearbyMeasures = nil
+            networkQuality = nil
+            operatorStats = nil
+            evolutions = nil
+            canadianNews = nil
+            lastEvolutionsRefreshAt = .distantPast
+            areaLoaded = false
+        }
+        userLocation = location
+        locationFixFailed = false
+        marketEntry = market
+        marketUncovered = market == nil
+        if selectedPlace == nil { deviceMarket = market?.code }
+        let needs = HomeAreaRequest(layout: layout, market: market?.code,
+                                    plannedAvailable: market?.capabilities.previsionnel == true,
+                                    manual: selectedPlace != nil)
+        let reloadSites = forceFresh || Date().timeIntervalSince(lastEvolutionsRefreshAt) > 600
+            || (lastSitesCenter?.distance(from: location) ?? .infinity) > 250
         let maxAge: TimeInterval = forceFresh ? 0 : 90
         let isCellular = services.networkPath.status.connection == .cellular
         let simPlmn = services.networkPath.simPLMN().plmn
-        let market = await services.markets.marketForLocation(latitude: lat, longitude: lng)
-        marketEntry = market
-        marketUncovered = market == nil
-
-        let wantsNetwork = has(.network)
-        let wantsMeasures = has(.nearbyMeasures)
-        let wantsOperators = has(.operators)
-        let wantsOutages = has(.outages)
-        let wantsEvolutions = has(.evolutions) && (market?.capabilities.previsionnel ?? true)
-            && (forceFresh || evolutions == nil || Date().timeIntervalSince(lastEvolutionsRefreshAt) > 600)
-
-        async let qualityTask: NearbyNetworkQuality? = wantsNetwork
+        async let qualityTask: NearbyNetworkQuality? = needs.quality
             ? await services.nearbyQuality.verdict(latitude: lat, longitude: lng, isCellular: isCellular,
-                                                   simPlmn: simPlmn, maxAge: maxAge)
-            : nil
-        async let recentTask: [AndroidSpeedtestMarker]? = wantsMeasures
-            ? await recentNearbySpeedtests(latitude: lat, longitude: lng) : nil
-        async let rankingTask: [OperatorMetricStat]? = wantsOperators
+                                                   simPlmn: simPlmn, maxAge: maxAge) : nil
+        async let recentTask: [AndroidSpeedtestMarker]? = needs.measures
+            ? await recentNearbySpeedtests(latitude: lat, longitude: lng, market: market?.code,
+                                          generation: generation, session: session) : nil
+        async let rankingTask: [OperatorMetricStat]? = needs.ranking
             ? try? await services.nearbyQuality.loadOperatorRanking(metric: .download, latitude: lat, longitude: lng, maxAge: maxAge)
             : nil
-        async let outagesTask: [CommunityOutage]? = wantsOutages
+        async let outagesTask: [CommunityOutage]? = needs.outages
             ? await nearbyOutageList(around: location, market: market?.code) : nil
-        async let evolutionsTask: [PlannedSiteLive]? = wantsEvolutions
+        async let evolutionsTask: [PlannedSiteLive]? = needs.planned && reloadSites
             ? await nearbyEvolutions(around: location, market: market?.code) : nil
+        async let canadianTask: [HomeNetworkNews]? = needs.canadian && reloadSites
+            ? try? await HomeNetworkNews.canada(around: location, service: services.anfr, api: services.api) : nil
 
-        if wantsNetwork { networkQuality = await qualityTask }
-        if let recent = await recentTask { nearbyMeasures = recent }
-        // Comme les pannes : un échec garde ce que le module montrait ; à vide, il se dit sans données.
-        if wantsOperators { operatorStats = await rankingTask ?? operatorStats ?? [] }
         let outages = await outagesTask
-        if let outages { nearbyOutages = outages }
-        outagesFailed = wantsOutages && outages == nil && nearbyOutages == nil
-        let sites = await evolutionsTask
-        if let sites {
+        guard areaGeneration == generation, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return }
+        nearbyOutages = outages
+        outagesFailed = needs.outages && outages == nil
+        let (recent, sites, canadian) = await (recentTask, evolutionsTask, canadianTask)
+        guard areaGeneration == generation, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return }
+        nearbyMeasures = recent
+        measuresFailed = needs.measures && recent == nil
+        if reloadSites {
             evolutions = sites
-            lastEvolutionsRefreshAt = Date()
+            canadianNews = canadian
+            evolutionsFailed = (needs.planned && sites == nil) || (needs.canadian && canadian == nil)
+            if sites != nil || canadian != nil {
+                lastEvolutionsRefreshAt = Date()
+                lastSitesCenter = location
+            } else {
+                lastSitesCenter = nil
+            }
         }
-        evolutionsFailed = wantsEvolutions && sites == nil && evolutions == nil
+        areaLoaded = true
+        let (quality, ranking) = await (qualityTask, rankingTask)
+        guard areaGeneration == generation, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return }
+        networkQuality = quality
+        operatorStats = ranking
+        rankingFailed = needs.ranking && ranking == nil
+        lastNearbyRefreshAt = Date()
     }
+
 
     /// Démo (`--demo-data`, tours de captures) : modules de zone remplis sans réseau, à Lyon.
     private func applyDemoNearby() {
@@ -1630,6 +2024,9 @@ struct SignalQuestHomeView: View {
             level: .good, signalBand: .good, speedBand: .excellent, medianRsrpDbm: -85, medianDownloadMbps: 120,
             operatorLabel: "Orange", operatorKey: "ORANGE", operatorSource: .ipAsn, sampleCount: 42, radiusMeters: 1000)
         nearbyOutages = HomeDemoData.outages
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["SQ_HOME_LAYOUT_QA_ELEVEN"] == "1" { nearbyOutages = [] }
+        #endif
         evolutions = HomeDemoData.evolutions
         operatorStats = [
             OperatorMetricStat(operatorName: "Orange", value: 214, sampleCount: 18, detail: nil),
@@ -1661,7 +2058,7 @@ struct SignalQuestHomeView: View {
     }
 
     /// Les pannes ouvertes à moins de 5 km, tous opérateurs confondus, la plus proche d'abord.
-    /// `nil` en cas d'échec : le module garde ce qu'il montrait.
+    /// `nil` en cas d’échec, pour ne pas afficher un ancien résultat vide comme un bilan actuel.
     private func nearbyOutageList(around location: CLLocation, market: String?) async -> [CommunityOutage]? {
         guard let market else { return [] }
         guard let outages = try? await services.communityOutages.outages(
@@ -1682,7 +2079,7 @@ struct SignalQuestHomeView: View {
         guard let result = try? await services.map.plannedSitesLayer(
             market: market, operatorName: "ALL", near: Self.evolutionBounds(around: location.coordinate)
         ) else { return nil }
-        return result.sites
+        let sites = result.sites
             .filter { $0.activation?.status != .active }
             .compactMap { site -> (PlannedSiteLive, Double)? in
                 guard let lat = site.lat, let lon = site.lon else { return nil }
@@ -1691,6 +2088,7 @@ struct SignalQuestHomeView: View {
             .filter { $0.1 <= Self.wideRadiusMeters }
             .sorted { $0.1 < $1.1 }
             .map(\.0)
+        return sites.isEmpty && !result.availability.isComplete ? nil : sites
     }
 
     /// Cadre demandé pour les évolutions : le cercle de 5 km plus 1 km de marge, autour d'un centre
@@ -1709,19 +2107,21 @@ struct SignalQuestHomeView: View {
 
     /// Les 3 speedtests communautaires les PLUS RÉCENTS à ≤ 1 km, via l'endpoint dédié ;
     /// repli sur les plus proches des tuiles si l'endpoint n'a rien renvoyé.
-    private func recentNearbySpeedtests(latitude: Double, longitude: Double) async -> [AndroidSpeedtestMarker] {
-        let recent = (try? await services.feed.nearbyRecentSpeedtests(
+    private func recentNearbySpeedtests(latitude: Double, longitude: Double, market: String?,
+                                       generation: UUID, session: LocalAccountSession?) async -> [AndroidSpeedtestMarker]? {
+        guard let market, generation == areaGeneration, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return nil }
+        let recent = try? await services.feed.nearbyRecentSpeedtests(
             latitude: latitude, longitude: longitude, radiusMeters: Self.nearbyRadiusMeters, limit: 3
-        )) ?? []
-        if !recent.isEmpty { return Array(recent.prefix(3)) }
-        guard let market = await services.markets.marketForLocation(latitude: latitude, longitude: longitude)?.code else { return [] }
+        )
+        if let recent, !recent.isEmpty { return Array(recent.prefix(3)) }
+        guard generation == areaGeneration, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return nil }
         let bounds = MapBounds(
             north: latitude + Self.nearbyHalfSpanLat, south: latitude - Self.nearbyHalfSpanLat,
             east: longitude + Self.nearbyHalfSpanLng, west: longitude - Self.nearbyHalfSpanLng
         )
         guard let tiles = try? await services.map.speedtestTiles(
             bounds: bounds, zoom: 14, market: market, operatorName: "ALL", days: 30, bands: [], maxAge: 90
-        ) else { return [] }
+        ) else { return recent }
         let center = CLLocation(latitude: latitude, longitude: longitude)
         return tiles
             .flatMap(\.markers)
@@ -1740,100 +2140,253 @@ struct SignalQuestHomeView: View {
 private struct HomeFollowedSitesModule: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject var favorites: FavoriteAntennasService
     let registry: MarketRegistryEntry?
-    /// État de chaque suivi (clé `followKey`) ; absent = inconnu, et on ne dit rien.
+    let size: HomeModuleSize
+    let preview: Bool
+    let hideEmpty: Bool
+    let showDetails: Bool
+
     @State private var states: [String: FollowedSiteState] = [:]
 
-    private var shown: [FavoriteAntenna] { Array(favorites.favorites.prefix(3)) }
+    private var gridPreview: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return HomeLayoutStore.gridSizeQA != nil
+        #else
+        return false
+        #endif
+    }
 
+    private var sites: [FavoriteAntenna] {
+        #if DEBUG && targetEnvironment(simulator)
+        if gridPreview {
+            return [
+                FavoriteAntenna(siteId: "demo-1", market: "FR", operator: "BOUYGUES", name: "Gare de la Part-Dieu"),
+                FavoriteAntenna(siteId: "demo-2", market: "FR", operator: "SFR", name: "Croix-Rousse"),
+                FavoriteAntenna(siteId: "demo-3", market: "FR", operator: "ORANGE",
+                                name: "Parc de la Tête d’Or – Porte des Enfants du Rhône"),
+            ]
+        }
+        #endif
+        return favorites.favorites
+    }
+
+    /// Une absence confirmée seule peut cacher le module. La grille de recette
+    /// n’utilise ni les suivis du compte, ni sa position, ni les services réseau.
     var body: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
-            HStack(spacing: SQSpace.sm) {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(SQColor.ink2)
-                    .accessibilityHidden(true)
-                Text("Antennes suivies").sqKicker()
-                    .foregroundStyle(SQColor.ink2)
-                    .sqHeader()
-                Spacer(minLength: SQSpace.sm)
-                if !favorites.favorites.isEmpty {
-                    Text(favorites.favorites.count, format: .number)
-                        .font(SQType.caption)
-                        .foregroundStyle(SQColor.ink2)
+        let items = sites
+        let shown = Array(items.prefix(3))
+        let needsStatuses = size == .large && showDetails && !preview && !gridPreview
+        if !hideEmpty || !items.isEmpty || !favorites.hasLoaded || favorites.errorMessage != nil {
+            Group {
+                if items.isEmpty {
+                    emptyCard
+                } else if size == .large {
+                    listCard(shown)
+                } else {
+                    listLink { summary(items) }
                 }
             }
-            if favorites.favorites.isEmpty {
-                Button {
-                    router.selectedTab = .map
-                } label: {
-                    Text(favorites.hasLoaded
-                         ? "Touche l’étoile d’une fiche antenne pour la suivre et la retrouver ici."
-                         : favorites.isLoading
-                            ? "Chargement des antennes suivies…"
-                            : "Antennes suivies indisponibles pour l’instant.")
-                        .font(SQType.callout)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-            } else {
-                ForEach(shown, id: \.followKey) { favorite in
-                    row(favorite)
-                }
-                if favorites.favorites.count > shown.count {
-                    NavigationLink {
-                        FavoriteAntennasView(favorites: favorites) { router.route(toSite: $0.siteId, market: $0.market) }
-                    } label: {
-                        Text("Voir les \(favorites.favorites.count) antennes")
-                            .font(SQType.callout(.bold))
-                            .foregroundStyle(SQColor.accentInk)
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                }
+            .padding(SQSpace.lg)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .sqCardBackground()
+            .accessibilityIdentifier("home.module.followedSites")
+            .task {
+                if !preview && !gridPreview && !favorites.hasLoaded { await favorites.load() }
+            }
+            .task(id: needsStatuses ? shown.map(\.followKey) : []) {
+                if needsStatuses { await loadStatuses(shown) }
             }
         }
-        .padding(SQSpace.lg)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .sqCardBackground()
-        .accessibilityIdentifier("home.module.followedSites")
-        .task { if !favorites.hasLoaded { await favorites.load() } }
-        .task(id: shown.map(\.followKey)) { await loadStatuses() }
+    }
+
+    private var star: some View {
+        Image(systemName: "star.fill")
+            .font(.system(size: size == .medium ? 18 : 15, weight: .semibold))
+            .foregroundStyle(OutageTint.degradedInk)
+            .accessibilityHidden(true)
+    }
+
+    private var heading: some View {
+        HStack(spacing: SQSpace.sm) {
+            if !typeSize.isAccessibilitySize { star }
+            Text("Antennes suivies")
+                .font(size == .small ? SQType.caption(.semibold) : SQType.heading)
+                .foregroundStyle(size == .small ? SQColor.ink2 : SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .sqHeader()
+        }
+    }
+
+    @ViewBuilder
+    private func summary(_ items: [FavoriteAntenna]) -> some View {
+        if size == .small {
+            VStack(alignment: .leading, spacing: SQSpace.sm) {
+                heading
+                Text("\(items.count) antennes")
+                    .font(SQType.metricSmall)
+                    .foregroundStyle(SQColor.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                if showDetails, let first = items.first {
+                    caption(first.displayName)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
+            .contentShape(Rectangle())
+        } else {
+            HStack(spacing: SQSpace.md) {
+                if !typeSize.isAccessibilitySize {
+                    star.frame(width: 42, height: 42)
+                        .sqSurface(SQColor.warningSoft, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: SQSpace.xs) {
+                    Text("Antennes suivies")
+                        .font(SQType.callout(.bold))
+                        .foregroundStyle(SQColor.label)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if showDetails {
+                        caption(items.prefix(2).map(\.displayName).joined(separator: " · "))
+                    } else {
+                        Text("\(items.count) antennes")
+                            .font(SQType.caption)
+                            .foregroundStyle(SQColor.labelSecondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                chevron
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(SQColor.ink2)
+            .accessibilityHidden(true)
+    }
+
+    private func caption(_ title: String) -> some View {
+        Text(verbatim: title)
+            .font(SQType.caption)
+            .foregroundStyle(SQColor.labelSecondary)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var emptyCard: some View {
+        let text: LocalizedStringKey
+        if favorites.isLoading {
+            text = "Chargement des antennes suivies…"
+        } else if favorites.hasLoaded && favorites.errorMessage == nil {
+            text = "Touche l’étoile d’une fiche antenne pour la suivre et la retrouver ici."
+        } else {
+            text = "Antennes suivies indisponibles pour l’instant."
+        }
+        return VStack(alignment: .leading, spacing: SQSpace.sm) {
+            heading
+            Button { router.selectedTab = .map } label: {
+                Text(text)
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private func listLink<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+        if gridPreview || preview {
+            label()
+        } else {
+            NavigationLink {
+                FavoriteAntennasView(favorites: favorites) { router.route(toSite: $0.siteId, market: $0.market) }
+            } label: {
+                label()
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func listCard(_ shown: [FavoriteAntenna]) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: SQSpace.sm) {
+                    heading
+                    Spacer(minLength: 0)
+                    viewAll.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: SQSpace.xs) {
+                    heading
+                    viewAll
+                }
+            }
+            ForEach(shown, id: \.followKey) { favorite in
+                if favorite.followKey != shown.first?.followKey { Divider() }
+                row(favorite)
+            }
+        }
+    }
+
+    private var viewAll: some View {
+        listLink {
+            HStack(spacing: SQSpace.xs) {
+                Text("Voir tout").font(SQType.subhead(.bold)).foregroundStyle(SQColor.accentInk)
+                chevron
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+    }
+
+    private func state(for favorite: FavoriteAntenna) -> FollowedSiteState? {
+        #if DEBUG && targetEnvironment(simulator)
+        if gridPreview { return favorite.siteId == "demo-3" ? .inService : .outage }
+        #endif
+        return states[favorite.followKey]
     }
 
     private func row(_ favorite: FavoriteAntenna) -> some View {
         let operatorName = favorite.operator.flatMap { $0.isEmpty ? nil : $0 }
-            .map { MarketRegistryEntry.operatorLabel($0, in: registry) }
+            .map { MarketRegistryEntry.operatorLabel($0, in: registry?.code == favorite.market ? registry : nil) }
         let distance: String? = {
-            guard let latitude = favorite.latitude, let longitude = favorite.longitude,
+            guard showDetails, !gridPreview, let latitude = favorite.latitude, let longitude = favorite.longitude,
                   let here = services.location.cachedLocation() else { return nil }
             return SQUnits.distance(meters: here.distance(from: CLLocation(latitude: latitude, longitude: longitude)))
         }()
+        let info = [operatorName, distance].compactMap { $0 }.joined(separator: " · ")
         return Button {
+            guard !gridPreview && !preview else { return }
             Haptics.selection()
             router.route(toSite: favorite.siteId, market: favorite.market)
         } label: {
             HStack(spacing: SQSpace.sm2) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(SQBrand.operatorColor(operatorName))
-                    .frame(width: 4, height: 30)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(favorite.displayName)
+                if !typeSize.isAccessibilitySize {
+                    star.frame(width: 38, height: 38)
+                        .sqSurface(SQColor.warningSoft, in: RoundedRectangle(cornerRadius: SQRadius.iconTile, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: SQSpace.xs) {
+                    Text(verbatim: favorite.displayName)
                         .font(SQType.callout(.bold))
                         .foregroundStyle(SQColor.label)
-                        .lineLimit(1)
-                    Text(verbatim: [operatorName, distance].compactMap { $0 }.joined(separator: " · "))
-                        .font(SQType.caption)
-                        .foregroundStyle(SQColor.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if showDetails {
+                        let layout = typeSize >= .xxLarge
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+                            : AnyLayout(HStackLayout(spacing: SQSpace.sm))
+                        layout {
+                            if !info.isEmpty { caption(info) }
+                            if let state = state(for: favorite) { stateBadge(state) }
+                        }
+                    }
                 }
-                Spacer(minLength: 0)
-                if let state = states[favorite.followKey] {
-                    stateBadge(state)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                chevron
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -1843,7 +2396,6 @@ private struct HomeFollowedSitesModule: View {
         .accessibilityHint("Ouvre la fiche du site")
     }
 
-    @ViewBuilder
     private func stateBadge(_ state: FollowedSiteState) -> some View {
         let (label, ink, fill): (Text, Color, Color) = {
             switch state {
@@ -1854,20 +2406,21 @@ private struct HomeFollowedSitesModule: View {
                         pending ? SQColor.warningSoft : SQColor.surfaceMuted)
             }
         }()
-        label
+        return label
             .font(SQType.chip)
             .foregroundStyle(ink)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, SQSpace.sm2)
             .padding(.vertical, SQSpace.xs)
-            .background(fill, in: Capsule(style: .continuous))
-            .fixedSize()
+            .background(fill, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
     }
 
     /// Le badge dit l'état de la facette SUIVIE : pannes de son opérateur, puis statut que la
     /// fiche de cet opérateur publie. Avant, « En service » sortait dès qu'aucune panne
     /// n'était signalée, même pour un projet qui n'émet pas encore (12/11).
-    private func loadStatuses() async {
+    private func loadStatuses(_ shown: [FavoriteAntenna]) async {
         for favorite in shown {
+            guard !Task.isCancelled else { return }
             let token = FavoriteAntenna.operatorToken(favorite.operator)
             let outages = try? await services.communityOutages.outages(
                 forSiteId: favorite.siteId, targetKind: "anfr", marketCode: favorite.market, operatorKey: "ALL"
@@ -1875,12 +2428,14 @@ private struct HomeFollowedSitesModule: View {
             let hasOutage = outages?.contains {
                 $0.state.isVisible && (token.isEmpty || FavoriteAntenna.operatorToken($0.operatorKey) == token)
             }
+            guard !Task.isCancelled else { return }
             var core: AntennaCoreDetails?
             if let operatorName = favorite.operator, !operatorName.isEmpty {
                 core = try? await services.antennas.details(
                     id: favorite.siteId, market: favorite.market, operatorName: operatorName
                 ).core
             }
+            guard !Task.isCancelled else { return }
             states[favorite.followKey] = FollowedSiteState.resolve(hasOutage: hasOutage, core: core)
         }
     }
@@ -1931,294 +2486,8 @@ private enum HomeDemoData {
     """#)
 }
 
-// MARK: - Modifier l'accueil
+// MARK: - Aperçu du fil
 
-/// Édition de l'accueil : une liste simple plutôt qu'une page qui tremble. « Sur ton accueil »
-/// porte les modules actifs (retirer, taille, déplacer) ; « À ajouter », les autres. Rien
-/// n'est enregistré avant « Terminé ».
-struct HomeLayoutEditor: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var draft: HomeLayout
-    @State private var showPresets = false
-    @State private var confirmReset = false
-    let onSave: (HomeLayout) -> Void
-
-    init(initial: HomeLayout, onSave: @escaping (HomeLayout) -> Void) {
-        _draft = State(initialValue: initial)
-        self.onSave = onSave
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            header
-            List {
-                Section {
-                    ForEach(draft.entries) { entry in
-                        activeRow(entry)
-                            .listRowBackground(SQColor.surface)
-                            .listRowSeparatorTint(SQColor.separator)
-                    }
-                    .onMove { source, destination in
-                        draft.move(fromOffsets: source, toOffset: destination)
-                    }
-                    .deleteDisabled(true)
-                } header: {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Sur ton accueil").sqKicker()
-                        Spacer(minLength: SQSpace.sm)
-                        Text("Glisse ≡ pour déplacer")
-                            .font(SQType.caption)
-                            .foregroundStyle(SQColor.ink2)
-                    }
-                    .textCase(nil)
-                } footer: {
-                    if draft.entries.isEmpty {
-                        Text("Aucun module : ajoute-en un ci-dessous.")
-                            .font(SQType.caption)
-                            .foregroundStyle(SQColor.ink2)
-                    }
-                }
-
-                if !draft.available.isEmpty {
-                    Section {
-                        ForEach(draft.available) { module in
-                            availableRow(module)
-                                .listRowBackground(SQColor.surface)
-                                .listRowSeparatorTint(SQColor.separator)
-                        }
-                        .deleteDisabled(true)
-                        .moveDisabled(true)
-                    } header: {
-                        Text("À ajouter").sqKicker().textCase(nil)
-                    }
-                }
-
-                Section {
-                    HStack(spacing: SQSpace.sm) {
-                        GradientButton("Préréglages", style: .secondary) { showPresets = true }
-                            .accessibilityIdentifier("home.editor.presets")
-                        GradientButton("Réinitialiser", style: .ghost) { confirmReset = true }
-                            .fixedSize(horizontal: true, vertical: false)
-                            .accessibilityIdentifier("home.editor.reset")
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                }
-            }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            // L'édition native n'apporte que les poignées de déplacement : retirer et ajouter
-            // passent par les pastilles − et +, en un seul geste.
-            .environment(\.editMode, .constant(.active))
-            .sqAnimation(SQMotion.standard, value: draft)
-        }
-        .sqSheet(background: SQColor.bg)
-        .sqPresent(isPresented: $showPresets) {
-            HomeLayoutPresetsSheet(current: draft.matchingPreset) { preset in
-                draft = .preset(preset)
-            }
-        }
-        .confirmationDialog("Revenir à l’accueil par défaut ?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Réinitialiser", role: .destructive) { draft = .default }
-            Button("Annuler", role: .cancel) {}
-        } message: {
-            Text("L’ordre, les tailles et les modules reprennent le préréglage Communauté.")
-        }
-        .interactiveDismissDisabled(draft != HomeLayoutStore.layout())
-    }
-
-    private var header: some View {
-        HStack {
-            Button("Annuler") { dismiss() }
-                .font(SQType.body(.semibold))
-                .foregroundStyle(SQColor.ink2)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("home.editor.cancel")
-            Spacer(minLength: SQSpace.sm)
-            Text("Modifier l’accueil")
-                .font(SQType.heading)
-                .foregroundStyle(SQColor.label)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .sqHeader()
-            Spacer(minLength: SQSpace.sm)
-            Button {
-                Haptics.medium()
-                onSave(draft)
-                dismiss()
-            } label: {
-                Text("Terminé")
-                    .font(SQType.button)
-                    .foregroundStyle(SQColor.onInk)
-                    .padding(.horizontal, SQSpace.lg)
-                    .frame(minHeight: 38)
-                    .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(SQPressButtonStyle(scale: 0.97))
-            .accessibilityIdentifier("home.editor.done")
-        }
-        .padding(.horizontal, SQSpace.lg)
-        .padding(.top, SQSpace.md)
-        .padding(.bottom, SQSpace.xs)
-    }
-
-    private func moduleTile(_ module: HomeModule) -> some View {
-        Image(systemName: module.systemImage)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(SQColor.ink2)
-            .frame(width: 34, height: 34)
-            .sqSurface(SQColor.chip, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .accessibilityHidden(true)
-    }
-
-    private func roundSign(_ systemImage: String, fill: Color) -> some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 12, weight: .heavy))
-            .foregroundStyle(SQColor.surface)
-            .frame(width: 24, height: 24)
-            .background(fill, in: Circle())
-    }
-
-    private func activeRow(_ entry: HomeModuleEntry) -> some View {
-        let index = draft.entries.firstIndex(of: entry) ?? 0
-        let canResize = entry.module.supportedSizes.count > 1
-        return HStack(spacing: SQSpace.sm2) {
-            Button {
-                Haptics.selection()
-                draft.remove(entry.module)
-            } label: {
-                roundSign("minus", fill: SQColor.danger)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Retirer \(entry.module.title)")
-            .accessibilityIdentifier("home.editor.remove.\(entry.module.rawValue)")
-            .padding(.leading, -SQSpace.sm2)
-            moduleTile(entry.module)
-            Text(verbatim: entry.module.title)
-                .font(SQType.callout(.bold))
-                .foregroundStyle(SQColor.label)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-                Haptics.selection()
-                draft.toggleSize(entry.module)
-            } label: {
-                Text(verbatim: entry.size.title)
-                    .font(SQType.chip)
-                    .foregroundStyle(canResize ? SQColor.chipInk : SQColor.labelSecondary)
-                    .padding(.horizontal, SQSpace.sm2)
-                    .frame(minHeight: 26)
-                    .sqSurface(SQColor.chip, in: Capsule(style: .continuous))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canResize)
-            .accessibilityLabel("Taille")
-            .accessibilityValue(Text(verbatim: entry.size.title))
-            .accessibilityHint(canResize ? "Passe de Petit à Large" : "Ce module n’existe qu’en Large")
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Monter") { draft.move(entry.module, by: -1) }
-        .accessibilityAction(named: "Descendre") { draft.move(entry.module, by: 1) }
-        .accessibilityAction(named: "Retirer") { draft.remove(entry.module) }
-        .accessibilityValue(Text("Position \(index + 1) sur \(draft.entries.count)"))
-    }
-
-    private func availableRow(_ module: HomeModule) -> some View {
-        Button {
-            Haptics.selection()
-            draft.add(module)
-        } label: {
-            HStack(spacing: SQSpace.sm2) {
-                roundSign("plus", fill: SQColor.success)
-                    .frame(width: 44, height: 44)
-                    .padding(.leading, -SQSpace.sm2)
-                moduleTile(module)
-                Text(verbatim: module.title)
-                    .font(SQType.callout(.bold))
-                    .foregroundStyle(SQColor.label)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Ajouter \(module.title)")
-        .accessibilityIdentifier("home.editor.add.\(module.rawValue)")
-    }
-}
-
-/// Les préréglages, comme ceux du tableau de bord Android : ils remplacent l'ordre et les
-/// tailles, puis tout reste ajustable.
-private struct HomeLayoutPresetsSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let current: HomeLayout.Preset?
-    let onPick: (HomeLayout.Preset) -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SQSpace.md) {
-                ForEach(HomeLayout.Preset.allCases) { preset in
-                    let selected = preset == current
-                    Button {
-                        Haptics.selection()
-                        onPick(preset)
-                        dismiss()
-                    } label: {
-                        HStack(alignment: .top, spacing: SQSpace.md) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(verbatim: preset.title)
-                                    .font(SQType.heading)
-                                    .foregroundStyle(SQColor.label)
-                                Text(verbatim: preset.summary)
-                                    .font(SQType.caption)
-                                    .foregroundStyle(SQColor.ink2)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                            if selected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundStyle(SQColor.accentInk)
-                            }
-                        }
-                        .padding(SQSpace.md)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(selected ? SQColor.accentSoft : SQColor.surfaceMuted,
-                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay {
-                            if selected {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .strokeBorder(SQColor.brandRed, lineWidth: 1.5)
-                            }
-                        }
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .buttonStyle(SQPressButtonStyle())
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("home.presets.\(preset.rawValue)")
-                }
-                Text("Un préréglage remplace l’ordre et les tailles ; tu peux ensuite tout ajuster.")
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(SQSpace.lg)
-        }
-        // En-tête fixe : titre compact et croix (le sur-titre « Modifier l’accueil » disparaît).
-        .sqSheetBar("Préréglages", closeIdentifier: "home.presets.close", background: SQColor.surface)
-        .presentationDetents([.medium, .large])
-        .sqSheet()
-    }
-}
-
-// MARK: - Modules de l'accueil
-
-/// Un module de l'accueil. Chacun dit une seule chose ; l'ordre, la taille et la présence
-/// se règlent dans « Modifier l'accueil », comme le tableau de bord Radio d'Android.
 /// Un post du fil résumé pour le module Communauté de l'Accueil : le symbole de
 /// son type, « Auteur · type · il y a 2 heures », puis une ligne de texte. Les
 /// titres sont ceux des cartes du fil, pour lire la même chose aux deux endroits.
@@ -2253,7 +2522,7 @@ struct HomeFeedPreview {
         header = [item.author.displayName, kind, when].compactMap { $0 }.joined(separator: " · ")
         let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)
-        line = flat.isEmpty ? nil : flat
+        line = flat.isEmpty || flat == kind ? nil : flat
     }
 
     /// Les posts des autres membres seulement : le module montre la communauté.
@@ -2262,252 +2531,16 @@ struct HomeFeedPreview {
     }
 }
 
-enum HomeModule: String, CaseIterable, Identifiable, Sendable {
-    case network, outages, latestTest, week, evolutions, community, followedSites
-    case operators, nearbyMeasures, liveFriends, shortcuts
-
-    var id: String { rawValue }
-
-    /// Nom dans la liste d'édition (clé du catalogue).
-    var title: String {
-        switch self {
-        case .network: return String(localized: "Mon réseau")
-        case .outages: return String(localized: "Pannes près de toi")
-        case .latestTest: return String(localized: "Ton dernier test")
-        case .week: return String(localized: "Ta semaine")
-        case .evolutions: return String(localized: "Ça bouge près de toi")
-        case .community: return String(localized: "Communauté")
-        case .followedSites: return String(localized: "Antennes suivies")
-        case .operators: return String(localized: "Opérateurs ici")
-        case .nearbyMeasures: return String(localized: "Mesures autour de toi")
-        case .liveFriends: return String(localized: "Amis en direct")
-        case .shortcuts: return String(localized: "Raccourcis")
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .network: return "cellularbars"
-        case .outages: return "exclamationmark.triangle"
-        case .latestTest: return "speedometer"
-        case .week: return "trophy"
-        case .evolutions: return "sparkles"
-        case .community: return "person.2"
-        case .followedSites: return "star.fill"
-        case .operators: return "chart.bar"
-        case .nearbyMeasures: return "mappin.and.ellipse"
-        case .liveFriends: return "location.circle"
-        case .shortcuts: return "square.grid.2x2"
-        }
-    }
-
-    /// Seuls les modules qui tiennent en un chiffre et une ligne existent en « Petit ».
-    var supportedSizes: [HomeModuleSize] {
-        switch self {
-        case .latestTest, .week: return [.small, .large]
-        default: return [.large]
+#if DEBUG && targetEnvironment(simulator)
+private struct HomeGridIdentifier: ViewModifier {
+    let entry: HomeModuleEntry
+    func body(content: Content) -> some View {
+        if HomeLayoutStore.gridSizeQA != nil {
+            content.accessibilityElement(children: .contain)
+                .accessibilityIdentifier("home.grid.\(entry.id).\(entry.size.rawValue)")
+        } else {
+            content
         }
     }
 }
-
-/// Les deux tailles des widgets iOS : deux « Petit » côte à côte, ou une pleine largeur.
-enum HomeModuleSize: String, Codable, Sendable {
-    case small, large
-
-    var title: String {
-        self == .small ? String(localized: "Petit") : String(localized: "Large")
-    }
-}
-
-struct HomeModuleEntry: Equatable, Identifiable, Sendable {
-    var module: HomeModule
-    var size: HomeModuleSize
-    var id: String { module.rawValue }
-}
-
-/// L'accueil d'un compte : les modules affichés, dans l'ordre, avec leur taille.
-struct HomeLayout: Equatable, Sendable {
-    enum Preset: String, CaseIterable, Identifiable, Sendable {
-        case community, field, essential
-        var id: String { rawValue }
-
-        var title: String {
-            switch self {
-            case .community: return String(localized: "Communauté")
-            case .field: return String(localized: "Terrain")
-            case .essential: return String(localized: "Essentiel")
-            }
-        }
-
-        var summary: String {
-            switch self {
-            case .community:
-                return String(localized: "Mon réseau, pannes, ton test, ta semaine, ce qui bouge, la communauté et tes antennes. Par défaut.")
-            case .field:
-                return String(localized: "Mon réseau, pannes, ce qui bouge, opérateurs ici, mesures autour de toi et antennes suivies.")
-            case .essential:
-                return String(localized: "Mon réseau, pannes et ton dernier test. Rien d’autre.")
-            }
-        }
-    }
-
-    static let schemaVersion = 1
-    var entries: [HomeModuleEntry]
-
-    static let `default` = preset(.community)
-
-    static func preset(_ preset: Preset) -> HomeLayout {
-        switch preset {
-        case .community:
-            return HomeLayout(entries: [
-                .init(module: .network, size: .large), .init(module: .outages, size: .large),
-                .init(module: .latestTest, size: .small), .init(module: .week, size: .small),
-                .init(module: .evolutions, size: .large), .init(module: .community, size: .large),
-                .init(module: .followedSites, size: .large),
-            ])
-        case .field:
-            return HomeLayout(entries: [
-                .init(module: .network, size: .large), .init(module: .outages, size: .large),
-                .init(module: .evolutions, size: .large), .init(module: .operators, size: .large),
-                .init(module: .nearbyMeasures, size: .large), .init(module: .followedSites, size: .large),
-            ])
-        case .essential:
-            return HomeLayout(entries: [
-                .init(module: .network, size: .large), .init(module: .outages, size: .large),
-                .init(module: .latestTest, size: .large),
-            ])
-        }
-    }
-
-    /// Le préréglage dont l'accueil est la copie exacte, s'il y en a un.
-    var matchingPreset: Preset? {
-        Preset.allCases.first { HomeLayout.preset($0) == self }
-    }
-
-    /// Les modules qu'on peut encore ajouter, dans l'ordre du catalogue.
-    var available: [HomeModule] {
-        HomeModule.allCases.filter { module in !entries.contains { $0.module == module } }
-    }
-
-    /// Un module au plus une fois, et toujours dans une taille qu'il sait prendre.
-    func reconciled() -> HomeLayout {
-        var seen = Set<HomeModule>()
-        let cleaned = entries.compactMap { entry -> HomeModuleEntry? in
-            guard seen.insert(entry.module).inserted else { return nil }
-            let size = entry.module.supportedSizes.contains(entry.size) ? entry.size : .large
-            return HomeModuleEntry(module: entry.module, size: size)
-        }
-        return HomeLayout(entries: cleaned)
-    }
-
-    mutating func remove(_ module: HomeModule) {
-        entries.removeAll { $0.module == module }
-    }
-
-    mutating func add(_ module: HomeModule) {
-        guard !entries.contains(where: { $0.module == module }) else { return }
-        entries.append(HomeModuleEntry(module: module, size: module.supportedSizes.contains(.large) ? .large : .small))
-    }
-
-    /// Passe de « Petit » à « Large » et inversement, quand le module sait le faire.
-    mutating func toggleSize(_ module: HomeModule) {
-        guard let index = entries.firstIndex(where: { $0.module == module }),
-              module.supportedSizes.count > 1 else { return }
-        entries[index].size = entries[index].size == .small ? .large : .small
-    }
-
-    /// Monte (`offset` négatif) ou descend un module, sans sortir de la liste.
-    mutating func move(_ module: HomeModule, by offset: Int) {
-        guard let index = entries.firstIndex(where: { $0.module == module }) else { return }
-        let target = min(max(index + offset, 0), entries.count - 1)
-        guard target != index else { return }
-        let entry = entries.remove(at: index)
-        entries.insert(entry, at: target)
-    }
-
-    mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
-        // Même règle que `Array.move(fromOffsets:toOffset:)` de SwiftUI, sans dépendre de lui ici.
-        let moving = source.sorted().map { entries[$0] }
-        let before = source.filter { $0 < destination }.count
-        entries = entries.enumerated().filter { !source.contains($0.offset) }.map(\.element)
-        entries.insert(contentsOf: moving, at: destination - before)
-    }
-
-    /// Les rangées affichées : deux « Petit » consécutifs partagent une rangée ; un « Petit »
-    /// seul, ou tous aux grandes tailles de texte, prend la pleine largeur.
-    func rows(pairingSmall: Bool) -> [[HomeModuleEntry]] {
-        var rows: [[HomeModuleEntry]] = []
-        var index = 0
-        while index < entries.count {
-            let entry = entries[index]
-            if pairingSmall, entry.size == .small, index + 1 < entries.count, entries[index + 1].size == .small {
-                rows.append([entry, entries[index + 1]])
-                index += 2
-            } else {
-                rows.append([entry])
-                index += 1
-            }
-        }
-        return rows
-    }
-}
-
-extension HomeLayout: Codable {
-    private enum CodingKeys: String, CodingKey { case version, entries }
-    /// Lu champ par champ : un module ajouté par une version plus récente, puis relu par
-    /// celle-ci, est ignoré au lieu de faire perdre tout l'accueil.
-    private struct StoredEntry: Codable {
-        let module: String
-        let size: String
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let stored = try container.decode([StoredEntry].self, forKey: .entries)
-        entries = stored.compactMap { item in
-            guard let module = HomeModule(rawValue: item.module) else { return nil }
-            return HomeModuleEntry(module: module, size: HomeModuleSize(rawValue: item.size) ?? .large)
-        }
-        self = reconciled()
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(Self.schemaVersion, forKey: .version)
-        try container.encode(entries.map { StoredEntry(module: $0.module.rawValue, size: $0.size.rawValue) }, forKey: .entries)
-    }
-}
-
-/// L'accueil de chaque compte, gardé sur l'appareil. Rien ne part au serveur, comme les
-/// préférences du tableau de bord d'Android.
-enum HomeLayoutStore {
-    static let didChange = Notification.Name("SignalQuest.HomeLayoutDidChange")
-    private static let prefix = "SignalQuest.HomeLayout.v1"
-
-    private static func key(_ ownerScopeId: String) -> String {
-        "\(prefix).\(LocalAccountScope.storageNamespace(for: ownerScopeId))"
-    }
-
-    static func layout(
-        ownerScopeId: String = LocalAccountScope.currentOwnerScopeId,
-        defaults: UserDefaults = .standard
-    ) -> HomeLayout {
-        guard let data = defaults.data(forKey: key(ownerScopeId)),
-              let layout = try? JSONDecoder().decode(HomeLayout.self, from: data) else { return .default }
-        return layout
-    }
-
-    static func save(
-        _ layout: HomeLayout,
-        ownerScopeId: String = LocalAccountScope.currentOwnerScopeId,
-        defaults: UserDefaults = .standard
-    ) {
-        let cleaned = layout.reconciled()
-        if cleaned == .default {
-            defaults.removeObject(forKey: key(ownerScopeId))
-        } else if let data = try? JSONEncoder().encode(cleaned) {
-            defaults.set(data, forKey: key(ownerScopeId))
-        }
-        NotificationCenter.default.post(name: didChange, object: nil)
-    }
-}
+#endif

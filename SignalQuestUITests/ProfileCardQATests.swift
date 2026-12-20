@@ -19,7 +19,8 @@ final class ProfileCardQATests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
 
         // L'auteur du premier post démo ouvre son profil public.
-        let author = app.staticTexts["Camille"].firstMatch
+        let first = app.descendants(matching: .any)["feed.item.demo-post-1"].firstMatch
+        let author = first.staticTexts["Camille"].firstMatch
         XCTAssertTrue(author.waitForExistence(timeout: 15), "Auteur « Camille » absent du fil")
         author.tap()
         Thread.sleep(forTimeInterval: 3)
@@ -37,8 +38,11 @@ final class ProfileCardQATests: XCTestCase {
         // ⚠️ Le libellé ne doit JAMAIS dire « opérateur » : la répartition des
         // mesures n'établit pas un abonnement.
         XCTAssertTrue(
-            // Titre de section en petites capitales : exposé en majuscules.
-            SignalQuestUITestSupport.scrollToHittable(app.staticTexts["Réseaux mesurés".uppercased()], in: app),
+            // Le libellé reste entier, indépendamment de la casse du style de titre.
+            SignalQuestUITestSupport.scrollToHittable(
+                app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Réseaux mesurés")).firstMatch,
+                in: app
+            ),
             "Section « Réseaux mesurés » absente"
         )
         XCTAssertFalse(

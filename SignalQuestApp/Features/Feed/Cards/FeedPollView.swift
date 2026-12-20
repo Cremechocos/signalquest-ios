@@ -51,6 +51,8 @@ struct FeedPollView: View {
             .joined(separator: ". ")
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var content: some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
             if let question = poll.question, !question.isEmpty {
@@ -74,11 +76,11 @@ struct FeedPollView: View {
                     Text("Clôture le \(expiresAt.sqFormatted(date: .medium))")
                 }
             }
-            .font(SQType.micro)
+            .font(SQType.caption)
             .foregroundStyle(SQColor.labelSecondary)
         }
         .padding(SQSpace.md)
-        .sqSurface(SQColor.surfaceMuted, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
     }
 
     @ViewBuilder
@@ -111,7 +113,7 @@ struct FeedPollView: View {
                     Text(verbatim: option.label)
                         .font(SQType.callout(option.votedByMe ? .semibold : .regular))
                         .foregroundStyle(SQColor.label)
-                        .lineLimit(2)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 4)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: SQSpace.sm)
                     if revealed {
@@ -125,9 +127,11 @@ struct FeedPollView: View {
                 .padding(.vertical, SQSpace.sm + 1)
             }
             .frame(minHeight: 44)
-            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
+            .sqSurface(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+            .sqAnimation(SQMotion.smooth, value: revealed)
+            .sqAnimation(SQMotion.snappy, value: share)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SQPressButtonStyle())
         .disabled(!poll.isOpen)
         // Un seul élément énoncé d'un bloc : « Fibre, 42 %, sélectionné ».
         // Balayer trois textes par option rendrait un sondage à quatre choix

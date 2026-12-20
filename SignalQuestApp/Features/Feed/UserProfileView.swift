@@ -52,7 +52,11 @@ final class UserProfileViewModel: ObservableObject {
             items = page.items.filter { !deleting.contains($0.id) }
             nextCursor = page.nextCursor
         } catch let APIError.http(status, code, _, _, _) where status == 403 && code == "PROFILE_PRIVATE" {
+            // Un profil devenu privé ne doit conserver ni ses statistiques,
+            // ni sa galerie, ni une citation ouverte avant le rechargement.
             isPrivate = true
+            profile = nil
+            openedPosts = []
             items = []
             nextCursor = nil
         } catch {
@@ -67,6 +71,7 @@ final class UserProfileViewModel: ObservableObject {
         defer { isLoadingMore = false }
         do {
             let page = try await service.userPosts(userId: userId, cursor: cursor, mine: profile?.isSelf == true)
+            guard !isPrivate, cursor == nextCursor, !Task.isCancelled else { return }
             let known = Set(items.map(\.id)).union(deletions.pendingPostIds)
             items.append(contentsOf: page.items.filter { !known.contains($0.id) })
             nextCursor = page.nextCursor
@@ -169,6 +174,7 @@ final class UserProfileViewModel: ObservableObject {
     }
 
     func repost(_ item: UnifiedSocialFeedItem) {
+        guard item.allowsRepost else { return }
         let previous = item
         updateItem(id: item.id) { current in
             var copy = current
@@ -318,6 +324,7 @@ final class UserProfileViewModel: ObservableObject {
 
     /// Renvoie l'id du message créé, nil si échec (la feuille affiche l'échec).
     func share(_ item: UnifiedSocialFeedItem, to conversation: MessageConversation) async -> String? {
+        guard currentItem(item).offersFeedShare else { return nil }
         do {
             let messageId = try await service.share(postId: item.backendPostId, conversationId: conversation.id)
             Haptics.success()
@@ -331,6 +338,14 @@ final class UserProfileViewModel: ObservableObject {
     /// Un commentaire publié depuis la feuille compte aussitôt sur la carte.
     func commentPosted(on item: UnifiedSocialFeedItem) {
         updateItem(id: item.id) { var copy = $0; copy.commentsCount += 1; return copy }
+    }
+
+    func commentDeleted(on item: UnifiedSocialFeedItem) {
+        updateItem(id: item.id) { current in
+            var copy = current
+            copy.commentsCount = max(0, copy.commentsCount - 1)
+            return copy
+        }
     }
 
     /// Garde une publication ouverte hors de la liste (les 20 dernières).
@@ -494,8 +509,7 @@ struct UserProfileView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: SQSpace.lg) {
-                topBar
+            VStack(alignment: .leading, spacing: SQSpace.xl) {
                 if model.isLoading && model.profile == nil {
                     profileSkeleton
                 } else {
@@ -505,7 +519,7 @@ struct UserProfileView: View {
                     header
                     if let profile = model.profile, Self.isNewcomer(profile, postCount: model.items.count, isLoadingPosts: model.isLoading) {
                         newcomerCard(profile)
-                    } else if !loadFailed, model.profile?.showsStats != false {
+                    } else if !loadFailed, !model.isPrivate, model.profile?.showsStats == true {
                         statsCard
                     }
                     if let networks = model.profile?.networks, !networks.operators.isEmpty {
@@ -542,7 +556,15 @@ struct UserProfileView: View {
             .padding(.bottom, SQSpace.xxl)
             .sqReadableWidth()
         }
-        .navigationTitle(model.profile?.displayName ?? model.prefill?.displayName ?? "Profil")
+        .sqDockAutoMinimize()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            topBar
+                .padding(.horizontal, SQSpace.lg)
+                .padding(.vertical, SQSpace.xs)
+                .sqReadableWidth()
+                .background { SQPageSurface().ignoresSafeArea(edges: .top) }
+        }
+        .navigationTitle(model.profile?.displayName ?? model.prefill?.displayName ?? String(localized: "Profil"))
         .toolbar(.hidden, for: .navigationBar)
         // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
         .sqKeepsSwipeBack()
@@ -625,13 +647,15 @@ struct UserProfileView: View {
                     onDelete: {
                         presentedSheet = nil
                         deleteWithUndo(item)
-                    }
+                    },
+                    onReact: { emoji in model.react(item, emoji: emoji) }
                 )
             case .comments(let item):
                 CommentsSheet(service: services.comments, postId: item.backendPostId,
                               profileService: services.feed, reports: services.reports,
-                              commentsCount: item.commentsCount,
-                              onCommentPosted: { model.commentPosted(on: item) })
+                              commentsCount: item.commentsCount, post: item,
+                              onCommentPosted: { model.commentPosted(on: item) },
+                              onCommentDeleted: { model.commentDeleted(on: item) })
             case .report(let item):
                 ReportSheet(post: item, service: services.reports)
             case .share(let item):
@@ -780,6 +804,10 @@ struct UserProfileView: View {
             SQIconButton("chevron.left", label: "Retour", identifier: "profile.member.back") {
                 dismiss()
             }
+            Text("Profil")
+                .font(SQType.title)
+                .foregroundStyle(SQColor.label)
+                .sqHeader()
             Spacer()
             if let profile = model.profile, !profile.isSelf {
                 manageMenu(profile)
@@ -789,7 +817,7 @@ struct UserProfileView: View {
         }
     }
 
-    /// Carte d'identité centrée (choix d'Alexandre du 25/11) : l'avatar rond dans l'anneau
+    /// Carte d'identité centrée : l'avatar dans l'anneau
     /// de niveau, le nom, @ et pays, niveau et ancienneté, la bio en encadré, le réseau le
     /// plus mesuré, les abonnés, puis « Suivre » et « Message ».
     @ViewBuilder
@@ -811,7 +839,8 @@ struct UserProfileView: View {
                             .font(SQFont.display(24, .bold, relativeTo: .title2))
                             .foregroundStyle(SQColor.label)
                             .multilineTextAlignment(.center)
-                            .lineLimit(2)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("profile.member.name")
                         // Badges sociaux (`accountBadges`), distincts des succès
                         // de gamification.
@@ -947,7 +976,9 @@ struct UserProfileView: View {
                 }
                 .font(SQType.subhead(.medium))
                 .foregroundStyle(SQColor.labelSecondary)
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             }
             let level = profile?.showsStats == false ? nil : profile?.stats?.displayedLevel.map { String(localized: "Niveau \($0)") }
             let since = profile?.createdAt.map {
@@ -1030,7 +1061,7 @@ struct UserProfileView: View {
         }
         // Très grand texte : une rangée par chiffre ; sur cinq colonnes, « Points » et
         // « Validations » se coupaient au milieu du mot en AX5 (26/11).
-        if dynamicTypeSize.isAccessibilitySize {
+        if dynamicTypeSize >= .xxLarge {
             return AnyView(statsList(cells))
         }
         // Alignées en haut : un libellé sur deux lignes ne décale pas les nombres.
@@ -1092,36 +1123,41 @@ struct UserProfileView: View {
     /// Photos récentes de la personne (6 au plus), comme Android et le Web : une grille
     /// de trois, chaque vignette ouvre la visionneuse plein écran.
     private func recentPhotos(_ photos: [SocialProfilePhoto]) -> some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm) {
+        // Ces vignettes du profil ne sont pas des posts. Le plein écran existant
+        // conserve le lien vers le support et le balayage entre toutes les photos.
+        let columns = dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 128, maximum: 224), spacing: SQSpace.sm)]
+        return VStack(alignment: .leading, spacing: SQSpace.md) {
             Text("Photos récentes")
-                .sqKicker()
-                .accessibilityAddTraits(.isHeader)
-                .padding(.leading, SQSpace.xs)
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: SQSpace.sm), count: 3),
-                spacing: SQSpace.sm
-            ) {
+                .font(SQType.title)
+                .foregroundStyle(SQColor.label)
+                .sqHeader()
+            LazyVGrid(columns: columns, spacing: SQSpace.sm) {
                 ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
-                    let shape = RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous)
+                    let shape = RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous)
                     Button { openedPhoto = photo } label: {
                         Color.clear
-                            .aspectRatio(1, contentMode: .fit)
+                            .aspectRatio(0.82, contentMode: .fit)
                             .overlay {
-                                RemoteImage(url: photo.thumbnailUrl, maxDimension: 200, contentMode: .fill, showsFailureUI: true) {
-                                    Rectangle().fill(SQColor.fill).sqShimmer()
+                                RemoteImage(url: photo.thumbnailUrl, maxDimension: 320, contentMode: .fill) {
+                                    Rectangle().fill(SQColor.surfaceMuted)
+                                        .overlay {
+                                            Image(systemName: "photo")
+                                                .font(SQType.title)
+                                                .foregroundStyle(SQColor.labelSecondary)
+                                        }
                                 }
                             }
                             .clipShape(shape)
                             .contentShape(shape)
                     }
-                    .buttonStyle(.plain)
-                    // Le libellé est porté par le bouton : il reste lu si la vignette ne charge pas.
+                    .buttonStyle(SQPressButtonStyle())
                     .accessibilityLabel(Text("Photo \(index + 1) sur \(photos.count)"))
                     .accessibilityHint(Text("Ouvre la photo en plein écran"))
+                    .accessibilityIdentifier("profile.member.photo.\(index)")
+                    .sqFadeUp()
                 }
             }
-            .padding(SQSpace.md)
-            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
         }
         .accessibilityIdentifier("profile.member.photos")
     }
@@ -1152,8 +1188,9 @@ struct UserProfileView: View {
     private func measuredNetworks(_ networks: SocialProfileNetworks) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
             Text("Réseaux mesurés")
-                .sqKicker()
-                .accessibilityAddTraits(.isHeader)
+                .font(SQType.title)
+                .foregroundStyle(SQColor.label)
+                .sqHeader()
                 .padding(.leading, SQSpace.xs)
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 // Une barre par réseau : la part se lit sans légende à décoder.
@@ -1270,17 +1307,17 @@ struct UserProfileView: View {
         let stats = model.profile?.showsStats == false ? nil : model.profile?.stats
         return ZStack {
             if hasActiveStory {
-                Circle().strokeBorder(SQColor.brandRed, lineWidth: 3)
+                SQAvatarShape().strokeBorder(SQColor.brandRed, lineWidth: 3)
             } else if let spotlight = model.profile?.spotlight {
                 // L'encre du membre Premium, un seul anneau ; la story, elle, s'ouvre au toucher
                 // et garde le sien.
-                Circle().strokeBorder(spotlight.accent.ink, lineWidth: 3)
+                SQAvatarShape().strokeBorder(spotlight.accent.ink, lineWidth: 3)
             } else {
-                Circle().strokeBorder(SQColor.chip, lineWidth: 4)
+                SQAvatarShape().strokeBorder(SQColor.chip, lineWidth: 4)
                 if let progress = stats?.levelFraction {
-                    Circle()
+                    SQAvatarShape()
                         .inset(by: 2)
-                        .trim(from: 0, to: max(0.015, progress))
+                        .trim(from: 0, to: min(1, max(0, progress)))
                         .stroke(SQColor.brandRed, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
@@ -1290,7 +1327,7 @@ struct UserProfileView: View {
                 name: model.profile?.displayName ?? model.prefill?.displayName ?? "?",
                 size: 82
             )
-            .clipShape(Circle())
+            .clipShape(SQAvatarShape())
         }
         .frame(width: 96, height: 96)
         .overlay(alignment: .bottom) {
@@ -1441,8 +1478,9 @@ struct UserProfileView: View {
     private var postsBlock: some View {
         VStack(alignment: .leading, spacing: SQSpace.lg) {
             Text("Publications")
-                .sqKicker()
-                .accessibilityAddTraits(.isHeader)
+                .font(SQType.title)
+                .foregroundStyle(SQColor.label)
+                .sqHeader()
             .padding(.leading, SQSpace.xs)
             postsSection
         }
@@ -1486,7 +1524,7 @@ struct UserProfileView: View {
                 loadMoreButton
             }
         } else {
-            LazyVStack(alignment: .leading, spacing: SQSpace.cardPadding) {
+            LazyVStack(alignment: .leading, spacing: SQSpace.md) {
                 ForEach(model.items) { item in
                     FeedItemCard(
                         item: item,
@@ -1496,15 +1534,19 @@ struct UserProfileView: View {
                         onComment: { presentedSheet = .comments(item) },
                         onFavorite: { model.favorite(item) },
                         onShare: { presentedSheet = .share(item) },
+                        onAuthorTap: item.author.id == model.userId ? nil : { services.router.route(toUserProfile: item.author.id) },
                         onReact: { emoji in model.react(item, emoji: emoji) },
                         // Sans ce vote, le sondage disparaissait du profil (AF-FIL-06).
-                        onPollVote: { option in model.votePoll(item, option: option) }
+                        onPollVote: { option in model.votePoll(item, option: option) },
+                        fullBleed: true
                     )
+                    .environment(\.feedImmersive, true)
                     // Même menu que dans le fil : appui long et bouton ⋯ de la carte.
                     .contextMenu { postMenu(for: item) }
                     .environment(\.feedCardMenu, AnyView(postMenu(for: item)))
-                    // Un repartage garde son auteur : seul le membre du profil est implicite.
-                    .environment(\.feedCardShowsAuthor, item.author.id != model.userId)
+                    .environment(\.feedQuoteAction, { quotingPost = item })
+                    // L'auteur et son menu restent sur la photo, y compris dans le profil.
+                    .environment(\.feedCardShowsAuthor, item.author.id != model.userId || !item.imageAttachments.isEmpty)
                     // Citations (social-quotes r3) : le profil d'un membre nommé, le post cité.
                     .environment(\.feedOpenProfile, { services.router.route(toUserProfile: $0.id) })
                     .environment(\.feedOpenPost, { openPost(id: $0) })

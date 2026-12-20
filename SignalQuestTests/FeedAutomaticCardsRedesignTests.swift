@@ -4,6 +4,133 @@ import XCTest
 /// Refonte des cartes de posts automatiques (04/11) : jauge de débit, mots des
 /// étoiles et tracé coloré d'une session.
 final class FeedAutomaticCardsRedesignTests: XCTestCase {
+    private func contribution(text: String = "Toits de Montréal", visibility: String = "public",
+                              precision: String = "city", place: String = "Montréal",
+                              extra: String = "", attachments: String) throws -> UnifiedSocialFeedItem {
+        let data = Data("""
+        {"id":"p","kind":"post","sourceType":"post","sourceId":"p","author":{"id":"a","name":"Camille"},
+         "text":"\(text)","visibility":"\(visibility)","locationPrecision":"\(precision)","status":"active",
+         "placeLabel":"\(place)","attachments":[\(attachments)]\(extra)}
+        """.utf8)
+        return try JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: data)
+    }
+
+    private let image = #"{"id":"photo","kind":"image","url":"https://media.example.test/1.jpg","thumbnailUrl":"https://media.example.test/s.jpg","altText":"Antenne sur le toit"}"#
+
+    @MainActor
+    func testAlbumPreservesOrderAndPrefetchesOnlyTheFirstFullImage() throws {
+        let second = #"{"id":"photo2","kind":"photo","thumbnailUrl":"https://media.example.test/2.jpg"}"#
+        let post = try contribution(attachments: image + "," + second)
+        let album = try XCTUnwrap(FeedPhotoAlbum(item: post))
+        XCTAssertEqual(album.pages.map { $0.url.lastPathComponent }, ["1.jpg", "2.jpg"])
+        XCTAssertEqual(album.pages.first?.label, "Antenne sur le toit")
+        XCTAssertEqual(FeedItemCard.feedPrefetchImage(for: post)?.url, album.pages.first?.url)
+        XCTAssertEqual(FeedPhotoMosaic.publicPlace(for: post), "Montréal")
+    }
+
+    @MainActor
+    func testLongCaptionsAndMixedMediaKeepPhotosWithoutLosingTheirContent() throws {
+        let note = #"{"id":"audio","kind":"audio","url":"https://media.example.test/voice.m4a"}"#
+        let video = #"{"id":"video","kind":"video","url":"https://media.example.test/clip.mp4"}"#
+        let mixed = try contribution(attachments: image + "," + note)
+        XCTAssertEqual(FeedPhotoAlbum(item: mixed)?.pages.count, 1)
+        XCTAssertEqual(mixed.attachments.count, 2)
+        XCTAssertNotNil(FeedVoiceNote(item: mixed))
+        XCTAssertTrue(FeedPhotoMosaic.hasPhotos([mixed]))
+        let text = try contribution(text: String(repeating: "Description ", count: 15), attachments: image)
+        XCTAssertEqual(FeedPhotoAlbum(item: text)?.caption, text.displayText.trimmingCharacters(in: .whitespaces))
+        XCTAssertEqual(FeedPhotoAlbum(item: text)?.pages.count, 1)
+        XCTAssertFalse(FeedPhotoMosaic.hasPhotos([try contribution(attachments: video + "," + note)]))
+        let document = try contribution(attachments: image.replacingOccurrences(of: "1.jpg", with: "1.pdf"))
+        XCTAssertNil(FeedPhotoAlbum(item: document))
+        XCTAssertFalse(FeedPhotoMosaic.hasPhotos([document]))
+        let pdf = #"{"id":"f","kind":"file","url":"https://media.example.test/f","metadata":{"contentType":"application/pdf"}}"#
+        XCTAssertFalse(FeedPhotoMosaic.hasPhotos([try contribution(attachments: pdf)]))
+    }
+
+    @MainActor
+    func testMosaicDoesNotRevealHiddenLocationsOrPrefetchPrivateImages() throws {
+        for item in [
+            try contribution(visibility: "friends", attachments: image),
+            try contribution(extra: #","metadata":{"authorOnlyReason":"private_zone"}"#, attachments: image)
+        ] {
+            XCTAssertNil(FeedPhotoMosaic.publicPlace(for: item))
+            XCTAssertNil(FeedItemCard.feedPrefetchImage(for: item))
+            XCTAssertFalse(item.hasPublicFeedMedia)
+        }
+        let hidden = try contribution(precision: "none", attachments: image)
+        XCTAssertNil(FeedPhotoMosaic.publicPlace(for: hidden))
+        let exact = try contribution(place: "GPS 45.5019, -73.5674", attachments: image)
+        XCTAssertNil(FeedPhotoMosaic.publicPlace(for: exact))
+    }
+
+    @MainActor
+    func testSiteFallbackUsesOnlyTheVisibleMunicipalityAndAnExplicitLink() throws {
+        func photo(precision: String, missing: Bool) throws -> UnifiedSocialFeedItem {
+            let attachments = missing ? "" : image
+            let data = Data("""
+            {"id":"p","kind":"antenna_photo","sourceType":"post","sourceId":"p",
+             "author":{"id":"a","name":"Camille"},"text":"","visibility":"public",
+             "locationPrecision":"\(precision)","status":"active","placeLabel":"12345",
+             "metadata":{"siteId":"12345","siteCommune":"Lyon"},"attachments":[\(attachments)]}
+            """.utf8)
+            return try JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: data)
+        }
+        let visible = try photo(precision: "city", missing: false)
+        XCTAssertEqual(FeedPhotoMosaic.publicPlace(for: visible), "Lyon")
+        XCTAssertEqual(visible.photoSiteLink, .site(id: "12345", market: nil, operatorKey: nil))
+        let missing = try photo(precision: "city", missing: true)
+        XCTAssertNil(FeedPhotoAlbum(item: missing))
+        XCTAssertNil(FeedItemCard.feedPrefetchImage(for: missing))
+        XCTAssertEqual(missing.photoSiteLink, visible.photoSiteLink)
+        for missing in [true, false] {
+            let hidden = try photo(precision: "none", missing: missing)
+            XCTAssertNil(hidden.photoSiteLink)
+            XCTAssertNil(FeedPhotoMosaic.publicPlace(for: hidden))
+        }
+    }
+
+    @MainActor
+    func testPhotoOnSiteAndTestIncludesTheRelatedRecord() throws {
+        for target in ["custom_site", "speedtest"] {
+            let item = try contribution(extra: #","targetType":"\#(target)""#, attachments: image)
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder.signalQuest.encode(item)) as? [String: Any])
+            object["kind"] = "validation"
+            let post = try JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self,
+                                                           from: JSONSerialization.data(withJSONObject: object))
+            XCTAssertEqual(post.cardKind, target == "speedtest" ? "speedtest" : "validation")
+            XCTAssertEqual(FeedPhotoAlbum(item: post)?.pages.count, 1)
+            XCTAssertNotNil(FeedItemCard.companionTitle(for: post))
+            XCTAssertEqual(FeedItemCard.feedPrefetchImage(for: post)?.url.lastPathComponent, "1.jpg")
+        }
+    }
+
+    func testSharePermissionAndRelativePhotoURLs() throws {
+        let local = image.replacingOccurrences(of: "https://media.example.test/", with: "/media/")
+        let item = try contribution(extra: #","permissions":{"canShare":false}"#, attachments: local)
+        XCTAssertEqual(FeedPhotoAlbum(item: item)?.pages.first?.url.host, AppConfig.current.apiBaseURL.host)
+        XCTAssertFalse(item.offersFeedShare)
+        let hidden = try contribution(visibility: "private", attachments: image)
+        XCTAssertFalse(hidden.offersFeedShare)
+        let denied = image.replacingOccurrences(of: "https://media.example.test/", with: "file:///")
+        XCTAssertNil(FeedPhotoAlbum(item: try contribution(attachments: denied)))
+    }
+
+    @MainActor
+    func testRedactedPlaceIsNotReintroducedByTheCoverOrQuote() throws {
+        for extra in [#","signal":{"detailsHidden":true,"city":"Montréal"}"#,
+                      #","metadata":{"authorOnlyReason":"private_zone"}"#] {
+            let item = try contribution(extra: extra, attachments: image)
+            XCTAssertFalse(item.allowsFeedLocation)
+            XCTAssertNil(item.visibleFeedPlace)
+            XCTAssertNil(FeedPhotoMosaic.publicPlace(for: item))
+        }
+        let hidden = try contribution(precision: "none", attachments: image)
+        XCTAssertFalse(hidden.allowsFeedLocation)
+        XCTAssertNil(hidden.visibleFeedPlace)
+        XCTAssertNil(FeedQuoteInset.metaLine(hidden))
+    }
+
     // MARK: Jauge de débit
 
     func testSpeedScaleSitsOnTheTierBoundaries() {
@@ -33,8 +160,11 @@ final class FeedAutomaticCardsRedesignTests: XCTestCase {
     // MARK: Note de signal
 
     func testStarsHaveWords() {
-        XCTAssertEqual((0...6).map { RatingCardView.starsWords($0) },
-                       [nil, "Très mal", "Plutôt mal", "Correct", "Plutôt bien", "Très bien", nil])
+        let english = Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true
+        let expected: [String?] = english
+            ? [nil, "Very poor", "Rather poor", "Okay", "Rather good", "Very good", nil]
+            : [nil, "Très mal", "Plutôt mal", "Correct", "Plutôt bien", "Très bien", nil]
+        XCTAssertEqual((0...6).map { RatingCardView.starsWords($0) }, expected)
     }
 
     // MARK: Tracé d'une session (contrat session-signal-trace v1, #958)

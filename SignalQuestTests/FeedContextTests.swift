@@ -5,6 +5,46 @@ import CoreLocation
 
 @MainActor
 final class FeedContextTests: XCTestCase {
+    func testRepostConfirmationWaitsForReceiptAndOnlyFiresOnce() async throws {
+        let post = Self.item("post-demo")
+        let fixture = FeedContextFixture { _, _, _ in Self.page("initial", items: [post]) }
+        let transport = FeedFixtureGate<ReactionResponse>()
+        let entered = expectation(description: "demande de repartage")
+        entered.assertForOverFulfill = true
+        fixture.onRepost = { id in
+            XCTAssertEqual(id, "demo")
+            entered.fulfill()
+            return try await transport.wait()
+        }
+        let model = FeedViewModel(service: fixture)
+        await model.load()
+        var confirmations = 0
+        model.repost(post) { confirmations += 1 }
+        await fulfillment(of: [entered], timeout: 2)
+        XCTAssertTrue(model.currentItem(post).repostedByMe)
+        XCTAssertEqual(confirmations, 0)
+        model.repost(post) { confirmations += 1 }
+        let ack = try JSONDecoder.signalQuest.decode(ReactionResponse.self,
+            from: Data(#"{"reposted":true,"repostsCount":17}"#.utf8))
+        await transport.finish(.success(ack))
+        await eventually { confirmations == 1 }
+        XCTAssertEqual(model.currentItem(post).repostsCount, 17)
+        XCTAssertEqual(confirmations, 1)
+    }
+
+    func testFailedRepostRevertsWithoutAnnouncingSuccess() async {
+        let post = Self.item("post-demo")
+        let fixture = FeedContextFixture { _, _, _ in Self.page("initial", items: [post]) }
+        fixture.onRepost = { _ in throw URLError(.notConnectedToInternet) }
+        let model = FeedViewModel(service: fixture)
+        await model.load()
+        model.repost(post) { XCTFail("Un refus ne doit pas proposer d’annuler un repartage") }
+        await eventually { model.actionError != nil }
+        XCTAssertFalse(model.currentItem(post).repostedByMe)
+        XCTAssertEqual(model.currentItem(post).repostsCount, 0)
+    }
+
+
     func testNetworkPulseSendsRoundedCoordinates() {
         XCTAssertEqual(SocialFeedService.pulseCoordinate(48.8566142), "48.857")
         XCTAssertEqual(SocialFeedService.pulseCoordinate(-1.5536217), "-1.554")
@@ -778,7 +818,7 @@ final class FeedContextTests: XCTestCase {
     }
 
     nonisolated private static func item(_ id: String) -> UnifiedSocialFeedItem {
-        let raw = #"{"id":"\#(id)","kind":"post","author":{"id":"qa-author","name":"Recette"},"text":"\#(id)"}"#
+        let raw = #"{"id":"\#(id)","kind":"post","visibility":"public","author":{"id":"qa-author","name":"Recette"},"text":"\#(id)"}"#
         return try! JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: Data(raw.utf8))
     }
 
@@ -817,7 +857,11 @@ private final class FeedContextFixture: SocialFeedServicing, @unchecked Sendable
     func retryPendingPosts() async {  }
     func react(postId: String, emoji: String) async throws -> ReactionResponse { throw FeedFixtureError.unused }
     func favorite(postId: String) async throws -> ReactionResponse { throw FeedFixtureError.unused }
-    func repost(postId: String) async throws -> ReactionResponse { throw FeedFixtureError.unused }
+    var onRepost: (@Sendable (String) async throws -> ReactionResponse)?
+    func repost(postId: String) async throws -> ReactionResponse {
+        guard let onRepost else { throw FeedFixtureError.unused }
+        return try await onRepost(postId)
+    }
     func muteNotifications(postId: String) async throws -> SuccessResponse { throw FeedFixtureError.unused }
     func editPost(postId: String, text: String, visibility: String?) async throws -> UnifiedSocialFeedItem? { throw FeedFixtureError.unused }
     func setVisibility(postId: String, visibility: String) async throws -> UnifiedSocialFeedItem? { throw FeedFixtureError.unused }

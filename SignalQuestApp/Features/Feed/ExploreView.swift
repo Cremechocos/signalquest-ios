@@ -757,12 +757,13 @@ struct ExploreView: View {
                             try? await Task.sleep(nanoseconds: 380_000_000)
                             blockingAuthor = item.author
                         }
-                    }
+                    },
+                    onReact: { emoji in interact(with: item) { try await service.react(postId: $0, emoji: emoji) } }
                 )
             case .comments(let item):
                 CommentsSheet(service: services.comments, postId: item.backendPostId,
                               profileService: services.feed, reports: services.reports,
-                              commentsCount: item.commentsCount,
+                              commentsCount: item.commentsCount, post: item,
                               onCommentPosted: { model.commentPosted(on: item) })
             case .report(let item):
                 ReportSheet(post: item, service: services.reports)
@@ -1317,11 +1318,13 @@ struct ExploreView: View {
             onShare: { presentedSheet = .share(item) },
             onAuthorTap: { profileAuthor = item.author },
             onReact: { emoji in interact(with: item) { try await service.react(postId: $0, emoji: emoji) } },
-            onPollVote: { option in model.votePoll(item, option: option) }
+            onPollVote: { option in model.votePoll(item, option: option) },
+            fullBleed: true
         )
         // Appui long et bouton ⋯ de la carte : mêmes options que dans le fil.
         .contextMenu { exploreMenu(for: item) }
         .environment(\.feedCardMenu, AnyView(exploreMenu(for: item)))
+        .environment(\.feedQuoteAction, { presentedSheet = .quote(item) })
         // Citations (social-quotes r3) : le profil d'un membre nommé, le post cité.
         .environment(\.feedOpenProfile, { profileAuthor = $0 })
         .environment(\.feedOpenPost, { openPost(id: $0) })

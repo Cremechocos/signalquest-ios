@@ -221,7 +221,18 @@ extension SocialPostAttachment {
     /// qu'une vidéo ne parte jamais dans un chargeur d'image.
     var isDisplayableImage: Bool {
         let lowered = kind.lowercased()
-        return !lowered.contains("video") && !lowered.contains("audio") && (url != nil || thumbnailUrl != nil)
+        guard !lowered.contains("video"), !lowered.contains("audio"),
+              let source = url ?? thumbnailUrl else { return false }
+        // Une miniature JPEG ne transforme pas le document original en photo.
+        // Les anciens médias sans type MIME ni extension restent autorisés.
+        if case .string(let mime)? = metadata?["contentType"] {
+            let type = mime.lowercased().split(separator: ";").first?.trimmingCharacters(in: .whitespaces)
+            if let type, !type.isEmpty, type != "application/octet-stream", !type.hasPrefix("image/") { return false }
+        }
+        switch source.pathExtension.lowercased() {
+        case "pdf", "doc", "docx", "xls", "xlsx", "zip", "mp4", "mov", "mp3", "m4a", "webm": return false
+        default: return true
+        }
     }
 
     /// Texte alternatif saisi par l'auteur, nil s'il est vide.
@@ -745,14 +756,19 @@ struct UnifiedSocialFeedItem: Codable, Identifiable, Equatable {
 
     /// Citer (§C) : `permissions.canQuote`, sinon la règle locale (post public, actif, hors zone privée).
     var allowsQuote: Bool {
+        guard isShareable, visibility != "private" else { return false }
         if let canQuote = permissions?.canQuote { return canQuote }
-        return sourceType == "post" && visibility == "public" && (status ?? "active") == "active" && isShareable
+        return sourceType == "post" && visibility == "public" && (status ?? "active") == "active"
     }
 
     /// Bouton Repartager (§C) : `permissions.canRepost`, jamais sur un speedtest ou une panne.
     var allowsRepost: Bool {
         guard !isMeasureOrOutage else { return false }
-        return permissions?.canRepost ?? true
+        // Un changement de visibilité ne doit pas bloquer le retrait d’un
+        // repartage existant. Sans permissions, seul un post public se relaie.
+        if repostedByMe { return permissions?.canRepost ?? true }
+        guard isShareable, visibility != "private" else { return false }
+        return permissions?.canRepost ?? (visibility == "public" && (status ?? "active") == "active")
     }
 
     /// Vrai si l'utilisateur peut éditer, supprimer ou épingler ce post.

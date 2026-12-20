@@ -103,17 +103,16 @@ final class Audit2TourQATests: XCTestCase {
                 "-sq_liquidGlass_enabled", glass ? "YES" : "NO", "-sq_fieldMode_enabled", "NO",
                 "-app_pure_black", "NO"], locale: "fr")
             XCTAssertTrue(SignalQuestUITestSupport.selectFeed("forYou", in: app))
-            let scale = identified("feed.speed.scale", in: app)
             let publish = app.buttons["community.header.action.publish"].firstMatch
-            XCTAssertTrue(scale.waitForExistence(timeout: 10))
             XCTAssertTrue(publish.waitForExistence(timeout: 10))
-            let open = app.buttons["feed.open"].firstMatch
+            let open = app.buttons["feed.speed.open"].firstMatch
             XCTAssertTrue(open.waitForExistence(timeout: 10))
             pause(1)
             let prefix = [env["SQ_AUDIT_REVISION"] ?? "local", env["SIMULATOR_MODEL_IDENTIFIER"] ?? UIDevice.current.model,
                           "fr", glass ? "glass" : "halo", mode].joined(separator: "-")
             capture(app, prefix + "-feed-mode")
-            XCTAssertLessThanOrEqual(scale.frame.maxY, publish.frame.minY)
+            XCTAssertFalse(open.frame.isEmpty)
+            XCTAssertTrue(open.label.contains("Réception"), "Le résultat doit être annoncé")
             if app.frame.height >= 860 {
                 XCTAssertLessThanOrEqual(open.frame.maxY, publish.frame.minY)
                 XCTAssertTrue(open.isHittable)

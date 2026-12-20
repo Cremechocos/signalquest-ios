@@ -49,6 +49,8 @@ struct WeeklyRecapSheet: View {
                 }
             }
             .padding(SQSpace.lg)
+            .sqReadableWidth()
+            .sqAnimation(SQMotion.standard, value: isLoading)
         }
         .sqSheetBar("Ma semaine", closeIdentifier: "weeklyRecap.close")
         .sqSheet(background: SQColor.bg)

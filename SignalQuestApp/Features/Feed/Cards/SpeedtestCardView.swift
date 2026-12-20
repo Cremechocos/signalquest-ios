@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// Carte d'un test de débit. Post automatique : le débit de réception en grand,
-/// sa place sur l'échelle de la carte, puis envoi, latence et pointe. Post d'un
-/// membre joint à un test (`telecom`) : son texte d'abord, le test en pièce
-/// jointe compacte (refonte du 04/11).
+/// Dans le fil, le test joint conserve son résultat, ses mesures secondaires
+/// et son texte. Seul un test public peut déclencher une lecture automatique.
 struct SpeedtestCardView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let item: UnifiedSocialFeedItem
@@ -17,6 +15,8 @@ struct SpeedtestCardView: View {
     /// Réaction emoji (appui long sur ❤️). Repli sur onLike si absent.
     var onReact: ((String) -> Void)? = nil
 
+    var inFeed = false
+
     private var signal: SocialSignalSummary? { item.signal }
 
     /// Post de membre joint à un test : il arrive en `validation` (revue q34, constat 3).
@@ -25,40 +25,68 @@ struct SpeedtestCardView: View {
     private var isWiFi: Bool { TechAccent.shortLabel(for: signal?.technology) == "Wi-Fi" }
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: SQSpace.md) {
-                CardHeader(
-                    author: item.author,
-                    place: signal?.city ?? item.readablePlaceLabel,
-                    createdAt: item.createdAt,
-                    kindBadge: nil,
-                    kindColor: SQColor.brandRed,
-                    onAuthorTap: onAuthorTap,
-                    isPinned: item.isPinned,
-                    isEdited: item.editedAt != nil,
-                    placeOnlyForMe: item.placeOnlyForMe
-                )
-
-                if isMemberPost {
-                    memberContent
-                } else {
-                    automaticContent
+        if inFeed, let signal {
+            VStack(alignment: .leading, spacing: SQSpace.sm) {
+                header
+                Button(action: onTap) {
+                    FeedSpeedReceipt(signal: signal, testID: item.inlineSpeedtestID,
+                                     points: item.earnedPoints, opensDetail: true)
                 }
-
-                CardActionsBar(
-                    item: item,
-                    onLike: onLike,
-                    onRepost: onRepost,
-                    onComment: onComment,
-                    onFavorite: onFavorite,
-                    onShare: onShare,
-                    onReact: onReact
-                )
+                .buttonStyle(SQPressButtonStyle())
+                .accessibilityHint("Voir le test")
+                .accessibilityIdentifier("feed.speed.open")
+                if let text = item.cardText {
+                    Button(action: onTap) {
+                        postText(text)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                        .buttonStyle(.plain)
+                }
+                if !item.hashtags.isEmpty { CardHashtags(tags: item.hashtags) }
+                actions
             }
-            .padding(SQSpace.lg)
-            .sqEditorialCard()
+            .padding(.vertical, SQSpace.xs)
+            .accessibilityElement(children: .contain)
+        } else {
+            Button(action: onTap) {
+                VStack(alignment: .leading, spacing: SQSpace.md) {
+                    header
+                    if isMemberPost { memberContent } else { automaticContent }
+                    actions
+                }
+                .padding(SQSpace.lg)
+                .feedPostSurface()
+            }
+            .buttonStyle(SQPressButtonStyle())
         }
-        .buttonStyle(SQPressButtonStyle())
+    }
+
+    private var header: some View {
+        CardHeader(
+            author: item.author,
+            place: item.visibleFeedPlace,
+            createdAt: item.createdAt,
+            kindBadge: nil,
+            kindColor: SQColor.brandRed,
+            onAuthorTap: onAuthorTap,
+            isPinned: item.isPinned,
+            isEdited: item.editedAt != nil,
+            placeOnlyForMe: item.placeOnlyForMe
+        )
+    }
+
+    private var actions: some View {
+        CardActionsBar(
+            item: item,
+            onLike: onLike,
+            onRepost: onRepost,
+            onComment: onComment,
+            onFavorite: onFavorite,
+            onShare: onShare,
+            onReact: onReact
+        )
     }
 
     // MARK: Post automatique

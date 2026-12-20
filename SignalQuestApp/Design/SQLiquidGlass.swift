@@ -201,9 +201,39 @@ struct SQGlassRowCapsule: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), usesGlass {
-            content.glassEffect(.regular.interactive(), in: Capsule())
+            content.background {
+                Capsule().fill(.clear).glassEffect(.regular.interactive(), in: Capsule())
+            }
         } else {
             content
+        }
+    }
+}
+
+/// Second plan de verre placé derrière les symboles, sans découper la loupe
+/// quand elle dépasse de la capsule. Aucun matériau ajouté au thème Halo.
+struct SQGlassDockSelection: View {
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.colorScheme) private var scheme
+    let active: Bool
+
+    var body: some View {
+        if #available(iOS 26.0, *), usesGlass {
+            // Le centre clair porte le glyphe noir aussi en mode sombre.
+            let tint = Color.white.opacity(scheme == .dark ? 0.70 : 0.18)
+            Capsule()
+                .fill(LinearGradient(colors: [.white.opacity(0.44), tint, .black.opacity(0.05)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .glassEffect(.regular.tint(tint), in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(
+                        LinearGradient(colors: [.white.opacity(0.99), .white.opacity(0.3),
+                                               .black.opacity(0.15), .white.opacity(0.9)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 1.4
+                    )
+                }
+                .shadow(color: .black.opacity(active ? 0.18 : 0.09), radius: active ? 7 : 3, y: 3)
         }
     }
 }

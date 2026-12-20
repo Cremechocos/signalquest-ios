@@ -129,8 +129,8 @@ struct FeedQuoteInset: View {
                     if post.quote != nil { citesAPublication }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let thumbnail = Self.thumbnailURL(post) {
-                    RemoteImage(url: thumbnail, maxDimension: 128, contentMode: .fill, showsFailureUI: false) {
+                if let thumbnail = Self.thumbnailURL(post), let scope = post.feedImageScope {
+                    RemoteImage(url: thumbnail, maxDimension: 128, contentMode: .fill, cacheScope: scope, showsFailureUI: false) {
                         Rectangle().fill(SQColor.surfaceMuted)
                     }
                     .frame(width: 64, height: 64)
@@ -139,12 +139,12 @@ struct FeedQuoteInset: View {
                 }
             }
         }
-        .padding(SQSpace.sm2)
+        .padding(SQSpace.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(
-            RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous)
-                .strokeBorder(SQColor.label.opacity(0.16), lineWidth: 1)
-        )
+        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        .overlay(alignment: .leading) {
+            Capsule().fill(SQColor.brandRed).frame(width: 3).padding(.vertical, SQSpace.md)
+        }
         .contentShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
 
         if let openPost, let postId = quote.openablePostId {
@@ -242,7 +242,7 @@ struct FeedQuoteInset: View {
 
     /// « Lyon 3e · il y a 2 h » : le lieu servi pour ce lecteur, puis l'heure.
     static func metaLine(_ post: UnifiedSocialFeedItem) -> String? {
-        let parts = [post.readablePlaceLabel, post.createdAt.map { $0.formatted(.sqRelative) }].compactMap { $0 }
+        let parts = [post.visibleFeedPlace, post.createdAt.map { $0.formatted(.sqRelative) }].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

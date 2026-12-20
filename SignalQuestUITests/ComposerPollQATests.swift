@@ -40,6 +40,9 @@ final class ComposerPollQATests: XCTestCase {
         XCTAssertLessThanOrEqual(search.frame.maxX, notifications.frame.minX + 1)
         XCTAssertFalse(header.frame.intersects(search.frame))
         let headerY = header.frame.minY
+        let first = app.descendants(matching: .any)["feed.item.demo-post-1"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        let firstY = first.frame.minY
         func capture(_ name: String) {
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = name + (largeText ? "-AX" : "-standard")
@@ -51,7 +54,10 @@ final class ComposerPollQATests: XCTestCase {
         // En défilant, la pilule peut se compacter et suivre le dock Halo.
         // Elle reste au bas du fil et doit toujours ouvrir le compositeur.
         if UIDevice.current.userInterfaceIdiom == .phone {
-            XCTAssertTrue(!header.exists || !header.isHittable || header.frame.minY < headerY, "Le fil doit avoir défilé")
+            XCTAssertTrue(!first.exists || first.frame.minY < firstY, "Le fil doit avoir défilé")
+            if !largeText {
+                XCTAssertEqual(header.frame.minY, headerY, accuracy: 1, "Le titre reste visible au défilement")
+            }
         }
         XCTAssertTrue(pencil.isHittable)
         XCTAssertGreaterThan(pencil.frame.midY, app.frame.height * 0.6)

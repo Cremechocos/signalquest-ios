@@ -127,6 +127,7 @@ extension UnifiedSocialFeedItem {
     /// Position arrondie servie avec le post (3 décimales, environ 100 m) : celle
     /// du post, sinon celle de son résumé.
     var cardCoordinate: CLLocationCoordinate2D? {
+        guard allowsFeedLocation, cardKind != "experience" else { return nil }
         let lat = latitude ?? signal?.latitude
         let lon = longitude ?? signal?.longitude
         guard let lat, let lon, lat.isFinite, lon.isFinite, lat != 0 || lon != 0,
@@ -145,8 +146,11 @@ struct FeedNetworkLine: View {
     var detail: String? = nil
     @Environment(\.networkVocabulary) private var vocabulary
 
-    init(operator rawOperator: String?, technology: String?, detail: String? = nil) {
+    private var neutral = false
+
+    init(operator rawOperator: String?, technology: String?, detail: String? = nil, neutral: Bool = false) {
         self.init(operator: rawOperator, technologies: technology.map { [$0] } ?? [], detail: detail)
+        self.neutral = neutral
     }
 
     init(operator rawOperator: String?, technologies: [String], detail: String? = nil) {
@@ -180,7 +184,7 @@ struct FeedNetworkLine: View {
                     .foregroundStyle(SQColor.label)
                 } else {
                     if let operatorName {
-                        Text(verbatim: SQBrand.operatorName(operatorName) ?? operatorName)
+                        Text(verbatim: SQBrand.operatorDisplayLabel(SQBrand.operatorName(operatorName) ?? operatorName))
                             .font(SQType.subhead(.semibold))
                             .foregroundStyle(SQColor.label)
                     }
@@ -188,10 +192,11 @@ struct FeedNetworkLine: View {
                         Text(verbatim: vocabulary.label(generation.label))
                             .font(SQFont.body(11.5, .bold, relativeTo: .caption))
                             // Teintes foncées du contrat : le blanc y reste lisible.
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(neutral ? SQColor.chipInk : Color.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(generation.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .background(neutral ? SQColor.chip : generation.color,
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                 }
                 if let detail {
@@ -211,7 +216,7 @@ struct FeedNetworkLine: View {
         if isWiFi {
             parts.append(operatorName.map { "Wi-Fi (\($0))" } ?? "Wi-Fi")
         } else {
-            if let operatorName { parts.append(SQBrand.operatorName(operatorName) ?? operatorName) }
+            if let operatorName { parts.append(SQBrand.operatorDisplayLabel(SQBrand.operatorName(operatorName) ?? operatorName)) }
             parts += generations.map { vocabulary.label($0.label) }
         }
         if let detail { parts.append(detail) }
@@ -355,6 +360,9 @@ struct FeedOpenCapsule: View {
 /// souvent 1 000 et ne doit pas rester collée au bord.
 struct FeedSpeedScale: View {
     let mbps: Double
+    var compact = false
+    var animated = false
+    @State private var revealed = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption2) private var tickHeight: CGFloat = 14
@@ -391,7 +399,8 @@ struct FeedSpeedScale: View {
                         .fill(SQColor.label)
                         .frame(width: 4, height: 18)
                         .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).stroke(SQColor.surface, lineWidth: 2))
-                        .offset(x: min(max(width * Self.position(mbps: mbps) - 2, 0), width - 4))
+                        .offset(x: animated && !revealed ? 0 : min(max(width * Self.position(mbps: mbps) - 2, 0), width - 4))
+                        .animation(animated ? SQMotion.smooth : nil, value: revealed)
                 }
                 .frame(height: 18)
             }
@@ -400,7 +409,8 @@ struct FeedSpeedScale: View {
                 ZStack(alignment: .topLeading) {
                     ForEach(Array(Self.tiers.dropFirst().enumerated()), id: \.offset) { offset, tier in
                         // Aux tailles AX, seules les décades tiennent sans se chevaucher.
-                        if !dynamicTypeSize.isAccessibilitySize || [10, 100, 1_000].contains(Int(tier.lowerBoundMbps)) {
+                        if (!compact && !dynamicTypeSize.isAccessibilitySize)
+                            || [10, 100, 1_000].contains(Int(tier.lowerBoundMbps)) {
                             tick(Int(tier.lowerBoundMbps).formatted())
                                 .position(x: proxy.size.width * CGFloat(offset + 1) / CGFloat(Self.tiers.count), y: tickHeight / 2)
                         }
@@ -414,6 +424,7 @@ struct FeedSpeedScale: View {
         .accessibilityLabel(Text("Échelle de débit"))
         .accessibilityValue(Text(SQQualityScale.Throughput(mbps: mbps).label))
         .accessibilityIdentifier("feed.speed.scale")
+        .onAppear { if animated { revealed = true } }
     }
 
     private func tick(_ value: String) -> some View {
@@ -521,5 +532,168 @@ struct FeedMapBubble<Content: View>: View {
                     .offset(y: 6)
             }
             .shadow(color: SQColor.shadowCard, radius: 10, y: 4)
+    }
+}
+
+// MARK: - Contenu spécialisé d’une publication
+
+/// Cible indépendante de la publication, y compris pour VoiceOver.
+/// Le cercle visible est plus petit que sa zone tactile de 44 points.
+struct FeedShortcut: View {
+    let title: String
+    let symbol: String
+    var onMap = false
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(onMap ? SQColor.label : SQColor.accentInk)
+                .frame(width: 34, height: 34)
+                .background(onMap ? SQColor.surface : SQColor.accentSoft, in: Circle())
+                .shadow(color: onMap ? SQColor.shadowCard : .clear, radius: 4, y: 1)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityLabel(Text(verbatim: title))
+    }
+}
+
+/// Une seule surface. Le panneau ouvre la publication, le raccourci son objet.
+/// Les deux boutons sont frères afin que les gestes et libellés restent distincts.
+struct FeedResultPanel<Content: View>: View {
+    @Environment(\.feedImmersive) private var immersive
+    @Environment(\.feedOpenLink) private var openLink
+    var tint: Color? = nil
+    var link: FeedActivity.Link? = nil
+    var hasMap = false
+    let onTap: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if immersive {
+            HStack(spacing: 0) {
+                publication
+                if !hasMap, let link, let openLink {
+                    shortcut(link, open: openLink)
+                        .padding(.trailing, SQSpace.sm)
+                }
+            }
+            .background {
+                if let tint {
+                    LinearGradient(colors: [tint.opacity(0.08), tint.opacity(0.015)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+            .sqCardBackground(cornerRadius: SQRadius.lg)
+            .overlay(alignment: .topTrailing) {
+                if hasMap, let link, let openLink {
+                    shortcut(link, open: openLink).padding(SQSpace.xs)
+                }
+            }
+        } else {
+            publication
+        }
+    }
+
+    private func shortcut(_ link: FeedActivity.Link, open: @escaping (FeedActivity.Link) -> Void) -> some View {
+        FeedShortcut(title: link.title, symbol: link.symbol, onMap: hasMap) { open(link) }
+            .accessibilityIdentifier("feed.shortcut.\(link.accessibilityKey)")
+    }
+
+    private var publication: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: SQSpace.md) { content() }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .multilineTextAlignment(.leading)
+                .padding(immersive ? SQSpace.lg : 0)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityHint("Ouvre la publication")
+        .accessibilityIdentifier("feed.result")
+    }
+}
+
+/// La légende, les liens métier et les interactions sont des cibles indépendantes.
+struct FeedResultCaption: View {
+    let text: String
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            Text(verbatim: text)
+                .font(SQType.body)
+                .lineSpacing(3)
+                .multilineTextAlignment(.leading)
+                .foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Ouvre la publication")
+    }
+}
+
+/// Les plans et tracés occupent toute la largeur du panneau, sans ajouter
+/// une seconde marge entre le dessin de la carte et le texte du résultat.
+struct FeedPanelMap: ViewModifier {
+    @Environment(\.feedImmersive) private var immersive
+
+    func body(content: Content) -> some View {
+        content.padding([.horizontal, .top], immersive ? -SQSpace.lg : 0)
+    }
+}
+
+/// Une seule surface et les libellés existants, sans tuile dans la tuile.
+/// Si les valeurs ne tiennent pas côte à côte, le libellé et l’unité restent entiers.
+struct FeedResultMetrics: View {
+    @Environment(\.feedImmersive) private var immersive
+    let metrics: [FeedMetricGrid.Metric]
+
+    var body: some View {
+        if immersive {
+            if !metrics.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: SQSpace.lg) {
+                        ForEach(metrics, id: \.label) { metric in
+                            readout(metric)
+                                .fixedSize()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: SQSpace.sm) {
+                        ForEach(metrics, id: \.label) { metric in readout(metric) }
+                    }
+                }
+                .sqAnimation(SQMotion.standard, value: metrics)
+            }
+        } else {
+            FeedMetricGrid(metrics: metrics)
+        }
+    }
+
+    private func readout(_ metric: FeedMetricGrid.Metric) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.xxs) {
+            Text(LocalizedStringKey(metric.label))
+                .font(SQType.caption(.medium))
+                .foregroundStyle(SQColor.labelSecondary)
+                .accessibilityIdentifier("feed.metric.label")
+            Text(verbatim: metric.value)
+                .font(SQType.metricSmall)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .foregroundStyle(metric.highlight ? SQColor.accentInk : SQColor.label)
+                .accessibilityIdentifier("feed.metric.value")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .feedTileSpeech(label: metric.label, value: metric.value)
     }
 }

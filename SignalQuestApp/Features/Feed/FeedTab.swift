@@ -73,11 +73,7 @@ enum FeedTab: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Cet onglet se rend en GRILLE et non en cartes.
-    ///
-    /// Une galerie se parcourt à l'œil : trois vignettes par ligne montrent en un
-    /// écran ce que six cartes pleine largeur mettraient six écrans à révéler. Le
-    /// reste du fil garde ses cartes, où le texte et les métriques comptent.
+    /// Photos utilise la mosaïque adaptative, les autres fils gardent les cartes.
     var rendersAsGallery: Bool { self == .photos }
 
     /// Titre d'état vide propre à l'onglet, commun au Web et à Android (plan Fil

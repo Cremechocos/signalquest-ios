@@ -25,7 +25,7 @@ final class SocialSearchTests: XCTestCase {
         let hit = try XCTUnwrap(response.results.first)
         XCTAssertEqual(hit.authorDisplayName, "@lea", "sans nom : le pseudo, jamais l'e-mail")
         XCTAssertNotNil(hit.createdAt)
-        XCTAssertEqual(SocialSearchHitRow.accessibilityLabel(hit), "Publication de @lea : Citation du jour")
+        XCTAssertEqual(SocialSearchHitRow.accessibilityLabel(hit), SQAddress.appIsFrench ? "Publication de @lea : Citation du jour" : "Post by @lea: Citation du jour")
     }
 
     @MainActor

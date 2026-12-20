@@ -22,6 +22,7 @@ struct SQTabHeader: View {
     var searchIdentifier = "header.search"
     var onSearch: (() -> Void)?
     var onNotifications: (() -> Void)?
+    var onCustomize: (() -> Void)? = nil
     /// Le mode de l'onglet sous le titre (« Débit ⌄ », « Pour toi ⌄ »), qui ouvre sa feuille
     /// (choix d'Alexandre du 16/12, à la place des segments et des onglets soulignés).
     var mode: AnyView? = nil
@@ -63,6 +64,9 @@ struct SQTabHeader: View {
 
     private var tools: some View {
         HStack(spacing: SQSpace.sm) {
+            if let onCustomize {
+                SQIconButton("slider.horizontal.3", label: "Modifier l’accueil", identifier: "home.customize", action: onCustomize)
+            }
             if let onSearch {
                 SQIconButton("magnifyingglass", label: searchLabel, identifier: searchIdentifier, action: onSearch)
             }
@@ -267,7 +271,7 @@ private struct SQTabActionRegistrar: ViewModifier {
     func body(content: Content) -> some View {
         if SQDock.isInUse {
             content
-                .modifier(SQActionClearance(registry: router.tabActions, active: isShown && !router.isDockHidden))
+                .modifier(SQActionClearance(registry: router.tabActions, active: tab != .community && isShown && !router.isDockHidden))
                 .onAppear(perform: update)
                 // Page quittée (autre onglet, écran poussé) : sa pilule part avec elle.
                 .onDisappear { router.tabActions.hide(entry.identifier, for: tab, leaving: router.selectedTab != tab) }
@@ -330,7 +334,29 @@ struct SQTabActionHost: View {
 
     @ViewBuilder
     private var pill: some View {
-        if let entry = registry.entries[tab], !scroll.isScrubbing {
+        if let entry = registry.entries[tab], !scroll.isScrubbing, tab == .community {
+            Button {
+                Haptics.light()
+                entry.action()
+            } label: {
+                Image(systemName: entry.systemImage)
+                    .font(.system(size: 23, weight: .semibold))
+                    .foregroundStyle(SQColor.onAccent)
+                    .frame(width: SQDock.rowHeight, height: SQDock.rowHeight)
+                    .sqGlassFill(SQColor.brandRed, tint: SQColor.brandRed, in: Circle(), interactive: false)
+                    .sqHaloShadowSoft()
+                    .contentShape(Circle())
+            }
+            .buttonStyle(SQPressButtonStyle())
+            .accessibilityLabel(Text(entry.title))
+            .accessibilityIdentifier(entry.identifier)
+            .accessibilityShowsLargeContentViewer { Label(entry.title, systemImage: entry.systemImage) }
+            .padding(.trailing, SQSpace.md)
+            .padding(.bottom, SQDock.rowBottomPadding)
+            .frame(maxWidth: 560, alignment: .trailing)
+            .frame(maxWidth: .infinity)
+            .transition(.opacity)
+        } else if let entry = registry.entries[tab], !scroll.isScrubbing {
             // Rond seulement quand on fait défiler vers le bas : aux tailles d'accessibilité, le libellé
             // reste et passe à la ligne (le rond seul l'empêchait de grandir, audit Dynamic Type).
             let compact = scroll.progress > 0.5

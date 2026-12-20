@@ -72,11 +72,26 @@ final class DockMinimizeQATests: XCTestCase {
             "--mock-auth", "--qa-tab-community", "-sq_liquidGlass_enabled", "YES",
             "-sq_fieldMode_enabled", "NO"
         ]
-        // En portrait sur iPad, les deux publications de démo tiennent presque sans défilement.
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            arguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityLarge.rawValue]
+        // Sans photo vide de 200 pt, les deux publications de démo peuvent
+        // tenir sans défilement. Utiliser le fil illustré si disponible, sinon
+        // faire grandir le texte comme sur iPad pour exercer un vrai défilement.
+        let env = ProcessInfo.processInfo.environment
+        var environment = ["SQ_COMMUNITY_QA_SCOPE": UUID().uuidString]
+        var firstID = "feed.item.demo-post-1"
+        #if DEBUG && targetEnvironment(simulator)
+        if let raw = env["SQ_COMMUNITY_QA_PORT"] ?? env["TEST_RUNNER_SQ_COMMUNITY_QA_PORT"],
+           let port = UInt16(raw), port > 1023 {
+            environment["SQ_COMMUNITY_QA"] = "1"
+            environment["SQ_COMMUNITY_QA_PORT"] = raw
+            environment["SQ_COMMUNITY_QA_SCENARIO"] = "matrix"
+            firstID = "feed.item.halo-photo-1"
         }
-        SignalQuestUITestSupport.launch(app, arguments: arguments, locale: "fr")
+        #endif
+        let shortDemo = environment["SQ_COMMUNITY_QA"] == nil
+        if shortDemo {
+            arguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraLarge.rawValue]
+        }
+        SignalQuestUITestSupport.launch(app, arguments: arguments, environment: environment, locale: "fr")
         defer { app.terminate() }
         let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
         let community = dock.buttons["Communauté"].firstMatch
@@ -85,12 +100,23 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(community.waitForExistence(timeout: 20))
         XCTAssertTrue(community.isSelected)
         XCTAssertTrue(SignalQuestUITestSupport.selectFeed("forYou", in: app))
-        XCTAssertTrue(app.descendants(matching: .any)["feed.item.demo-post-1"].firstMatch
+        XCTAssertTrue(app.descendants(matching: .any)[firstID].firstMatch
             .waitForExistence(timeout: 15))
 
-        // La colonne des onglets reste centrée sur iPad et mesure au plus 560 pt.
-        let expanded = dock.frame
-        let columnLeft = expanded.midX - min(expanded.width, 560) / 2
+        // Les deux cartes courtes peuvent encore tenir en entier sur iPad.
+        // Le paysage donne une hauteur de lecture réellement défilable.
+        let rotate = shortDemo && min(app.frame.width, app.frame.height) >= 600
+        let previousOrientation = XCUIDevice.shared.orientation
+        defer { if rotate { XCUIDevice.shared.orientation = previousOrientation } }
+        if rotate {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(SignalQuestUITestSupport.waitForLandscape(app))
+        }
+
+        // Après la rotation, le cadre animé de la barre peut encore être à la
+        // position du portrait. La colonne de 560 pt est centrée dans la fenêtre.
+        let bounds = rotate ? app.frame : dock.frame
+        let columnLeft = bounds.midX - min(bounds.width, 560) / 2
         // Le milieu du fil évite le geste horizontal qui change d'onglet sur la barre.
         let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.64))
         let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.31))
@@ -119,10 +145,8 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(waitForSelected(home))
     }
 
-    /// Le crayon « Créer une publication » de Communauté se pose au-dessus du dock ET de son
-    /// fondu (remarque d'Alexandre du 16/12) : il se calait à 12 pt du bas de l'écran, derrière
-    /// le dock, dont la réserve n'atteint pas ce calque.
-    func testCommunityComposeButtonSitsAboveTheDock() throws {
+    /// La commande Publier partage la hauteur du dock sans chevaucher ses cinq cibles.
+    func testCommunityComposeButtonSitsBesideTheDock() throws {
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-legacy-dock", "--qa-tab-community"],
                                         locale: "fr")
@@ -135,19 +159,19 @@ final class DockMinimizeQATests: XCTestCase {
         snap(app, "dock-crayon")
         let mode = app.buttons["feed.mode"].firstMatch
         XCTAssertGreaterThanOrEqual(mode.frame.height, 43.99)
-        let scale = app.descendants(matching: .any)["feed.speed.scale"].firstMatch
-        if scale.exists && app.frame.contains(scale.frame) {
-            XCTAssertFalse(scale.frame.intersects(compose.frame), "Publier masque une graduation de débit")
+        let result = app.buttons["feed.speed.open"].firstMatch
+        if result.exists && app.frame.contains(result.frame) {
+            XCTAssertFalse(result.frame.intersects(compose.frame), "Publier masque le résultat d’un test")
         }
-        // Le cadre du dock commence en haut de son fondu : le crayon doit rester au-dessus.
-        // La pilule se pose juste au-dessus des icônes, sur le fondu de la barre (16/12) : le cadre
-        // du dock compte ce fondu, on compare donc au haut des icônes.
-        let icons = dock.buttons.allElementsBoundByIndex.map(\.frame.minY).filter { $0 > 0 }
-        let iconsTop = icons.min() ?? dock.frame.minY
-        XCTAssertLessThanOrEqual(compose.frame.maxY, iconsTop + 1,
-                                 "Pilule sur les icônes : \(compose.frame) / haut des icônes \(iconsTop)")
-        XCTAssertGreaterThan(compose.frame.maxY, iconsTop - 40,
-                             "Pilule trop haute au-dessus de la barre : \(compose.frame) / \(iconsTop)")
+        let icons = dock.buttons.allElementsBoundByIndex.map(\.frame).filter { !$0.isEmpty }
+        XCTAssertEqual(icons.count, 5)
+        for icon in icons {
+            XCTAssertFalse(compose.frame.intersects(icon), "Le crayon empiète sur le dock")
+            XCTAssertEqual(compose.frame.midY, icon.midY, accuracy: 3)
+            XCTAssertGreaterThanOrEqual(icon.width, 43.9)
+        }
+        XCTAssertGreaterThanOrEqual(compose.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(compose.frame.height, 44)
         XCTAssertTrue(compose.isHittable, "Crayon hors d'atteinte")
         compose.tap()
         let close = app.buttons["composer.close"].firstMatch
@@ -274,6 +298,73 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(waitForSelected(tester), "Glissé Carte → Tester : Tester doit être choisi")
         XCTAssertFalse(carte.isSelected)
         snap(app, "dock-glisse-02-tester")
+    }
+
+    /// La loupe suit le glissé sur le verre. Relâcher sur une autre icône ne doit
+    /// ni activer le menu d’appui long ni déclencher le tap de l’icône de départ.
+    func testGlassDockScrubsFromHomeToTestAndBack() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Liquid Glass requiert iOS 26") }
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: [
+            "--mock-auth", "--demo-data", "-sq_liquidGlass_enabled", "YES", "-sq_fieldMode_enabled", "NO",
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue,
+        ], locale: "fr")
+        defer { app.terminate() }
+
+        let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+        let home = dock.buttons["Accueil"].firstMatch
+        let test = dock.buttons["Tester"].firstMatch
+        let menu = app.descendants(matching: .any)["dock.quick.menu"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        XCTAssertTrue(home.isSelected)
+        XCTAssertTrue(test.exists)
+
+        func scrub(from origin: XCUIElement, to destination: XCUIElement, pageControl: String) {
+            let center = CGVector(dx: 0.5, dy: 0.5)
+            let start = origin.coordinate(withNormalizedOffset: center)
+            let end = destination.coordinate(withNormalizedOffset: center)
+            // Environ 1,4 s de mouvement indépendamment de la largeur du dock.
+            // Les 10 premiers points doivent être franchis avant les 380 ms de l’appui long.
+            let distance = abs(destination.frame.midX - origin.frame.midX)
+            let velocity = XCUIGestureVelocity(rawValue: max(80, distance / 1.4))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0.1)
+            XCTAssertTrue(waitForSelected(destination), "La sélection doit rester sur l’onglet du relâché")
+            XCTAssertFalse(origin.isSelected)
+            XCTAssertFalse(menu.exists, "Un glissé ne doit pas ouvrir les actions rapides")
+            let buttons = dock.buttons.allElementsBoundByIndex
+            XCTAssertEqual(buttons.count, 5)
+            XCTAssertEqual(buttons.filter(\.isSelected).count, 1)
+            XCTAssertTrue(buttons.allSatisfy { $0.isEnabled && !$0.label.isEmpty })
+            // Le voile est caché à VoiceOver. Vérifier la commande de la page qui doit redevenir accessible.
+            let control = app.buttons[pageControl].firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout: 5), pageControl)
+            // Le retour de la pile et son fondu peuvent finir après la mise à jour
+            // du trait isSelected. Attendre la cible réelle, puis exercer l’action.
+            let reachable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: control)
+            XCTAssertEqual(XCTWaiter.wait(for: [reachable], timeout: 4), .completed, "La page reste masquée après le glissé")
+        }
+
+        scrub(from: home, to: test, pageControl: "speedtest.mode")
+        snap(app, "glass-glisse-tester")
+        scrub(from: test, to: home, pageControl: "home.customize")
+        snap(app, "glass-glisse-accueil")
+        app.buttons["home.customize"].firstMatch.tap()
+        let options = app.buttons["home.editor.options"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.tap()
+        let cancel = app.buttons["home.editor.cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+
+        // Après l’aller-retour, un appui immobile doit encore ouvrir les actions sans changer de page.
+        home.press(forDuration: 0.8)
+        let action = app.buttons["dock.quick.runTest"].firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        XCTAssertTrue(home.isSelected)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(action.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(home.isSelected)
     }
 
     /// Attend (3 s au plus) que l'onglet soit marqué choisi, puis vérifie qu'il le reste.

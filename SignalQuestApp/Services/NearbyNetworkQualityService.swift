@@ -171,7 +171,7 @@ final class NearbyNetworkQualityService: NearbyNetworkQualityServicing {
             speedBand: speedBand,
             medianRsrpDbm: medianRsrp.map { Int($0.rounded()) },
             medianDownloadMbps: medianDownload.flatMap { Int(exactly: $0.rounded()) },
-            operatorLabel: op.shortLabel.isEmpty ? op.label : op.shortLabel,
+            operatorLabel: op.displayShortLabel,
             operatorKey: op.key,
             operatorSource: selection.source,
             sampleCount: rsrps.count + downloads.count,

@@ -8,6 +8,7 @@ struct PostDetailView: View {
     let reportsService: ReportsServicing
 
     @State private var showSignalSheet = false
+    @State private var nextAfterDetail: (@MainActor () -> Void)?
     @State private var showCommentsSheet = false
     @State private var showReportSheet = false
     @State private var showShareSheet = false
@@ -76,29 +77,58 @@ struct PostDetailView: View {
                     onFavorite: { Task { await actions.mutate(.favorite) } },
                     onShare: { showShareSheet = true },
                     onAuthorTap: { profileAuthor = actions.item.author },
+                    onReact: react,
                     // Sans ce vote, le sondage disparaissait du détail (AF-FIL-06).
-                    onPollVote: { option in Task { await vote(option) } }
+                    onPollVote: { option in Task { await vote(option) } },
+                    fullBleed: true
                 )
+                .environment(\.feedImmersive, true)
+                .environment(\.feedQuoteAction, { quotingPost = actions.item })
                 .environment(\.feedOpenProfile, { profileAuthor = $0 })
-                .environment(\.feedOpenPost, { id in
-                    Task { if let post = try? await feedService.post(id: id) { quotedPost = QuotedPostRoute(item: post) } }
-                })
-                // Post automatique : le lien vers ce qu'il raconte (site, progression).
-                if let link = FeedActivity(item: actions.item)?.link {
-                    GradientButton(link.title, systemImage: link.symbol, style: .secondary) { follow(link) }
-                        .accessibilityIdentifier("post.detail.activityLink")
+                .environment(\.feedOpenPost, openQuote)
+                .environment(\.feedOpenLink, { $0.open(with: services.router) })
+                // Le geste principal d'une photo ouvre son zoom. Le détail de la
+                // publication et sa légende intégrale restent accessibles au clavier.
+                if !actions.item.imageAttachments.isEmpty || actions.item.signal != nil {
+                    Button { showSignalSheet = true } label: {
+                        HStack(spacing: SQSpace.sm) {
+                            Label("Détails de la publication", systemImage: "info.circle")
+                            Spacer(minLength: SQSpace.sm)
+                            Image(systemName: "chevron.right").font(SQType.caption(.bold))
+                        }
+                        .font(SQType.callout(.semibold))
+                        .foregroundStyle(SQColor.accentInk)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SQPressButtonStyle())
+                    .accessibilityIdentifier("post.detail.openDetails")
                 }
-                GradientButton(
-                    String(localized: "Voir tous les commentaires (\(actions.item.commentsCount))"),
-                    systemImage: "bubble.left.and.bubble.right",
-                    style: .secondary
-                ) {
-                    showCommentsSheet = true
+                Button { showCommentsSheet = true } label: {
+                    HStack(spacing: SQSpace.sm2) {
+                        SQIconPastille(systemImage: "bubble.left.and.bubble.right", size: 38)
+                        Text(actions.item.commentsCount > 0
+                             ? String(localized: "Voir tous les commentaires (\(actions.item.commentsCount))")
+                             : String(localized: "Ajouter un commentaire"))
+                            .font(SQType.callout(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(SQType.caption(.bold))
+                    }
+                    .foregroundStyle(SQColor.label)
+                    .padding(SQSpace.md)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(SQPressButtonStyle())
+                .accessibilityIdentifier("post.detail.comments")
             }
-            .padding(SQSpace.lg)
+            .padding(.horizontal, SQSpace.lg)
+            .padding(.bottom, SQSpace.xxl)
             .sqReadableWidth()
         }
+        .sqDockAutoMinimize()
         .signalQuestBackground()
         .navigationTitle("Publication")
         // Barre Halo, titre fixe : une publication n'a pas de grand titre (lot UI 1).
@@ -124,40 +154,22 @@ struct PostDetailView: View {
                 } label: { SQIconButtonLabel(systemImage: "ellipsis") }
                 .accessibilityLabel("Plus d’options")
         }
-        .sqPresent(isPresented: $showSignalSheet) {
+        .sqPresent(isPresented: $showSignalSheet, onDismiss: {
+            let next = nextAfterDetail
+            nextAfterDetail = nil
+            next?()
+        }) {
             SignalDetailSheet(item: actions.item,
                               onLike: { Task { await actions.mutate(.react) } },
                               onRepost: { Task { await actions.mutate(.repost) } },
                               onFavorite: { Task { await actions.mutate(.favorite) } },
-                              // Fermer, attendre, puis présenter : ouverte pendant la
-                              // fermeture de la fiche, la feuille était avalée (AF-FIL-02).
-                              onComment: {
-                                  showSignalSheet = false
-                                  Task { @MainActor in
-                                      try? await Task.sleep(nanoseconds: 380_000_000)
-                                      showCommentsSheet = true
-                                  }
-                              },
-                              onShare: {
-                                  showSignalSheet = false
-                                  Task { @MainActor in
-                                      try? await Task.sleep(nanoseconds: 380_000_000)
-                                      showShareSheet = true
-                                  }
-                              },
+                              onComment: { afterSignalSheetDismiss { showCommentsSheet = true } },
+                              onShare: { afterSignalSheetDismiss { showShareSheet = true } },
                               onMute: { Task { await toggleMute() } },
-                              onReport: {
-                                  showSignalSheet = false
-                                  Task { @MainActor in
-                                      try? await Task.sleep(nanoseconds: 380_000_000)
-                                      showReportSheet = true
-                                  }
-                              },
+                              onReport: { afterSignalSheetDismiss { showReportSheet = true } },
                               onPollVote: { option in Task { await vote(option) } },
-                              onAuthorTap: {
-                                  showSignalSheet = false
-                                  pushProfileAfterDismiss(actions.item.author)
-                              },
+                              onOpenQuotedPost: { id in afterSignalSheetDismiss { openQuote(id) } },
+                              onAuthorTap: { afterSignalSheetDismiss { profileAuthor = actions.item.author } },
                               // Mêmes options d'auteur que le ⋯ du détail ; ce qui ouvre un écran
                               // attend la fermeture de la fiche (AF-FIL-02).
                               onEdit: { afterSignalSheetDismiss { editingPost = actions.item } },
@@ -168,7 +180,7 @@ struct PostDetailView: View {
                               onMuteAuthor: { afterSignalSheetDismiss { muteAuthor() } },
                               onBlockAuthor: { afterSignalSheetDismiss { blockingAuthor = actions.item.author } },
                               actionError: actions.errorMessage,
-                              actionBusy: actions.isMutating)
+                              actionBusy: actions.isMutating, onReact: react)
         }
         .sqPresent(isPresented: $showCommentsSheet) {
             CommentsSheet(
@@ -176,9 +188,10 @@ struct PostDetailView: View {
                 postId: actions.item.backendPostId,
                 profileService: feedService,
                 reports: reportsService,
-                commentsCount: actions.item.commentsCount,
+                commentsCount: actions.item.commentsCount, post: actions.item,
                 // Le compteur du bouton « Voir tous les commentaires » suit les nouveaux commentaires.
-                onCommentPosted: { actions.update { $0.commentsCount += 1 } }
+                onCommentPosted: { actions.update { $0.commentsCount += 1 } },
+                onCommentDeleted: { actions.update { $0.commentsCount = max(0, $0.commentsCount - 1) } }
             )
         }
         .sqPresent(isPresented: $showShareSheet) {
@@ -328,13 +341,23 @@ struct PostDetailView: View {
         }
     }
 
-    /// Ferme la fiche, puis présente l'écran suivant une fois l'animation finie : deux
-    /// présentations à la fois, SwiftUI en ignore une (AF-FIL-02).
+    /// Attendre la vraie fin de la fermeture, y compris si l'animation est réduite.
     private func afterSignalSheetDismiss(_ next: @escaping @MainActor () -> Void) {
+        nextAfterDetail = next
         showSignalSheet = false
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 380_000_000)
-            next()
+    }
+
+    private func react(_ emoji: String) {
+        Task { await actions.mutate(.react, emoji: emoji) }
+    }
+
+    private func openQuote(_ id: String) {
+        Task {
+            do {
+                if let post = try await feedService.post(id: id) { quotedPost = QuotedPostRoute(item: post) }
+            } catch {
+                if !error.isCancellation { actions.fail(error) }
+            }
         }
     }
 
@@ -362,14 +385,6 @@ struct PostDetailView: View {
         }
     }
 
-    /// Pousse le profil après la fermeture du sheet (un push immédiat
-    /// pendant l'animation de dismiss serait avalé).
-    private func pushProfileAfterDismiss(_ author: SocialFeedAuthor) {
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 380_000_000)
-            profileAuthor = author
-        }
-    }
 
 }
 
@@ -384,6 +399,7 @@ final class PostDetailActions: ObservableObject {
     @Published private(set) var errorMessage: String?
 
     private let react: @MainActor (String) async throws -> ReactionResponse
+    private var reactEmoji: (@MainActor (String, String) async throws -> ReactionResponse)?
     private let repost: @MainActor (String) async throws -> ReactionResponse
     private let favorite: @MainActor (String) async throws -> ReactionResponse
     private let sendShare: @MainActor (String, String) async throws -> String?
@@ -402,6 +418,7 @@ final class PostDetailActions: ObservableObject {
             share: { try await service.share(postId: $0, conversationId: $1) },
             onItemChanged: onItemChanged
         )
+        self.reactEmoji = { try await service.react(postId: $0, emoji: $1) }
     }
 
     init(
@@ -420,15 +437,21 @@ final class PostDetailActions: ObservableObject {
         self.onItemChanged = onItemChanged
     }
 
-    func mutate(_ action: Mutation) async {
+    func mutate(_ action: Mutation, emoji: String? = nil) async {
         guard !isMutating else { return }
+        if case .repost = action, !item.allowsRepost { return }
         isMutating = true
         errorMessage = nil
         defer { isMutating = false }
         do {
             let response: ReactionResponse
             switch action {
-            case .react: response = try await react(item.backendPostId)
+            case .react:
+                if let emoji, let reactEmoji {
+                    response = try await reactEmoji(item.backendPostId, emoji)
+                } else {
+                    response = try await react(item.backendPostId)
+                }
             case .repost: response = try await repost(item.backendPostId)
             case .favorite: response = try await favorite(item.backendPostId)
             }
@@ -465,6 +488,7 @@ final class PostDetailActions: ObservableObject {
     }
 
     func share(to conversationID: String) async -> String? {
+        guard item.offersFeedShare else { return nil }
         do {
             guard let messageID = try await sendShare(item.id, conversationID), !messageID.isEmpty else {
                 return nil

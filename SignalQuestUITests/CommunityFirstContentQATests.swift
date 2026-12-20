@@ -2,16 +2,23 @@ import XCTest
 
 @MainActor
 final class CommunityFirstContentQATests: XCTestCase {
-    func testFirstPostIsReachableWithoutScrollingAndPulseCanExpand() {
+    private func openForYou(_ locale: String, accessibilityXXL: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: "fr")
-        defer { app.terminate() }
-
-        let community = SignalQuestUITestSupport.tab(named: "Communauté", in: app)
+        let size = accessibilityXXL ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"] : []
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"] + size,
+                                       environment: ["SQ_COMMUNITY_QA_SCOPE": UUID().uuidString], locale: locale)
+        let community = SignalQuestUITestSupport.tab(named: locale == "fr" ? "Communauté" : "Community", in: app)
         XCTAssertTrue(community.waitForExistence(timeout: 15))
         community.tap()
+        // Le pouls appartient à Pour toi. Un test précédent peut avoir visité Suivis.
+        XCTAssertTrue(SignalQuestUITestSupport.selectFeed("forYou", in: app))
+        return app
+    }
 
+    func testFirstPostIsReachableWithoutScrollingAndPulseCanExpand() {
+        let app = openForYou("fr")
+        defer { app.terminate() }
         let firstPost = app.descendants(matching: .any)["feed.item.demo-post-1"]
         XCTAssertTrue(firstPost.waitForExistence(timeout: 15), "Premier post démo introuvable")
         let dock = app.descendants(matching: .any)["main.navigation"]
@@ -33,17 +40,8 @@ final class CommunityFirstContentQATests: XCTestCase {
     }
 
     func testFirstPostIsReachableAfterOneScrollAtAccessibilityXXL() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        SignalQuestUITestSupport.launch(app, arguments: [
-            "--mock-auth", "-UIPreferredContentSizeCategoryName",
-            "UICTContentSizeCategoryAccessibilityXXL"
-        ], locale: "fr")
+        let app = openForYou("fr", accessibilityXXL: true)
         defer { app.terminate() }
-
-        let community = SignalQuestUITestSupport.tab(named: "Communauté", in: app)
-        XCTAssertTrue(community.waitForExistence(timeout: 15))
-        community.tap()
         let pulseToggle = app.buttons["community.networkPulse.toggle"]
         XCTAssertTrue(pulseToggle.waitForExistence(timeout: 15))
         XCTAssertTrue(pulseToggle.isHittable, "Pouls réseau replié inaccessible en AX XXL")
@@ -71,14 +69,8 @@ final class CommunityFirstContentQATests: XCTestCase {
     }
 
     func testEnglishDisclosureKeepsFirstPostVisibleOnSmallIPhone() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: "en")
+        let app = openForYou("en")
         defer { app.terminate() }
-
-        let community = SignalQuestUITestSupport.tab(named: "Community", in: app)
-        XCTAssertTrue(community.waitForExistence(timeout: 15))
-        community.tap()
         let pulseToggle = app.buttons["community.networkPulse.toggle"]
         XCTAssertTrue(pulseToggle.waitForExistence(timeout: 15))
         XCTAssertTrue(pulseToggle.label.contains("Network pulse"), "Libellé anglais absent")

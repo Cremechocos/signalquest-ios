@@ -105,7 +105,7 @@ struct FeedActivity: Equatable {
         // en porte plusieurs. Retiré en zone privée : pas de lien. Un site communautaire n'ouvre
         // jamais une fiche d'antenne (règle du 14/11), ni le numéro d'un nœud ENB/GNB.
         let siteLink = string("siteId").flatMap { id in
-            UnifiedSocialFeedItem.isCommunitySiteId(id) || item.isNodeSiteId
+            !item.allowsFeedLocation || UnifiedSocialFeedItem.isCommunitySiteId(id) || item.isNodeSiteId
                 ? nil : Link.site(id: id, market: string("marketCode"), operatorKey: string("operatorKey"))
         }
         let isMine = item.isMine == true
@@ -154,7 +154,7 @@ struct FeedActivity: Equatable {
             link = isMine ? string("bugId").map { Link.bug(id: $0) } : nil
         case .customSite:
             title = String(localized: "Site ajouté sur la carte")
-            subtitle = string("customSiteName") ?? key?.string("siteName") ?? quoted
+            subtitle = item.allowsFeedLocation ? (string("customSiteName") ?? key?.string("siteName") ?? quoted) : nil
             // Un site communautaire ne se retrouve pas par la recherche de la carte.
             link = nil
         case .officialRecap:
@@ -227,8 +227,7 @@ struct FeedActivity: Equatable {
 }
 
 /// Carte d'un post automatique : symbole de la famille, ce qui a été obtenu,
-/// points gagnés. Le lien vers l'objet (site, progression, signalement) est
-/// dans la feuille et le détail, pour ne pas imbriquer un bouton dans la carte.
+/// points gagnés et raccourci vers l’objet si la publication le permet.
 struct ActivityCardView: View {
     let item: UnifiedSocialFeedItem
     let activity: FeedActivity
@@ -242,48 +241,63 @@ struct ActivityCardView: View {
     /// Réaction emoji (appui long sur ❤️). Repli sur onLike si absent.
     var onReact: ((String) -> Void)? = nil
 
-    var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: SQSpace.md2) {
-                CardHeader(
-                    author: item.author,
-                    place: item.cardPlace,
-                    createdAt: item.createdAt,
-                    // Le compte SignalQuest se distingue d'un membre ordinaire (F-11).
-                    kindBadge: activity.family == .officialRecap ? String(localized: "Officiel") : nil,
-                    kindColor: SQColor.accentInk,
-                    onAuthorTap: onAuthorTap,
-                    isPinned: item.isPinned,
-                    isEdited: item.editedAt != nil,
-                    placeOnlyForMe: item.placeOnlyForMe
-                )
+    @Environment(\.feedImmersive) private var immersive
 
-                switch activity.family {
-                case .customSite:
-                    CustomSiteActivityContent(item: item, activity: activity)
-                case .quest, .level, .badge:
+    private var accent: Color {
+        switch activity.family {
+        case .level, .quest, .siteVisited, .siteDiscovered, .department: return SQColor.success
+        case .badge, .streak: return SQColor.warning
+        default: return SQColor.brandRed
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SQSpace.md2) {
+            CardHeader(
+                author: item.author,
+                place: immersive && activity.family == .customSite ? nil : item.visibleFeedPlace,
+                createdAt: item.createdAt,
+                // Le compte SignalQuest se distingue d'un membre ordinaire (F-11).
+                kindBadge: activity.family == .officialRecap ? String(localized: "Officiel") : nil,
+                kindColor: SQColor.accentInk,
+                onAuthorTap: onAuthorTap,
+                isPinned: item.isPinned,
+                isEdited: item.editedAt != nil,
+                placeOnlyForMe: item.placeOnlyForMe
+            )
+
+            switch activity.family {
+            case .customSite:
+                CustomSiteActivityContent(item: item, activity: activity, onTap: onTap)
+            case .quest, .level, .badge:
+                FeedResultPanel(tint: accent, link: activity.link, onTap: onTap) {
                     ProgressionActivityContent(activity: activity)
-                    if let link = activity.link {
-                        FeedOpenCapsule(title: link.title, destination: .link(link), prominent: false, onOpenPost: onTap)
-                    }
-                default:
+                }
+                if !immersive, let link = activity.link { open(link) }
+            default:
+                FeedResultPanel(tint: accent, link: activity.link, onTap: onTap) {
                     ActivitySummaryRow(activity: activity)
                 }
-
-                CardActionsBar(
-                    item: item,
-                    onLike: onLike,
-                    onRepost: onRepost,
-                    onComment: onComment,
-                    onFavorite: onFavorite,
-                    onShare: onShare,
-                    onReact: onReact
-                )
             }
-            .padding(SQSpace.lg)
-            .sqEditorialCard()
+
+            CardActionsBar(
+                item: item,
+                onLike: onLike,
+                onRepost: onRepost,
+                onComment: onComment,
+                onFavorite: onFavorite,
+                onShare: onShare,
+                onReact: onReact
+            )
         }
-        .buttonStyle(SQPressButtonStyle())
+        .padding(SQSpace.lg)
+        .feedPostSurface()
+        .accessibilityElement(children: .contain)
+    }
+
+    private func open(_ link: FeedActivity.Link) -> some View {
+        FeedOpenCapsule(title: link.title, symbol: immersive ? link.symbol : nil,
+                        destination: .link(link), prominent: false, onOpenPost: onTap)
     }
 }
 
@@ -291,6 +305,7 @@ struct ActivityCardView: View {
 /// carte du fil et sa feuille de détail.
 struct ActivitySummaryRow: View {
     let activity: FeedActivity
+    @Environment(\.feedImmersive) private var immersive
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var tint: (ink: Color, soft: Color) {
@@ -324,17 +339,18 @@ struct ActivitySummaryRow: View {
 
     private var glyph: some View {
         Image(systemName: activity.symbol)
-            .font(.system(size: 22, weight: .semibold))
+            .font(.system(size: immersive ? 25 : 22, weight: .semibold))
             .foregroundStyle(tint.ink)
-            .frame(width: 48, height: 48)
-            .background(tint.soft, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+            .frame(width: immersive ? 54 : 48, height: immersive ? 54 : 48)
+            .background(tint.soft, in: RoundedRectangle(cornerRadius: immersive ? SQRadius.lg : SQRadius.md,
+                                                        style: .continuous))
             .accessibilityHidden(true)
     }
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: activity.title)
-                .font(SQType.heading)
+                .font(immersive ? SQType.title : SQType.heading)
                 .foregroundStyle(SQColor.label)
                 .fixedSize(horizontal: false, vertical: true)
             if let subtitle = activity.subtitle {
@@ -373,6 +389,16 @@ extension FeedActivity.Link {
         }
     }
 
+    var accessibilityKey: String {
+        switch self {
+        case .site: return "site"
+        case .progression: return "progression"
+        case .bug: return "bug"
+        case .outage: return "outage"
+        case .session: return "session"
+        }
+    }
+
     var symbol: String {
         switch self {
         case .site: return "mappin.and.ellipse"
@@ -401,6 +427,7 @@ extension FeedActivity.Link {
 private struct CustomSiteActivityContent: View {
     let item: UnifiedSocialFeedItem
     let activity: FeedActivity
+    let onTap: () -> Void
 
     private var operators: String? {
         guard case .array(let values)? = item.metadata?["hostedOperators"] else {
@@ -425,34 +452,36 @@ private struct CustomSiteActivityContent: View {
     var body: some View {
         FeedKindLine(symbol: "plus", title: String(localized: "A ajouté un site"), points: activity.points)
 
-        if let coordinate = item.cardCoordinate {
-            FeedPlaceSnapshot(cacheKey: item.id, coordinate: coordinate, aspect: 16 / 7,
-                              marker: "antenna.radiowaves.left.and.right") { EmptyView() }
-                .accessibilityHidden(true)
-        }
-
-        VStack(alignment: .leading, spacing: SQSpace.xxs) {
-            Text(verbatim: activity.subtitle ?? activity.title)
-                .font(SQFont.display(20, .bold, relativeTo: .title3))
-                .foregroundStyle(SQColor.label)
-                .fixedSize(horizontal: false, vertical: true)
-            if let place = item.cardPlace ?? item.metadataString("placeLabel") {
-                Text(verbatim: place)
-                    .font(SQType.subhead)
-                    .foregroundStyle(SQColor.labelSecondary)
+        FeedResultPanel(onTap: onTap) {
+            if let coordinate = item.cardCoordinate {
+                FeedPlaceSnapshot(cacheKey: item.id, coordinate: coordinate, aspect: 16 / 7,
+                                  marker: "antenna.radiowaves.left.and.right") { EmptyView() }
+                    .modifier(FeedPanelMap())
+                    .accessibilityHidden(true)
             }
-        }
-        .accessibilityElement(children: .combine)
 
-        if !metrics.isEmpty {
-            FeedMetricGrid(metrics: metrics)
+            VStack(alignment: .leading, spacing: SQSpace.xs) {
+                Text(verbatim: activity.subtitle ?? activity.title)
+                    .font(SQType.metricSmall)
+                    .foregroundStyle(SQColor.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                if item.allowsFeedLocation, let place = item.visibleFeedPlace ?? item.metadataString("placeLabel"),
+                   item.placeOnlyForMe || place.localizedCaseInsensitiveCompare(activity.subtitle ?? activity.title) != .orderedSame {
+                    Text(verbatim: item.placeOnlyForMe ? String(localized: "\(place), visible de toi seul") : place)
+                        .font(SQType.subhead)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+
+            if !metrics.isEmpty {
+                FeedResultMetrics(metrics: metrics)
+            }
         }
 
         if let description = item.metadataString("customSiteDescription") {
-            Text(verbatim: description)
-                .font(SQType.body)
-                .foregroundStyle(SQColor.label)
-                .fixedSize(horizontal: false, vertical: true)
+            FeedResultCaption(text: description, onTap: onTap)
         }
     }
 }
@@ -460,6 +489,7 @@ private struct CustomSiteActivityContent: View {
 /// Quête, niveau et badge : une célébration sobre, olive et ambre (PRODUCT.md).
 private struct ProgressionActivityContent: View {
     let activity: FeedActivity
+    @Environment(\.feedImmersive) private var immersive
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -557,23 +587,33 @@ private struct ProgressionActivityContent: View {
     }
 
     private var medal: some View {
-        Image(systemName: "medal.fill")
-            .font(.system(size: 30, weight: .semibold))
-            .foregroundStyle(SQColor.warning)
-            .frame(width: 72, height: 72)
-            .background(SQColor.warningSoft, in: Circle())
+        ZStack {
+            Circle().fill(SQColor.warningSoft)
+            if immersive {
+                Circle()
+                    .inset(by: 4)
+                    .stroke(SQColor.warning.opacity(0.55), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [1, 5]))
+            }
+            Image(systemName: "medal.fill")
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(SQColor.warning)
+        }
+        .frame(width: 72, height: 72)
     }
 
     /// « 11 › Niveau 12 », l'ancien niveau en retrait.
     @ViewBuilder
     private var levelLine: some View {
         if let level = activity.level {
-            HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
+            let layout = dynamicTypeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: SQSpace.md))
+            layout {
                 if let old = activity.previousLevel {
                     Text(verbatim: old.formatted())
                         .font(SQFont.display(26, .bold, relativeTo: .title))
                         .foregroundStyle(SQColor.labelSecondary)
-                    Image(systemName: "chevron.right")
+                    Image(systemName: dynamicTypeSize >= .xxLarge ? "arrow.down" : "arrow.right")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(SQColor.labelTertiary)
                         .accessibilityHidden(true)
@@ -582,7 +622,9 @@ private struct ProgressionActivityContent: View {
                     .font(SQFont.display(36, .heavy, relativeTo: .largeTitle))
                     .foregroundStyle(SQColor.label)
                     .minimumScaleFactor(0.7)
+                    .contentTransition(.numericText())
             }
+            .sqAnimation(SQMotion.standard, value: level)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: activity.title))
         } else {

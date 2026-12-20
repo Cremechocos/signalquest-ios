@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class PostDetailActionsTests: XCTestCase {
     private func item() throws -> UnifiedSocialFeedItem {
-        let data = Data(#"{"id":"post-1","kind":"post","author":{"id":"author","name":"Camille"},"text":"Signal"}"#.utf8)
+        let data = Data(#"{"id":"post-1","kind":"post","visibility":"public","author":{"id":"author","name":"Camille"},"text":"Signal"}"#.utf8)
         return try JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: data)
     }
 
@@ -103,6 +103,23 @@ final class PostDetailActionsTests: XCTestCase {
         XCTAssertEqual(sequence.callCount, 2)
         XCTAssertEqual(delivered.map(\.id), [original.id, original.id, original.id])
         XCTAssertEqual(delivered.last?.favoritesCount, 3)
+    }
+
+    func testPrivateDetailDoesNotSendRepostOrShare() async throws {
+        var post = try item()
+        post.visibility = "private"
+        let actions = PostDetailActions(
+            item: post,
+            react: { _ in throw TestError.failed },
+            repost: { _ in XCTFail("Repartage non autorisé"); throw TestError.failed },
+            favorite: { _ in throw TestError.failed },
+            share: { _, _ in XCTFail("Partage non autorisé"); return nil }
+        )
+        await actions.mutate(.repost)
+        let shared = await actions.share(to: "demo")
+        XCTAssertNil(shared)
+        XCTAssertEqual(actions.item, post)
+        XCTAssertNil(actions.errorMessage)
     }
 
     func testShareReturnsOnlyConfirmedMessageID() async throws {

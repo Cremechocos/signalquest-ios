@@ -291,6 +291,8 @@ struct CardHeader: View {
     /// traverse pour toucher les bords de la carte.
     private static let cardPadding = SQSpace.lg
     private static let bannerHeight: CGFloat = 36
+    @Environment(\.feedHasCover) private var covered
+    @Environment(\.feedOnImage) private var onImage
 
     /// Mise en valeur de l'auteur, dans le fil seulement.
     private var spotlight: ProfileSpotlight? {
@@ -298,8 +300,17 @@ struct CardHeader: View {
     }
 
     var body: some View {
+        if !covered { content }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: SQSpace.xs) {
-            if let spotlight, spotlight.banner != .empty { spotlightBanner(spotlight) }
+            // La série du profil décrit plusieurs tests. Sur une publication, seul
+            // le test joint peut porter une courbe. Conserver la photo de profil
+            // personnalisée sur les cartes qui n’ont pas déjà une photo en fond.
+            if let spotlight, case .photo = spotlight.banner, !onImage {
+                spotlightBanner(spotlight)
+            }
             // Repartage (social-quotes r3 §B-2) : qui a fait remonter la carte d'origine.
             if let repost { FeedRepostLine(repost: repost) }
             if isPinned { pinnedTag }
@@ -311,8 +322,6 @@ struct CardHeader: View {
     /// ni les résultats. Coins hauts de la carte ; le bas est coupé net.
     private func spotlightBanner(_ spotlight: ProfileSpotlight) -> some View {
         let radius = SQRadius.xl
-        // Le masque, plus haut que le bandeau, arrondit les coins hauts et laisse le bas droit ;
-        // la courbe reste dessinée dans les 36 pt.
         return SQSpotlightBanner(spotlight: spotlight)
             .frame(height: Self.bannerHeight)
             .mask(alignment: .top) {
@@ -339,8 +348,7 @@ struct CardHeader: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
                     HStack(alignment: .top) {
-                        authorContent
-                        Spacer(minLength: 0)
+                        authorContent.frame(maxWidth: .infinity, alignment: .leading)
                         menuButton
                     }
                     if let kindBadge {
@@ -368,8 +376,7 @@ struct CardHeader: View {
                 }
             } else {
                 HStack(spacing: SQSpace.sm) {
-                    authorContent
-                    Spacer(minLength: SQSpace.xs)
+                    authorContent.frame(maxWidth: .infinity, alignment: .leading)
                     menuButton
                 }
             }
@@ -385,7 +392,7 @@ struct CardHeader: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(SQColor.labelSecondary)
+                    .foregroundStyle(onImage ? SQColor.onGlass : SQColor.labelSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -410,11 +417,12 @@ struct CardHeader: View {
                 // comme sur toute autre carte.
                 metadata
                     .font(SQType.caption)
-                    .foregroundStyle(SQColor.labelSecondary)
+                    .foregroundStyle(onImage ? SQColor.onGlass : SQColor.labelSecondary)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(verbatim: spokenAuthorLine))
             } else if let onAuthorTap {
                 authorBlock
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                     .onTapGesture {
                         Haptics.light()
@@ -453,8 +461,8 @@ struct CardHeader: View {
     }
 
     private var authorBlock: some View {
-        HStack(alignment: .top, spacing: SQSpace.md) {
-            SQAvatar(url: author.avatarUrl, name: author.displayName)
+        HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: SQSpace.sm2) {
+            SQAvatar(url: author.avatarUrl, name: author.displayName, size: 38)
                 .overlay {
                     // Premium mis en valeur : l'anneau de SON encre, dessiné hors du cadre pour
                     // ne rien décaler.
@@ -462,11 +470,11 @@ struct CardHeader: View {
                         SQAvatarShape(inset: -4).strokeBorder(spotlight.accent.ink, lineWidth: 2.5)
                     }
                 }
-            VStack(alignment: .leading, spacing: SQSpace.xs + 1) {
+            VStack(alignment: .leading, spacing: SQSpace.xxs) {
                 HStack(spacing: 5) {
                     Text(author.displayName)
                         .font(SQType.rowTitle)
-                        .foregroundStyle(SQColor.label)
+                        .foregroundStyle(onImage ? SQColor.onGlass : SQColor.label)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                     // Badges accolés au nom, comme sur le web et Android.
@@ -474,9 +482,10 @@ struct CardHeader: View {
                                  premiumArcAnimationKey: spotlight == nil ? nil : spotlightPostId)
                 }
                 metadata
-                .font(SQType.caption)
-                .foregroundStyle(SQColor.labelSecondary)
+                    .font(SQType.caption)
+                    .foregroundStyle(onImage ? SQColor.onGlass : SQColor.labelSecondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -488,7 +497,9 @@ struct CardHeader: View {
             HStack(spacing: 6) {
                 metadataItems(includeSeparator: true)
             }
+            .fixedSize(horizontal: true, vertical: false)
             VStack(alignment: .leading, spacing: 3) { metadataItems() }
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("feed.metadata")
@@ -504,7 +515,7 @@ struct CardHeader: View {
                     Text(place)
                 }
             }
-            .sqSingleLine()
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("feed.metadata.place")
         }
         if let createdAt {
@@ -672,7 +683,19 @@ struct CardActionsBar: View {
 
     @Environment(\.feedCardMenu) private var menu
 
+    @Environment(\.feedHasCover) private var covered
+    @Environment(\.feedOnImage) private var onImage
+    @Environment(\.feedImmersive) private var immersive
+
+    @Environment(\.feedQuoteAction) private var quote
+
+    private var ink: Color { onImage ? SQColor.onGlass : SQColor.chipInk }
+
     var body: some View {
+        if !covered { controls }
+    }
+
+    private var controls: some View {
         // J'aime, Commenter, Repartager à gauche ; Enregistrer et Partager à
         // droite. Plus de fond gris : la carte suffit à les regrouper. Quand
         // tout ne tient pas sur une ligne (très grand texte), les deux groupes
@@ -693,13 +716,16 @@ struct CardActionsBar: View {
         }
         .padding(.horizontal, -SQSpace.sm)
         .padding(.vertical, -SQSpace.xs)
-        .buttonStyle(.plain)
+        .buttonStyle(SQPressButtonStyle())
         .font(SQType.subhead(.semibold))
+        .sqAnimation(SQMotion.snappy, value: reactionCount)
+        .sqAnimation(SQMotion.standard, value: item.repostedByMe)
         // VoiceOver lit la carte d'un bloc : la barre y ajoute ses compteurs en
         // mots (« 4 réactions, 2 commentaires », pas « 4, 🔥 4, 2 ») et ses
         // actions dans l'ordre d'usage, puis celles du menu ⋯ : plus de
         // Signaler en tête ni de J'aime en 9e (lot F, F-49, F-50).
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: immersive ? .contain : .ignore)
+        .accessibilityLabel("Actions de la publication")
         .accessibilityValue(Text(verbatim: spokenCounts))
         // Déclarées À REBOURS : mesuré à la sonde, SwiftUI expose ces actions dans
         // l'ordre inverse de leur déclaration (pas l'intérieur d'un ForEach).
@@ -718,7 +744,7 @@ struct CardActionsBar: View {
                     Button(String(localized: "Réagir : \(reaction.name)")) { onReact(reaction.rawValue) }
                 }
             }
-            if item.isShareable { Button("Partager", action: onShare) }
+            if item.offersFeedShare { Button("Partager", action: onShare) }
             Button(favorite, action: onFavorite)
             if item.allowsRepost { Button(repost, action: onRepost) }
             Button("Commenter", action: onComment)
@@ -751,6 +777,8 @@ struct CardActionsBar: View {
             label: "Commenter",
             action: onComment
         )
+        .accessibilityIdentifier("feed.action.comment.\(item.id)")
+        if immersive && item.offersFeedShare { shareButton }
         // « arrow.2.squarepath.circle.fill » n'existe pas dans SF Symbols : repartagé, l'icône
         // disparaissait et seul le compteur vert restait. Même glyphe, en gras et en vert, pour
         // que l'état ne se lise pas qu'à la couleur.
@@ -759,11 +787,28 @@ struct CardActionsBar: View {
             actionButton(
                 count: item.repostsCount,
                 systemImage: "arrow.2.squarepath",
-                tint: item.repostedByMe ? SQColor.success : SQColor.chipInk,
+                tint: item.repostedByMe ? SQColor.success : ink,
                 label: "Repartager",
                 action: onRepost
             )
+            .accessibilityIdentifier("feed.action.repost.\(item.id)")
             .fontWeight(item.repostedByMe ? .bold : nil)
+            .background {
+                if item.repostedByMe {
+                    Capsule().fill(SQColor.success.opacity(0.13)).padding(.vertical, SQSpace.xs)
+                }
+            }
+            .sqLikePop(trigger: item.repostedByMe)
+            .contextMenu {
+                Button(action: onRepost) {
+                    Label(item.repostedByMe ? "Annuler le repartage" : "Repartager", systemImage: "arrow.2.squarepath")
+                }
+                if let quote, item.allowsQuote {
+                    Button(action: quote) { Label("Citer", systemImage: "quote.opening") }
+                        .accessibilityIdentifier("feed.repost.quote")
+                }
+            }
+            .accessibilityLabel(item.repostedByMe ? "Annuler le repartage" : "Repartager")
             .accessibilityAddTraits(item.repostedByMe ? .isSelected : [])
         }
     }
@@ -772,23 +817,26 @@ struct CardActionsBar: View {
     private var trailingActions: some View {
         Button(action: onFavorite) {
             Image(systemName: item.favoritedByMe ? "bookmark.fill" : "bookmark")
-                .foregroundStyle(item.favoritedByMe ? SQColor.brandRed : SQColor.chipInk)
+                .foregroundStyle(item.favoritedByMe ? SQColor.accentInk : ink)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(item.favoritedByMe ? "Retirer des enregistrées" : "Enregistrer la publication")
         .accessibilityAddTraits(item.favoritedByMe ? .isSelected : [])
         .sqLikePop(trigger: item.favoritedByMe)
-        // Post en zone privée : rien ne le partage, sans mention à l'écran (v4, §4).
-        if item.isShareable {
-            Button(action: onShare) {
-                Image(systemName: "paperplane")
-                    .foregroundStyle(SQColor.chipInk)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Partager")
+        .accessibilityIdentifier("feed.action.favorite.\(item.id)")
+        if !immersive && item.offersFeedShare { shareButton }
+    }
+
+    private var shareButton: some View {
+        Button(action: onShare) {
+            Image(systemName: "paperplane")
+                .foregroundStyle(ink)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .accessibilityLabel("Partager")
+        .accessibilityIdentifier("feed.action.share.\(item.id)")
     }
 
     /// Bouton ❤️ : tap = like ; appui long = les six réactions.
@@ -798,6 +846,9 @@ struct CardActionsBar: View {
         Button(action: onLike) { likeLabel }
             .buttonStyle(.plain)
             .accessibilityLabel(item.likedByMe ? "Ne plus aimer" : "J’aime")
+            .accessibilityIdentifier("feed.action.like.\(item.id)")
+            .accessibilityValue(Text(verbatim: reactionCount.formatted()))
+            .accessibilityAddTraits(item.likedByMe ? .isSelected : [])
             // Un menu propre au ❤️ : l'appui long de la carte ouvre son propre menu
             // contextuel, qui prenait le pas sur l'ancien sélecteur flottant, jamais
             // affiché dans le fil. Le menu le plus proche du doigt l'emporte.
@@ -823,7 +874,7 @@ struct CardActionsBar: View {
                 .accessibilityIdentifier("feed.action.emojis")
             }
         }
-        .foregroundStyle(item.likedByMe ? SQColor.like : (reactedByMe ? SQColor.accentInk : SQColor.chipInk))
+        .foregroundStyle(item.likedByMe ? SQColor.like : (reactedByMe ? SQColor.accentInk : ink))
         .sqLikePop(trigger: item.likedByMe)
         .padding(.horizontal, SQSpace.sm)
         .frame(minWidth: 44, minHeight: 44)
@@ -866,7 +917,7 @@ struct CardActionsBar: View {
 
     private var reactionCount: Int { item.reactions.reduce(0) { $0 + $1.count } }
 
-    private func actionButton(count: Int, systemImage: String, tint: Color = SQColor.chipInk, label: String, action: @escaping () -> Void) -> some View {
+    private func actionButton(count: Int, systemImage: String, tint: Color? = nil, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: systemImage)
@@ -876,7 +927,7 @@ struct CardActionsBar: View {
                         .accessibilityIdentifier("feed.action.count")
                 }
             }
-            .foregroundStyle(tint)
+            .foregroundStyle(tint ?? ink)
             .padding(.horizontal, SQSpace.sm)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
@@ -934,8 +985,7 @@ extension EnvironmentValues {
     }
 
     /// Identifiant de la publication quand la carte est dans le fil : seul le fil montre la
-    /// mise en valeur d'un auteur Premium (bandeau, anneau d'encre, arc du badge tracé une fois
-    /// par publication), comme Android. Ailleurs (détail, profil, recherche) la carte reste nue.
+    /// couleur et l’arc du badge Premium, ainsi que la bannière photo hors couverture.
     var feedCardSpotlightPostId: String? {
         get { self[FeedCardSpotlightPostIdKey.self] }
         set { self[FeedCardSpotlightPostIdKey.self] = newValue }

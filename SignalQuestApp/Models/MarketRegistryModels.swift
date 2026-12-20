@@ -219,8 +219,8 @@ struct MarketRegistryEntry: Codable, Equatable, Identifiable, Sendable {
     /// même opérateur, dont la clé brute. `entry` reste optionnel parce que le registre est
     /// chargé de façon asynchrone — avant sa réponse, la clé est ce qu'on a de moins faux.
     static func operatorLabel(_ key: String, in entry: MarketRegistryEntry?) -> String {
-        if let label = entry?.operatorEntry(forKey: key)?.label { return label }
-        return key.uppercased() == "ALL" ? String(localized: "Tous les opérateurs") : key
+        if let label = entry?.operatorEntry(forKey: key)?.label { return SQBrand.operatorDisplayLabel(label) }
+        return key.uppercased() == "ALL" ? String(localized: "Tous les opérateurs") : SQBrand.operatorDisplayLabel(key)
     }
 
     func operatorEntry(forKey key: String?) -> MarketRegistryOperator? {
@@ -505,6 +505,10 @@ struct MarketRegistryOperator: Codable, Equatable, Identifiable, Sendable {
     let aliases: [String]
 
     var id: String { key }
+
+    var displayShortLabel: String {
+        SQBrand.operatorDisplayLabel(shortLabel.isEmpty ? label : shortLabel)
+    }
 
     /// Couleur SwiftUI du registre, repli sur la palette SQBrand si le hex
     /// est invalide.

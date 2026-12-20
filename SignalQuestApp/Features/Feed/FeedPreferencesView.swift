@@ -140,6 +140,8 @@ struct FeedPreferencesView: View {
             .padding(.bottom, SQSpace.xxl)
             .sqReadableWidth()
         }
+        .sqAnimation(SQMotion.snappy, value: hiddenStoryAuthors.map(\.authorId))
+        .sqAnimation(SQMotion.standard, value: isLoading)
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Préférences du fil")
         .sqPageBar(title: "Préférences du fil", backIdentifier: "feedPrefs.back")
@@ -162,7 +164,7 @@ struct FeedPreferencesView: View {
         Divider().padding(.leading, SQSpace.md)
     }
 
-    /// Section Halo : titre en petites capitales, contenu, note facultative.
+    /// Préférences regroupées par usage, avec une note de contexte facultative.
     private func section<Content: View>(
         _ title: LocalizedStringKey,
         footer: LocalizedStringKey? = nil,
@@ -170,7 +172,8 @@ struct FeedPreferencesView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
             Text(title)
-                .sqKicker()
+                .font(SQType.heading)
+                .foregroundStyle(SQColor.label)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.leading, SQSpace.xs)
                 .padding(.top, SQSpace.sm)
@@ -242,7 +245,8 @@ struct FeedPreferencesView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
-                .onSubmit(action)
+                .frame(minHeight: 44)
+                .onSubmit { if !isEmpty { action() } }
                 .accessibilityIdentifier(identifier)
             if !isEmpty {
                 Button("Ajouter", action: action)
