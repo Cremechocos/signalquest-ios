@@ -290,8 +290,10 @@ extension HomeLayout: Codable {
 /// préférences du tableau de bord d'Android.
 enum HomeLayoutStore {
     static let didChange = Notification.Name("SignalQuest.HomeLayoutDidChange")
-    // La clé de stockage reste stable : les comptes existants retrouvent leur disposition v1.
-    private static let prefix = "SignalQuest.HomeLayout.v1"
+    // Une seule rupture pour la sortie de l’accueil « Autour de moi » (209).
+    // Cette clé reste stable aux mises à jour suivantes, indépendamment du schéma Codable.
+    // Les anciens choix restent intacts dans leur espace, sans être appliqués ici.
+    private static let prefix = "SignalQuest.HomeLayout.nearby.v1"
 
     private static var usesElevenModuleQA: Bool {
         #if DEBUG && targetEnvironment(simulator)

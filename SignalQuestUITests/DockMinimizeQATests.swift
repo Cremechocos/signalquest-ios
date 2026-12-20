@@ -276,6 +276,70 @@ final class DockMinimizeQATests: XCTestCase {
         snap(app, "dock-glisse-02-tester")
     }
 
+    /// La loupe suit le glissé sur le verre. Relâcher sur une autre icône ne doit
+    /// ni activer le menu d’appui long ni déclencher le tap de l’icône de départ.
+    func testGlassDockScrubsFromHomeToTestAndBack() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Liquid Glass requiert iOS 26") }
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: [
+            "--mock-auth", "--demo-data", "-sq_liquidGlass_enabled", "YES", "-sq_fieldMode_enabled", "NO",
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue,
+        ], locale: "fr")
+        defer { app.terminate() }
+
+        let dock = app.descendants(matching: .any)["main.navigation"].firstMatch
+        let home = dock.buttons["Accueil"].firstMatch
+        let test = dock.buttons["Tester"].firstMatch
+        let menu = app.descendants(matching: .any)["dock.quick.menu"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        XCTAssertTrue(home.isSelected)
+        XCTAssertTrue(test.exists)
+
+        func scrub(from origin: XCUIElement, to destination: XCUIElement, pageControl: String) {
+            let center = CGVector(dx: 0.5, dy: 0.5)
+            let start = origin.coordinate(withNormalizedOffset: center)
+            let end = destination.coordinate(withNormalizedOffset: center)
+            // Environ 1,4 s de mouvement indépendamment de la largeur du dock.
+            // Les 10 premiers points doivent être franchis avant les 380 ms de l’appui long.
+            let distance = abs(destination.frame.midX - origin.frame.midX)
+            let velocity = XCUIGestureVelocity(rawValue: max(80, distance / 1.4))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0.1)
+            XCTAssertTrue(waitForSelected(destination), "La sélection doit rester sur l’onglet du relâché")
+            XCTAssertFalse(origin.isSelected)
+            XCTAssertFalse(menu.exists, "Un glissé ne doit pas ouvrir les actions rapides")
+            let buttons = dock.buttons.allElementsBoundByIndex
+            XCTAssertEqual(buttons.count, 5)
+            XCTAssertEqual(buttons.filter(\.isSelected).count, 1)
+            XCTAssertTrue(buttons.allSatisfy { $0.isEnabled && !$0.label.isEmpty })
+            // Le voile est caché à VoiceOver. Vérifier la commande de la page qui doit redevenir accessible.
+            let control = app.buttons[pageControl].firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout: 5), pageControl)
+            // Le retour de la pile et son fondu peuvent finir après la mise à jour
+            // du trait isSelected. Attendre la cible réelle, puis exercer l’action.
+            let reachable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: control)
+            XCTAssertEqual(XCTWaiter.wait(for: [reachable], timeout: 4), .completed, "La page reste masquée après le glissé")
+        }
+
+        scrub(from: home, to: test, pageControl: "speedtest.mode")
+        snap(app, "glass-glisse-tester")
+        scrub(from: test, to: home, pageControl: "home.customize")
+        snap(app, "glass-glisse-accueil")
+        app.buttons["home.customize"].firstMatch.tap()
+        let cancel = app.buttons["home.editor.cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+
+        // Après l’aller-retour, un appui immobile doit encore ouvrir les actions sans changer de page.
+        home.press(forDuration: 0.8)
+        let action = app.buttons["dock.quick.runTest"].firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        XCTAssertTrue(home.isSelected)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(action.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(home.isSelected)
+    }
+
     /// Attend (3 s au plus) que l'onglet soit marqué choisi, puis vérifie qu'il le reste.
     private func waitForSelected(_ tab: XCUIElement) -> Bool {
         let deadline = Date().addingTimeInterval(3)

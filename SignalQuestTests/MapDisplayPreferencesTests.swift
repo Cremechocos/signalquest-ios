@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import Combine
 @testable import SignalQuest
 
@@ -334,5 +335,60 @@ final class SQDockScrollTests: XCTestCase {
         XCTAssertTrue(SQFeatures.signalQuestDockEverywhere)
         XCTAssertTrue(SQDock.isInUse)
         XCTAssertTrue(SQDock.minimizesOnScroll)
+    }
+}
+
+final class SQDockLensTests: XCTestCase {
+    func testLensFollowsFingerBetweenTwoIconsAndStopsAtEdges() {
+        for width: CGFloat in [266, 339, 506] {
+            func lens(_ x: CGFloat?) -> SQDockLens {
+                SQDockLens(contentWidth: width, count: 5, index: 2, contact: x, reduceMotion: false)
+            }
+            let start = lens(-50)
+            let end = lens(width + 50)
+            XCTAssertGreaterThanOrEqual(start.center - start.width / 2, 0)
+            XCTAssertLessThanOrEqual(end.center + end.width / 2, width)
+            let slot = width / 5
+            let active = lens(width / 2)
+            XCTAssertEqual(active.center, width / 2, accuracy: 0.01)
+            XCTAssertEqual(active.scale(at: 2), 1.38, accuracy: 0.01)
+            XCTAssertEqual(active.scale(at: 1), 1, accuracy: 0.01)
+            let between = lens(2 * slot)
+            XCTAssertEqual(between.center, 2 * slot, accuracy: 0.01)
+            XCTAssertEqual(between.scale(at: 2), between.scale(at: 1), accuracy: 0.01)
+            XCTAssertEqual(between.attraction(at: 2), -between.attraction(at: 1), accuracy: 0.01)
+            XCTAssertEqual(lens(nil).scale(at: 2), 1)
+        }
+    }
+
+    func testInkIsClippedByGlassAcrossBothHalvesOfOneIcon() {
+        let slot: CGFloat = 70
+        let box = CGRect(x: 0, y: 0, width: slot, height: 50)
+        let halfWidth = SQDockLens(contentWidth: 350, count: 5, index: 2,
+                                   contact: 175, reduceMotion: false).width / 2
+        for sign: CGFloat in [-1, 1] {
+            let at = 175 + sign * halfWidth
+            let lens = SQDockLens(contentWidth: 350, count: 5, index: 2, contact: at, reduceMotion: false)
+            let mask = SQDockLensMask(lens: lens, index: 2)
+            let black = mask.path(in: box)
+            let outline = mask.inverse.path(in: box)
+            for x: CGFloat in [-6, -2, 2, 6] {
+                let point = CGPoint(x: box.midX + x, y: box.midY)
+                XCTAssertEqual(black.contains(point), x * sign > 0)
+                XCTAssertEqual(outline.contains(point, eoFill: true), !black.contains(point))
+            }
+            // Les autres onglets ne deviennent pas noirs par sélection logique.
+            let far = SQDockLensMask(lens: lens, index: sign == 1 ? 0 : 4)
+            XCTAssertFalse(far.path(in: box).contains(CGPoint(x: 35, y: 25)))
+        }
+    }
+
+    func testReduceMotionKeepsFocusOnTheHoveredTabWithoutZoom() {
+        let lens = SQDockLens(contentWidth: 350, count: 5, index: 3, contact: 217, reduceMotion: true)
+        XCTAssertEqual(lens.center, 245)
+        XCTAssertEqual(lens.lift, 0)
+        XCTAssertFalse(lens.active)
+        XCTAssertEqual(lens.scale(at: 3), 1)
+        XCTAssertEqual(lens.attraction(at: 3), 0)
     }
 }

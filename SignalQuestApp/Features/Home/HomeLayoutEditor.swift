@@ -503,9 +503,9 @@ private struct HomeEditableTile<Content: View>: View {
                                           title: String(localized: "Déplacer"), update: { delta in
                                 offset = delta
                                 track(delta)
-                            }, ended: { commit in
+                            }, ended: { delta in
                                 withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) { offset = .zero }
-                                drop(commit)
+                                drop(delta != nil)
                             })
                         }
                         .offset(y: -15)
@@ -530,13 +530,12 @@ private struct HomeEditableTile<Content: View>: View {
                                     let extent = abs(delta.width) > abs(delta.height) ? delta.width : delta.height
                                     stretch = 1 + max(-0.09, min(0.06, extent / 850))
                                 }
-                            }, ended: { commit in
-                                let target = resizeTarget
+                            }, ended: { delta in
                                 withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
                                     stretch = 1
                                     resizeTarget = nil
                                 }
-                                if commit, let target { resize(target) }
+                                if let delta { resize(HomeTileTarget.resized(entry.size, by: delta)) }
                             })
                         }
                         .offset(x: 10, y: 10)
@@ -572,7 +571,7 @@ private struct HomePanHandle: UIViewRepresentable {
     let identifier: String
     let title: String
     let update: (CGSize) -> Void
-    let ended: (Bool) -> Void
+    let ended: (CGSize?) -> Void
 
     func makeUIView(context: Context) -> Handle {
         Handle(configuration: self)
@@ -586,18 +585,46 @@ private struct HomePanHandle: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: Handle, coordinator: ()) { uiView.stop() }
 
+    /// Mesure le trajet entier dans la fenêtre. La translation du pan ne compte
+    /// pas toujours la distance parcourue avant la reconnaissance du geste.
+    private final class FingerPan: UIPanGestureRecognizer {
+        private var start = CGPoint.zero
+        private var point = CGPoint.zero
+
+        var travel: CGSize {
+            CGSize(width: point.x - start.x, height: point.y - start.y)
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            start = touches.first?.location(in: view?.window) ?? .zero
+            point = start
+            super.touchesBegan(touches, with: event)
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            if let touch = touches.first { point = touch.location(in: view?.window) }
+            super.touchesMoved(touches, with: event)
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            if let touch = touches.first { point = touch.location(in: view?.window) }
+            super.touchesEnded(touches, with: event)
+        }
+    }
+
     final class Handle: UIView {
         var configuration: HomePanHandle
         private weak var scroll: UIScrollView?
         private var startOffset: CGFloat = 0
         private var display: CADisplayLink?
-        private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
+        private lazy var pan = FingerPan(target: self, action: #selector(drag(_:)))
 
         init(configuration: HomePanHandle) {
             self.configuration = configuration
             super.init(frame: .zero)
             isAccessibilityElement = true
             accessibilityTraits = [.allowsDirectInteraction]
+            pan.maximumNumberOfTouches = 1
             addGestureRecognizer(pan)
         }
 
@@ -629,19 +656,20 @@ private struct HomePanHandle: UIViewRepresentable {
             case .ended:
                 report()
                 stop()
-                configuration.ended(true)
+                configuration.ended(displacement)
             case .failed, .cancelled:
                 stop()
-                configuration.ended(false)
+                configuration.ended(nil)
             default: break
             }
         }
 
-        private func report() {
-            let delta = pan.translation(in: window)
-            let extra = (scroll?.contentOffset.y ?? startOffset) - startOffset
-            configuration.update(CGSize(width: delta.x, height: delta.y + extra))
+        private var displacement: CGSize {
+            let extra = configuration.scrolls ? (scroll?.contentOffset.y ?? startOffset) - startOffset : 0
+            return CGSize(width: pan.travel.width, height: pan.travel.height + extra)
         }
+
+        private func report() { configuration.update(displacement) }
 
         @objc private func tick(_ link: CADisplayLink) {
             guard let scroll, let window else { stop(); return }

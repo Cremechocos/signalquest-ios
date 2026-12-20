@@ -34,6 +34,8 @@ struct SQDock: View {
     @Namespace private var pillSpace
     /// Onglet sous le doigt pendant un glissé ; nil hors glissé.
     @State private var scrubbedTab: AppRouter.AppTab?
+    // Déplacement local au dock. Le reste de l’application ne reçoit que les changements d’onglet.
+    @State private var lensContact: CGFloat?
     /// Cadre de la rangée d'icônes, en coordonnées de l'écran : le geste et la carte s'y repèrent.
     @State private var rowFrame: CGRect = .zero
 
@@ -175,10 +177,17 @@ struct SQDock: View {
         let items = Self.items
         let folding = (glass?.progress ?? 0) > 0
         let opacity = glass?.inactiveOpacity ?? 1
+        // Au repos et pendant les actions rapides, les cinq icônes restent seules.
+        let lens = glass.flatMap { layout -> SQDockLens? in
+            guard scrubbedTab != nil, !folding, scroll.menu == nil else { return nil }
+            return SQDockLens(contentWidth: layout.expandedContentWidth, count: items.count,
+                       index: items.firstIndex(where: { $0.tab == highlighted }) ?? 0,
+                       contact: lensContact, reduceMotion: reduceMotion)
+        }
         return HStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.tab) { index, item in
                 let active = item.tab == selection
-                dockItem(item, folding: folding, badgeOpacity: opacity)
+                dockItem(item, index: index, lens: lens, folding: folding, badgeOpacity: opacity)
                     .transition(.identity)
                     .scaleEffect(active ? 1 : 0.72 + 0.28 * CGFloat(opacity))
                     .opacity(active ? 1 : opacity)
@@ -187,7 +196,21 @@ struct SQDock: View {
         }
         .frame(width: glass?.expandedContentWidth,
                height: glass == nil ? Self.rowHeight : SQGlassDockLayout.diameter)
-        .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: highlighted)
+        .background(alignment: .leading) {
+            if let lens {
+                SQGlassDockSelection(active: lens.active)
+                    .frame(width: lens.width, height: lens.height)
+                    .offset(x: lens.center - lens.width / 2, y: lens.lift)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.94)))
+            }
+        }
+        // Le suivi du doigt est direct. L’animation ne concerne que l’entrée,
+        // le relâchement et la sélection ponctuelle.
+        .animation(SQMotion.resolve(usesGlass ? SQMotion.fast : SQMotion.snappy, reduceMotion),
+                   value: usesGlass && lensContact != nil ? nil : highlighted)
+        .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: lens?.active)
         .frame(width: glass?.width)
         .modifier(SQGlassRowCapsule())
         .overlay(alignment: .topLeading) { scrubLabel }
@@ -228,15 +251,20 @@ struct SQDock: View {
     }
 
     @ViewBuilder
-    private func dockItem(_ item: Item, folding: Bool, badgeOpacity: Double) -> some View {
+    private func dockItem(_ item: Item, index: Int, lens: SQDockLens?,
+                          folding: Bool, badgeOpacity: Double) -> some View {
         let isActive = selection == item.tab
         let isHighlighted = highlighted == item.tab
         let badge = item.tab == .messages ? messagesBadge : 0
         let label = ZStack(alignment: .topTrailing) {
-            Image(systemName: item.icon)
-                .symbolVariant(isHighlighted ? .fill : .none)
-                .font(.system(size: 21, weight: isHighlighted ? .semibold : .regular))
-                .frame(width: 30, height: 30)
+            if let lens {
+                lensSymbol(item, index: index, lens: lens)
+            } else {
+                Image(systemName: item.icon)
+                    .symbolVariant(isHighlighted ? .fill : .none)
+                    .font(.system(size: 21, weight: isHighlighted ? .semibold : .regular))
+                    .frame(width: 30, height: 30)
+            }
             if badge > 0 {
                 SQCountBadge(count: badge, fill: usesGlass ? SQColor.brandRed : SQColor.label,
                              ink: usesGlass ? SQColor.onAccent : SQColor.bg)
@@ -250,8 +278,7 @@ struct SQDock: View {
         .frame(maxWidth: .infinity, minHeight: 44)
         .foregroundStyle(isHighlighted ? SQColor.label : SQColor.dockInactive)
         .background {
-            // Liquid Glass (choix d'Alexandre du 17/12) : rien derrière ni sous les icônes, l'onglet
-            // actif et celui survolé deviennent seulement pleins et noirs ; en Halo, la pastille grise.
+            // Le verre a une seule lentille mobile pour la rangée entière.
             if isHighlighted && !usesGlass {
                 Capsule()
                     .fill(SQColor.chip)
@@ -279,6 +306,36 @@ struct SQDock: View {
                 .accessibilityLabel(badge > 0 ? "\(item.label), \(String(localized: "\(badge) conversation non lue"))" : item.label)
                 .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         }
+    }
+
+    /// Les deux tracés occupent exactement la même case. La découpe a lieu
+    /// après le zoom ; le noir suit le verre, sans bascule au milieu d’un onglet.
+    private func lensSymbol(_ item: Item, index: Int, lens: SQDockLens) -> some View {
+        let scale = lens.scale(at: index)
+        let lift = lens.lift * lens.proximity(at: index)
+        let pull = lens.attraction(at: index)
+        let edge = SQDockLensMask(lens: lens, index: index)
+        return ZStack {
+            Image(systemName: item.icon)
+                .symbolVariant(.none)
+                .font(.system(size: 21, weight: .regular))
+                .foregroundStyle(SQColor.dockInactive)
+                .scaleEffect(scale)
+                .offset(x: pull, y: lift)
+                .frame(width: lens.slot, height: SQGlassDockLayout.diameter)
+                .clipShape(edge.inverse, style: FillStyle(eoFill: true))
+            Image(systemName: item.icon)
+                .symbolVariant(.fill)
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(.black)
+                .scaleEffect(scale)
+                .offset(x: pull, y: lift)
+                .frame(width: lens.slot, height: SQGlassDockLayout.diameter)
+                .clipShape(edge)
+        }
+        .frame(width: 30, height: 30)
+        .transaction { $0.animation = nil }
+        .accessibilityHidden(true)
     }
 
     private func select(_ tab: AppRouter.AppTab) {
@@ -370,6 +427,7 @@ struct SQDock: View {
             case .idle: break
             }
         case .cancelled:
+            lensContact = nil
             scrubbedTab = nil
             scroll.closeMenu()
             endTouch()
@@ -395,6 +453,9 @@ struct SQDock: View {
     private func scrub(at point: CGPoint) {
         guard let index = Self.itemIndex(at: point.x - rowFrame.minX, width: rowFrame.width, count: Self.items.count) else { return }
         let item = Self.items[index]
+        if usesGlass && !reduceMotion {
+            lensContact = min(rowFrame.width, max(0, point.x - rowFrame.minX))
+        }
         guard scrubbedTab != item.tab else { return }
         if scrubbedTab != nil || item.tab != selection { Haptics.selection() }
         if scrubbedTab == nil {
@@ -446,6 +507,7 @@ struct SQDock: View {
         guard let hovered = scrubbedTab else { return }
         let released = x.flatMap { Self.itemIndex(at: $0, width: rowFrame.width, count: Self.items.count) }.map { Self.items[$0].tab }
         // La page change sous le voile ; la pastille glisse par son animation locale.
+        lensContact = nil
         scrubbedTab = nil
         selection = released ?? hovered
         withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
@@ -461,7 +523,9 @@ struct SQDock: View {
            rowFrame.width > 0 {
             let slot = rowFrame.width / CGFloat(Self.items.count)
             // Centre borné : l'étiquette du premier et du dernier onglet ne sort pas de l'écran.
-            let x = min(max(slot * (CGFloat(index) + 0.5), 48), rowFrame.width - 48)
+            let point = lensContact ?? (slot * (CGFloat(index) + 0.5))
+            let margin: CGFloat = usesGlass ? 66 : 48
+            let x = min(max(point, margin), max(margin, rowFrame.width - margin))
             Text(Self.items[index].label)
                 .font(SQFont.body(15, .semibold))
                 .foregroundStyle(SQColor.onInk)
@@ -470,7 +534,7 @@ struct SQDock: View {
                 .padding(.horizontal, SQSpace.md2)
                 .padding(.vertical, SQSpace.sm)
                 .background(Capsule().fill(SQColor.label))
-                .position(x: x, y: -24)
+                .position(x: x, y: usesGlass ? -34 : -24)
                 .transition(.opacity)
                 .accessibilityHidden(true)
         }
@@ -483,6 +547,66 @@ struct SQDock: View {
                 .onAppear { rowFrame = frame }
                 .onChangeCompat(of: frame) { _, frame in rowFrame = frame }
         }
+    }
+}
+
+/// Coordonnées dans la rangée déployée, indépendantes des marges de l'écran.
+/// La lentille suit le point de contact. En mouvement réduit, elle marque
+/// simplement le centre de l’onglet survolé, sans soulèvement ni zoom.
+struct SQDockLens: Equatable {
+    let center: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+    let slot: CGFloat
+    let active: Bool
+
+    init(contentWidth: CGFloat, count: Int, index: Int, contact: CGFloat?, reduceMotion: Bool) {
+        let span = max(0, contentWidth)
+        let step = span / CGFloat(max(1, count))
+        let resting = (CGFloat(index) + 0.5) * step
+        let lifted = !reduceMotion && contact != nil
+        slot = step
+        active = lifted
+        let diameter = lifted ? min(92, step + 11) : min(80, step - 4)
+        width = min(span, max(0, diameter))
+        height = lifted ? 60 : 42
+        let point = lifted ? (contact ?? resting) : resting
+        center = min(span - width / 2, max(width / 2, point))
+    }
+
+    var lift: CGFloat { active ? -4 : 0 }
+
+    func proximity(at index: Int) -> CGFloat {
+        guard active && slot > 0 else { return 0 }
+        let distance = abs((CGFloat(index) + 0.5) * slot - center)
+        let t = max(0, 1 - distance / (slot * 0.91))
+        return t * t * (3 - 2 * t)
+    }
+
+    func scale(at index: Int) -> CGFloat { 1 + proximity(at: index) * 0.38 }
+
+    func attraction(at index: Int) -> CGFloat {
+        (center - (CGFloat(index) + 0.5) * slot) * proximity(at: index) * 0.52
+    }
+}
+
+
+/// La même capsule que la lentille, exprimée dans le repère de chaque icône.
+struct SQDockLensMask: Shape {
+    let lens: SQDockLens
+    let index: Int
+    var inverted = false
+
+    var inverse: Self { Self(lens: lens, index: index, inverted: true) }
+
+    func path(in rect: CGRect) -> Path {
+        let frame = CGRect(x: rect.minX + lens.center - CGFloat(index) * lens.slot - lens.width / 2,
+                           y: rect.midY + lens.lift - lens.height / 2,
+                           width: lens.width, height: lens.height)
+        var shape = Path()
+        if inverted { shape.addRect(rect) }
+        shape.addPath(Capsule().path(in: frame))
+        return shape
     }
 }
 

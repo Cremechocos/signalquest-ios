@@ -257,21 +257,30 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertNil(layout.matchingPreset)
     }
 
-    func testVersionOneLayoutIsReadInPlaceWithoutAddingAnyNewModule() {
-        // Fixture de la build 207, sans carte, ordre personnalisé, deux tailles.
-        let key = "SignalQuest.HomeLayout.v1.\(LocalAccountScope.storageNamespace(for: alice))"
-        let legacy = #"{"version":1,"entries":[{"module":"week","size":"small"},{"module":"network","size":"large"}]}"#
-        defaults.set(Data(legacy.utf8), forKey: key)
-        var layout = HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults)
-        XCTAssertEqual(layout.entries, [.init(module: .week, size: .small), .init(module: .network, size: .large)])
-        XCTAssertEqual(layout.mapLayers, [.outages, .news, .measures])
-        XCTAssertTrue(layout.hideEmpty)
-        XCTAssertEqual(defaults.data(forKey: key), Data(legacy.utf8), "Une simple lecture ne réécrit pas le compte")
-        layout.add(.localMap)
-        layout.mapLayers = [.news]
-        HomeLayoutStore.save(layout, ownerScopeId: alice, defaults: defaults)
-        XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults), layout)
-        XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: bruno, defaults: defaults).mapLayers, [.outages, .news, .measures])
+    func testUpgradeStartsEveryoneOnNearbyOnceAndKeepsLaterChoices() throws {
+        let v1 = #"{"version":1,"entries":[{"module":"network","size":"large"}]}"#
+        let v2 = #"{"version":2,"entries":[],"mapLayers":[]}"#
+        for (account, old) in [(alice, v1), (bruno, v2)] {
+            let key = "SignalQuest.HomeLayout.v1.\(LocalAccountScope.storageNamespace(for: account))"
+            defaults.set(Data(old.utf8), forKey: key)
+            let initial = HomeLayoutStore.layout(ownerScopeId: account, defaults: defaults)
+            XCTAssertEqual(initial, .preset(.nearby))
+            XCTAssertEqual(initial.entries.first?.module, .localMap)
+            XCTAssertEqual(initial.mapLayers, Set(HomeMapLayer.allCases))
+            XCTAssertEqual(defaults.data(forKey: key), Data(old.utf8))
+        }
+
+        var edited = HomeLayout.default
+        edited.remove(.localMap)
+        edited.setSize(.large, for: .week)
+        edited.hideEmpty = false
+        edited.mapLayers = [.news]
+        HomeLayoutStore.save(edited, ownerScopeId: alice, defaults: defaults)
+        let reopened = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: alice, defaults: reopened), edited)
+        XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: bruno, defaults: reopened), .default)
+        HomeLayoutStore.save(.default, ownerScopeId: alice, defaults: reopened)
+        XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: alice, defaults: reopened), .default)
     }
 
     func testEmptyModulePreferenceMigratesFromV2AndSurvivesEditsPerAccount() throws {
