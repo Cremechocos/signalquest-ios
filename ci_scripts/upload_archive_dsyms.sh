@@ -38,6 +38,17 @@ for candidate in \
 done
 [ -n "$tool" ] || fail "outil upload-symbols introuvable (indiquer le dossier SourcePackages)"
 
+# upload-symbols retrouve Xcode par LaunchServices. Sur Xcode Cloud, cette base est vide :
+# l'outil écrit « Unable to find a path to Xcode » puis plante (code 139, run 167 du 20/12).
+# Lui donner le chemin de l'Xcode actif.
+if [ -z "${DEVELOPER_DIR:-}" ]; then
+  if DEVELOPER_DIR="$(xcode-select -p 2>/dev/null)" && [ -d "$DEVELOPER_DIR" ]; then
+    export DEVELOPER_DIR
+  else
+    unset DEVELOPER_DIR
+  fi
+fi
+
 count=0
 for dsym in "$archive"/dSYMs/*.dSYM; do
   [ -d "$dsym" ] && count=$((count + 1))
