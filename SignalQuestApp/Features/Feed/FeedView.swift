@@ -706,7 +706,9 @@ final class FeedViewModel: ObservableObject {
         Haptics.light()
     }
 
-    func repost(_ item: UnifiedSocialFeedItem) {
+    func repost(_ item: UnifiedSocialFeedItem, onReposted: (@MainActor () -> Void)? = nil) {
+        guard item.allowsRepost else { return }
+        let adding = !currentItem(item).repostedByMe
         interact(item, key: "repost", toggle: { current in
             var copy = current
             copy.repostedByMe.toggle()
@@ -717,7 +719,10 @@ final class FeedViewModel: ObservableObject {
             copy.repostedByMe = previous.repostedByMe
             copy.repostsCount = previous.repostsCount
             return copy
-        }, request: { [service] in try await service.repost(postId: item.backendPostId) })
+        }, request: { [service] in try await service.repost(postId: item.backendPostId) },
+           confirmed: { result in
+            if adding && result.reposted == true { onReposted?() }
+        })
         Haptics.medium()
     }
 
@@ -742,19 +747,37 @@ final class FeedViewModel: ObservableObject {
         key: String,
         toggle: @escaping @MainActor (UnifiedSocialFeedItem) -> UnifiedSocialFeedItem,
         rollback: @escaping @MainActor (UnifiedSocialFeedItem, UnifiedSocialFeedItem) -> UnifiedSocialFeedItem,
-        request: @escaping @MainActor () async throws -> ReactionResponse
+        request: @escaping @MainActor () async throws -> ReactionResponse,
+        confirmed: (@MainActor (ReactionResponse) -> Void)? = nil
     ) {
         // Par post, pas par carte : un post et son repartage partagent le même geste en cours.
         let flightKey = "\(item.backendPostId)|\(key)"
         guard interactionsInFlight.insert(flightKey).inserted else { return }
         let previous = currentItem(item)
+        let owner = LocalAccountScope.currentOwnerScopeId
         Task {
+            guard owner == LocalAccountScope.currentOwnerScopeId else {
+                interactionsInFlight.remove(flightKey)
+                return
+            }
             await applyLocalToggle(itemId: item.id) { toggle($0) }
             defer { interactionsInFlight.remove(flightKey) }
             do {
-                let response = try await request()
+                let response: ReactionResponse
+                #if DEBUG && targetEnvironment(simulator)
+                if FeedHaloFixtures.testsInteractions {
+                    response = try await FeedHaloFixtures.interaction(post: item, action: key)
+                } else {
+                    response = try await request()
+                }
+                #else
+                response = try await request()
+                #endif
+                guard owner == LocalAccountScope.currentOwnerScopeId else { return }
                 await applyReactionResponse(itemId: item.id, response: response)
+                confirmed?(response)
             } catch {
+                guard owner == LocalAccountScope.currentOwnerScopeId else { return }
                 await applyLocalToggle(itemId: item.id) { rollback($0, previous) }
                 if !error.isCancellation {
                     Haptics.error()
@@ -1180,6 +1203,13 @@ struct FeedView: View {
         }
     }
 
+    private var discussionService: CommentsServicing {
+        #if DEBUG && targetEnvironment(simulator)
+        if let port = FeedHaloFixtures.discussionPort { return CommentsQAFixture(demoPort: port) }
+        #endif
+        return services.comments
+    }
+
     /// Commentaires, signalement et partage : ouverts depuis le fil à la place
     /// de toute autre feuille, ou depuis le détail par-dessus lui.
     @ViewBuilder
@@ -1187,11 +1217,11 @@ struct FeedView: View {
         switch sheet {
         case .comments(let item):
             CommentsSheet(
-                service: services.comments,
+                service: discussionService,
                 postId: item.backendPostId,
                 profileService: services.feed,
                 reports: services.reports,
-                commentsCount: item.commentsCount,
+                commentsCount: item.commentsCount, post: item,
                 onCommentPosted: {
                     recordSignal("comment", for: item)
                     model.commentPosted(on: item)
@@ -1573,7 +1603,6 @@ struct FeedView: View {
                         model.react(item)
                     },
                     onRepost: {
-                        if !item.repostedByMe { recordSignal("repost", for: item) }
                         repostWithUndo(item)
                     },
                     onFavorite: {
@@ -1756,15 +1785,20 @@ struct FeedView: View {
     /// Repartager est public : un bandeau le confirme et offre de l'annuler, au lieu d'un seul
     /// changement de teinte de l'icône (COM-06). Retirer son repartage n'en demande pas.
     private func repostWithUndo(_ item: UnifiedSocialFeedItem) {
-        let reposting = !model.currentItem(item).repostedByMe
-        model.repost(item)
-        guard reposting else { return }
-        inAppNotifications.showUndo(
-            body: String(localized: "Publication repartagée"),
-            actionLabel: String(localized: "Annuler")
-        ) {
+        let owner = LocalAccountScope.currentOwnerScopeId
+        model.repost(item) {
+            // Le retour visuel est immédiat, la confirmation et l’annulation
+            // ne sont proposées qu’après l’accusé du serveur.
+            recordSignal("repost", for: item)
             let current = model.currentItem(item)
-            if current.repostedByMe { model.repost(current) }
+            inAppNotifications.showUndo(
+                body: String(localized: "Publication repartagée"),
+                actionLabel: String(localized: "Annuler")
+            ) {
+                guard owner == LocalAccountScope.currentOwnerScopeId else { return }
+                let latest = model.currentItem(current)
+                if latest.repostedByMe { model.repost(latest) }
+            }
         }
     }
 
@@ -2414,7 +2448,6 @@ struct FeedView: View {
             // envoyait « like ») ; commentaire et partage après réussite.
             onLike: { like(item) },
             onRepost: {
-                if !item.repostedByMe { recordSignal("repost", for: item) }
                 repostWithUndo(item)
             },
             onComment: { presentedSheet = .comments(item) },
@@ -2435,6 +2468,7 @@ struct FeedView: View {
         // Même menu derrière le ⋯ de la carte, et en dernières actions VoiceOver,
         // Signaler compris (CardActionsBar) : plus de « Signaler » en tête (F-50).
         .environment(\.feedCardMenu, AnyView(postMenu(for: item)))
+        .environment(\.feedQuoteAction, { quotingPost = item })
         // Mise en valeur Premium de l'auteur : le fil seulement (D13).
         .environment(\.feedCardSpotlightPostId, item.id)
         .environment(\.feedHashtagAction, { filter(byHashtag: $0) })
@@ -2511,6 +2545,7 @@ struct FeedView: View {
     /// du post : le serveur indexe ses signaux par `post.id`, et l'identifiant
     /// du fil (« post-… ») ne comptait pour rien (SOC-19).
     private func recordSignal(_ type: String, for item: UnifiedSocialFeedItem) {
+        guard !AppEnvironment.usesDemoData else { return }
         Task { await services.feedSignals.record(postId: item.backendPostId, type: type) }
     }
 

@@ -12,7 +12,16 @@ private struct FeedOnImageKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct FeedQuoteActionKey: EnvironmentKey {
+    static var defaultValue: (() -> Void)? { nil }
+}
+
 extension EnvironmentValues {
+    var feedQuoteAction: (() -> Void)? {
+        get { self[FeedQuoteActionKey.self] }
+        set { self[FeedQuoteActionKey.self] = newValue }
+    }
+
     /// Le fil, les profils et le détail partagent le même rythme de lecture.
     var feedImmersive: Bool {
         get { self[FeedImmersiveKey.self] }

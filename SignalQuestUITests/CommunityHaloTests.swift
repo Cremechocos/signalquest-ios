@@ -267,6 +267,115 @@ final class CommunityHaloTests: XCTestCase {
     }
 
 
+    func testLikeBookmarkRepostUndoOnFixture() throws {
+        try launchIllustrated("interactions")
+        defer { app.terminate() }
+        func check(_ control: XCUIElement, selected: Bool) {
+            let state = NSPredicate(format: "selected == %@", NSNumber(value: selected))
+            let ready = XCTNSPredicateExpectation(predicate: state, object: control)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, control.identifier)
+        }
+        let like = require("feed.action.like.halo-photo-1")
+        XCTAssertFalse(like.isSelected)
+        XCTAssertEqual(like.value as? String, "38")
+        like.tap()
+        check(like, selected: true)
+        XCTAssertEqual(like.value as? String, "39")
+        let favorite = require("feed.action.favorite.halo-photo-1")
+        favorite.tap()
+        check(favorite, selected: true)
+        let repost = require("feed.action.repost.halo-photo-1")
+        repost.tap()
+        let undo = app.buttons[locale == "en" ? "Cancel" : "Annuler"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 4))
+        XCTAssertTrue(repost.isSelected)
+        XCTAssertEqual(repost.value as? String, "1")
+        capture("actions-liked-saved-reposted")
+        undo.tap()
+        check(repost, selected: false)
+        XCTAssertTrue(like.isSelected)
+        XCTAssertTrue(favorite.isSelected)
+        favorite.tap()
+        check(favorite, selected: false)
+        like.tap()
+        check(like, selected: false)
+        XCTAssertEqual(like.value as? String, "38")
+        capture("actions-undone")
+    }
+
+    func testQuoteFromRepostMenuWithoutPublishing() throws {
+        try launchIllustrated("interactions")
+        defer { app.terminate() }
+        require("feed.action.repost.halo-photo-1").press(forDuration: 0.8)
+        let quote = app.buttons["feed.repost.quote"].firstMatch
+        if quote.waitForExistence(timeout: 3) {
+            capture("actions-repost-menu")
+            quote.tap()
+        } else {
+            let byTitle = app.buttons[locale == "en" ? "Quote" : "Citer"].firstMatch
+            XCTAssertTrue(byTitle.waitForExistence(timeout: 3))
+            capture("actions-repost-menu")
+            byTitle.tap()
+        }
+        require("composer.quote")
+        capture("actions-quote")
+        require("composer.close").tap()
+    }
+
+    func testIllustratedDiscussionAndFocusedReply() throws {
+        try launchIllustrated("discussion")
+        defer { app.terminate() }
+        require("feed.action.comment.halo-photo-1").tap()
+        require("comments.original")
+        let replies = require("comments.replies.sample-0")
+        capture("discussion")
+        replies.tap()
+        let like = require("comments.like.sample-1")
+        XCTAssertTrue(like.isHittable)
+        capture("discussion-thread")
+        require("comments.reply.sample-0").tap()
+        let input = require("comments.input")
+        input.tap()
+        let message = locale == "en" ? "I’ll test it tomorrow!" : "Je teste demain !"
+        input.typeText(message)
+        capture("discussion-writing")
+        require("comments.send").tap()
+        let sent = app.staticTexts[message].firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 6))
+        XCTAssertTrue(sent.isHittable, "La réponse confirmée doit rester visible")
+        capture("discussion-sent")
+        require("comments.close").tap()
+    }
+
+    func testLikeCommentAndSendMockReply() {
+        continueAfterFailure = false
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-comments"], locale: locale)
+        defer { app.terminate() }
+        let like = app.buttons["comments.like.parent-0"].firstMatch
+        if !like.waitForExistence(timeout: 4), app.buttons["comments.qa.open"].exists {
+            app.buttons["comments.qa.open"].tap()
+        }
+        XCTAssertTrue(like.waitForExistence(timeout: 6))
+        XCTAssertFalse(like.isSelected)
+        like.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: like)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
+        like.tap()
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == false"), object: like)
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed)
+        require("comments.reply.parent-0").tap()
+        let input = require("comments.input")
+        input.tap()
+        let text = "Merci pour la mesure !"
+        input.typeText(text)
+        require("comments.send").tap()
+        XCTAssertTrue(app.staticTexts[text].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["comments.cancelReply"].firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["reply-0"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts[text].firstMatch.isHittable, "Le chargement des 20 réponses a déplacé l’envoi")
+        capture("comments-sent-demo")
+    }
+
     private func launch(environment: [String: String] = [:]) {
         continueAfterFailure = false
         var isolated = environment

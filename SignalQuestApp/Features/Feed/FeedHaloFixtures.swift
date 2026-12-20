@@ -22,6 +22,48 @@ enum FeedHaloFixtures {
         return value
     }
 
+    /// En recette uniquement, des réponses locales remplacent le transport.
+    /// Les gestes traversent le même modèle, la même mise à jour et la même annulation.
+    static var discussionPort: UInt16? {
+        process.environment["SQ_COMMUNITY_QA_SCENARIO"] == "discussion" ? port : nil
+    }
+
+    static var testsInteractions: Bool {
+        port != nil && process.environment["SQ_COMMUNITY_QA_SCENARIO"] == "interactions"
+    }
+
+    private static var reactions = Set<String>()
+    private static var saved = false
+    private static var reposted = false
+
+    static func interaction(post: UnifiedSocialFeedItem, action: String) async throws -> ReactionResponse {
+        guard testsInteractions, post.id == "halo-photo-1" else { throw URLError(.unsupportedURL) }
+        try await Task.sleep(for: .milliseconds(300))
+        var result: [String: JSONValue] = [:]
+        switch action {
+        case "repost":
+            reposted.toggle()
+            result["reposted"] = .bool(reposted)
+            result["repostsCount"] = .number(reposted ? 1 : 0)
+        case "favorite":
+            saved.toggle()
+            result["favorited"] = .bool(saved)
+            result["favoritesCount"] = .number(saved ? 1 : 0)
+        default:
+            guard action.hasPrefix("react|") else { throw URLError(.badURL) }
+            let emoji = String(action.dropFirst(6))
+            if !reactions.insert(emoji).inserted { reactions.remove(emoji) }
+            result["reactions"] = .array(reactions.union(["❤️"]).sorted().map { key in
+                let base = key == "❤️" ? 38 : 0
+                let liked = reactions.contains(key)
+                return .object(["emoji": .string(key), "count": .number(Double(base + (liked ? 1 : 0))),
+                                "reactedByMe": .bool(liked)])
+            })
+        }
+        let data = try JSONEncoder.signalQuest.encode(JSONValue.object(result))
+        return try JSONDecoder.signalQuest.decode(ReactionResponse.self, from: data)
+    }
+
     static var previewURL: URL? {
         guard let port, process.environment["SQ_COMMUNITY_QA_SCENARIO"] == "preview" else { return nil }
         return URL(string: "http://localhost:\(port)/photos-0.jpg")

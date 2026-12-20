@@ -380,7 +380,9 @@ final class SignalQuestUITests: XCTestCase {
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"])
         SignalQuestUITestSupport.tab(named: "Communauté", in: app).tap()
         XCTAssertTrue(app.descendants(matching: .any)["feed.header"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["412 Mb/s en 5G à Lyon ce midi, pas mal du tout."].waitForExistence(timeout: 5))
+        let caption = app.buttons["feed.post.text"].firstMatch
+        XCTAssertTrue(caption.waitForExistence(timeout: 5))
+        XCTAssertEqual(caption.label, "412 Mb/s en 5G à Lyon ce midi, pas mal du tout.")
     }
 
     func testCommunityPostCardAndDetailRemainReadable() {
@@ -392,10 +394,10 @@ final class SignalQuestUITests: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: 10))
         XCTAssertEqual(header.label, "Communauté")
 
-        let postText = app.staticTexts[
-            "412 Mb/s en 5G à Lyon ce midi, pas mal du tout."
-        ]
+        let postText = app.buttons["feed.post.text"].firstMatch
         XCTAssertTrue(postText.waitForExistence(timeout: 8))
+        XCTAssertEqual(postText.label, "412 Mb/s en 5G à Lyon ce midi, pas mal du tout.")
+        XCTAssertTrue(postText.isHittable)
 
         let cardScreenshot = XCTAttachment(screenshot: app.screenshot())
         cardScreenshot.name = "community-post-card-readable"

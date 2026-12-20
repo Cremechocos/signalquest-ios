@@ -652,7 +652,7 @@ struct UserProfileView: View {
             case .comments(let item):
                 CommentsSheet(service: services.comments, postId: item.backendPostId,
                               profileService: services.feed, reports: services.reports,
-                              commentsCount: item.commentsCount,
+                              commentsCount: item.commentsCount, post: item,
                               onCommentPosted: { model.commentPosted(on: item) },
                               onCommentDeleted: { model.commentDeleted(on: item) })
             case .report(let item):
@@ -1543,6 +1543,7 @@ struct UserProfileView: View {
                     // Même menu que dans le fil : appui long et bouton ⋯ de la carte.
                     .contextMenu { postMenu(for: item) }
                     .environment(\.feedCardMenu, AnyView(postMenu(for: item)))
+                    .environment(\.feedQuoteAction, { quotingPost = item })
                     // L'auteur et son menu restent sur la photo, y compris dans le profil.
                     .environment(\.feedCardShowsAuthor, item.author.id != model.userId || !item.imageAttachments.isEmpty)
                     // Citations (social-quotes r3) : le profil d'un membre nommé, le post cité.

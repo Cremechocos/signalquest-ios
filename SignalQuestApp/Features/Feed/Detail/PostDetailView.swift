@@ -83,6 +83,7 @@ struct PostDetailView: View {
                     fullBleed: true
                 )
                 .environment(\.feedImmersive, true)
+                .environment(\.feedQuoteAction, { quotingPost = actions.item })
                 .environment(\.feedOpenProfile, { profileAuthor = $0 })
                 .environment(\.feedOpenPost, openQuote)
                 // Post automatique : le lien vers ce qu'il raconte (site, progression).
@@ -191,7 +192,7 @@ struct PostDetailView: View {
                 postId: actions.item.backendPostId,
                 profileService: feedService,
                 reports: reportsService,
-                commentsCount: actions.item.commentsCount,
+                commentsCount: actions.item.commentsCount, post: actions.item,
                 // Le compteur du bouton « Voir tous les commentaires » suit les nouveaux commentaires.
                 onCommentPosted: { actions.update { $0.commentsCount += 1 } },
                 onCommentDeleted: { actions.update { $0.commentsCount = max(0, $0.commentsCount - 1) } }

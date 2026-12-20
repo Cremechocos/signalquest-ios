@@ -684,6 +684,8 @@ struct CardActionsBar: View {
     @Environment(\.feedOnImage) private var onImage
     @Environment(\.feedImmersive) private var immersive
 
+    @Environment(\.feedQuoteAction) private var quote
+
     private var ink: Color { onImage ? SQColor.onGlass : SQColor.chipInk }
 
     var body: some View {
@@ -788,6 +790,22 @@ struct CardActionsBar: View {
             )
             .accessibilityIdentifier("feed.action.repost.\(item.id)")
             .fontWeight(item.repostedByMe ? .bold : nil)
+            .background {
+                if item.repostedByMe {
+                    Capsule().fill(SQColor.success.opacity(0.13)).padding(.vertical, SQSpace.xs)
+                }
+            }
+            .sqLikePop(trigger: item.repostedByMe)
+            .contextMenu {
+                Button(action: onRepost) {
+                    Label(item.repostedByMe ? "Annuler le repartage" : "Repartager", systemImage: "arrow.2.squarepath")
+                }
+                if let quote, item.allowsQuote {
+                    Button(action: quote) { Label("Citer", systemImage: "quote.opening") }
+                        .accessibilityIdentifier("feed.repost.quote")
+                }
+            }
+            .accessibilityLabel(item.repostedByMe ? "Annuler le repartage" : "Repartager")
             .accessibilityAddTraits(item.repostedByMe ? .isSelected : [])
         }
     }
