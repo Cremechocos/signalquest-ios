@@ -36,15 +36,9 @@ enum SpeedtestMapMetric: String, CaseIterable, Identifiable, Sendable {
         tier(for: feature)?.hex ?? SQQualityScale.unknownHex
     }
 
+    /// L'échelle commune du débit montant (2 à 100 Mbit/s, 20/12), la même que la jauge de Tester.
     static func uploadTier(_ mbps: Double) -> SQQualityScale.Throughput {
-        switch mbps {
-        case 50...: .exceptional
-        case 20..<50: .veryGood
-        case 10..<20: .good
-        case 5..<10: .medium
-        case 2..<5: .slow
-        default: .verySlow
-        }
+        SQQualityScale.Throughput(uploadMbps: mbps)
     }
 
     /// Plus bas, meilleur : sous 20 ms le meilleur palier, 150 ms et plus le pire.
@@ -70,9 +64,11 @@ enum SpeedtestMapMetric: String, CaseIterable, Identifiable, Sendable {
                     : (tier.hex, String(localized: "≥ \(mbps(tier.lowerBoundMbps)) Mb/s"))
             }
         case .upload:
-            let bounds: [(SQQualityScale.Throughput, Double)] = [(.exceptional, 50), (.veryGood, 20), (.good, 10), (.medium, 5), (.slow, 2)]
-            return bounds.map { ($0.0.hex, String(localized: "≥ \(mbps($0.1)) Mb/s")) }
-                + [(SQQualityScale.Throughput.verySlow.hex, String(localized: "< \(mbps(2)) Mb/s"))]
+            return SQQualityScale.Throughput.allCases.map { tier in
+                tier == .verySlow
+                    ? (tier.hex, String(localized: "< \(mbps(SQQualityScale.Throughput.slow.uploadLowerBoundMbps)) Mb/s"))
+                    : (tier.hex, String(localized: "≥ \(mbps(tier.uploadLowerBoundMbps)) Mb/s"))
+            }
         case .ping:
             let bounds: [(SQQualityScale.Throughput, Int)] = [(.exceptional, 20), (.veryGood, 40), (.good, 60), (.medium, 90), (.slow, 150)]
             return bounds.map { ($0.0.hex, String(localized: "< \($0.1) ms")) }

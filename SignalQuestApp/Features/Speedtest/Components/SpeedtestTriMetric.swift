@@ -42,7 +42,7 @@ struct SpeedtestTriMetric: View {
                 value: mbpsText(uploadMbps),
                 unit: SpeedtestDetailContent.formatSpeedParts(uploadMbps).unit,
                 state: state(for: .upload),
-                quality: mbpsQuality(uploadMbps)
+                quality: mbpsQuality(uploadMbps, upload: true)
             )
     }
 
@@ -79,9 +79,11 @@ struct SpeedtestTriMetric: View {
         return Color(uiColor: theme.latencyColor(ms: ms))
     }
 
-    func mbpsQuality(_ mbps: Double?) -> Color? {
+    /// L'envoi a sa propre échelle (2 à 100 Mbit/s) : avec celle de la réception, un envoi 4G
+    /// n'était jamais vert (retour du 20/12).
+    func mbpsQuality(_ mbps: Double?, upload: Bool = false) -> Color? {
         guard let mbps, mbps > 0 else { return nil }
-        return SQNetworkColors.speedColor(mbps)
+        return upload ? Color(hex: SQQualityScale.Throughput(uploadMbps: mbps).hex) : SQNetworkColors.speedColor(mbps)
     }
 
     /// Valeur compacte ; l'unité reste visible dans chaque carte, y compris

@@ -100,10 +100,36 @@ struct SQPageSurface: View {
         if appearance.usesGlass && (context == .sheet || context == .subpage || context == .drawer) {
             Color.clear
         } else if appearance.usesPageGradient(in: context, scheme: scheme) {
-            LinearGradient(colors: [SQColor.surface, SQColor.bg, SQColor.fill],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: Self.gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing)
         } else {
             fallback
+        }
+    }
+
+    static var gradientColors: [Color] { [SQColor.surface, SQColor.bg, SQColor.fill] }
+}
+
+/// Haut du fond de page sous un en-tête épinglé au-dessus d'un défilement : la tranche du même
+/// dégradé que la page, calé sur toute la hauteur de celle-ci. Un papier uni y dessinait une bande
+/// d'une autre teinte en Liquid Glass (en-tête de Communauté, retour d'Alexandre du 20/12). À poser
+/// en haut de la page, zone sûre du haut ignorée ; sans dégradé, c'est le fond de page habituel.
+struct SQPageSurfaceTop: View {
+    /// Hauteur de la page entière, zones sûres comprises : celle sur laquelle court le dégradé.
+    let pageHeight: CGFloat
+    @Environment(\.sqAppearance) private var appearance
+    @Environment(\.sqPresentation) private var context
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if pageHeight > 0, appearance.usesPageGradient(in: context, scheme: scheme) {
+            GeometryReader { band in
+                // Même départ (coin haut gauche) et même arrivée (coin bas droit de la page) que le
+                // dégradé de la page, exprimés dans le repère de la bande.
+                LinearGradient(colors: SQPageSurface.gradientColors, startPoint: .topLeading,
+                               endPoint: UnitPoint(x: 1, y: pageHeight / max(band.size.height, 1)))
+            }
+        } else {
+            SQPageSurface()
         }
     }
 }

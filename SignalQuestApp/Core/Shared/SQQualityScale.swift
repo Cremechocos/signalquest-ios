@@ -52,6 +52,33 @@ enum SQQualityScale {
             }
         }
 
+        /// Débit montant : les mêmes six paliers et teintes, sur ses propres seuils de 2, 5, 15, 40 et
+        /// 100 Mbit/s, communs aux cartes et aux jauges d'iOS, d'Android et du Web. Choix d'Alexandre du
+        /// 20/12 sur 700 tests réels : avec les seuils du descendant, un envoi 4G n'était jamais vert ;
+        /// avec ceux de la carte (2 à 50), la moitié des envois 5G finissaient en vert foncé.
+        init(uploadMbps mbps: Double) {
+            switch mbps {
+            case 100...: self = .exceptional
+            case 40..<100: self = .veryGood
+            case 15..<40: self = .good
+            case 5..<15: self = .medium
+            case 2..<5: self = .slow
+            default: self = .verySlow
+            }
+        }
+
+        /// Seuil d'entrée du palier pour le débit montant, en Mbit/s.
+        var uploadLowerBoundMbps: Double {
+            switch self {
+            case .exceptional: return 100
+            case .veryGood: return 40
+            case .good: return 15
+            case .medium: return 5
+            case .slow: return 2
+            case .verySlow: return 0
+            }
+        }
+
         /// Rouge → orange → jaune → vert clair → vert → vert foncé (v2 : plus de cyan ni de bleu).
         var hex: UInt32 {
             switch self {

@@ -436,6 +436,32 @@ final class SpeedtestDetailSheetTests: XCTestCase {
         XCTAssertEqual(try limit(120, 17, key: "upload"), 1_000)
     }
 
+    /// L'envoi a sa propre échelle (20/12) : 100 Mbit/s à 272°, prolongée jusqu'à 1 G sans
+    /// reculer. Sur celle de la réception, un envoi 4G médian tenait dans le premier tiers.
+    func testLiveRingUsesTheUploadScaleDuringUpload() throws {
+        XCTAssertEqual(SpeedtestRingScale.Direction(.upload), .upload)
+        XCTAssertEqual(SpeedtestRingScale.Direction(.download), .download)
+        XCTAssertEqual(SpeedtestRingScale.coordinate(100, .upload), 272, accuracy: 0.001)
+        XCTAssertGreaterThan(SpeedtestRingScale.coordinate(18, .upload), 136, "Un envoi 4G médian passe la moitié de l'arc")
+        XCTAssertLessThan(SpeedtestRingScale.coordinate(18), 100, "Sur l'échelle de la réception, il en restait au tiers")
+        var previous = 0.0
+        for rate in 1...1_000 {
+            let angle = SpeedtestRingScale.coordinate(Double(rate), .upload)
+            XCTAssertGreaterThan(angle, previous)
+            previous = angle
+        }
+        XCTAssertLessThan(previous, 320, "L'ouverture sous la jauge reste dégagée")
+        let tracker = SpeedtestScaleTracker()
+        func limit(_ rate: Double, _ t: Double) throws -> Double {
+            let reading = try XCTUnwrap(SpeedtestRingReading(rate))
+            return tracker.step(reading, key: "upload", direction: .upload, at: Date(timeIntervalSinceReferenceDate: t)).limit
+        }
+        XCTAssertEqual(try limit(30, 0), 100)
+        XCTAssertEqual(try limit(140, 0.1), 250)
+        XCTAssertEqual(SQQualityScale.Throughput(uploadMbps: 18), .good)
+        XCTAssertEqual(SQQualityScale.Throughput(mbps: 18), .slow, "Les seuils de la réception le disaient lent")
+    }
+
     /// Échantillonner le rendu pendant la chauffe, en mesure et en attente.
     /// Les mêmes débits doivent tomber aux mêmes endroits quel que soit le plafond.
     func testLiveRingRendersThroughputIndependentlyOfElapsedTime() throws {

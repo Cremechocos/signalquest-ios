@@ -401,24 +401,49 @@ struct SpeedtestRingReading {
 /// La graduation 1 G reste à 272° du départ. Au-delà, prolonger la piste
 /// dans l'espace libre en bas du cadran, sans jamais déplacer une graduation
 /// ni faire reculer l'arc quand le débit augmente.
+///
+/// L'envoi a sa propre échelle : 100 Mbit/s à 272°, prolongée jusqu'à 1 G, sur les paliers
+/// communs du débit montant (2, 5, 15, 40, 100). Sur celle de la réception, un envoi 4G
+/// tenait dans le premier tiers de l'arc, en orange (retour du 20/12).
 struct SpeedtestRingScale {
-    static let limits = [1_000.0, 2_500, 5_000, 10_000]
-    static let baseSweep = 272.0
+    enum Direction: Sendable {
+        case download, upload
 
-    static func coordinate(_ rate: Double) -> Double {
-        if rate <= 1_000 { return baseSweep * log1p(max(0, rate) / 10) / log1p(100) }
-        return baseSweep + 40 * log10(min(10_000, rate) / 1_000)
+        /// Débit placé à 272° du départ.
+        var full: Double { self == .download ? 1_000 : 100 }
+        /// Débit qui règle la courbure de l'échelle logarithmique.
+        var reference: Double { self == .download ? 10 : 2 }
+        var limits: [Double] { self == .download ? [1_000, 2_500, 5_000, 10_000] : [100, 250, 500, 1_000] }
+
+        init(_ phase: SpeedtestPhase) { self = phase == .upload ? .upload : .download }
+
+        /// Seuil d'entrée d'un palier de couleur, dans ce sens.
+        func lowerBound(_ tier: SQQualityScale.Throughput) -> Double {
+            self == .download ? tier.lowerBoundMbps : tier.uploadLowerBoundMbps
+        }
     }
 
-    static func limit(for rate: Double) -> Double {
-        limits.first { rate <= $0 } ?? 10_000
+    static let limits = Direction.download.limits
+    static let baseSweep = 272.0
+
+    static func coordinate(_ rate: Double, _ direction: Direction = .download) -> Double {
+        if rate <= direction.full {
+            return baseSweep * log1p(max(0, rate) / direction.reference) / log1p(direction.full / direction.reference)
+        }
+        return baseSweep + 40 * log10(min(direction.limits.last ?? direction.full, rate) / direction.full)
+    }
+
+    static func limit(for rate: Double, _ direction: Direction = .download) -> Double {
+        let limits = direction.limits
+        return limits.first { rate <= $0 } ?? limits.last ?? direction.full
     }
 
     let limit: Double
-    var sweep: Double { Self.coordinate(limit) }
+    var direction: Direction = .download
+    var sweep: Double { Self.coordinate(limit, direction) }
 
     func fraction(_ rate: Double) -> Double {
-        min(1, Self.coordinate(rate) / sweep)
+        min(1, Self.coordinate(rate, direction) / sweep)
     }
 }
 
@@ -426,17 +451,20 @@ struct SpeedtestRingScale {
 /// durable de 10 %. Le fond de l'échelle ne participe pas au calcul du débit.
 final class SpeedtestScaleTracker {
     private var key: String?
+    private var direction = SpeedtestRingScale.Direction.download
     private var limit = 1_000.0
     private var belowSince: [Double: Date] = [:]
 
-    func step(_ reading: SpeedtestRingReading, key: String, at now: Date) -> SpeedtestRingScale {
-        if self.key != key {
+    func step(_ reading: SpeedtestRingReading, key: String,
+              direction: SpeedtestRingScale.Direction = .download, at now: Date) -> SpeedtestRingScale {
+        if self.key != key || self.direction != direction {
             self.key = key
-            limit = 1_000
+            self.direction = direction
+            limit = direction.full
             belowSince.removeAll()
         }
-        limit = max(limit, SpeedtestRingScale.limit(for: reading.mbps))
-        for threshold in SpeedtestRingScale.limits where threshold < limit {
+        limit = max(limit, SpeedtestRingScale.limit(for: reading.mbps, direction))
+        for threshold in direction.limits where threshold < limit {
             if reading.mbps > 0.9 * threshold {
                 belowSince[threshold] = nil
             } else if let since = belowSince[threshold] {
@@ -449,7 +477,7 @@ final class SpeedtestScaleTracker {
                 belowSince[threshold] = now
             }
         }
-        return SpeedtestRingScale(limit: limit)
+        return SpeedtestRingScale(limit: limit, direction: direction)
     }
 }
 
@@ -458,8 +486,12 @@ private struct SpeedtestThroughputArc: View {
     let scale: SpeedtestRingScale
 
     private static let tiers = Array(SQQualityScale.Throughput.allCases.reversed())
-    private static let marks = tiers.map(\.lowerBoundMbps) + SpeedtestRingScale.limits.dropFirst()
     private static let center = CGPoint(x: 214, y: 204)
+
+    /// Graduations : les paliers de couleur de ce sens, puis les prolongements de la piste.
+    private var marks: [Double] {
+        Self.tiers.map(scale.direction.lowerBound) + scale.direction.limits.dropFirst()
+    }
     private static let start = 132.0
 
     /// Teintes de la carte, reliées par un dégradé continu. La couleur d'un
@@ -467,14 +499,14 @@ private struct SpeedtestThroughputArc: View {
     private var gradient: Gradient {
         var stops: [Gradient.Stop] = []
         for (index, tier) in Self.tiers.enumerated() {
-            let position = scale.fraction(tier.lowerBoundMbps)
+            let position = scale.fraction(scale.direction.lowerBound(tier))
             let color = Color(hex: tier.hex)
             func append(_ fraction: Double) {
                 stops.append(.init(color: color, location: (10 + fraction * scale.sweep) / 360))
             }
             append(position)
             if index + 1 < Self.tiers.count {
-                let next = scale.fraction(Self.tiers[index + 1].lowerBoundMbps)
+                let next = scale.fraction(scale.direction.lowerBound(Self.tiers[index + 1]))
                 append(position + (next - position) * 0.34)
             }
         }
@@ -500,7 +532,7 @@ private struct SpeedtestThroughputArc: View {
                     context.stroke(arc(scale.fraction(reading.mbps)), with: colors, style: style)
                 }
             }
-            ForEach(Self.marks, id: \.self) { mark in
+            ForEach(marks, id: \.self) { mark in
                 graduation(mark)
             }
         }
@@ -514,7 +546,7 @@ private struct SpeedtestThroughputArc: View {
     @ViewBuilder
     private func graduation(_ mark: Double) -> some View {
         if mark <= scale.limit {
-            let angle = (Self.start + SpeedtestRingScale.coordinate(mark)) * Double.pi / 180
+            let angle = (Self.start + SpeedtestRingScale.coordinate(mark, scale.direction)) * Double.pi / 180
             let radius = 191 + 6 * pow(cos(angle), 2)
             let x = Self.center.x + radius * cos(angle)
             let y = Self.center.y + radius * sin(angle)
@@ -595,13 +627,15 @@ struct SpeedtestRunRing: View {
             TimelineView(.animation(minimumInterval: reduceMotion ? 0.1 : 1.0 / 60)) { context in
                 let sample = glide.step(toward: target, key: key, at: context.date, animated: !reduceMotion)
                 if let reading = SpeedtestRingReading(sample) {
-                    let scale = tracker.step(reading, key: glideKey, at: context.date)
+                    let scale = tracker.step(reading, key: glideKey, direction: .init(phase), at: context.date)
                     face(reading, scale: scale)
                 }
             }
         } else {
             let reading = SpeedtestRingReading(target)
-            face(reading, scale: .init(limit: SpeedtestRingScale.limit(for: reading?.mbps ?? 0)))
+            let direction = SpeedtestRingScale.Direction(phase)
+            face(reading, scale: .init(limit: SpeedtestRingScale.limit(for: reading?.mbps ?? 0, direction),
+                                       direction: direction))
         }
     }
 

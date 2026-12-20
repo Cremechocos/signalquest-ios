@@ -1335,7 +1335,7 @@ struct MapColorScale: Equatable {
             case .download:
                 labels = SQQualityScale.Throughput.allCases.dropLast().map { mbps($0.lowerBoundMbps) } + [""]
             case .upload:
-                labels = [50, 20, 10, 5, 2].map { mbps($0) } + [""]
+                labels = SQQualityScale.Throughput.allCases.dropLast().map { mbps($0.uploadLowerBoundMbps) } + [""]
             case .ping:
                 labels = [20, 40, 60, 90, 150].map { number($0) } + [""]
             }

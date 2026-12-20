@@ -573,9 +573,13 @@ final class SpeedtestMapMetricTests: XCTestCase {
 
     func testEachMetricUsesItsOwnValueAndThresholds() {
         XCTAssertEqual(SpeedtestMapMetric.download.tier(for: feature(download: 120)), .good)
-        XCTAssertEqual(SpeedtestMapMetric.upload.tier(for: feature(upload: 30)), .veryGood)
+        // Échelle commune du débit montant (20/12) : 2, 5, 15, 40, 100 Mbit/s.
+        XCTAssertEqual(SpeedtestMapMetric.upload.tier(for: feature(upload: 30)), .good)
         XCTAssertEqual(SpeedtestMapMetric.upload.tier(for: feature(upload: 1.5)), .verySlow)
-        XCTAssertEqual(SpeedtestMapMetric.upload.tier(for: feature(upload: 50)), .exceptional)
+        XCTAssertEqual(SpeedtestMapMetric.upload.tier(for: feature(upload: 50)), .veryGood)
+        XCTAssertEqual(SpeedtestMapMetric.upload.tier(for: feature(upload: 100)), .exceptional)
+        XCTAssertEqual(SpeedtestMapMetric.upload.legendRows.map(\.label),
+                       ["≥ 100 Mb/s", "≥ 40 Mb/s", "≥ 15 Mb/s", "≥ 5 Mb/s", "≥ 2 Mb/s", "< 2 Mb/s"])
         XCTAssertEqual(SpeedtestMapMetric.ping.tier(for: feature(ping: 12)), .exceptional)
         XCTAssertEqual(SpeedtestMapMetric.ping.tier(for: feature(ping: 20)), .veryGood)
         XCTAssertEqual(SpeedtestMapMetric.ping.tier(for: feature(ping: 150)), .verySlow)
@@ -750,7 +754,8 @@ final class MapColorScalePillTests: XCTestCase {
         }
         XCTAssertEqual(MapColorScale(.speedtest(.ping), marketCode: "FR").labels, ["20", "40", "60", "90", "150", ""])
         XCTAssertEqual(MapColorScale(.speedtest(.ping), marketCode: "FR").unit, "ms")
-        XCTAssertEqual(MapColorScale(.speedtest(.upload), marketCode: "FR").labels, ["50", "20", "10", "5", "2", ""])
+        // Échelle commune du débit montant (20/12).
+        XCTAssertEqual(MapColorScale(.speedtest(.upload), marketCode: "FR").labels, ["100", "40", "15", "5", "2", ""])
         XCTAssertEqual(MapColorScale(.speedtest(.download), marketCode: "FR").unit, "Mb/s")
     }
 

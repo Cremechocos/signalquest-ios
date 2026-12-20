@@ -1126,6 +1126,8 @@ final class FeedViewModel: ObservableObject {
 struct FeedView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isFeedVisible = false
+    /// Hauteur de la page, zones sûres comprises : le fond de l'en-tête épinglé s'y cale.
+    @State private var pageHeight: CGFloat = 0
     @StateObject private var model: FeedViewModel
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var router: AppRouter
@@ -1446,7 +1448,9 @@ struct FeedView: View {
                     .padding(.horizontal, SQSpace.lg)
                     .sqReadableWidth()
                     .frame(maxWidth: .infinity)
-                    .background { SQColor.bg.ignoresSafeArea(edges: .top) }
+                    // La tranche du fond de la page, pas un papier uni : en Liquid Glass, la page a un
+                    // dégradé et l'en-tête formait une bande d'une autre teinte (retour du 20/12).
+                    .background { SQPageSurfaceTop(pageHeight: pageHeight).ignoresSafeArea(edges: .top) }
             } else {
                 Color.clear.frame(height: 0).background(SQColor.bg).accessibilityHidden(true)
             }
@@ -1527,6 +1531,9 @@ struct FeedView: View {
         // la pile du fil principal à l’ouverture. Une seule frontière de type stable
         // entre navigation et présentations suffit, sans effacer le type des cellules.
         AnyView(feedWithNavigation)
+            // Hauteur de la page entière, sur laquelle court son dégradé : l'en-tête en peint le haut.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom }
+                action: { pageHeight = $0 }
         // Échec d'une action : bandeau passager, ou message dans la fiche
         // ouverte, qui masquerait le bandeau (SOC-14).
         .onChangeCompat(of: model.actionError) { _, message in
