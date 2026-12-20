@@ -458,6 +458,14 @@ final class SpeedtestPreparationQATests: XCTestCase {
         XCTAssertTrue((metrics.value as? String)?.contains("90") == true)
         XCTAssertTrue((all["speedtest.result.duration"].firstMatch.value as? String)?.contains("8") == true)
         XCTAssertTrue((row.value as? String)?.contains("7") == true)
+        XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+        if !largeText {
+            let saved = all["speedtest.result.saved"].firstMatch
+            XCTAssertEqual(row.frame.midY, saved.frame.midY, accuracy: 3)
+            XCTAssertTrue(row.isHittable)
+            XCTAssertTrue(app.buttons["speedtest.start"].firstMatch.isHittable)
+            XCTAssertTrue(app.buttons["speedtest.share"].firstMatch.isHittable)
+        }
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Bilan et classement intégré - " + locale
         shot.lifetime = .keepAlways

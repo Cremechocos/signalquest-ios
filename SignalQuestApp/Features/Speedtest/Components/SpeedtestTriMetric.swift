@@ -286,14 +286,17 @@ struct SpeedtestResultSummary: View {
 
     var body: some View {
         VStack(spacing: compact ? SQSpace.xs2 : SQSpace.xl) {
-            context
-            status
-            average
+            // Le raccourci de classement partage la ligne de sauvegarde.
+            // Réserver la cible tactile dès la sauvegarde pour garder les
+            // chiffres et les actions en place à l’arrivée du reçu.
+            VStack(spacing: compact ? 0 : SQSpace.sm2) {
+                context
+                saveStatus
+                    .frame(minHeight: 44)
+                average
+            }
             transfer
             metrics
-            if !saving, !pending, let receipt, receipt.isDisplayable, let onReceipt {
-                SpeedtestRankingRow(receipt: receipt, onOpen: onReceipt)
-            }
             actions
             if let typical {
                 Text("\(typical.operatorLabel) fait habituellement \(SQUnits.throughput(mbps: Double(typical.mbps))) ici.")
@@ -331,6 +334,21 @@ struct SpeedtestResultSummary: View {
               !server.isEmpty, server != network else { return network }
         let target = figures.usedFallbackServer ? String(localized: "Serveur de repli") + " · " + server : server
         return network + "  /  " + target
+    }
+
+    @ViewBuilder
+    private var saveStatus: some View {
+        if !saving, !pending, let receipt, receipt.isDisplayable, let onReceipt {
+            let layout = dynamicTypeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(spacing: SQSpace.xxs))
+                : AnyLayout(HStackLayout(spacing: SQSpace.lg))
+            layout {
+                status
+                SpeedtestRankingRow(receipt: receipt, onOpen: onReceipt)
+            }
+        } else {
+            status
+        }
     }
 
     private var status: some View {
@@ -554,10 +572,10 @@ private struct SpeedtestRankingRow: View {
             let title = rankTitle(place: place, rank: rank, previous: shown.line.rankBefore)
             let category = shown.category.receiptTitle
             let subtitle = receipt.period == "week" ? category + " · " + String(localized: "7 derniers jours") : category
-            row(title: title, subtitle: subtitle, symbol: "trophy")
+            row(label: place, value: title + ", " + subtitle, symbol: "trophy")
         } else if receipt.exclusionReason != nil {
-            row(title: String(localized: "Hors classement"), subtitle: String(localized: "Détails du classement"),
-                symbol: "info.circle")
+            let reason = String(localized: "Hors classement")
+            row(label: reason, value: reason, symbol: "info.circle")
         }
     }
 
@@ -569,42 +587,25 @@ private struct SpeedtestRankingRow: View {
         return String(localized: "de \(LeaderboardsView.ordinal(previous)) à \(place)")
     }
 
-    private func row(title: String, subtitle: String, symbol: String) -> some View {
+    private func row(label: String, value: String, symbol: String) -> some View {
         Button(action: onOpen) {
-            HStack(spacing: SQSpace.md) {
-                Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(SQColor.accentInk)
-                    .frame(width: 36, height: 36)
-                    .background(SQColor.accentSoft, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: SQSpace.xxs) {
-                    Text(verbatim: title)
-                        .font(SQFont.body(14, .bold, relativeTo: .subheadline))
-                        .foregroundStyle(SQColor.label)
-                    Text(verbatim: subtitle)
-                        .font(SQFont.body(12, .medium, relativeTo: .caption))
-                        .foregroundStyle(SQColor.labelSecondary)
-                }
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: SQSpace.xs2) {
+                Image(systemName: symbol).accessibilityHidden(true)
+                Text(verbatim: label)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(SQColor.labelSecondary)
+                    .font(SQFont.body(11, .bold, relativeTo: .caption))
                     .accessibilityHidden(true)
             }
-            .padding(SQSpace.md)
-            .frame(minHeight: 44)
-            .overlay {
-                RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous)
-                    .strokeBorder(SQColor.separator, lineWidth: 1)
-            }
+            .font(SQFont.body(13, .bold, relativeTo: .footnote))
+            .foregroundStyle(SQColor.accentInk)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityLabel("Classement")
-        .accessibilityValue(Text(verbatim: title + ", " + subtitle))
+        .accessibilityValue(Text(verbatim: value))
         .accessibilityHint("Détails du classement")
         .accessibilityIdentifier("speedtest.result.receipt")
     }
