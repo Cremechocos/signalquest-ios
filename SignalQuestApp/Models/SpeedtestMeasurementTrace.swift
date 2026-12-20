@@ -26,6 +26,8 @@ struct SpeedtestPhaseTrace: Codable, Equatable, Sendable {
     let peakWindowMs: Int64
     let samples: [SpeedtestMeasurementInterval]
     var finalMeasurement: SpeedtestFinalMeasurement? = nil
+    /// Blocage de l'envoi (#2088), absent sans blocage.
+    var stall: SpeedtestStall? = nil
     /// Optional clock boundaries of the sample counter, independent of payload measurement.
     var sampleStartOffsetMs: Int64? = nil
     var sampleEndOffsetMs: Int64? = nil
@@ -80,6 +82,75 @@ struct SpeedtestAbandonedAttempt: Codable, Equatable, Sendable {
     let startOffsetMs: Int64
     let endOffsetMs: Int64
     let reason: String
+    /// Blocage d'un envoi figé, écarté de `phases` (#2088).
+    var stall: SpeedtestStall? = nil
+}
+
+/// Blocage d'une phase d'envoi (contrat #2088, schéma strict : ces quatre champs et aucun autre).
+/// Un flux est bloqué quand il passe au moins 1 s d'affilée, dans la fenêtre de mesure, sans
+/// remettre aucun bloc à TCP, avec `availableSendBuffer` = 0 à chaque relevé. Un tampon plein
+/// seul ne suffit pas : c'est l'état normal d'un flux sain et saturé.
+struct SpeedtestStall: Codable, Equatable, Sendable {
+    let streams: Int
+    let stalledStreams: Int
+    /// Vrai si aucun flux n'a perdu sa viabilité du premier blocage à la fin de la mesure.
+    let pathStayedViable: Bool
+    /// Dernière progression du premier flux bloqué, en décalage de trace.
+    let firstStallOffsetMs: Int64
+}
+
+/// Détection des blocages, sans réseau : le runner lui passe les remises de blocs à TCP, les
+/// changements de viabilité et, à chaque relevé de la mesure, le tampon d'envoi libre de chaque flux.
+struct SpeedtestStallDetector: Sendable {
+    static let minimumStallSeconds: Double = 1
+    let streams: Int
+    private var lastProgress: [Double]
+    private var fullBufferSince: [Double?]
+    private var viable: [Bool]
+    private var stalled = Set<Int>()
+    private var firstStall: Double?
+    private var lostViability = false
+
+    /// `start` : début de la fenêtre de mesure. Un flux figé depuis la chauffe compte à partir de là.
+    init(streams: Int, start: Double) {
+        self.streams = max(0, streams)
+        lastProgress = Array(repeating: start, count: self.streams)
+        fullBufferSince = Array(repeating: nil, count: self.streams)
+        viable = Array(repeating: true, count: self.streams)
+    }
+
+    mutating func progress(stream: Int, at time: Double) {
+        guard lastProgress.indices.contains(stream) else { return }
+        lastProgress[stream] = max(lastProgress[stream], time)
+    }
+
+    mutating func viability(stream: Int, _ isViable: Bool) {
+        guard viable.indices.contains(stream) else { return }
+        viable[stream] = isViable
+        if !isViable, firstStall != nil { lostViability = true }
+    }
+
+    /// Un relevé : `availableSendBuffers[i]` vaut nil quand la pile ne le donne pas (pas de blocage alors).
+    mutating func sample(at time: Double, availableSendBuffers: [Int?]) {
+        for stream in 0..<streams {
+            let buffer = stream < availableSendBuffers.count ? availableSendBuffers[stream] : nil
+            guard buffer == 0 else { fullBufferSince[stream] = nil; continue }
+            let full = fullBufferSince[stream] ?? time
+            fullBufferSince[stream] = full
+            // Les deux conditions tiennent ensemble depuis le plus tardif des deux instants :
+            // tampon plein à chaque relevé depuis `full`, aucune remise depuis `lastProgress`.
+            guard time - max(full, lastProgress[stream]) >= Self.minimumStallSeconds else { continue }
+            stalled.insert(stream)
+            firstStall = min(firstStall ?? lastProgress[stream], lastProgress[stream])
+        }
+        if firstStall != nil, viable.contains(false) { lostViability = true }
+    }
+
+    func summary(offset: (Double) -> Int64) -> SpeedtestStall? {
+        guard let firstStall, !stalled.isEmpty else { return nil }
+        return SpeedtestStall(streams: streams, stalledStreams: stalled.count,
+                              pathStayedViable: !lostViability, firstStallOffsetMs: offset(firstStall))
+    }
 }
 
 struct SpeedtestRunTransferredBytes: Codable, Equatable, Sendable {
@@ -213,15 +284,15 @@ final class SpeedtestTraceRecorder: @unchecked Sendable {
     }
 
     func offset(_ time: Double) -> Int64 { max(0, Int64(((time - origin) * 1000).rounded())) }
-    func abandon(phase: String, id: String, start: Double, reason: String) {
+    func abandon(phase: String, id: String, start: Double, reason: String, stall: SpeedtestStall? = nil) {
         lock.lock(); defer { lock.unlock() }
         guard abandoned.count < 64 else { return }
         abandoned.append(.init(phase: phase, attemptId: id, startOffsetMs: offset(start),
-                               endOffsetMs: offset(ProcessInfo.processInfo.systemUptime), reason: reason))
+                               endOffsetMs: offset(ProcessInfo.processInfo.systemUptime), reason: reason, stall: stall))
     }
     func retain(phase: String, id: String, start: Double, baseline: Double, end: Double,
                 measuredBytes: Int, totalBytes: Int, source: String, samples: [SpeedtestMeasurementInterval],
-                finalMeasurement: SpeedtestFinalMeasurement? = nil) {
+                finalMeasurement: SpeedtestFinalMeasurement? = nil, stall: SpeedtestStall? = nil) {
         let lower = offset(baseline), upper = offset(end)
         guard upper > lower else { return }
         let intervals = samples.map { SpeedtestMeasurementInterval(startMs: lower + $0.startMs, endMs: lower + $0.endMs, bytes: $0.bytes) }
@@ -232,7 +303,8 @@ final class SpeedtestTraceRecorder: @unchecked Sendable {
             totalEndOffsetMs: max(lower + duration, offset(ProcessInfo.processInfo.systemUptime)),
             measuredBytes: Int64(measuredBytes), totalTransferredBytes: Int64(totalBytes),
             byteSource: source, sampleByteSource: phase == "download" ? "client-received" : "client-written",
-            liveWindowMs: 1000, peakWindowMs: max(1000, Int64(Double(duration) * 0.3)), samples: intervals, finalMeasurement: finalMeasurement)
+            liveWindowMs: 1000, peakWindowMs: max(1000, Int64(Double(duration) * 0.3)), samples: intervals, finalMeasurement: finalMeasurement,
+            stall: stall)
         lock.lock(); defer { lock.unlock() }
         if let old = phases.first(where: { $0.phase == phase }), abandoned.count < 64 {
             abandoned.append(.init(phase: phase, attemptId: old.attemptId, startOffsetMs: old.startOffsetMs,
@@ -247,7 +319,7 @@ final class SpeedtestTraceRecorder: @unchecked Sendable {
         var dropped = abandoned
         if !retainingUpload, let upload = phases.first(where: { $0.phase == "upload" }), dropped.count < 64 {
             dropped.append(.init(phase: "upload", attemptId: upload.attemptId, startOffsetMs: upload.startOffsetMs,
-                                 endOffsetMs: upload.totalEndOffsetMs, reason: "INSUFFICIENT_DATA"))
+                                 endOffsetMs: upload.totalEndOffsetMs, reason: "INSUFFICIENT_DATA", stall: upload.stall))
         }
         var trace = SpeedtestMeasurementTrace(runId: runId.uuidString, phases: retained, abandonedAttempts: dropped)
         trace.runTransferredBytes = trafficObserved ? traffic : nil

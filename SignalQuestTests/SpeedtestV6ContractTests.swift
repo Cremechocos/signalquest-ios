@@ -374,6 +374,62 @@ extension SpeedtestV6ContractTests {
         XCTAssertTrue(SpeedtestFailure.codes.contains("UPLOAD_UNVERIFIED"), "code du contrat SPEEDTEST-FAIL-1")
     }
 
+    /// #2088 : un flux est bloqué après au moins 1 s sans remise de bloc à TCP, tampon plein à chaque
+    /// relevé. Un flux sain et saturé a aussi un tampon plein : il n'est pas bloqué.
+    func testStallDetectorCountsOnlyFrozenStreamsWithAFullBuffer() {
+        var detector = SpeedtestStallDetector(streams: 3, start: 10)
+        var time = 10.0
+        while time < 15 {
+            time += 0.15
+            detector.progress(stream: 0, at: time - 0.05)           // sain : un bloc à chaque relevé
+            if time < 11 { detector.progress(stream: 1, at: time - 0.05) } // figé vers 10,85 s
+            detector.sample(at: time, availableSendBuffers: [0, 0, 65_536]) // flux 2 : tampon libre
+        }
+        let stall = detector.summary { Int64((($0 - 10) * 1_000).rounded()) + 500 }
+        XCTAssertEqual(stall?.streams, 3)
+        XCTAssertEqual(stall?.stalledStreams, 1, "seul le flux figé au tampon plein compte")
+        XCTAssertEqual(stall?.pathStayedViable, true)
+        XCTAssertEqual(stall?.firstStallOffsetMs, 1_350, "dernière progression du flux figé")
+        XCTAssertNil(SpeedtestStallDetector(streams: 2, start: 0).summary { _ in 0 }, "sans blocage : pas de stall")
+    }
+
+    func testStallViabilityCountsOnlyALossDuringTheStall() {
+        var detector = SpeedtestStallDetector(streams: 1, start: 0)
+        detector.viability(stream: 0, false)
+        detector.viability(stream: 0, true) // perte rétablie avant le blocage : ne compte pas
+        for tick in 1...14 { detector.sample(at: Double(tick) * 0.15, availableSendBuffers: [0]) }
+        XCTAssertEqual(detector.summary { Int64($0 * 1_000) }?.firstStallOffsetMs, 0, "figé depuis le début de la mesure")
+        XCTAssertEqual(detector.summary { Int64($0 * 1_000) }?.pathStayedViable, true)
+        detector.viability(stream: 0, false)
+        XCTAssertEqual(detector.summary { Int64($0 * 1_000) }?.pathStayedViable, false, "perte pendant le blocage")
+    }
+
+    /// Schéma strict côté serveur : quatre champs exactement, et aucune clé `stall` sans blocage.
+    func testStallEncodesTheFourContractFieldsAndFollowsAnAbandonedUpload() throws {
+        let stall = SpeedtestStall(streams: 16, stalledStreams: 16, pathStayedViable: true, firstStallOffsetMs: 5_400)
+        let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(stall)) as? [String: Any]).keys
+        XCTAssertEqual(Set(keys), ["streams", "stalledStreams", "pathStayedViable", "firstStallOffsetMs"])
+        let plain = SpeedtestAbandonedAttempt(phase: "upload", attemptId: "a", startOffsetMs: 0, endOffsetMs: 1, reason: "TRANSFER_FAILED")
+        let plainKeys = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(plain)) as? [String: Any]).keys
+        XCTAssertFalse(plainKeys.contains("stall"))
+
+        let recorder = SpeedtestTraceRecorder()
+        let now = ProcessInfo.processInfo.systemUptime
+        recorder.retain(phase: "download", id: "d", start: now, baseline: now + 1, end: now + 3,
+                        measuredBytes: 10_000_000, totalBytes: 12_000_000, source: "client-received",
+                        samples: [.init(startMs: 0, endMs: 2_000, bytes: 10_000_000)])
+        recorder.retain(phase: "upload", id: "u", start: now + 3, baseline: now + 4, end: now + 6,
+                        measuredBytes: 131_072, totalBytes: 2_000_000, source: "client-written",
+                        samples: [.init(startMs: 0, endMs: 2_000, bytes: 0)], stall: stall)
+        let kept = try XCTUnwrap(recorder.snapshot(retainingUpload: true))
+        XCTAssertEqual(kept.phases.first { $0.phase == "upload" }?.stall, stall)
+        XCTAssertNil(kept.phases.first { $0.phase == "download" }?.stall)
+        let dropped = try XCTUnwrap(recorder.snapshot(retainingUpload: false))
+        XCTAssertEqual(dropped.abandonedAttempts.first { $0.reason == "INSUFFICIENT_DATA" }?.stall, stall,
+                       "un envoi figé quitte phases avec son relevé")
+        XCTAssertFalse(SQFeatures.speedtestStallTrace, "fermé jusqu'au SERVI de #2088 : le serveur rejette sinon la trace")
+    }
+
     func testIPerfServerReceiptUsesItsOwnDurationAndPreservesZero() throws {
         let data = Data("{\"streams\":[{\"bytes\":80000000,\"start_time\":0,\"end_time\":10}]}".utf8)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])

@@ -110,6 +110,11 @@ enum SQFeatures {
     /// depuis le 16/11 (SECTOR-NORTH-2, 12:57) ; il convertit les builds sans l'en-tête.
     /// Ouvert pour les deux à la fois : décision d'Alexandre, « Mêmes builds ».
     static let sectorBaseOne = true
+
+    /// Relevé de blocage de l'envoi iPerf3 (`stall`, contrat Backend #2088, choix d'Alexandre du
+    /// 20/12 : serveur puis iOS). Le schéma de trace est strict : un champ inconnu fait rejeter
+    /// toute la trace (400). Fermé jusqu'au SERVI de #2088.
+    static let speedtestStallTrace = false
 }
 
 struct AppConfig: Equatable {

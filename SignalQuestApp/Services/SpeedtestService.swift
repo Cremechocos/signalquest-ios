@@ -5155,9 +5155,12 @@ actor IPerf3Runner {
         let attemptId = UUID().uuidString
         let attemptStart = speedtestMonotonicSeconds()
         var retained = false
+        // Relevé de blocage de l'envoi (#2088), seulement si l'interrupteur est ouvert.
+        var stallMonitor: SpeedtestStallMonitor?
         defer {
             if !retained { recorder?.abandon(phase: isDownload ? "download" : "upload", id: attemptId,
-                                             start: attemptStart, reason: "TRANSFER_FAILED") }
+                                             start: attemptStart, reason: "TRANSFER_FAILED",
+                                             stall: recorder.flatMap { stallMonitor?.summary(offset: $0.offset) }) }
         }
         let traceSamples = SpeedtestSamplesBox()
         let traceState = ProgressState()
@@ -5311,8 +5314,17 @@ actor IPerf3Runner {
                 let start = speedtestMonotonicSeconds()
                 startTestTime = start
                 if omitSeconds == 0 { _ = totalBytesCounter.markMeasurementStart() }
+                let monitor = !isDownload && SQFeatures.speedtestStallTrace
+                    ? SpeedtestStallMonitor(streams: dataConnections.count) : nil
+                stallMonitor = monitor
+                let monitoredConnections = monitor == nil ? [] : dataConnections
+                if let monitor {
+                    for (index, conn) in dataConnections.enumerated() {
+                        conn.viabilityUpdateHandler = { isViable in monitor.viability(stream: index, isViable) }
+                    }
+                }
 
-                for conn in dataConnections {
+                for (index, conn) in dataConnections.enumerated() {
                     if isDownload {
                         let receiver = StreamReceiver(
                             connection: conn,
@@ -5327,7 +5339,8 @@ actor IPerf3Runner {
                             connection: conn,
                             payload: payload,
                             totalBytes: totalBytesCounter,
-                            isRunning: isTestRunning
+                            isRunning: isTestRunning,
+                            stall: monitor.map { ($0, index) }
                         )
                         activeSenders.append(sender)
                         sender.start()
@@ -5345,6 +5358,7 @@ actor IPerf3Runner {
                     }
                     guard isTestRunning.value, !Task.isCancelled else { return }
                     let baseline = totalBytesCounter.markMeasurementStart()
+                    monitor?.begin(at: baseline.timestamp)
                     if omitSeconds > 0 { onWarmup?(baseline.bytes, baseline.timestamp - start) }
                     // Signaler la frontière immédiatement. Ce point à t = 0
                     // n’ajoute aucun intervalle ni octet à la trace.
@@ -5364,6 +5378,7 @@ actor IPerf3Runner {
                             traceSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
                         }
                         onProgress?(bytes, elapsed)
+                        monitor?.sample(at: current.timestamp, connections: monitoredConnections)
                         if finished { break }
                     }
                     guard isTestRunning.value, !Task.isCancelled, !bag.isCancelled else { return }
@@ -5462,7 +5477,8 @@ actor IPerf3Runner {
                 measuredBytes: result.clientBytes, totalBytes: totalBytesCounter.trafficValue,
                 source: isDownload ? "client-received" : "client-written",
                 samples: result.clientBytes > 0 ? traceSamples.snapshotIntervals() : [],
-                finalMeasurement: result.finalServerMeasurement)
+                finalMeasurement: result.finalServerMeasurement,
+                stall: recorder.flatMap { stallMonitor?.summary(offset: $0.offset) })
             retained = true
         }
         return result
@@ -5504,6 +5520,52 @@ actor IPerf3Runner {
     }
 }
 
+/// Enveloppe partagée du détecteur de blocage : les remises de blocs arrivent des files de
+/// NWConnection, les relevés de la boucle de mesure.
+final class SpeedtestStallMonitor: @unchecked Sendable {
+    private let state: OSAllocatedUnfairLock<(detector: SpeedtestStallDetector?, viable: [Bool])>
+    let streams: Int
+
+    init(streams: Int) {
+        self.streams = streams
+        state = OSAllocatedUnfairLock(initialState: (nil, Array(repeating: true, count: max(0, streams))))
+    }
+
+    /// Début de la fenêtre de mesure : les blocages de la chauffe ne comptent pas.
+    func begin(at start: Double) {
+        state.withLock { current in
+            var detector = SpeedtestStallDetector(streams: streams, start: start)
+            for (stream, isViable) in current.viable.enumerated() where !isViable {
+                detector.viability(stream: stream, false)
+            }
+            current.detector = detector
+        }
+    }
+
+    func progress(stream: Int, at time: Double) {
+        state.withLock { $0.detector?.progress(stream: stream, at: time) }
+    }
+
+    func viability(stream: Int, _ isViable: Bool) {
+        state.withLock { current in
+            if current.viable.indices.contains(stream) { current.viable[stream] = isViable }
+            current.detector?.viability(stream: stream, isViable)
+        }
+    }
+
+    func sample(at time: Double, connections: [NWConnection]) {
+        let buffers = connections.map { connection -> Int? in
+            (connection.metadata(definition: NWProtocolTCP.definition) as? NWProtocolTCP.Metadata)
+                .map { Int($0.availableSendBuffer) }
+        }
+        state.withLock { $0.detector?.sample(at: time, availableSendBuffers: buffers) }
+    }
+
+    func summary(offset: (Double) -> Int64) -> SpeedtestStall? {
+        state.withLock { $0.detector }?.summary(offset: offset)
+    }
+}
+
 class StreamSender: @unchecked Sendable {
     private let connection: NWConnection
     private let payload: Data
@@ -5514,12 +5576,16 @@ class StreamSender: @unchecked Sendable {
     private let outstanding = SafeCounter()
     private let totalBytes: SafeCounter
     private let isRunning: AtomicBool
+    /// Relevé de blocage (#2088) et rang du flux, quand l'interrupteur est ouvert.
+    private let stall: (monitor: SpeedtestStallMonitor, stream: Int)?
 
-    init(connection: NWConnection, payload: Data, totalBytes: SafeCounter, isRunning: AtomicBool) {
+    init(connection: NWConnection, payload: Data, totalBytes: SafeCounter, isRunning: AtomicBool,
+         stall: (monitor: SpeedtestStallMonitor, stream: Int)? = nil) {
         self.connection = connection
         self.payload = payload
         self.totalBytes = totalBytes
         self.isRunning = isRunning
+        self.stall = stall
     }
 
     func start() { sendNext() }
@@ -5536,6 +5602,7 @@ class StreamSender: @unchecked Sendable {
                 // le runner contrôle la fin via TEST_END / EXCHANGE_RESULTS.
                 if error == nil {
                     self.totalBytes.add(size)
+                    if let stall = self.stall { stall.monitor.progress(stream: stall.stream, at: speedtestMonotonicSeconds()) }
                     if self.isRunning.value { self.sendNext() }
                 }
             }))
