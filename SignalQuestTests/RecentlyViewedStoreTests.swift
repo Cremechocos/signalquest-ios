@@ -146,6 +146,108 @@ final class HomeLayoutTests: XCTestCase {
                       "Aux grandes tailles de texte, chaque module prend la pleine largeur")
     }
 
+    @MainActor
+    func testChartEndsAtTheDisplayedResultAndNeverAttachesToANewerAccountTest() throws {
+        let now = Date()
+        let history = try SpeedtestDemoHistory.tests(now: now).map { test in
+            SpeedtestAccountHistory.runResult(from: try XCTUnwrap(SpeedtestDemoHistory.detail(id: test.id, now: now)))
+        }
+        let last = try XCTUnwrap(history.first)
+        func displayed(_ date: Date) -> SignalQuestHomeView.DisplayedMeasurement {
+            .init(date: date, downloadMbps: last.downloadAverageMbps, uploadMbps: nil,
+                  latencyMs: nil, technology: nil, operatorName: nil)
+        }
+        let values = HomeLatestTest.downloads(history: history, endingAt: displayed(last.createdAt))
+        XCTAssertEqual(values, history.reversed().map(\.downloadAverageMbps))
+        XCTAssertEqual(values.last, last.downloadAverageMbps)
+        XCTAssertTrue(HomeLatestTest.downloads(history: history, endingAt: displayed(now)).isEmpty)
+    }
+
+    func testGalleryOffersFourDistinctStartingLayouts() {
+        XCTAssertEqual(HomeLayout.Preset.allCases, [.nearby, .essential, .field, .community])
+        let essential = HomeLayout.preset(.essential)
+        XCTAssertEqual(essential.entries.map(\.module), [.network, .outages, .latestTest])
+        XCTAssertEqual(essential.entries.map(\.size), [.medium, .medium, .large])
+
+        let expert = HomeLayout.preset(.field)
+        XCTAssertEqual(expert.entries.map(\.module), [
+            .operators, .nearbyMeasures, .followedSites, .localMap, .network, .outages, .evolutions,
+        ])
+        XCTAssertEqual(expert.entries.map(\.size), [.large, .medium, .medium, .medium, .medium, .medium, .medium])
+
+        let community = HomeLayout.preset(.community)
+        XCTAssertEqual(community.entries.map(\.module), [
+            .community, .liveFriends, .week, .latestTest, .evolutions, .followedSites,
+        ])
+        XCTAssertEqual(community.entries.map(\.size), [.large, .medium, .small, .small, .medium, .medium])
+    }
+
+    func testPresetChangesOnlyArrangementAndUndoRestoresTheWholeDraft() {
+        var custom = HomeLayout.default
+        custom.remove(.evolutions)
+        custom.mapLayers = [.outages]
+        custom.hideEmpty = false
+        custom.pairSummaries = false
+        custom.setDetails(false, for: .operators)
+        custom.setDetails(false, for: .network)
+        var draft = HomeLayoutDraft(custom)
+        XCTAssertNil(draft.layout.matchingPreset)
+
+        draft.apply { $0.applyPreset(.essential) }
+        XCTAssertEqual(draft.layout.matchingPreset, .essential)
+        XCTAssertEqual(draft.layout.entries, HomeLayout.preset(.essential).entries)
+        XCTAssertEqual(draft.layout.mapLayers, [.outages])
+        XCTAssertFalse(draft.layout.hideEmpty)
+        XCTAssertFalse(draft.layout.pairSummaries)
+        XCTAssertFalse(draft.layout.showsDetails(.operators))
+        XCTAssertFalse(draft.layout.showsDetails(.network))
+        XCTAssertTrue(draft.layout.showsDetails(.outages))
+        draft.undo()
+        XCTAssertEqual(draft.layout, custom)
+
+        draft.apply { $0.applyPreset(.field) }
+        XCTAssertFalse(draft.layout.showsDetails(.operators))
+        draft.apply { $0.setDetails(true, for: .network) }
+        XCTAssertTrue(draft.layout.showsDetails(.network))
+        XCTAssertEqual(draft.layout.hiddenDetails, [.operators])
+        draft.apply { $0 = .default }
+        XCTAssertTrue(draft.layout.hiddenDetails.isEmpty)
+        XCTAssertEqual(draft.layout.mapLayers, Set(HomeMapLayer.allCases))
+        XCTAssertTrue(draft.layout.hideEmpty && draft.layout.pairSummaries)
+    }
+
+    func testExisting209LayoutAndDetailsPersistUnderTheSameAccountKey() {
+        let key = "SignalQuest.HomeLayout.nearby.v1.\(LocalAccountScope.storageNamespace(for: alice))"
+        let old = #"{"version":3,"entries":[{"module":"network","size":"small"}],"mapLayers":["measures"],"hideEmpty":false,"pairSummaries":false}"#
+        defaults.set(Data(old.utf8), forKey: key)
+        var layout = HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults)
+        XCTAssertEqual(layout.entries, [.init(module: .network, size: .small)])
+        XCTAssertEqual(layout.mapLayers, [.measures])
+        XCTAssertFalse(layout.hideEmpty)
+        XCTAssertFalse(layout.pairSummaries)
+        XCTAssertTrue(layout.showsDetails(.network))
+        layout.setDetails(false, for: .network)
+        layout.applyPreset(.community)
+        HomeLayoutStore.save(layout, ownerScopeId: alice, defaults: defaults)
+        var restored = HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults)
+        XCTAssertEqual(restored, layout)
+        restored.add(.network)
+        XCTAssertFalse(restored.showsDetails(.network))
+        XCTAssertTrue(HomeLayoutStore.layout(ownerScopeId: bruno, defaults: defaults).showsDetails(.network))
+        HomeLayoutStore.save(.default, ownerScopeId: alice, defaults: defaults)
+        XCTAssertNil(defaults.data(forKey: key))
+    }
+
+    func testUnknownDetailPreferencesDoNotClearTheLayout() throws {
+        let json = #"{"version":5,"entries":[{"module":"outages","size":"medium"}],"hiddenDetails":["future","outages",null,42,"outages","week"]}"#
+        let layout = try JSONDecoder().decode(HomeLayout.self, from: Data(json.utf8))
+        XCTAssertEqual(layout.entries, [.init(module: .outages, size: .medium)])
+        XCTAssertEqual(layout.hiddenDetails, [.outages, .week])
+        XCTAssertTrue(layout.showsDetails(.network))
+        let encoded = try JSONEncoder().encode(layout)
+        XCTAssertEqual(try JSONDecoder().decode(HomeLayout.self, from: encoded), layout)
+    }
+
     /// Seuls les chiffres collés à un « G » comptent comme génération.
     @MainActor
     func testHighestGenerationReadsOnlyDigitsAttachedToG() {
@@ -329,7 +431,7 @@ final class HomeLayoutTests: XCTestCase {
         restored.add(.localMap)
         XCTAssertTrue(restored.mapLayers.isEmpty)
         XCTAssertTrue(restored.entries.contains { $0.module == .outages })
-        let future = #"{"version":4,"entries":[{"module":"localMap","size":"medium"}],"mapLayers":["measures","future"]}"#
+        let future = #"{"version":5,"entries":[{"module":"localMap","size":"medium"}],"mapLayers":["measures","future"]}"#
         let compatible = try JSONDecoder().decode(HomeLayout.self, from: Data(future.utf8))
         XCTAssertEqual(compatible.mapLayers, [.measures])
     }

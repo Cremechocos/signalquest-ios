@@ -11,6 +11,7 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
     let latitude: Double
     let longitude: Double
     let title: String
+    let attribution: String
     private let details: String
     private let place: String?
     private var distance: Double
@@ -102,6 +103,7 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
                 }
                 return Self(id: "planned-\(site.id)", source: .planned, latitude: lat, longitude: lon,
                             title: joined(status, generation),
+                            attribution: name ?? (site.activation?.status == .declared ? ANFRMapMarket.fr.source : String(localized: "prévu par l’opérateur")),
                             details: joined(name, update ?? site.commune),
                             place: update == nil ? nil : site.commune, distance: distance)
             }
@@ -122,6 +124,7 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
                 let when = test.hourPrecision ? SignalFormatters.approximateDate(date) : SignalFormatters.date(date, relative: true)
                 return Self(id: "measure-\(test.id)", source: .measure, latitude: test.lat, longitude: test.lng,
                             title: joined(test.operator, tech, speed),
+                            attribution: String(localized: "Communauté"),
                             details: joined(String(localized: "Communauté"), when), place: nil, distance: distance)
             }
 
@@ -186,6 +189,7 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
             let tech = NetworkVocabulary(marketCode: "CA").label(change.technology)
             return Self(id: "ised-\(site.supId)", source: .ised, latitude: site.latitude, longitude: site.longitude,
                         title: joined(change.type.label(in: .ca), tech),
+                        attribution: joined(ANFRMapMarket.ca.source, name),
                         details: joined(name, ANFRMapMarket.ca.source, date),
                         place: site.displayName, distance: distance)
         }
@@ -194,6 +198,7 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
 
 struct HomeNetworkNewsView: View {
     let size: HomeModuleSize
+    var showDetails: Bool = true
     let items: [HomeNetworkNews]
     let loading: Bool
     let failed: Bool
@@ -213,7 +218,7 @@ struct HomeNetworkNewsView: View {
                 VStack(alignment: .leading, spacing: SQSpace.xxs) {
                     heading
                     if unavailable == nil, !preview.facts.isEmpty {
-                        rows(preview.facts, illustratedID: preview.illustratedID)
+                        rows(showDetails ? preview.facts : Array(preview.facts.prefix(1)), illustratedID: preview.illustratedID)
                     } else {
                         message.frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -252,8 +257,11 @@ struct HomeNetworkNewsView: View {
                 .sqHeader()
             if unavailable == nil, !items.isEmpty {
                 Button { showsList = true } label: {
-                    Text("Tout voir")
-                        .font(SQType.callout(.bold))
+                    HStack(spacing: SQSpace.xxs) {
+                        Text("Tout voir")
+                        Image(systemName: "chevron.right").font(SQType.caption(.semibold))
+                    }
+                        .font(SQType.subhead(.bold))
                         .foregroundStyle(SQColor.accentInk)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
@@ -267,7 +275,11 @@ struct HomeNetworkNewsView: View {
 
     private func compact(_ first: HomeNetworkNews?) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
-            Text("Nouveautés").font(SQType.caption(.semibold)).foregroundStyle(SQColor.ink2).sqHeader()
+            HStack(spacing: SQSpace.xs) {
+                Image(systemName: "sparkles").foregroundStyle(SQColor.accentInk).accessibilityHidden(true)
+                Text("Nouveautés").foregroundStyle(SQColor.ink2)
+            }
+            .font(SQType.caption(.semibold)).sqHeader()
             if unavailable == nil, let first {
                 Button { showsList = true } label: {
                     text(first)
@@ -325,8 +337,9 @@ struct HomeNetworkNewsView: View {
                             } else {
                                 Image(systemName: item.isMeasure ? "speedometer" : "antenna.radiowaves.left.and.right")
                                     .font(SQType.body(.semibold))
-                                    .foregroundStyle(item.isMeasure ? SQColor.ink2 : SQColor.accentInk)
-                                    .frame(width: 22)
+                                    .foregroundStyle(item.isMeasure ? SQColor.success : SQColor.accentInk)
+                                    .frame(width: 32, height: 32)
+                                    .background(item.isMeasure ? SQColor.successSoft : SQColor.accentSoft, in: Circle())
                                     .accessibilityHidden(true)
                             }
                         }
@@ -338,7 +351,7 @@ struct HomeNetworkNewsView: View {
                             .accessibilityHidden(true)
                     }
                     .frame(minHeight: 44)
-                    .padding(.vertical, size == .large || fullList ? SQSpace.sm2 : SQSpace.xs2)
+                    .padding(.vertical, size == .large || fullList ? SQSpace.md : SQSpace.sm2)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -353,7 +366,7 @@ struct HomeNetworkNewsView: View {
             Text(verbatim: item.title)
                 .font(size == .large && !fullList ? SQType.heading : SQType.callout(.semibold))
                 .foregroundStyle(SQColor.label)
-            Text(verbatim: fullList ? item.listSubtitle : item.subtitle)
+            Text(verbatim: fullList ? item.listSubtitle : showDetails ? item.subtitle : item.attribution)
                 .font(SQType.caption)
                 .foregroundStyle(SQColor.ink2)
                 .accessibilityIdentifier("home.evolution.subtitle")

@@ -325,6 +325,9 @@ final class DockMinimizeQATests: XCTestCase {
         scrub(from: test, to: home, pageControl: "home.customize")
         snap(app, "glass-glisse-accueil")
         app.buttons["home.customize"].firstMatch.tap()
+        let options = app.buttons["home.editor.options"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.tap()
         let cancel = app.buttons["home.editor.cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()

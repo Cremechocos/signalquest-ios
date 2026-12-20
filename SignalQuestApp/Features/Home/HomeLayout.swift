@@ -86,37 +86,34 @@ struct HomeModuleEntry: Equatable, Identifiable, Sendable {
 /// L'accueil d'un compte : les modules affichés, dans l'ordre, avec leur taille.
 struct HomeLayout: Equatable, Sendable {
     enum Preset: String, CaseIterable, Identifiable, Sendable {
-        case nearby, community, field, essential
+        case nearby, essential, field, community
         var id: String { rawValue }
 
         var title: String {
             switch self {
             case .nearby: return String(localized: "Autour de moi")
             case .community: return String(localized: "Communauté")
-            case .field: return String(localized: "Terrain")
+            case .field: return String(localized: "Expert")
             case .essential: return String(localized: "Essentiel")
             }
         }
 
         var summary: String {
             switch self {
-            case .nearby:
-                return String(localized: "Carte, pannes et nouveautés du quartier, puis tes tests et les opérateurs à proximité. Par défaut.")
-            case .community:
-                return String(localized: "Mon réseau, pannes, ton test, ta semaine, les nouveautés, la communauté et tes antennes.")
-            case .field:
-                return String(localized: "Mon réseau, pannes, ce qui bouge, opérateurs ici, mesures autour de toi et antennes suivies.")
-            case .essential:
-                return String(localized: "Mon réseau, pannes et ton dernier test. Rien d’autre.")
+            case .nearby: return String(localized: "Carte, pannes et nouveautés")
+            case .essential: return String(localized: "Connexion et dernier test")
+            case .field: return String(localized: "Opérateurs et antennes")
+            case .community: return String(localized: "Fil, amis et classement")
             }
         }
     }
 
-    static let schemaVersion = 3
+    static let schemaVersion = 4
     var entries: [HomeModuleEntry]
     var mapLayers = Set(HomeMapLayer.allCases)
     var hideEmpty = true
     var pairSummaries = true
+    var hiddenDetails: Set<HomeModule> = []
 
     static let `default` = preset(.nearby)
 
@@ -125,30 +122,44 @@ struct HomeLayout: Equatable, Sendable {
         case .nearby:
             let modules: [HomeModule] = [.localMap, .outages, .evolutions, .network, .latestTest, .week, .operators]
             return HomeLayout(entries: modules.map { HomeModuleEntry(module: $0, size: $0.defaultSize) })
-        case .community:
+        case .essential:
             return HomeLayout(entries: [
-                .init(module: .network, size: .large), .init(module: .outages, size: .large),
-                .init(module: .latestTest, size: .small), .init(module: .week, size: .small),
-                .init(module: .evolutions, size: .large), .init(module: .community, size: .large),
-                .init(module: .followedSites, size: .large),
+                .init(module: .network, size: .medium), .init(module: .outages, size: .medium),
+                .init(module: .latestTest, size: .large),
             ])
         case .field:
             return HomeLayout(entries: [
-                .init(module: .network, size: .large), .init(module: .outages, size: .large),
-                .init(module: .evolutions, size: .large), .init(module: .operators, size: .large),
-                .init(module: .nearbyMeasures, size: .large), .init(module: .followedSites, size: .large),
+                .init(module: .operators, size: .large), .init(module: .nearbyMeasures, size: .medium),
+                .init(module: .followedSites, size: .medium), .init(module: .localMap, size: .medium),
+                .init(module: .network, size: .medium), .init(module: .outages, size: .medium),
+                .init(module: .evolutions, size: .medium),
             ])
-        case .essential:
+        case .community:
             return HomeLayout(entries: [
-                .init(module: .network, size: .large), .init(module: .outages, size: .large),
-                .init(module: .latestTest, size: .large),
+                .init(module: .community, size: .large), .init(module: .liveFriends, size: .medium),
+                .init(module: .week, size: .small), .init(module: .latestTest, size: .small),
+                .init(module: .evolutions, size: .medium), .init(module: .followedSites, size: .medium),
             ])
         }
     }
 
-    /// Le préréglage dont l'accueil est la copie exacte, s'il y en a un.
+    /// Une disposition définit les modules, leur ordre et leurs tailles. Les choix
+    /// de contenu restent indépendants, y compris pour un module absent de ce modèle.
+    mutating func applyPreset(_ preset: Preset) {
+        entries = Self.preset(preset).entries
+    }
+
     var matchingPreset: Preset? {
-        Preset.allCases.first { HomeLayout.preset($0) == self }
+        Preset.allCases.first { Self.preset($0).entries == entries }
+    }
+
+    func showsDetails(_ module: HomeModule) -> Bool {
+        !hiddenDetails.contains(module)
+    }
+
+    mutating func setDetails(_ visible: Bool, for module: HomeModule) {
+        if visible { hiddenDetails.remove(module) }
+        else { hiddenDetails.insert(module) }
     }
 
     /// Les modules qu'on peut encore ajouter, dans l'ordre du catalogue.
@@ -251,7 +262,7 @@ struct HomeLayout: Equatable, Sendable {
 }
 
 extension HomeLayout: Codable {
-    private enum CodingKeys: String, CodingKey { case version, entries, mapLayers, hideEmpty, pairSummaries }
+    private enum CodingKeys: String, CodingKey { case version, entries, mapLayers, hideEmpty, pairSummaries, hiddenDetails }
     /// Lu champ par champ : un module ajouté par une version plus récente, puis relu par
     /// celle-ci, est ignoré au lieu de faire perdre tout l'accueil.
     private struct StoredEntry: Codable {
@@ -259,9 +270,22 @@ extension HomeLayout: Codable {
         let size: String
     }
 
+    // Un identifiant inconnu ou illisible ne fait perdre ni les autres choix ni la disposition.
+    private struct StoredDetail: Decodable {
+        let module: HomeModule?
+
+        init(from decoder: Decoder) {
+            let name = try? decoder.singleValueContainer().decode(String.self)
+            module = name.flatMap(HomeModule.init(rawValue:))
+        }
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let stored = try container.decode([StoredEntry].self, forKey: .entries)
+        if let details = try? container.decode([StoredDetail].self, forKey: .hiddenDetails) {
+            hiddenDetails = Set(details.compactMap(\.module))
+        }
         // Les versions 1 et 2 ne proposaient pas encore le choix d’afficher les modules vides.
         pairSummaries = try container.decodeIfPresent(Bool.self, forKey: .pairSummaries) ?? true
         hideEmpty = try container.decodeIfPresent(Bool.self, forKey: .hideEmpty) ?? true
@@ -279,6 +303,7 @@ extension HomeLayout: Codable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(Self.schemaVersion, forKey: .version)
+        try container.encode(hiddenDetails.map(\.rawValue).sorted(), forKey: .hiddenDetails)
         try container.encode(pairSummaries, forKey: .pairSummaries)
         try container.encode(hideEmpty, forKey: .hideEmpty)
         try container.encode(mapLayers.map(\.rawValue).sorted(), forKey: .mapLayers)
@@ -303,6 +328,14 @@ enum HomeLayoutStore {
         #endif
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    static var gridSizeQA: HomeModuleSize? {
+        guard AppEnvironment.usesDemoData,
+              let value = ProcessInfo.processInfo.environment["SQ_HOME_LAYOUT_QA_GRID"] else { return nil }
+        return HomeModuleSize(rawValue: value)
+    }
+    #endif
+
     private static func key(_ ownerScopeId: String) -> String {
         #if DEBUG && targetEnvironment(simulator)
         // Un parcours de personnalisation peut vider la page. Isoler ses deux lancements
@@ -320,6 +353,12 @@ enum HomeLayoutStore {
         ownerScopeId: String = LocalAccountScope.currentOwnerScopeId,
         defaults: UserDefaults = .standard
     ) -> HomeLayout {
+        #if DEBUG && targetEnvironment(simulator)
+        // Planche de recette éphémère, sans lecture des choix d’un compte.
+        if let size = gridSizeQA {
+            return HomeLayout(entries: HomeModule.allCases.map { .init(module: $0, size: size) }, hideEmpty: false)
+        }
+        #endif
         if let data = defaults.data(forKey: key(ownerScopeId)) {
             return (try? JSONDecoder().decode(HomeLayout.self, from: data)) ?? .default
         }
@@ -340,6 +379,9 @@ enum HomeLayoutStore {
         ownerScopeId: String = LocalAccountScope.currentOwnerScopeId,
         defaults: UserDefaults = .standard
     ) {
+        #if DEBUG && targetEnvironment(simulator)
+        guard gridSizeQA == nil else { return }
+        #endif
         let cleaned = layout.reconciled()
         // En recette à onze modules, distinguer la réinitialisation explicite du premier lancement.
         if cleaned == .default && !usesElevenModuleQA {
