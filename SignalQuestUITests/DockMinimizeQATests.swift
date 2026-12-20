@@ -87,8 +87,9 @@ final class DockMinimizeQATests: XCTestCase {
             firstID = "feed.item.halo-photo-1"
         }
         #endif
-        if environment["SQ_COMMUNITY_QA"] == nil {
-            arguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityLarge.rawValue]
+        let shortDemo = environment["SQ_COMMUNITY_QA"] == nil
+        if shortDemo {
+            arguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraLarge.rawValue]
         }
         SignalQuestUITestSupport.launch(app, arguments: arguments, environment: environment, locale: "fr")
         defer { app.terminate() }
@@ -102,9 +103,20 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)[firstID].firstMatch
             .waitForExistence(timeout: 15))
 
-        // La colonne des onglets reste centrée sur iPad et mesure au plus 560 pt.
-        let expanded = dock.frame
-        let columnLeft = expanded.midX - min(expanded.width, 560) / 2
+        // Les deux cartes courtes peuvent encore tenir en entier sur iPad.
+        // Le paysage donne une hauteur de lecture réellement défilable.
+        let rotate = shortDemo && min(app.frame.width, app.frame.height) >= 600
+        let previousOrientation = XCUIDevice.shared.orientation
+        defer { if rotate { XCUIDevice.shared.orientation = previousOrientation } }
+        if rotate {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(SignalQuestUITestSupport.waitForLandscape(app))
+        }
+
+        // Après la rotation, le cadre animé de la barre peut encore être à la
+        // position du portrait. La colonne de 560 pt est centrée dans la fenêtre.
+        let bounds = rotate ? app.frame : dock.frame
+        let columnLeft = bounds.midX - min(bounds.width, 560) / 2
         // Le milieu du fil évite le geste horizontal qui change d'onglet sur la barre.
         let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.64))
         let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.31))

@@ -984,7 +984,7 @@ actor CommentsQAFixture: CommentsServicing {
         let body: [String: Any] = [
             "id": "sent-\(UUID().uuidString)", "postId": postId,
             "parentId": parentId as Any? ?? NSNull(),
-            "author": ["id": "me", "name": "Moi"], "text": text,
+            "author": ["id": "me", "name": String(localized: "Moi")], "text": text,
         ]
         return try JSONDecoder.signalQuest.decode(
             SocialComment.self, from: JSONSerialization.data(withJSONObject: body)
