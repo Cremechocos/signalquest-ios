@@ -258,12 +258,13 @@ struct SQDock: View {
         let badge = item.tab == .messages ? messagesBadge : 0
         let label = ZStack(alignment: .topTrailing) {
             if let lens {
-                lensSymbol(item, index: index, lens: lens)
+                lensSymbol(item, index: index, lens: lens).transition(.identity)
             } else {
                 Image(systemName: item.icon)
                     .symbolVariant(isHighlighted ? .fill : .none)
                     .font(.system(size: 21, weight: isHighlighted ? .semibold : .regular))
                     .frame(width: 30, height: 30)
+                    .transition(.identity)
             }
             if badge > 0 {
                 SQCountBadge(count: badge, fill: usesGlass ? SQColor.brandRed : SQColor.label,
@@ -506,13 +507,12 @@ struct SQDock: View {
     private func finishScrub(at x: CGFloat?) {
         guard let hovered = scrubbedTab else { return }
         let released = x.flatMap { Self.itemIndex(at: $0, width: rowFrame.width, count: Self.items.count) }.map { Self.items[$0].tab }
-        // La page change sous le voile ; la pastille glisse par son animation locale.
+        // Clore le geste avant de changer de pile. Un changement de TabView
+        // peut interrompre les transitions SwiftUI en cours sur la page quittée.
         lensContact = nil
         scrubbedTab = nil
+        scroll.setScrubbing(false)
         selection = released ?? hovered
-        withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) {
-            scroll.setScrubbing(false)
-        }
     }
 
     /// Nom de l'onglet survolé, au-dessus du doigt, pendant un glissé seulement.
@@ -567,7 +567,7 @@ struct SQDockLens: Equatable {
         let lifted = !reduceMotion && contact != nil
         slot = step
         active = lifted
-        let diameter = lifted ? min(92, step + 11) : min(80, step - 4)
+        let diameter = lifted ? min(86, max(60, step)) : min(80, step - 4)
         width = min(span, max(0, diameter))
         height = lifted ? 60 : 42
         let point = lifted ? (contact ?? resting) : resting
@@ -586,7 +586,7 @@ struct SQDockLens: Equatable {
     func scale(at index: Int) -> CGFloat { 1 + proximity(at: index) * 0.38 }
 
     func attraction(at index: Int) -> CGFloat {
-        (center - (CGFloat(index) + 0.5) * slot) * proximity(at: index) * 0.52
+        (center - (CGFloat(index) + 0.5) * slot) * proximity(at: index) * 0.22
     }
 }
 
@@ -742,70 +742,90 @@ struct SQDockScrubVeil: View {
     /// place exacte de sa pilule, comme dans l'app Claude (lot 2 de la refonte, 16/12).
     @ObservedObject var registry: SQTabActionRegistry
 
+    @State private var retainForFade = false
+
     var body: some View {
-        // Présent pendant le glissé seulement. Posé en permanence avec une opacité nulle, ce
-        // calque plein écran restait dans la hiérarchie : malgré allowsHitTesting(false) et
-        // accessibilityHidden, les tests d'interface ne pouvaient plus toucher les éléments des
-        // pages (isHittable faux) et l'audit d'accessibilité y voyait un nœud sans description.
-        // Les fondus d'entrée et de sortie viennent des withAnimation du geste.
-        if scroll.isScrubbing {
+        // Animer l’opacité d’une vue existante. Une transition de retrait
+        // interrompue par TabView pouvait laisser la page derrière le papier.
+        // On retire réellement la vue après le fondu, sans cible tactile cachée.
+        ZStack {
+            if scroll.isScrubbing || retainForFade {
+                cover
+                    .allowsHitTesting(scroll.menu != nil && scroll.isScrubbing)
+                    .opacity(scroll.isScrubbing ? 1 : 0)
+                    .animation(SQMotion.resolve(SQMotion.fast, reduceMotion), value: scroll.isScrubbing)
+                    .transition(.identity)
+            }
+        }
+        .task(id: scroll.isScrubbing) {
+            if scroll.isScrubbing {
+                retainForFade = !reduceMotion
+            } else if retainForFade {
+                do { try await Task.sleep(for: .milliseconds(185)) } catch { return }
+                guard !Task.isCancelled, !scroll.isScrubbing else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { retainForFade = false }
+            }
+        }
+    }
+
+    private var cover: some View {
+        ZStack {
+            // Le papier et l'icône couvrent tout l'écran, barre d'état comprise. Carte ouverte,
+            // un toucher sur la page effacée la referme.
             ZStack {
-                // Le papier et l'icône couvrent tout l'écran, barre d'état comprise. Carte ouverte,
-                // un toucher sur la page effacée la referme.
-                ZStack {
-                    // Papier plein : la page ne transparaît plus sous l'icône (retour d'Alexandre du 17/12).
-                    SQColor.bg
-                    if let icon = scroll.scrubIcon {
-                        Image(systemName: icon)
-                            .symbolVariant(.fill)
-                            .font(.system(size: 44, weight: .regular))
-                            .foregroundStyle(SQColor.label.opacity(0.14))
-                            .id(icon)
-                            .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                            // Un peu au-dessus du centre, comme la page qu'elle annonce.
-                            .padding(.bottom, SQDock.clearance)
-                    }
+                // Papier plein : la page ne transparaît plus sous l'icône (retour d'Alexandre du 17/12).
+                SQColor.bg
+                if let icon = scroll.scrubIcon {
+                    Image(systemName: icon)
+                        .symbolVariant(.fill)
+                        .font(.system(size: 44, weight: .regular))
+                        .foregroundStyle(SQColor.label.opacity(0.14))
+                        .id(icon)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                        // Un peu au-dessus du centre, comme la page qu'elle annonce.
+                        .padding(.bottom, SQDock.clearance)
                 }
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
-                }
-                .allowsHitTesting(scroll.menu != nil)
-                .accessibilityHidden(true)
-                // Dans la zone sûre : la pilule à la place exacte de celle de la page, ou la carte
-                // des actions rapides au-dessus de l'icône pressée.
-                GeometryReader { proxy in
-                    let origin = proxy.frame(in: .global).minX
-                    ZStack(alignment: .bottomLeading) {
-                        Color.clear
-                        if let menu = scroll.menu {
-                            if !menu.content.isEmpty {
-                                SQDockQuickMenu(scroll: scroll, menu: menu)
-                                    .frame(width: SQDockQuickMenu.width(in: proxy.size.width))
-                                    .offset(x: SQDockQuickMenu.leading(anchorX: menu.anchorX - origin,
-                                                                       containerWidth: proxy.size.width))
-                                    // Juste au-dessus des icônes, comme dans Claude : pas au-dessus du
-                                    // fondu, où se pose la pilule (elle flottait trop haut, 16/12).
-                                    .padding(.bottom, SQDock.clearance + SQSpace.xs)
-                                    .id(menu.tab)
-                                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
-                            }
-                        } else if let tab = scroll.scrubTab, let action = registry.previews[tab] {
-                            SQTabActionLabel(title: action.title, systemImage: action.systemImage)
-                                .id(tab)
-                                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
-                                .padding(.leading, SQSpace.lg)
-                                .frame(maxWidth: 560, alignment: .leading)
-                                .frame(maxWidth: .infinity)
-                                .padding(.bottom, SQTabActionHost.bottomInset)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
+            }
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { scroll.closeMenu() }
+            }
+            .allowsHitTesting(scroll.menu != nil)
+            .accessibilityHidden(true)
+            // Dans la zone sûre : la pilule à la place exacte de celle de la page, ou la carte
+            // des actions rapides au-dessus de l'icône pressée.
+            GeometryReader { proxy in
+                let origin = proxy.frame(in: .global).minX
+                ZStack(alignment: .bottomLeading) {
+                    Color.clear
+                    if let menu = scroll.menu {
+                        if !menu.content.isEmpty {
+                            SQDockQuickMenu(scroll: scroll, menu: menu)
+                                .frame(width: SQDockQuickMenu.width(in: proxy.size.width))
+                                .offset(x: SQDockQuickMenu.leading(anchorX: menu.anchorX - origin,
+                                                                   containerWidth: proxy.size.width))
+                                // Juste au-dessus des icônes, comme dans Claude : pas au-dessus du
+                                // fondu, où se pose la pilule (elle flottait trop haut, 16/12).
+                                .padding(.bottom, SQDock.clearance + SQSpace.xs)
+                                .id(menu.tab)
+                                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
                         }
+                    } else if let tab = scroll.scrubTab, let action = registry.previews[tab] {
+                        SQTabActionLabel(title: action.title, systemImage: action.systemImage)
+                            .id(tab)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
+                            .padding(.leading, SQSpace.lg)
+                            .frame(maxWidth: 560, alignment: .leading)
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, SQTabActionHost.bottomInset)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                 }
             }
-            .transition(.opacity)
         }
     }
 }

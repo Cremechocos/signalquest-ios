@@ -220,9 +220,9 @@ struct SQGlassDockSelection: View {
     var body: some View {
         if #available(iOS 26.0, *), usesGlass {
             // Le centre clair porte le glyphe noir aussi en mode sombre.
-            let tint = Color.white.opacity(scheme == .dark ? 0.76 : 0.37)
+            let tint = Color.white.opacity(scheme == .dark ? 0.70 : 0.18)
             Capsule()
-                .fill(LinearGradient(colors: [.white.opacity(0.38), tint, .white.opacity(0.2)],
+                .fill(LinearGradient(colors: [.white.opacity(0.44), tint, .black.opacity(0.05)],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
                 .glassEffect(.regular.tint(tint), in: Capsule())
                 .overlay {
