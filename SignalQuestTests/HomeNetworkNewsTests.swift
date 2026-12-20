@@ -8,10 +8,10 @@ final class HomeNetworkNewsTests: XCTestCase {
     private let montreal = CLLocation(latitude: 45.5019, longitude: -73.5674)
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func testMarker(_ id: String, at point: CLLocation, age: TimeInterval = 120) -> AndroidSpeedtestMarker {
+    private func testMarker(_ id: String, at point: CLLocation, age: TimeInterval? = 120) -> AndroidSpeedtestMarker {
         AndroidSpeedtestMarker(id: id, lat: point.coordinate.latitude, lng: point.coordinate.longitude,
                                downloadMbps: 80, uploadMbps: nil, pingMs: nil, tech: "4G", band: nil,
-                               frequency: nil, timestamp: now.addingTimeInterval(-age), operator: nil)
+                               frequency: nil, timestamp: age.map { now.addingTimeInterval(-$0) }, operator: nil)
     }
 
     private func plannedSites() throws -> [PlannedSiteLive] {
@@ -33,6 +33,56 @@ final class HomeNetworkNewsTests: XCTestCase {
         XCTAssertTrue(feed[1].title.contains("4G"))
         XCTAssertTrue(feed[2].title.contains("5G"))
         XCTAssertFalse(feed[2].title.contains(String(localized: "Mise en service")))
+    }
+
+    func testFourWeekTileCannotBecomeALeadStoryAnd72HoursIsInclusive() {
+        var oldTile = testMarker("tile", at: lyon, age: 28 * 86_400)
+        oldTile.hourPrecision = true
+        let expired = testMarker("expired", at: lyon, age: 72 * 3_600 + 1)
+        let missing = testMarker("unknown", at: lyon, age: nil)
+        let old = [oldTile, expired, missing]
+        let empty = HomeNetworkNews.items(market: "FR", location: lyon, planned: [], canadian: nil,
+                                          measures: old, now: now)
+        XCTAssertTrue(empty.isEmpty)
+        let edge = testMarker("edge", at: lyon, age: 72 * 3_600)
+        let facts = HomeNetworkNews.items(market: "FR", location: lyon, planned: [], canadian: nil,
+                                          measures: old + [edge], now: now)
+        let preview = HomeNetworkNews.Preview(items: facts, size: .large)
+        XCTAssertEqual(preview.facts.map(\.id), ["measure-edge"])
+        XCTAssertNil(preview.illustratedID)
+    }
+
+    func testAlreadyVisibleMeasurementsLeaveRoomForOtherFactsInEverySize() throws {
+        let first = testMarker("first", at: lyon)
+        let second = testMarker("second", at: lyon, age: 180)
+        let third = testMarker("third", at: lyon, age: 240)
+        let feed = HomeNetworkNews.items(market: "FR", location: lyon, planned: try plannedSites(), canadian: nil,
+                                         measures: [second, first, third, second], excludingMeasureIDs: [first.id], now: now)
+        XCTAssertEqual(feed.map(\.id), ["planned-one", "measure-second", "planned-two", "measure-third"])
+        for size in HomeModuleSize.allCases {
+            let preview = HomeNetworkNews.Preview(items: feed, size: size)
+            XCTAssertEqual(preview.facts.map(\.id), size == .small ? ["planned-one"] : ["planned-one", "measure-second"])
+            XCTAssertEqual(preview.illustratedID, size == .large ? "planned-one" : nil)
+        }
+        let onlyShownElsewhere = HomeNetworkNews.items(market: "FR", location: lyon, planned: [], canadian: nil,
+                                                        measures: [first, second], excludingMeasureIDs: [first.id, second.id], now: now)
+        XCTAssertTrue(onlyShownElsewhere.isEmpty)
+    }
+
+    func testOperatorUpdateIsNotAnActivationDateAndDoesNotExpireAfter72Hours() throws {
+        let json = #"""
+        [{"plannedKey":"older","lat":45.765,"lon":4.837,"sourceUpdatedAt":"2026-10-10T12:00:00Z"},
+         {"plannedKey":"recent","lat":45.766,"lon":4.839,"sourceUpdatedAt":"2026-12-10T12:00:00Z",
+          "date5g":"2027-02-01T12:00:00Z","activation":{"status":"declared","lastInServiceDate":"2024-01-01T12:00:00Z"}}]
+        """#
+        let planned = try JSONDecoder.signalQuest.decode([PlannedSiteLive].self, from: Data(json.utf8))
+        let facts = HomeNetworkNews.items(market: "FR", location: lyon, planned: planned,
+                                          canadian: nil, measures: [], now: now)
+        let first = try XCTUnwrap(facts.first)
+        XCTAssertEqual(first.id, "planned-recent")
+        XCTAssertTrue(first.subtitle.contains("2026"))
+        XCTAssertFalse(first.subtitle.contains("2024"))
+        XCTAssertFalse(first.subtitle.contains("2027"))
     }
 
     func testOpenTargetsTheRelevantLayerAndCoordinates() throws {
@@ -100,7 +150,8 @@ final class HomeNetworkNewsTests: XCTestCase {
         let canada = try HomeNetworkNews.canadianItems(diff, around: montreal)
         XCTAssertEqual(canada.map(\.id), ["ised-added"])
         let first = try XCTUnwrap(canada.first)
-        XCTAssertTrue(first.title.contains("Bell"))
+        XCTAssertTrue(first.subtitle.contains("Bell"))
+        XCTAssertTrue(first.subtitle.contains("2026"))
         XCTAssertTrue(first.title.contains("LTE"))
         XCTAssertTrue(first.subtitle.contains("ISED"))
         let router = AppRouter()

@@ -12,11 +12,36 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
     let longitude: Double
     let title: String
     private let details: String
+    private let place: String?
     private var distance: Double
 
     var subtitle: String { Self.joined(details, SQUnits.distance(meters: distance)) }
-
+    var listSubtitle: String { Self.joined(place, subtitle) }
     var isMeasure: Bool { source == .measure }
+
+    /// Même les tuiles de repli, qui couvrent 30 jours, ne doivent remonter que
+    /// les mesures des 72 dernières heures. Le registre ISED a sa propre cadence.
+    static func isRecent(_ test: AndroidSpeedtestMarker, now: Date = Date()) -> Bool {
+        guard let date = test.timestamp else { return false }
+        let age = now.timeIntervalSince(date)
+        return age >= 0 && age <= 72 * 3_600
+    }
+
+    /// Le format règle la place accordée aux faits. « Tout voir » conserve la liste
+    /// filtrée complète et une mesure seule ne reçoit jamais une vignette de site.
+    struct Preview {
+        let facts: [HomeNetworkNews]
+        let illustratedID: String?
+
+        init(items: [HomeNetworkNews], size: HomeModuleSize) {
+            facts = Array(items.prefix(size == .small ? 1 : 2))
+            if size == .large, let first = facts.first, !first.isMeasure {
+                illustratedID = first.id
+            } else {
+                illustratedID = nil
+            }
+        }
+    }
 
     @MainActor
     func open(in router: AppRouter) {
@@ -35,7 +60,8 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
     @MainActor
     static func items(market: String?, location: CLLocation?, planned: [PlannedSiteLive]?,
                       canadian: [Self]?, measures: [AndroidSpeedtestMarker]?,
-                      registry: MarketRegistryEntry? = nil, now: Date = Date()) -> [Self] {
+                      registry: MarketRegistryEntry? = nil, excludingMeasureIDs: Set<String> = [],
+                      now: Date = Date()) -> [Self] {
         guard let location, let market else { return [] }
         var sites: [Self] = []
         if market == "CA" {
@@ -47,7 +73,10 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
                 return refreshed.distance <= 5_000 ? refreshed : nil
             }.sorted { $0.distance < $1.distance }
         } else if market == "FR" || market == "DROM" {
-            sites = (planned ?? []).compactMap { site in
+            let plannedByUpdate = (planned ?? []).sorted {
+                ($0.sourceUpdatedAt ?? .distantPast) > ($1.sourceUpdatedAt ?? .distantPast)
+            }
+            sites = plannedByUpdate.compactMap { site in
                 guard site.activation?.status != .active, let lat = site.lat, let lon = site.lon,
                       CLLocationCoordinate2DIsValid(.init(latitude: lat, longitude: lon)) else { return nil }
                 let distance = location.distance(from: CLLocation(latitude: lat, longitude: lon))
@@ -64,18 +93,26 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
                 let technologies = site.activation?.status == .upgradePending
                     ? site.activation?.pendingTechnologies ?? [] : site.technologies
                 let generation = SignalQuestHomeView.highestGeneration(technologies)
+                // sourceUpdatedAt date la publication par l’opérateur. Ni date5g
+                // (prévision) ni lastInServiceDate ne datent cette déclaration.
+                let update = site.sourceUpdatedAt.flatMap { date -> String? in
+                    guard date <= now else { return nil }
+                    let day = SignalFormatters.shortDay(date, now: now)
+                    return String(localized: "Mis à jour le \(day)")
+                }
                 return Self(id: "planned-\(site.id)", source: .planned, latitude: lat, longitude: lon,
-                            title: joined(name, status, generation),
-                            details: joined(site.commune), distance: distance)
+                            title: joined(status, generation),
+                            details: joined(name, update ?? site.commune),
+                            place: update == nil ? nil : site.commune, distance: distance)
             }
         }
 
-        // Les tuiles de repli portent une heure arrondie et couvrent 30 jours. Une
-        // mesure sans date ou hors de cette période ne devient pas une nouveauté.
+        // Le même test ne doit pas être annoncé une deuxième fois sous Mesures.
+        // On filtre avant de choisir les deux faits, pour laisser remonter le suivant.
         let vocabulary = NetworkVocabulary(marketCode: market)
         let tests: [Self] = (measures ?? []).sorted { ($0.timestamp ?? .distantPast) > ($1.timestamp ?? .distantPast) }
             .compactMap { test in
-                guard let date = test.timestamp, date <= now, now.timeIntervalSince(date) <= 30 * 86_400,
+                guard !excludingMeasureIDs.contains(test.id), isRecent(test, now: now), let date = test.timestamp,
                       test.downloadMbps.isFinite, test.downloadMbps >= 0,
                       CLLocationCoordinate2DIsValid(.init(latitude: test.lat, longitude: test.lng)) else { return nil }
                 let distance = location.distance(from: CLLocation(latitude: test.lat, longitude: test.lng))
@@ -85,7 +122,7 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
                 let when = test.hourPrecision ? SignalFormatters.approximateDate(date) : SignalFormatters.date(date, relative: true)
                 return Self(id: "measure-\(test.id)", source: .measure, latitude: test.lat, longitude: test.lng,
                             title: joined(test.operator, tech, speed),
-                            details: joined(String(localized: "Communauté"), when), distance: distance)
+                            details: joined(String(localized: "Communauté"), when), place: nil, distance: distance)
             }
 
         var unique = Set<String>()
@@ -148,8 +185,9 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
                 ?? ANFRStatsOperator.canada.first { $0.key == change.operatorKey }?.label
             let tech = NetworkVocabulary(marketCode: "CA").label(change.technology)
             return Self(id: "ised-\(site.supId)", source: .ised, latitude: site.latitude, longitude: site.longitude,
-                        title: joined(name, change.type.label(in: .ca), tech),
-                        details: joined(String(localized: "Registre ISED"), date), distance: distance)
+                        title: joined(change.type.label(in: .ca), tech),
+                        details: joined(name, ANFRMapMarket.ca.source, date),
+                        place: site.displayName, distance: distance)
         }
     }
 }
@@ -167,25 +205,20 @@ struct HomeNetworkNewsView: View {
     @State private var showsList = false
 
     var body: some View {
+        let preview = HomeNetworkNews.Preview(items: items, size: size)
         Group {
             if size == .small {
-                compact
+                compact(preview.facts.first)
             } else {
-                VStack(alignment: .leading, spacing: SQSpace.xs) {
+                VStack(alignment: .leading, spacing: SQSpace.xxs) {
                     heading
-                    if unavailable == nil, let first = items.first {
-                        if size == .large {
-                            feature(first)
-                        } else {
-                            rows(Array(items.prefix(2)))
-                        }
+                    if unavailable == nil, !preview.facts.isEmpty {
+                        rows(preview.facts, illustratedID: preview.illustratedID)
                     } else {
-                        message
-                            .padding(SQSpace.lg)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .sqCardBackground()
+                        message.frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                .padding(.horizontal, SQSpace.xs)
             }
         }
         .accessibilityIdentifier("home.module.evolutions")
@@ -197,7 +230,7 @@ struct HomeNetworkNewsView: View {
                             .font(SQType.callout)
                             .foregroundStyle(SQColor.labelSecondary)
                     }
-                    if unavailable == nil, !items.isEmpty { rows(items) }
+                    if unavailable == nil, !items.isEmpty { rows(items, fullList: true) }
                     if unavailable != nil || items.isEmpty || failed { message }
                 }
                 .padding(SQSpace.lg)
@@ -232,10 +265,10 @@ struct HomeNetworkNewsView: View {
         }
     }
 
-    private var compact: some View {
+    private func compact(_ first: HomeNetworkNews?) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
             Text("Nouveautés").font(SQType.caption(.semibold)).foregroundStyle(SQColor.ink2).sqHeader()
-            if unavailable == nil, let first = items.first {
+            if unavailable == nil, let first {
                 Button { showsList = true } label: {
                     text(first)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -277,29 +310,35 @@ struct HomeNetworkNewsView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func rows(_ entries: [HomeNetworkNews]) -> some View {
+    private func rows(_ entries: [HomeNetworkNews], illustratedID: String? = nil, fullList: Bool = false) -> some View {
         LazyVStack(spacing: 0) {
             ForEach(entries) { item in
                 if item.id != entries.first?.id { Divider().overlay(SQColor.separator) }
                 Button { open(item) } label: {
-                    HStack(spacing: SQSpace.md) {
+                    HStack(spacing: SQSpace.sm2) {
                         if !typeSize.isAccessibilitySize {
-                            Image(systemName: item.isMeasure ? "speedometer" : "antenna.radiowaves.left.and.right")
-                                .font(SQType.title)
-                                .foregroundStyle(item.isMeasure ? SQColor.success : SQColor.accentInk)
-                                .frame(width: 40, height: 40)
-                                .background(item.isMeasure ? SQColor.successSoft : SQColor.accentSoft,
-                                            in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
-                                .accessibilityHidden(true)
+                            if item.id == illustratedID {
+                                HomeNetworkSkyline()
+                                    .frame(width: 76, height: 56)
+                                    .clipShape(RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
+                                    .accessibilityHidden(true)
+                            } else {
+                                Image(systemName: item.isMeasure ? "speedometer" : "antenna.radiowaves.left.and.right")
+                                    .font(SQType.body(.semibold))
+                                    .foregroundStyle(item.isMeasure ? SQColor.ink2 : SQColor.accentInk)
+                                    .frame(width: 22)
+                                    .accessibilityHidden(true)
+                            }
                         }
-                        text(item).frame(maxWidth: .infinity, alignment: .leading)
+                        text(item, fullList: fullList)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.right")
                             .font(SQType.caption(.semibold))
                             .foregroundStyle(SQColor.labelTertiary)
                             .accessibilityHidden(true)
                     }
                     .frame(minHeight: 44)
-                    .padding(.vertical, SQSpace.md)
+                    .padding(.vertical, size == .large || fullList ? SQSpace.sm2 : SQSpace.xs2)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -307,41 +346,19 @@ struct HomeNetworkNewsView: View {
                 .accessibilityHint("Ouvre la carte")
             }
         }
-        .padding(.horizontal, SQSpace.lg)
-        .sqCardBackground()
     }
 
-    private func text(_ item: HomeNetworkNews, featured: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: SQSpace.xs) {
+    private func text(_ item: HomeNetworkNews, fullList: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.xxs) {
             Text(verbatim: item.title)
-                .font(featured ? SQType.title : SQType.callout(.bold))
+                .font(size == .large && !fullList ? SQType.heading : SQType.callout(.semibold))
                 .foregroundStyle(SQColor.label)
-            Text(verbatim: item.subtitle)
+            Text(verbatim: fullList ? item.listSubtitle : item.subtitle)
                 .font(SQType.caption)
                 .foregroundStyle(SQColor.ink2)
                 .accessibilityIdentifier("home.evolution.subtitle")
         }
         .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func feature(_ item: HomeNetworkNews) -> some View {
-        Button { open(item) } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                HomeNetworkSkyline()
-                    .frame(height: 148)
-                    .accessibilityHidden(true)
-                HStack(spacing: SQSpace.sm) {
-                    text(item, featured: true).frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "arrow.up.right").foregroundStyle(SQColor.ink2).accessibilityHidden(true)
-                }
-                .padding(SQSpace.lg)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
-            .sqCardBackground()
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Ouvre la carte")
     }
 
     private func open(_ item: HomeNetworkNews) {
@@ -358,27 +375,20 @@ private struct HomeNetworkSkyline: View {
             let sky = Gradient(colors: [SQColor.info.opacity(0.35), SQColor.warningSoft, SQColor.accentSoft])
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(sky, startPoint: .zero,
                          endPoint: CGPoint(x: 0, y: height)))
-            let sun = CGRect(x: width * 0.39, y: height * 0.18, width: height * 0.59, height: height * 0.59)
+            let sun = CGRect(x: width * 0.13, y: height * 0.19, width: height * 0.49, height: height * 0.49)
             context.fill(Path(ellipseIn: sun), with: .color(SQColor.warning.opacity(0.4)))
             for layer in 0..<3 {
-                let step = CGFloat(11 + layer * 7)
+                let step = CGFloat(4 + layer * 3)
                 let tint = SQColor.label.opacity(0.16 + 0.16 * Double(layer))
                 for index in 0...Int(width / step) {
                     let rise = height * CGFloat(38 - layer * 10 + (index * 23 + layer * 5) % 17) / 100
                     let block = CGRect(x: CGFloat(index) * step, y: height - rise, width: step, height: rise)
                     context.fill(Path(block), with: .color(tint))
-                    if layer == 2 {
-                        for row in 0..<3 where CGFloat(row * 8 + 9) < rise {
-                            let window = CGRect(x: block.minX + 5, y: block.minY + CGFloat(row * 8 + 5), width: 4, height: 4)
-                            context.fill(Path(window), with: .color(SQColor.onInk.opacity(0.55)))
-                            context.fill(Path(window.offsetBy(dx: 10, dy: 0)), with: .color(SQColor.onInk.opacity(0.35)))
-                        }
-                    }
                 }
             }
-            let antenna = CGRect(x: width * 0.65, y: 9, width: height * 0.62, height: height * 0.84)
+            let antenna = CGRect(x: width * 0.48, y: 5, width: height * 0.62, height: height * 0.84)
             context.stroke(SQAntennaGlyph().path(in: antenna), with: .color(SQColor.ink2),
-                           style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                           style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
         }
     }
 }

@@ -163,6 +163,80 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertTrue(layout.rows(pairingSmall: true).allSatisfy { $0.count == 1 })
     }
 
+    func testDisplayPairsIsolatedStatsWithoutRewritingTheElevenModuleLayout() {
+        let modules: [HomeModule] = [.network, .outages, .latestTest, .operators, .week, .evolutions,
+                                     .community, .followedSites, .liveFriends, .nearbyMeasures, .shortcuts]
+        var layout = HomeLayout(entries: modules.map { .init(module: $0, size: .large) })
+        layout.setSize(.small, for: .latestTest)
+        layout.setSize(.small, for: .week)
+        let displayed = layout.displayRows(pairingSmall: true)
+        XCTAssertEqual(displayed.map { $0.map(\.module) }, [
+            [.network], [.outages], [.latestTest, .week], [.operators], [.evolutions], [.community],
+            [.followedSites], [.liveFriends], [.nearbyMeasures], [.shortcuts],
+        ])
+        XCTAssertEqual(layout.rows(pairingSmall: true).map { $0.map(\.module) }, modules.map { [$0] })
+        XCTAssertEqual(layout.displayRows(pairingSmall: false).map { $0.map(\.module) }, modules.map { [$0] })
+        HomeLayoutStore.save(layout, ownerScopeId: alice, defaults: defaults)
+        XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults).entries.map(\.module), modules)
+    }
+
+    func testDisplayUsesFirstRemainingPositionAfterFilteringAndReordering() {
+        var layout = HomeLayout(entries: [
+            .init(module: .week, size: .small), .init(module: .community, size: .small),
+            .init(module: .operators, size: .medium), .init(module: .latestTest, size: .small),
+        ])
+        XCTAssertEqual(layout.displayRows(pairingSmall: true), layout.rows(pairingSmall: true),
+                       "La semaine partage déjà sa ligne avec la communauté")
+        var visible = layout
+        visible.remove(.community)
+        XCTAssertEqual(visible.displayRows(pairingSmall: true).map { $0.map(\.module) }, [
+            [.week, .latestTest], [.operators],
+        ])
+        layout.move(.latestTest, by: -3)
+        XCTAssertEqual(layout.displayRows(pairingSmall: true).map { $0.map(\.module) }, [
+            [.latestTest, .week], [.community], [.operators],
+        ])
+        visible = layout
+        visible.remove(.week)
+        XCTAssertEqual(visible.displayRows(pairingSmall: true).map { $0.map(\.module) }, [
+            [.latestTest, .community], [.operators],
+        ])
+        visible.setSize(.medium, for: .community)
+        visible.add(.week)
+        visible.setSize(.large, for: .week)
+        XCTAssertEqual(visible.displayRows(pairingSmall: true), visible.rows(pairingSmall: true))
+    }
+
+    func testReorderingDisplayedSummariesSeparatesThemUntilUndone() throws {
+        let saved = HomeLayout(entries: [
+            .init(module: .latestTest, size: .small), .init(module: .operators, size: .large),
+            .init(module: .week, size: .small), .init(module: .community, size: .medium),
+        ])
+        var draft = HomeLayoutDraft(saved)
+        XCTAssertEqual(saved.displayRows(pairingSmall: true).first?.map(\.module), [.latestTest, .week])
+        draft.apply { $0.moveDisplayed(.week, by: 1, pairingSmall: true) }
+        XCTAssertFalse(draft.layout.pairSummaries)
+        let restored = try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(draft.layout))
+        XCTAssertEqual(restored.displayRows(pairingSmall: true).map { $0.map(\.module) },
+                       [[.latestTest], [.operators], [.week], [.community]])
+        draft.undo()
+        XCTAssertEqual(draft.layout, saved)
+    }
+
+    func testGripTargetsAcrossUnequalRowsAndResizeDeadZone() {
+        let frames: [HomeModule: CGRect] = [
+            .localMap: CGRect(x: 0, y: 0, width: 360, height: 216),
+            .latestTest: CGRect(x: 0, y: 235, width: 170, height: 125),
+            .week: CGRect(x: 190, y: 235, width: 170, height: 125),
+        ]
+        XCTAssertEqual(HomeTileTarget.closest(to: CGPoint(x: 210, y: 220), frames: frames), .localMap)
+        XCTAssertEqual(HomeTileTarget.closest(to: CGPoint(x: 202, y: 346), frames: frames), .week)
+        XCTAssertEqual(HomeTileTarget.resized(.medium, by: CGSize(width: 6, height: -8)), .medium)
+        XCTAssertEqual(HomeTileTarget.resized(.large, by: CGSize(width: -55, height: -60)), .medium)
+        XCTAssertEqual(HomeTileTarget.resized(.large, by: CGSize(width: -115, height: 5)), .small)
+        XCTAssertEqual(HomeTileTarget.resized(.small, by: CGSize(width: 130, height: 1)), .large)
+    }
+
     func testEditingKeepsEveryModuleOnceAndInASupportedSize() {
         var layout = HomeLayout.preset(.essential)
         layout.add(.week)
@@ -191,12 +265,30 @@ final class HomeLayoutTests: XCTestCase {
         var layout = HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults)
         XCTAssertEqual(layout.entries, [.init(module: .week, size: .small), .init(module: .network, size: .large)])
         XCTAssertEqual(layout.mapLayers, [.outages, .news, .measures])
+        XCTAssertTrue(layout.hideEmpty)
         XCTAssertEqual(defaults.data(forKey: key), Data(legacy.utf8), "Une simple lecture ne réécrit pas le compte")
         layout.add(.localMap)
         layout.mapLayers = [.news]
         HomeLayoutStore.save(layout, ownerScopeId: alice, defaults: defaults)
         XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults), layout)
         XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: bruno, defaults: defaults).mapLayers, [.outages, .news, .measures])
+    }
+
+    func testEmptyModulePreferenceMigratesFromV2AndSurvivesEditsPerAccount() throws {
+        let json = #"{"version":2,"entries":[{"module":"network","size":"medium"}],"mapLayers":["measures"]}"#
+        var layout = try JSONDecoder().decode(HomeLayout.self, from: Data(json.utf8))
+        XCTAssertTrue(layout.hideEmpty)
+        XCTAssertEqual(layout.mapLayers, [.measures])
+        layout.hideEmpty = false
+        layout.add(.community)
+        layout.move(.community, by: -1)
+        HomeLayoutStore.save(layout, ownerScopeId: alice, defaults: defaults)
+        let restored = HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults)
+        XCTAssertEqual(restored, layout)
+        XCTAssertFalse(restored.hideEmpty)
+        XCTAssertTrue(HomeLayoutStore.layout(ownerScopeId: bruno, defaults: defaults).hideEmpty)
+        HomeLayoutStore.save(.default, ownerScopeId: alice, defaults: defaults)
+        XCTAssertTrue(HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults).hideEmpty)
     }
 
     func testEmptyVersionOneLayoutIsPreservedAndEveryModuleCanBeAddedAndResized() throws {
@@ -228,7 +320,7 @@ final class HomeLayoutTests: XCTestCase {
         restored.add(.localMap)
         XCTAssertTrue(restored.mapLayers.isEmpty)
         XCTAssertTrue(restored.entries.contains { $0.module == .outages })
-        let future = #"{"version":3,"entries":[{"module":"localMap","size":"medium"}],"mapLayers":["measures","future"]}"#
+        let future = #"{"version":4,"entries":[{"module":"localMap","size":"medium"}],"mapLayers":["measures","future"]}"#
         let compatible = try JSONDecoder().decode(HomeLayout.self, from: Data(future.utf8))
         XCTAssertEqual(compatible.mapLayers, [.measures])
     }
@@ -238,12 +330,17 @@ final class HomeLayoutTests: XCTestCase {
         draft.apply { $0.remove(.network) }
         draft.apply { $0.move(.evolutions, by: -1) }
         draft.apply { $0.mapLayers = [.measures] }
+        draft.apply { $0.hideEmpty = false }
         let edited = draft.layout
         draft.apply { $0 = .default }
         draft.apply { $0 = .default }
+        XCTAssertTrue(draft.layout.hideEmpty)
         draft.undo()
         XCTAssertEqual(draft.layout, edited, "Une action sans effet ne doit pas consommer une annulation")
+        XCTAssertFalse(draft.layout.hideEmpty)
         XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults), .default)
+        draft.undo()
+        XCTAssertTrue(draft.layout.hideEmpty)
         draft.undo()
         XCTAssertEqual(draft.layout.mapLayers, [.outages, .news, .measures])
         draft.undo()

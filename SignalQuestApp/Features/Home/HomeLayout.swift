@@ -112,9 +112,11 @@ struct HomeLayout: Equatable, Sendable {
         }
     }
 
-    static let schemaVersion = 2
+    static let schemaVersion = 3
     var entries: [HomeModuleEntry]
     var mapLayers = Set(HomeMapLayer.allCases)
+    var hideEmpty = true
+    var pairSummaries = true
 
     static let `default` = preset(.nearby)
 
@@ -154,10 +156,12 @@ struct HomeLayout: Equatable, Sendable {
         HomeModule.allCases.filter { module in !entries.contains { $0.module == module } }
     }
 
-    /// Conserver l’ordre, la première occurrence et les repères choisis, même sans carte.
+    /// Conserver l’ordre, la première occurrence et les préférences indépendantes des modules.
     func reconciled() -> HomeLayout {
         var seen = Set<HomeModule>()
-        return HomeLayout(entries: entries.filter { seen.insert($0.module).inserted }, mapLayers: mapLayers)
+        var result = self
+        result.entries = entries.filter { seen.insert($0.module).inserted }
+        return result
     }
 
     mutating func remove(_ module: HomeModule) {
@@ -218,10 +222,36 @@ struct HomeLayout: Equatable, Sendable {
         }
         return rows
     }
+
+    /// Un déplacement volontaire s’effectue dans l’ordre vu à l’écran, même si
+    /// les deux petits bilans étaient initialement séparés dans les préférences.
+    mutating func moveDisplayed(_ module: HomeModule, by offset: Int, pairingSmall: Bool) {
+        let visible = displayRows(pairingSmall: pairingSmall).flatMap { $0 }
+        guard let from = visible.firstIndex(where: { $0.module == module }),
+              visible.indices.contains(from + offset), offset != 0 else { return }
+        entries = visible
+        move(module, by: offset)
+        if pairingSmall, displayRows(pairingSmall: true).flatMap({ $0 }) != entries {
+            // Le déplacement vient de les séparer. Ne pas le défaire à la lecture.
+            pairSummaries = false
+        }
+    }
+
+    /// À l’affichage seulement, après filtrage, réunir les deux bilans personnels
+    /// restés seuls. Les paires choisies par l’utilisateur ont toujours priorité.
+    func displayRows(pairingSmall: Bool) -> [[HomeModuleEntry]] {
+        var result = rows(pairingSmall: pairingSmall)
+        guard pairingSmall, pairSummaries,
+              let test = result.firstIndex(of: [.init(module: .latestTest, size: .small)]),
+              let week = result.firstIndex(of: [.init(module: .week, size: .small)]) else { return result }
+        let later = result.remove(at: max(test, week))
+        result[min(test, week)].append(contentsOf: later)
+        return result
+    }
 }
 
 extension HomeLayout: Codable {
-    private enum CodingKeys: String, CodingKey { case version, entries, mapLayers }
+    private enum CodingKeys: String, CodingKey { case version, entries, mapLayers, hideEmpty, pairSummaries }
     /// Lu champ par champ : un module ajouté par une version plus récente, puis relu par
     /// celle-ci, est ignoré au lieu de faire perdre tout l'accueil.
     private struct StoredEntry: Codable {
@@ -232,6 +262,9 @@ extension HomeLayout: Codable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let stored = try container.decode([StoredEntry].self, forKey: .entries)
+        // Les versions 1 et 2 ne proposaient pas encore le choix d’afficher les modules vides.
+        pairSummaries = try container.decodeIfPresent(Bool.self, forKey: .pairSummaries) ?? true
+        hideEmpty = try container.decodeIfPresent(Bool.self, forKey: .hideEmpty) ?? true
         // v1 n’a pas de clé mapLayers. Distinguer une liste absente d’un choix volontairement vide.
         if let layers = try container.decodeIfPresent([String].self, forKey: .mapLayers) {
             mapLayers = Set(layers.compactMap(HomeMapLayer.init(rawValue:)))
@@ -246,6 +279,8 @@ extension HomeLayout: Codable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(Self.schemaVersion, forKey: .version)
+        try container.encode(pairSummaries, forKey: .pairSummaries)
+        try container.encode(hideEmpty, forKey: .hideEmpty)
         try container.encode(mapLayers.map(\.rawValue).sorted(), forKey: .mapLayers)
         try container.encode(entries.map { StoredEntry(module: $0.module.rawValue, size: $0.size.rawValue) }, forKey: .entries)
     }
@@ -257,6 +292,14 @@ enum HomeLayoutStore {
     static let didChange = Notification.Name("SignalQuest.HomeLayoutDidChange")
     // La clé de stockage reste stable : les comptes existants retrouvent leur disposition v1.
     private static let prefix = "SignalQuest.HomeLayout.v1"
+
+    private static var usesElevenModuleQA: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        AppEnvironment.usesDemoData && ProcessInfo.processInfo.environment["SQ_HOME_LAYOUT_QA_ELEVEN"] == "1"
+        #else
+        false
+        #endif
+    }
 
     private static func key(_ ownerScopeId: String) -> String {
         #if DEBUG && targetEnvironment(simulator)
@@ -275,9 +318,19 @@ enum HomeLayoutStore {
         ownerScopeId: String = LocalAccountScope.currentOwnerScopeId,
         defaults: UserDefaults = .standard
     ) -> HomeLayout {
-        guard let data = defaults.data(forKey: key(ownerScopeId)),
-              let layout = try? JSONDecoder().decode(HomeLayout.self, from: data) else { return .default }
-        return layout
+        if let data = defaults.data(forKey: key(ownerScopeId)) {
+            return (try? JSONDecoder().decode(HomeLayout.self, from: data)) ?? .default
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        if usesElevenModuleQA {
+            let modules: [HomeModule] = [.network, .outages, .latestTest, .operators, .week, .evolutions,
+                                         .community, .followedSites, .liveFriends, .nearbyMeasures, .shortcuts]
+            return HomeLayout(entries: modules.map { module in
+                HomeModuleEntry(module: module, size: module == .latestTest || module == .week ? .small : .large)
+            })
+        }
+        #endif
+        return .default
     }
 
     static func save(
@@ -286,7 +339,8 @@ enum HomeLayoutStore {
         defaults: UserDefaults = .standard
     ) {
         let cleaned = layout.reconciled()
-        if cleaned == .default {
+        // En recette à onze modules, distinguer la réinitialisation explicite du premier lancement.
+        if cleaned == .default && !usesElevenModuleQA {
             defaults.removeObject(forKey: key(ownerScopeId))
         } else if let data = try? JSONEncoder().encode(cleaned) {
             defaults.set(data, forKey: key(ownerScopeId))
@@ -295,7 +349,7 @@ enum HomeLayoutStore {
     }
 }
 
-/// Historique transitoire de la feuille. Seule la validation écrit dans HomeLayoutStore.
+/// Historique transitoire de l’édition sur place. Seule la validation écrit dans HomeLayoutStore.
 struct HomeLayoutDraft {
     private(set) var layout: HomeLayout
     private var history: [HomeLayout] = []
