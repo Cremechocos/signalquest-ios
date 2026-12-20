@@ -374,8 +374,9 @@ extension SpeedtestV6ContractTests {
         XCTAssertTrue(SpeedtestFailure.codes.contains("UPLOAD_UNVERIFIED"), "code du contrat SPEEDTEST-FAIL-1")
     }
 
-    /// #2088 : un flux est bloqué après au moins 1 s sans remise de bloc à TCP, tampon plein à chaque
-    /// relevé. Un flux sain et saturé a aussi un tampon plein : il n'est pas bloqué.
+    /// #2088 : un flux est bloqué après au moins 1 s sans remise de bloc à TCP, des données en attente
+    /// dans son tampon à chaque relevé (availableSendBuffer > 0 : octets en attente, mesuré en boucle
+    /// locale le 20/12). Un flux sain et saturé a aussi un tampon plein : il n'est pas bloqué.
     func testStallDetectorCountsOnlyFrozenStreamsWithAFullBuffer() {
         var detector = SpeedtestStallDetector(streams: 3, start: 10)
         var time = 10.0
@@ -383,11 +384,11 @@ extension SpeedtestV6ContractTests {
             time += 0.15
             detector.progress(stream: 0, at: time - 0.05)           // sain : un bloc à chaque relevé
             if time < 11 { detector.progress(stream: 1, at: time - 0.05) } // figé vers 10,85 s
-            detector.sample(at: time, availableSendBuffers: [0, 0, 65_536]) // flux 2 : tampon libre
+            detector.sample(at: time, availableSendBuffers: [4_194_304, 4_194_304, 0]) // flux 2 : rien en attente
         }
         let stall = detector.summary { Int64((($0 - 10) * 1_000).rounded()) + 500 }
         XCTAssertEqual(stall?.streams, 3)
-        XCTAssertEqual(stall?.stalledStreams, 1, "seul le flux figé au tampon plein compte")
+        XCTAssertEqual(stall?.stalledStreams, 1, "seul le flux figé avec des données en attente compte")
         XCTAssertEqual(stall?.pathStayedViable, true)
         XCTAssertEqual(stall?.firstStallOffsetMs, 1_350, "dernière progression du flux figé")
         XCTAssertNil(SpeedtestStallDetector(streams: 2, start: 0).summary { _ in 0 }, "sans blocage : pas de stall")
@@ -397,7 +398,7 @@ extension SpeedtestV6ContractTests {
         var detector = SpeedtestStallDetector(streams: 1, start: 0)
         detector.viability(stream: 0, false)
         detector.viability(stream: 0, true) // perte rétablie avant le blocage : ne compte pas
-        for tick in 1...14 { detector.sample(at: Double(tick) * 0.15, availableSendBuffers: [0]) }
+        for tick in 1...14 { detector.sample(at: Double(tick) * 0.15, availableSendBuffers: [4_194_304]) }
         XCTAssertEqual(detector.summary { Int64($0 * 1_000) }?.firstStallOffsetMs, 0, "figé depuis le début de la mesure")
         XCTAssertEqual(detector.summary { Int64($0 * 1_000) }?.pathStayedViable, true)
         detector.viability(stream: 0, false)
@@ -427,7 +428,7 @@ extension SpeedtestV6ContractTests {
         let dropped = try XCTUnwrap(recorder.snapshot(retainingUpload: false))
         XCTAssertEqual(dropped.abandonedAttempts.first { $0.reason == "INSUFFICIENT_DATA" }?.stall, stall,
                        "un envoi figé quitte phases avec son relevé")
-        XCTAssertFalse(SQFeatures.speedtestStallTrace, "fermé jusqu'au SERVI de #2088 : le serveur rejette sinon la trace")
+        XCTAssertTrue(SQFeatures.speedtestStallTrace, "ouvert depuis le SERVI de #2088 (b8dfdb0ff)")
     }
 
     func testIPerfServerReceiptUsesItsOwnDurationAndPreservesZero() throws {

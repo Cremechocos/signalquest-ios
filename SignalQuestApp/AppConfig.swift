@@ -113,8 +113,8 @@ enum SQFeatures {
 
     /// Relevé de blocage de l'envoi iPerf3 (`stall`, contrat Backend #2088, choix d'Alexandre du
     /// 20/12 : serveur puis iOS). Le schéma de trace est strict : un champ inconnu fait rejeter
-    /// toute la trace (400). Fermé jusqu'au SERVI de #2088.
-    static let speedtestStallTrace = false
+    /// toute la trace (400). #2088 servi le 20/12 (release b8dfdb0ff, vérifiée sur /api/ready).
+    static let speedtestStallTrace = true
 }
 
 struct AppConfig: Equatable {

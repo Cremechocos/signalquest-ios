@@ -88,8 +88,11 @@ struct SpeedtestAbandonedAttempt: Codable, Equatable, Sendable {
 
 /// Blocage d'une phase d'envoi (contrat #2088, schéma strict : ces quatre champs et aucun autre).
 /// Un flux est bloqué quand il passe au moins 1 s d'affilée, dans la fenêtre de mesure, sans
-/// remettre aucun bloc à TCP, avec `availableSendBuffer` = 0 à chaque relevé. Un tampon plein
-/// seul ne suffit pas : c'est l'état normal d'un flux sain et saturé.
+/// remettre aucun bloc à TCP, alors que des données attendent dans son tampon d'envoi à chaque
+/// relevé. `availableSendBuffer` compte ces octets en attente, pas la place libre : mesuré le 20/12
+/// en boucle locale, un serveur suspendu laisse le tampon à 4 Mio pendant tout le blocage. Un
+/// tampon plein seul est l'état normal d'un flux saturé ; un tampon vide sans remise veut dire
+/// que l'app n'écrit plus.
 struct SpeedtestStall: Codable, Equatable, Sendable {
     let streams: Int
     let stalledStreams: Int
@@ -105,7 +108,7 @@ struct SpeedtestStallDetector: Sendable {
     static let minimumStallSeconds: Double = 1
     let streams: Int
     private var lastProgress: [Double]
-    private var fullBufferSince: [Double?]
+    private var pendingSince: [Double?]
     private var viable: [Bool]
     private var stalled = Set<Int>()
     private var firstStall: Double?
@@ -115,7 +118,7 @@ struct SpeedtestStallDetector: Sendable {
     init(streams: Int, start: Double) {
         self.streams = max(0, streams)
         lastProgress = Array(repeating: start, count: self.streams)
-        fullBufferSince = Array(repeating: nil, count: self.streams)
+        pendingSince = Array(repeating: nil, count: self.streams)
         viable = Array(repeating: true, count: self.streams)
     }
 
@@ -130,16 +133,17 @@ struct SpeedtestStallDetector: Sendable {
         if !isViable, firstStall != nil { lostViability = true }
     }
 
-    /// Un relevé : `availableSendBuffers[i]` vaut nil quand la pile ne le donne pas (pas de blocage alors).
+    /// Un relevé : `availableSendBuffers[i]` = octets en attente dans le tampon d'envoi du flux,
+    /// nil quand la pile ne le donne pas (pas de blocage alors).
     mutating func sample(at time: Double, availableSendBuffers: [Int?]) {
         for stream in 0..<streams {
             let buffer = stream < availableSendBuffers.count ? availableSendBuffers[stream] : nil
-            guard buffer == 0 else { fullBufferSince[stream] = nil; continue }
-            let full = fullBufferSince[stream] ?? time
-            fullBufferSince[stream] = full
+            guard let buffer, buffer > 0 else { pendingSince[stream] = nil; continue }
+            let pending = pendingSince[stream] ?? time
+            pendingSince[stream] = pending
             // Les deux conditions tiennent ensemble depuis le plus tardif des deux instants :
-            // tampon plein à chaque relevé depuis `full`, aucune remise depuis `lastProgress`.
-            guard time - max(full, lastProgress[stream]) >= Self.minimumStallSeconds else { continue }
+            // données en attente à chaque relevé depuis `pending`, aucune remise depuis `lastProgress`.
+            guard time - max(pending, lastProgress[stream]) >= Self.minimumStallSeconds else { continue }
             stalled.insert(stream)
             firstStall = min(firstStall ?? lastProgress[stream], lastProgress[stream])
         }
