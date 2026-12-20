@@ -2025,7 +2025,7 @@ final class SpeedtestTests: XCTestCase {
     }
 
     func testIPerfSilentICMPDrawsEachRealTCPStreamBeforeDownload() async throws {
-        let trace = try await silentICMPTrace(stopAfter: 16)
+        let trace = try await silentICMPTrace(stop: .cookies(16))
         XCTAssertEqual(trace.connections, 17, "Un contrôle et seulement les seize flux configurés")
         XCTAssertEqual(trace.cookies, 16)
         let events = trace.events
@@ -2064,7 +2064,7 @@ final class SpeedtestTests: XCTestCase {
     }
 
     func testIPerfStopDuringTCPPacingCancelsRemainingStreams() async throws {
-        let trace = try await silentICMPTrace(stopAfter: 2)
+        let trace = try await silentICMPTrace(stop: .cookies(2))
         XCTAssertGreaterThanOrEqual(trace.cookies, 2)
         XCTAssertLessThan(trace.connections, 17, "L'annulation doit interrompre la série")
         XCTAssertFalse(trace.events.contains { $0.1.phase == .download })
@@ -2074,15 +2074,72 @@ final class SpeedtestTests: XCTestCase {
         XCTAssertLessThan(last.pingSamples.count, 16)
     }
 
-    /// Un vrai contrôle iPerf sur une seule adresse, ICMP déjà muet. Le serveur
-    /// n'envoie jamais TEST_RUNNING. Les flux n'échangent que leur cookie.
-    private func silentICMPTrace(stopAfter count: Int) async throws -> (
+    func testIPerfDownloadClockStartsWithoutKeepingTheWarmupRate() async throws {
+        let trace = try await silentICMPTrace(stop: .firstUsefulInterval)
+        XCTAssertEqual(trace.connections, 2)
+        let download = trace.events.map { $0.1 }.filter { $0.phase == .download }
+        let warmup = try XCTUnwrap(download.last { $0.stage == "warmup" })
+        XCTAssertGreaterThan(try XCTUnwrap(warmup.gaugeValue), 0)
+        let measuring = download.filter { $0.stage == "measurement" }
+        let start = try XCTUnwrap(measuring.first)
+        XCTAssertEqual(start.usefulElapsedSeconds, 0)
+        XCTAssertEqual(start.usefulDurationSeconds, 5)
+        XCTAssertEqual(start.fraction, 0)
+        let last = try XCTUnwrap(measuring.last)
+        XCTAssertGreaterThan(try XCTUnwrap(last.usefulElapsedSeconds), 0)
+        XCTAssertGreaterThan(last.fraction, 0)
+        var visible = warmup
+        for update in measuring {
+            visible = visible.merging(update)
+            XCTAssertNil(visible.downloadLiveMbps)
+            XCTAssertNil(visible.downloadAverageMbps)
+            XCTAssertNil(visible.gaugeValue)
+        }
+    }
+
+    func testUploadClockKeepsDownloadUntilTheFirstUsefulWrite() {
+        let ready = SpeedtestLiveProgress(phase: .upload, downloadAverageMbps: 80, serverName: "Local",
+                                           stage: "preparation")
+        let warming = ready.merging(.init(phase: .upload, uploadLiveMbps: 0, stage: "warmup"))
+        let waiting = warming.merging(.measurement(phase: .upload, serverName: "Local", elapsed: 2,
+                                                  duration: 10, bytes: 0, liveMbps: 0))
+        XCTAssertEqual(waiting.downloadAverageMbps, 80)
+        XCTAssertEqual(waiting.fraction, 0.2)
+        XCTAssertNil(waiting.uploadLiveMbps)
+        XCTAssertNil(waiting.uploadAverageMbps)
+        XCTAssertNil(waiting.gaugeValue)
+        let partial = waiting.merging(.init(phase: .upload, stage: "measurement", usefulElapsedSeconds: 2.1))
+        XCTAssertEqual(partial.usefulDurationSeconds, 10)
+        let active = partial.merging(.measurement(phase: .upload, serverName: "Local", elapsed: 2.5,
+                                                 duration: 10, bytes: 5_000_000, liveMbps: 20))
+        XCTAssertEqual(active.gaugeValue, 20)
+        XCTAssertEqual(active.uploadAverageMbps, 16)
+        XCTAssertEqual(active.downloadAverageMbps, 80)
+        let retry = active.merging(.init(phase: .upload, stage: "portChange"))
+        XCTAssertNil(retry.usefulDurationSeconds)
+        XCTAssertNil(retry.gaugeValue)
+        XCTAssertEqual(retry.downloadAverageMbps, 80)
+    }
+
+    private enum TraceStop: Sendable {
+        case cookies(Int)
+        case firstUsefulInterval
+    }
+
+    /// Sur la boucle locale, le serveur s’arrête aux cookies, ou fournit un seul
+    /// bloc pendant la chauffe, puis laisse la fenêtre utile commencer à vide.
+    private func silentICMPTrace(stop: TraceStop) async throws -> (
         events: [(TimeInterval, SpeedtestLiveProgress)], connections: Int, cookies: Int
     ) {
         let listener = try Self.loopbackListener()
         let held = IPerf3ConnectionBag()
         let accepted = OSAllocatedUnfairLock(initialState: 0)
         let cookies = OSAllocatedUnfairLock(initialState: 0)
+        let warmupOnly: Bool
+        switch stop {
+        case .cookies: warmupOnly = false
+        case .firstUsefulInterval: warmupOnly = true
+        }
         let updates = OSAllocatedUnfairLock(initialState: [(TimeInterval, SpeedtestLiveProgress)]())
         defer {
             listener.cancel()
@@ -2097,12 +2154,16 @@ final class SpeedtestTests: XCTestCase {
                 guard data?.count == 37 else { return }
                 guard control else {
                     cookies.withLock { $0 += 1 }
+                    if warmupOnly {
+                        connection.send(content: Data(repeating: 1, count: 16_384), completion: .contentProcessed { _ in })
+                    }
                     return
                 }
                 connection.send(content: Data([9]), completion: .contentProcessed { _ in })
                 connection.receive(minimumIncompleteLength: 5, maximumLength: 4096) { data, _, _, _ in
                     guard data != nil else { return }
-                    connection.send(content: Data([10]), completion: .contentProcessed { _ in })
+                    let states: [UInt8] = warmupOnly ? [10, 1, 2] : [10]
+                    connection.send(content: Data(states), completion: .contentProcessed { _ in })
                 }
             }
         }
@@ -2116,7 +2177,7 @@ final class SpeedtestTests: XCTestCase {
         let service = SpeedtestService(api: APIClient(config: config,
             credentials: CredentialStore(tokenStore: InMemoryTokenStore())), vpnIsActive: { false })
         let settings = SpeedtestRunSettings(downloadTarget: .iperfCatalog, durationSeconds: 5,
-            streams: 16, reliabilityMode: false, iperfServerId: server.id)
+            streams: warmupOnly ? 1 : 16, reliabilityMode: false, iperfServerId: server.id)
         let cache = IPerfEndpointCache.shared
         await cache.invalidateIfNetworkChanged("OTHER|?|0|0|false")
         await cache.markICMPSilent(server.hostname)
@@ -2129,8 +2190,15 @@ final class SpeedtestTests: XCTestCase {
                 if event.stage == "serverChange" { withUnsafeCurrentTask { $0?.cancel() } }
             }
         }
-        while ProcessInfo.processInfo.systemUptime - start < 4.7, cookies.withLock({ $0 }) < count,
-              !Task.isCancelled {
+        while ProcessInfo.processInfo.systemUptime - start < 4.7, !Task.isCancelled {
+            let done: Bool
+            switch stop {
+            case .cookies(let count):
+                done = cookies.withLock { $0 >= count }
+            case .firstUsefulInterval:
+                done = updates.withLock { ($0.last?.1.usefulElapsedSeconds ?? 0) > 0 }
+            }
+            if done { break }
             try? await Task.sleep(for: .milliseconds(10))
         }
         run.cancel()

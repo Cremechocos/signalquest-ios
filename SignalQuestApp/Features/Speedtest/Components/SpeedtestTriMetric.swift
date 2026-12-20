@@ -166,8 +166,7 @@ struct SpeedtestTriMetric: View {
 
 // MARK: - Résultat épuré (piste A, commune avec Android et signalquest.fr/speedtest)
 
-/// Ce que le résultat épuré affiche, lu dans le test enregistré : rien n'y est
-/// lissé ni animé en chiffre, seuls les blocs apparaissent.
+/// Valeurs du bilan, lues dans le résultat sans recalcul à partir de la courbe.
 struct SpeedtestResultFigures {
     let result: SpeedtestRunResult
 
@@ -202,8 +201,9 @@ struct SpeedtestResultFigures {
     /// Octets échangés par le test : ceux de la trace (réception + envoi), sinon
     /// le compteur de l'appareil pendant la mesure.
     func transferredBytes(deviceCount: Int?) -> Int64? {
-        if let bytes = result.measurementTrace?.runTransferredBytes, bytes.download + bytes.upload > 0 {
-            return bytes.download + bytes.upload
+        if let bytes = result.measurementTrace?.runTransferredBytes, bytes.download >= 0, bytes.upload >= 0 {
+            let (total, overflow) = bytes.download.addingReportingOverflow(bytes.upload)
+            if !overflow, total > 0 { return total }
         }
         guard let deviceCount, deviceCount > 0 else { return nil }
         return Int64(deviceCount)
@@ -218,26 +218,44 @@ struct SpeedtestResultFigures {
         return (bytes, Double(durationMs) / 1_000)
     }
 
+    var downloadMbps: Double? { valid(result.downloadAverageMbps).flatMap { $0 > 0 ? $0 : nil } }
     var uploadMbps: Double? { valid(result.uploadAverageMbps).flatMap { $0 > 0 ? $0 : nil } }
+
+    /// Ne pas déduire une durée d’envoi de la réception ou de la durée configurée.
+    /// Les deux mesures ne se regroupent que si leurs durées sont identiques à la milliseconde.
+    func durationLabel(locale: Locale = .current, spoken: Bool = false) -> String? {
+        let down = measured("download")?.usefulSeconds
+        let up = measured("upload")?.usefulSeconds
+        func seconds(_ value: Double) -> String {
+            value.formatted(.number.precision(.fractionLength(0...3)).locale(locale))
+        }
+        if let down, let up, down == up {
+            return String(localized: "\(seconds(down)) s par sens", locale: locale)
+        }
+        var values: [String] = []
+        if let down {
+            let label = spoken ? String(localized: "Réception", locale: locale) : "↓"
+            values.append(label + " " + String(localized: "\(seconds(down)) s", locale: locale))
+        }
+        if let up {
+            let label = spoken ? String(localized: "Envoi", locale: locale) : "↑"
+            values.append(label + " " + String(localized: "\(seconds(up)) s", locale: locale))
+        }
+        return values.isEmpty ? nil : values.joined(separator: " · ")
+    }
+
+    func transferredAmount(deviceCount: Int?, locale: Locale = .current) -> String? {
+        guard let bytes = transferredBytes(deviceCount: deviceCount) else { return nil }
+        if (1_000_000..<1_000_000_000).contains(bytes) {
+            let value = (Double(bytes) / 1_000_000).formatted(.number.precision(.fractionLength(0...1)).locale(locale))
+            return String(localized: "\(value) Mo", locale: locale)
+        }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
 
     private func valid(_ value: Double?) -> Double? {
         guard let value, value.isFinite, value >= 0 else { return nil }
         return value
-    }
-}
-
-/// Apparition d'un bloc du résultat : il monte de 16 pt en 0,5 s, en décalé, une
-/// fois par test. Rien en « Réduire les animations ».
-private struct SpeedtestRise: ViewModifier {
-    let shown: Bool
-    let delay: Double
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(shown || reduceMotion ? 1 : 0)
-            .offset(y: shown || reduceMotion ? 0 : 16)
-            .animation(reduceMotion ? nil : .timingCurve(0.2, 0.7, 0.2, 1, duration: 0.5).delay(delay), value: shown)
     }
 }
 
@@ -256,8 +274,12 @@ struct SpeedtestResultSummary: View {
     var saving: Bool = false
     var pending: Bool = false
     var compact: Bool = false
+    var receipt: SpeedtestLeaderboardReceipt? = nil
+    var onReceipt: (() -> Void)? = nil
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     @State private var shown = false
 
     private var figures: SpeedtestResultFigures { SpeedtestResultFigures(result: result) }
@@ -267,13 +289,12 @@ struct SpeedtestResultSummary: View {
             context
             status
             average
-                .modifier(SpeedtestRise(shown: shown, delay: 0))
             transfer
-                .modifier(SpeedtestRise(shown: shown, delay: 0.04))
             metrics
-                .modifier(SpeedtestRise(shown: shown, delay: 0.08))
+            if !saving, !pending, let receipt, receipt.isDisplayable, let onReceipt {
+                SpeedtestRankingRow(receipt: receipt, onOpen: onReceipt)
+            }
             actions
-                .modifier(SpeedtestRise(shown: shown, delay: 0.12))
             if let typical {
                 Text("\(typical.operatorLabel) fait habituellement \(SQUnits.throughput(mbps: Double(typical.mbps))) ici.")
                     .font(SQFont.body(12, .medium, relativeTo: .caption))
@@ -283,6 +304,8 @@ struct SpeedtestResultSummary: View {
         }
         .frame(maxWidth: .infinity)
         .disabled(saving)
+        .opacity(shown || reduceMotion ? 1 : 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: shown)
         .onAppear { shown = true }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(saving ? "speedtest.result.saving" : "speedtest.result")
@@ -335,18 +358,21 @@ struct SpeedtestResultSummary: View {
         VStack(spacing: 0) {
             Text("Réception moyenne")
                 .font(SQFont.body(15, .semibold, relativeTo: .subheadline))
-            Text(verbatim: SQUnits.throughputValue(mbps: result.downloadAverageMbps))
+            Text(verbatim: figures.downloadMbps.map { SQUnits.throughputValue(mbps: $0) } ?? "—")
                 .font(SQFont.display(compact ? 60 : 80, .heavy, relativeTo: .largeTitle))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.42)
                 .foregroundStyle(SQColor.label)
-            Text(verbatim: SQUnits.throughputUnit(mbps: result.downloadAverageMbps))
+            Text(verbatim: figures.downloadMbps.map { SQUnits.throughputUnit(mbps: $0) } ?? " ")
                 .font(SQFont.body(19, .semibold, relativeTo: .headline))
         }
         .foregroundStyle(SQColor.labelSecondary)
         .multilineTextAlignment(.center)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Réception moyenne")
+        .accessibilityValue(figures.downloadMbps.map { Text(verbatim: SQUnits.throughput(mbps: $0)) } ?? Text("non mesuré"))
+        .accessibilityIdentifier("speedtest.result.download")
     }
 
     private var transfer: some View {
@@ -370,8 +396,7 @@ struct SpeedtestResultSummary: View {
                     .accessibilityElement(children: .combine)
                 }
                 if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                if let bytes = figures.transferredBytes(deviceCount: deviceBytes) {
-                    let amount = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+                if let amount = figures.transferredAmount(deviceCount: deviceBytes, locale: locale) {
                     Button(action: openDetails) {
                         Label(amount, systemImage: "arrow.up.arrow.down")
                             .frame(minHeight: 44)
@@ -387,6 +412,9 @@ struct SpeedtestResultSummary: View {
                 if let duration = figures.measured("download")?.usefulSeconds {
                     let value = duration.formatted(.number.precision(.fractionLength(0...1)))
                     Text("\(value) s")
+                        .accessibilityLabel("Durée utile")
+                        .accessibilityValue(Text(verbatim: figures.durationLabel(locale: locale, spoken: true) ?? value))
+                        .accessibilityIdentifier("speedtest.result.duration")
                 }
             }
             .font(SQFont.body(13, .semibold, relativeTo: .footnote))
@@ -401,20 +429,24 @@ struct SpeedtestResultSummary: View {
             .init(id: 0, title: figures.latencyIsMinimum ? String(localized: "Latence min.") : String(localized: "Latence"),
                   value: figures.latencyMs.map(SQUnits.milliseconds), state: .done),
             .init(id: 1, title: String(localized: "Réception"),
-                  value: SQUnits.throughput(mbps: result.downloadAverageMbps), state: .done),
+                  value: figures.downloadMbps.map { SQUnits.throughput(mbps: $0) }, state: .done),
             .init(id: 2, title: String(localized: "Envoi"),
                   value: figures.uploadMbps.map { SQUnits.throughput(mbps: $0) }, state: .done)
         ]
     }
 
     private var metrics: some View {
-        VStack(spacing: SQSpace.sm) {
+        let steps = self.steps
+        let reading = steps.map { $0.title + " " + ($0.value ?? String(localized: "non mesuré")) }.joined(separator: ", ")
+        return VStack(spacing: SQSpace.sm) {
             Button(action: openDetails) {
                 SpeedtestRunSteps(steps: steps)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(SQPressButtonStyle())
+            .accessibilityLabel("Détails")
+            .accessibilityValue(Text(verbatim: reading))
             .accessibilityHint("Ouvre les détails du test")
             .accessibilityIdentifier("speedtest.result.latency")
 
@@ -503,6 +535,78 @@ struct SpeedtestResultSummary: View {
             }
             .layoutPriority(1)
         }
+    }
+}
+
+/// Raccourci du reçu lié au test. Un reçu absent ou incomplet ne crée aucun rang.
+private struct SpeedtestRankingRow: View {
+    let receipt: SpeedtestLeaderboardReceipt
+    let onOpen: () -> Void
+
+    @ViewBuilder
+    var body: some View {
+        if let shown = receipt.shown, let rank = shown.line.rankAfter, rank > 0,
+           let value = shown.line.rankedValue, value.isFinite, value > 0 {
+            let position = LeaderboardsView.ordinal(rank)
+            let place = shown.line.total.flatMap { total in
+                total >= rank ? String(localized: "\(position) sur \(total.formatted())") : nil
+            } ?? position
+            let title = rankTitle(place: place, rank: rank, previous: shown.line.rankBefore)
+            let category = shown.category.receiptTitle
+            let subtitle = receipt.period == "week" ? category + " · " + String(localized: "7 derniers jours") : category
+            row(title: title, subtitle: subtitle, symbol: "trophy")
+        } else if receipt.exclusionReason != nil {
+            row(title: String(localized: "Hors classement"), subtitle: String(localized: "Détails du classement"),
+                symbol: "info.circle")
+        }
+    }
+
+    private func rankTitle(place: String, rank: Int, previous: Int?) -> String {
+        guard let previous, previous > 0 else {
+            return place + " · " + String(localized: "Entrée au classement")
+        }
+        guard previous != rank else { return place + " · " + String(localized: "Rang inchangé") }
+        return String(localized: "de \(LeaderboardsView.ordinal(previous)) à \(place)")
+    }
+
+    private func row(title: String, subtitle: String, symbol: String) -> some View {
+        Button(action: onOpen) {
+            HStack(spacing: SQSpace.md) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(SQColor.accentInk)
+                    .frame(width: 36, height: 36)
+                    .background(SQColor.accentSoft, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: SQSpace.xxs) {
+                    Text(verbatim: title)
+                        .font(SQFont.body(14, .bold, relativeTo: .subheadline))
+                        .foregroundStyle(SQColor.label)
+                    Text(verbatim: subtitle)
+                        .font(SQFont.body(12, .medium, relativeTo: .caption))
+                        .foregroundStyle(SQColor.labelSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(SQSpace.md)
+            .frame(minHeight: 44)
+            .overlay {
+                RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous)
+                    .strokeBorder(SQColor.separator, lineWidth: 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityLabel("Classement")
+        .accessibilityValue(Text(verbatim: title + ", " + subtitle))
+        .accessibilityHint("Détails du classement")
+        .accessibilityIdentifier("speedtest.result.receipt")
     }
 }
 

@@ -1,6 +1,57 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "%@ s / %@ s" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s / %@ s"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s / %@ s"
+          }
+        }
+      }
+    },
+    "%@ s par sens" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s par sens"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s each way"
+          }
+        }
+      }
+    },
+    "Détails du classement" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Détails du classement"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leaderboard details"
+          }
+        }
+      }
+    },
     "Ce test peut consommer plusieurs centaines de Mo." : {
       "extractionState" : "manual",
       "localizations" : {

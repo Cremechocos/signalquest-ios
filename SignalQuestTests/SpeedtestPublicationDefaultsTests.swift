@@ -81,6 +81,30 @@ final class SpeedtestPublicationDefaultsTests: XCTestCase {
         XCTAssertNil(unrelated.confirmedID)
     }
 
+    func testRankingAfterRetryBelongsOnlyToTheVisibleSingleResult() async throws {
+        let f = try fixture(user: "ranking-retry")
+        let value = result()
+        await requireQueuedFailure { try await f.service.save(value) }
+        XCTAssertNil(SpeedtestView.takeRanking(for: value.id, singleResultID: value.id))
+        MockURLProtocol.requestHandler = { request in
+            let body = #"{"success":true,"id":"accepted","leaderboard":{"period":"week","download":{"rankAfter":7,"rankedValue":100}}}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: 201, httpVersion: nil, headerFields: nil)!,
+                    Data(body.utf8))
+        }
+        try await f.service.retryPendingSavesReporting()
+        let snapshot = await SpeedtestView.pendingSaves(in: f.service, failedID: value.id)
+        let saved = try XCTUnwrap(snapshot.confirmedID)
+        let receipt = try XCTUnwrap(SpeedtestView.takeRanking(for: saved, singleResultID: value.id))
+        XCTAssertEqual(receipt.download?.rankAfter, 7)
+        XCTAssertNil(SpeedtestView.takeRanking(for: saved, singleResultID: value.id))
+
+        for selectedID: UUID? in [nil, UUID()] {
+            SpeedtestLeaderboardReceiptStore.put(receipt, forClientId: saved.uuidString)
+            XCTAssertNil(SpeedtestView.takeRanking(for: saved, singleResultID: selectedID))
+            XCTAssertNil(SpeedtestLeaderboardReceiptStore.take(forClientId: saved.uuidString))
+        }
+    }
+
     func testRejectedRetryDoesNotAnnounceASuccessWhenTheQueueEmpties() async throws {
         let f = try fixture()
         let value = result()

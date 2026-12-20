@@ -32,7 +32,8 @@ struct SpeedtestStabilityView: View {
                     .frame(maxHeight: .infinity)
                 } else {
                     StabilityPlot(samples: samples, target: progress.pingSampleTarget,
-                                  protocolName: progress.pingProtocol, timeouts: progress.pingTimeouts)
+                                  protocolName: progress.pingProtocol, timeouts: progress.pingTimeouts,
+                                  finished: progress.phase == .download)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityHidden(true)
                 }
@@ -128,6 +129,7 @@ struct StabilityPlot: View {
     let target: Int
     let protocolName: String?
     var timeouts: [TimeInterval] = []
+    var finished = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func ceiling(_ samples: [SpeedtestPingSample]) -> Double {
@@ -177,12 +179,16 @@ struct StabilityPlot: View {
         return path
     }
 
+    /// L’axe suit les départs observés. Les ouvertures TCP peuvent être bien
+    /// plus rapprochées que les sondes ICMP. Réserver la place des seuls
+    /// relevés restants, puis ajuster le dernier point au bord droit.
+    nonisolated static func timeSpan(last: TimeInterval, count: Int, target: Int, finished: Bool) -> TimeInterval {
+        guard count > 1, last.isFinite, last > 0 else { return SpeedtestIdlePingWindow.interval }
+        if finished || count >= target { return last }
+        return last * Double(target - 1) / Double(count - 1)
+    }
+
     var body: some View {
-        let ceiling = Self.ceiling(samples)
-        let slots = max(2, target, samples.count + timeouts.count)
-        // Seule une nouvelle réponse ouvre le segment suivant. Pendant un
-        // silence, le tracé s’arrête au dernier point connu. Les chiffres
-        // affichent directement les mesures, sans interpoler les valeurs.
         let interval = SpeedtestIdlePingWindow.interval
         let first = min(samples.first?.sentAt ?? .infinity, timeouts.first ?? .infinity)
         let times = samples.enumerated().map { index, sample -> TimeInterval in
@@ -191,9 +197,12 @@ struct StabilityPlot: View {
         }
         let misses = timeouts.map { $0 - first }
         let end = max(times.last ?? 0, misses.last ?? 0)
-        let span = Double(slots - 1) * interval
-        StabilityLines(samples: samples, times: times, misses: misses, span: span, ceiling: ceiling, cursor: end)
-            .animation(reduceMotion ? nil : .linear(duration: interval), value: samples.count + timeouts.count)
+        let count = times.count + misses.count
+        let span = Self.timeSpan(last: end, count: count, target: target, finished: finished)
+        StabilityLines(samples: samples, times: times, misses: misses, span: span,
+                       ceiling: Self.ceiling(samples), cursor: end)
+            .animation(reduceMotion ? nil : .linear(duration: min(interval, span / Double(max(1, target - 1)))),
+                       value: count)
             .id(protocolName)
     }
 }
@@ -202,14 +211,14 @@ private struct StabilityLines: View, Animatable {
     let samples: [SpeedtestPingSample]
     let times: [TimeInterval]
     let misses: [TimeInterval]
-    let span: TimeInterval
+    nonisolated var span: TimeInterval
     nonisolated var ceiling: Double
     nonisolated var cursor: Double
 
     // Les deux séries changent d'échelle ensemble, sans déplacer les chiffres.
-    nonisolated var animatableData: AnimatablePair<Double, Double> {
-        get { .init(cursor, ceiling) }
-        set { (cursor, ceiling) = (newValue.first, newValue.second) }
+    nonisolated var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
+        get { .init(cursor, .init(span, ceiling)) }
+        set { (cursor, span, ceiling) = (newValue.first, newValue.second.first, newValue.second.second) }
     }
 
     var body: some View {
@@ -219,7 +228,7 @@ private struct StabilityLines: View, Animatable {
             let width = max(0, size.width - 2 * SQSpace.lg)
             let baseline = max(0, size.height - 18)
             context.translateBy(x: SQSpace.lg, y: 9)
-            let scale = width / max(span, cursor)
+            let scale = width / max(0.000_001, span, cursor)
             let end = max(0, cursor) * scale
 
             func drawSegment(_ points: [CGPoint], ping: Bool, color: Color, active: Bool) {

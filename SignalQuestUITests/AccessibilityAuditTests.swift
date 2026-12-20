@@ -852,6 +852,10 @@ final class AccessibilityAuditTests: XCTestCase {
         let speedTab = SignalQuestUITestSupport.tab(named: "Tester", in: app)
         XCTAssertTrue(speedTab.waitForExistence(timeout: 25), "Onglet Tester absent")
         speedTab.tap()
+        let row = app.buttons["speedtest.result.receipt"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(row, in: app))
+        row.tap()
         let showPlace = app.buttons["speedtest.receipt.showPlace"].firstMatch
         let close = app.buttons["speedtest.receipt.close"].firstMatch
         XCTAssertTrue(showPlace.waitForExistence(timeout: 15), "Reçu de classement absent")
@@ -873,6 +877,10 @@ final class AccessibilityAuditTests: XCTestCase {
         let speedTab = SignalQuestUITestSupport.tab(named: "Tester", in: app)
         XCTAssertTrue(speedTab.waitForExistence(timeout: 25), "Onglet Tester absent")
         speedTab.tap()
+        let row = app.buttons["speedtest.result.receipt"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(row, in: app))
+        row.tap()
         XCTAssertTrue(app.buttons["speedtest.receipt.close"].firstMatch.waitForExistence(timeout: 15),
                       "Reçu de classement absent")
         Thread.sleep(forTimeInterval: 1)

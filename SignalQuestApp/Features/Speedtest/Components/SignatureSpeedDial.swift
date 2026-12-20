@@ -302,31 +302,28 @@ private struct HalfArc: Shape {
 
 // MARK: - Speedtest épuré (piste A, commune avec Android et signalquest.fr/speedtest)
 
-/// Glissement du grand chiffre pendant la mesure, réglé sur le temps et non sur
-/// le nombre d'images : `valeur += (cible − valeur) × (1 − e^(−dt / 180 ms))`,
-/// comme le web et Android. Repart de 0 à chaque phase (`key`). Seul l'affichage
-/// en direct glisse : une valeur enregistrée s'affiche telle quelle.
+/// La première lecture de chaque tentative apparaît immédiatement. Entre
+/// deux mesures, le chiffre et l'arc utilisent le même lissage indépendant
+/// de la cadence de rendu. Aucun de ces pas ne modifie les mesures enregistrées.
 final class SpeedtestGlide {
-    static let timeConstant: TimeInterval = 0.18
+    static let timeConstant: TimeInterval = 0.12
     private(set) var value: Double = 0
     private var key: String?
     private var lastStep: Date?
 
-    func step(toward target: Double, key: String, at now: Date) -> Double {
-        guard target.isFinite else { return value }
-        if key != self.key {
+    func step(toward target: Double, key: String, at now: Date, animated: Bool = true) -> Double {
+        guard target.isFinite, target >= 0 else { return value }
+        let dt = lastStep.map { now.timeIntervalSince($0) } ?? 0
+        if key != self.key || !animated || dt > 0.5 {
+            // Après suspension ou changement de sens, l'ancienne valeur n'est plus actuelle.
             self.key = key
-            value = 0
-            lastStep = now
+            value = target
+        } else if dt > 0 {
+            value += (target - value) * (1 - exp(-dt / Self.timeConstant))
+            // Éviter de rester juste sous une frontière d'arrondi.
+            if abs(target - value) < 0.01 { value = target }
         }
-        // Un écart de plus d'une demi-seconde (onglet quitté) ne fait pas sauter la valeur.
-        let dt = min(0.5, max(0, now.timeIntervalSince(lastStep ?? now)))
         lastStep = now
-        let next = value + (target - value) * (1 - exp(-dt / Self.timeConstant))
-        // Au-delà du giga, limiter uniquement les bonds du chiffre à la
-        // vitesse de déploiement des graduations (1 → 10 G en 0,58 s).
-        // Le moteur et les moyennes utilisent toujours les données brutes.
-        value = min(next, max(1_000, value) * exp(4 * dt))
         return value
     }
 }
@@ -401,87 +398,58 @@ struct SpeedtestRingReading {
     }
 }
 
-/// Les coordonnées logarithmiques s'interpolent avec le cadran. Un même
-/// repère tombe donc sur le bout de l'arc, même pendant un changement d'échelle.
+/// La graduation 1 G reste à 272° du départ. Au-delà, prolonger la piste
+/// dans l'espace libre en bas du cadran, sans jamais déplacer une graduation
+/// ni faire reculer l'arc quand le débit augmente.
 struct SpeedtestRingScale {
     static let limits = [1_000.0, 2_500, 5_000, 10_000]
-    static func coordinate(_ rate: Double) -> Double { log1p(rate / 10) }
+    static let baseSweep = 272.0
+
+    static func coordinate(_ rate: Double) -> Double {
+        if rate <= 1_000 { return baseSweep * log1p(max(0, rate) / 10) / log1p(100) }
+        return baseSweep + 40 * log10(min(10_000, rate) / 1_000)
+    }
+
     static func limit(for rate: Double) -> Double {
         limits.first { rate <= $0 } ?? 10_000
     }
 
-    let extent: Double
     let limit: Double
-    var settled: Bool { extent == Self.coordinate(limit) }
-
-    init(limit: Double, extent: Double? = nil) {
-        self.limit = limit
-        self.extent = extent ?? Self.coordinate(limit)
-    }
+    var sweep: Double { Self.coordinate(limit) }
 
     func fraction(_ rate: Double) -> Double {
-        min(1, Self.coordinate(max(0, rate)) / extent)
-    }
-
-    static func ease(_ value: Double) -> Double {
-        let t = min(1, max(0, value))
-        return t * t * (3 - 2 * t)
-    }
-
-    var sweep: Double {
-        let base = Self.coordinate(1_000)
-        let zoom = (extent - base) / (Self.coordinate(10_000) - base)
-        return 272 + 22 * zoom
+        min(1, Self.coordinate(rate) / sweep)
     }
 }
 
-/// État local au transfert, échantillonné sur la même horloge que le chiffre.
-/// On agrandit dès le dépassement. Pour redescendre, on demande 10 % de
-/// marge durablement, de façon à ignorer les oscillations autour d'un palier.
+/// Déployer les graduations à la hausse, ne les retirer qu'après une baisse
+/// durable de 10 %. Le fond de l'échelle ne participe pas au calcul du débit.
 final class SpeedtestScaleTracker {
-    private typealias Scale = SpeedtestRingScale
     private var key: String?
-    private var scale = Scale(limit: 1_000)
-    private var from = Scale.coordinate(1_000)
-    private var start = Date.distantPast
+    private var limit = 1_000.0
     private var belowSince: [Double: Date] = [:]
 
-    func step(_ reading: SpeedtestRingReading, key: String, at now: Date, animated: Bool) -> SpeedtestRingScale {
+    func step(_ reading: SpeedtestRingReading, key: String, at now: Date) -> SpeedtestRingScale {
         if self.key != key {
             self.key = key
-            scale = Scale(limit: 1_000)
-            from = scale.extent
-            start = .distantPast
+            limit = 1_000
             belowSince.removeAll()
         }
-        let rate = reading.mbps
-        var next = max(scale.limit, Scale.limit(for: rate))
-        // Chaque seuil a sa propre durée. Hésiter entre 2,24 et 2,26 G ne
-        // doit pas empêcher la descente de 10 à 5 G.
-        for limit in Scale.limits where limit < scale.limit {
-            if rate > 0.9 * limit {
-                belowSince[limit] = nil
-            } else if let since = belowSince[limit] {
-                if now.timeIntervalSince(since) >= 1.05 { next = min(next, limit) }
+        limit = max(limit, SpeedtestRingScale.limit(for: reading.mbps))
+        for threshold in SpeedtestRingScale.limits where threshold < limit {
+            if reading.mbps > 0.9 * threshold {
+                belowSince[threshold] = nil
+            } else if let since = belowSince[threshold] {
+                if now.timeIntervalSince(since) >= 1.05 {
+                    limit = threshold
+                    belowSince = belowSince.filter { $0.key < limit }
+                    break
+                }
             } else {
-                belowSince[limit] = now
+                belowSince[threshold] = now
             }
         }
-        if next != scale.limit {
-            from = scale.extent
-            start = now
-            belowSince = belowSince.filter { $0.key < next }
-        }
-        let to = Scale.coordinate(next)
-        let duration = to > from ? 0.66 : 0.95
-        let t = animated ? Scale.ease(now.timeIntervalSince(start) / duration) : 1
-        var extent = t >= 1 ? to : from + (to - from) * t
-        // Une rafale peut franchir plusieurs paliers avant la fin du mouvement.
-        // Ne pas écrêter la mesure ni faire reculer l'échelle en pleine montée.
-        if to > from { extent = max(scale.extent, extent) }
-        extent = max(extent, Scale.coordinate(min(10_000, rate)))
-        scale = Scale(limit: next, extent: extent)
-        return scale
+        return SpeedtestRingScale(limit: limit)
     }
 }
 
@@ -495,7 +463,7 @@ private struct SpeedtestThroughputArc: View {
     private static let start = 132.0
 
     /// Teintes de la carte, reliées par un dégradé continu. La couleur d'un
-    /// palier reste attachée à son débit quand les graduations se déplacent.
+    /// palier reste attachée à son débit quand la piste s'allonge.
     private var gradient: Gradient {
         var stops: [Gradient.Stop] = []
         for (index, tier) in Self.tiers.enumerated() {
@@ -540,29 +508,24 @@ private struct SpeedtestThroughputArc: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Échelle de débit"))
         .accessibilityValue(Text(verbatim: SQUnits.throughput(mbps: scale.limit)))
-        .accessibilityIdentifier(scale.settled ? "speedtest.scale.\(Int(scale.limit))" : "speedtest.scale.changing")
+        .accessibilityIdentifier("speedtest.scale.\(Int(scale.limit))")
     }
 
     @ViewBuilder
     private func graduation(_ mark: Double) -> some View {
-        let distance = scale.extent - SpeedtestRingScale.coordinate(mark)
-        // Les nouvelles valeurs apparaissent dans l'espace libéré par la précédente.
-        let opacity = mark <= 1_000 ? 1 : SpeedtestRingScale.ease(1 + distance / 0.42)
-        if opacity > 0 {
-            let fraction = scale.fraction(mark)
-            let angle = (Self.start + scale.sweep * fraction) * Double.pi / 180
+        if mark <= scale.limit {
+            let angle = (Self.start + SpeedtestRingScale.coordinate(mark)) * Double.pi / 180
             let radius = 191 + 6 * pow(cos(angle), 2)
             let x = Self.center.x + radius * cos(angle)
             let y = Self.center.y + radius * sin(angle)
             let number = mark >= 1_000 ? (mark / 1_000).formatted() + "\u{202F}G" : mark.formatted()
-            let emphasis = SpeedtestRingScale.ease(1 - (1 - fraction) * scale.sweep / 16)
+            let emphasis: CGFloat = mark == scale.limit ? 1 : 0
             Text(verbatim: number)
                 .font(SQFont.body((mark == 2_500 ? 12.5 : 13.5) + 1.5 * emphasis, .semibold))
                 .dynamicTypeSize(.large)
                 .foregroundStyle(emphasis > 0.5 ? SQColor.label : SQColor.labelSecondary)
                 .fixedSize()
                 .position(x: min(407, max(20, x)), y: y)
-                .opacity(opacity)
         }
     }
 }
@@ -573,9 +536,11 @@ struct SpeedtestRunRing: View {
     let label: String
     let target: Double?
     let phase: SpeedtestPhase
+    var stage: String? = nil
     let glideKey: String
     let progress: Double
     let elapsedSeconds: Double?
+    var totalSeconds: Double? = nil
 
     let reduceMotion: Bool
     @State private var glide = SpeedtestGlide()
@@ -601,6 +566,10 @@ struct SpeedtestRunRing: View {
 
     private func timer(_ seconds: Double) -> some View {
         let time = seconds.formatted(.number.precision(.fractionLength(1)))
+        let accessibleTime = totalSeconds.map { total in
+            let duration = total.formatted(.number.precision(.fractionLength(0...1)))
+            return String(localized: "\(time) s / \(duration) s")
+        } ?? String(localized: "\(time) s")
         return VStack(spacing: 5) {
             Text("\(time) s")
                 .monospacedDigit()
@@ -613,7 +582,7 @@ struct SpeedtestRunRing: View {
         .frame(width: 114)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Durée utile"))
-        .accessibilityValue(Text("\(time) s"))
+        .accessibilityValue(Text(verbatim: accessibleTime))
         .accessibilityIdentifier("speedtest.elapsed")
         .accessibilityAddTraits(.updatesFrequently)
     }
@@ -621,10 +590,12 @@ struct SpeedtestRunRing: View {
     @ViewBuilder
     private var throughput: some View {
         if let target, target.isFinite, target >= 0, phase == .download || phase == .upload {
-            TimelineView(.animation(minimumInterval: reduceMotion ? 0.1 : nil)) { context in
-                let sample = reduceMotion ? target : glide.step(toward: target, key: glideKey, at: context.date)
+            // Le premier échantillon utile ne doit pas hériter du débit de chauffe.
+            let key = stage == "warmup" ? glideKey + "-warmup" : glideKey
+            TimelineView(.animation(minimumInterval: reduceMotion ? 0.1 : 1.0 / 60)) { context in
+                let sample = glide.step(toward: target, key: key, at: context.date, animated: !reduceMotion)
                 if let reading = SpeedtestRingReading(sample) {
-                    let scale = tracker.step(reading, key: glideKey, at: context.date, animated: !reduceMotion)
+                    let scale = tracker.step(reading, key: glideKey, at: context.date)
                     face(reading, scale: scale)
                 }
             }

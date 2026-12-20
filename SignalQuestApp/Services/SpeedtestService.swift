@@ -136,6 +136,8 @@ struct SpeedtestLiveProgress: Sendable {
     let notice: String?
     let stage: String?
     let usefulElapsedSeconds: Double?
+    /// Durée prévue pour ce sens, hors préparation et chauffe. Pour l’affichage uniquement.
+    let usefulDurationSeconds: Double?
     let totalElapsedSeconds: Double?
 
     init(
@@ -158,6 +160,7 @@ struct SpeedtestLiveProgress: Sendable {
         notice: String? = nil,
         stage: String? = nil,
         usefulElapsedSeconds: Double? = nil,
+        usefulDurationSeconds: Double? = nil,
         totalElapsedSeconds: Double? = nil
     ) {
         self.phase = phase
@@ -179,7 +182,26 @@ struct SpeedtestLiveProgress: Sendable {
         self.notice = notice
         self.stage = stage
         self.usefulElapsedSeconds = usefulElapsedSeconds
+        self.usefulDurationSeconds = usefulDurationSeconds
         self.totalElapsedSeconds = totalElapsedSeconds ?? SpeedtestTraceScope.current.map { speedtestMonotonicSeconds() - $0.origin }
+    }
+
+    /// L’horloge utile peut avancer sans rappel d’écriture ni réception.
+    /// Les débits restent absents tant que le compteur utile n’a pas progressé.
+    static func measurement(phase: SpeedtestPhase, serverName: String, elapsed: Double,
+                            duration: Double, bytes: Int, liveMbps: Double) -> Self {
+        let hasBytes = bytes > 0 && elapsed > 0
+        let live = hasBytes ? liveMbps : nil
+        let average = hasBytes ? (Double(bytes) * 8 / 1_000_000) / max(0.1, elapsed) : nil
+        return Self(
+            phase: phase, currentMbps: live ?? 0, fraction: min(1, elapsed / duration),
+            downloadLiveMbps: phase == .download ? live : nil,
+            downloadAverageMbps: phase == .download ? average : nil,
+            uploadLiveMbps: phase == .upload ? live : nil,
+            uploadAverageMbps: phase == .upload ? average : nil,
+            serverName: serverName, stage: "measurement",
+            usefulElapsedSeconds: elapsed, usefulDurationSeconds: duration
+        )
     }
 
     static func idleICMP(_ series: ICMPPinger.Series, serverName: String) -> Self {
@@ -1148,27 +1170,19 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             onProgress: { @Sendable bytes, elapsed in
                 let elapsedMs = elapsed * 1000.0
                 let needleMbps = dlLiveSampler.observeUseful(totalBytes: bytes, elapsedMs: elapsedMs)
-                let averageMbps = (Double(bytes) * 8.0 / 1_000_000.0) / max(0.1, elapsed)
                 if let interval = dlState.interval(bytes: bytes, time: elapsedMs) {
                     dlSamplesBox.append(start: interval.start, end: interval.end, bytes: interval.bytes)
                     dlGraphBox.append(start: omitMs + interval.start, end: omitMs + interval.end, bytes: interval.bytes)
                 }
-                guard bytes > 0, !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return }
                 dlLoaded.startIfNeeded(bytes: bytes) { [self] in
                     let target = latency.withLock { $0 }
                     return await loadedPings(server: iperfServer, host: target.address ?? iperfServer.hostname,
                                              activePort: dlActivePort.value, icmp: target.idle != nil,
                                              deadline: speedtestMonotonicSeconds() + usefulDuration - elapsed)
                 }
-                progress?(SpeedtestLiveProgress(
-                    phase: .download,
-                    currentMbps: needleMbps,
-                    fraction: min(1, elapsed / usefulDuration),
-                    downloadLiveMbps: needleMbps,
-                    downloadAverageMbps: averageMbps,
-                    serverName: serverName,
-                    stage: "measurement", usefulElapsedSeconds: elapsed
-                ))
+                progress?(.measurement(phase: .download, serverName: serverName, elapsed: elapsed,
+                                       duration: usefulDuration, bytes: bytes, liveMbps: needleMbps))
             },
             onWarmup: { @Sendable rawBytes, wallSeconds in
                 let wallMs = wallSeconds * 1000.0
@@ -1317,26 +1331,18 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                         onProgress: { @Sendable bytes, elapsed in
                             let elapsedMs = elapsed * 1000.0
                             let needleMbps = ulLiveSampler.observeUseful(totalBytes: bytes, elapsedMs: elapsedMs)
-                            let averageMbps = (Double(bytes) * 8.0 / 1_000_000.0) / max(0.1, elapsed)
                             if let interval = ulState.interval(bytes: bytes, time: elapsedMs) {
                                 ulSamplesBox.append(start: interval.start, end: interval.end, bytes: interval.bytes)
                                 ulGraphBox.append(start: omitMs + interval.start, end: omitMs + interval.end, bytes: interval.bytes)
                             }
-                            guard bytes > 0, !Task.isCancelled else { return }
+                            guard !Task.isCancelled else { return }
                             ulLoaded.startIfNeeded(bytes: bytes) { [self] in
                                 await loadedPings(server: iperfServer, host: host, activePort: ulActivePort.value,
                                                   icmp: target.idle != nil,
                                                   deadline: speedtestMonotonicSeconds() + usefulDuration - elapsed)
                             }
-                            progress?(SpeedtestLiveProgress(
-                                phase: .upload,
-                                currentMbps: needleMbps,
-                                fraction: min(1, elapsed / usefulDuration),
-                                uploadLiveMbps: needleMbps,
-                                uploadAverageMbps: averageMbps,
-                                serverName: serverName,
-                                stage: "measurement", usefulElapsedSeconds: elapsed
-                            ))
+                            progress?(.measurement(phase: .upload, serverName: serverName, elapsed: elapsed,
+                                                   duration: usefulDuration, bytes: bytes, liveMbps: needleMbps))
                         },
                         onWarmup: { @Sendable rawBytes, wallSeconds in
                             let wallMs = wallSeconds * 1000.0
@@ -1898,16 +1904,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             onProgress: { @Sendable bytes, elapsed in
                 let elapsedMs = elapsed * 1000.0
                 let needleMbps = dlLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
-                let averageMbps = (Double(bytes) * 8.0 / 1_000_000.0) / max(0.1, elapsed)
-                progress?(SpeedtestLiveProgress(
-                    phase: .download,
-                    currentMbps: needleMbps,
-                    fraction: min(1, elapsed / usefulDuration),
-                    downloadLiveMbps: needleMbps,
-                    downloadAverageMbps: averageMbps,
-                    serverName: serverName,
-                    stage: "measurement", usefulElapsedSeconds: elapsed
-                ))
+                progress?(.measurement(phase: .download, serverName: serverName, elapsed: elapsed,
+                                       duration: usefulDuration, bytes: bytes, liveMbps: needleMbps))
             }
         )
         let dlSamplesBox = dlOutcome.samples
@@ -1957,16 +1955,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             onProgress: { @Sendable bytes, elapsed in
                 let elapsedMs = elapsed * 1000.0
                 let needleMbps = ulLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
-                let averageMbps = (Double(bytes) * 8.0 / 1_000_000.0) / max(0.1, elapsed)
-                progress?(SpeedtestLiveProgress(
-                    phase: .upload,
-                    currentMbps: needleMbps,
-                    fraction: min(1, elapsed / usefulDuration),
-                    uploadLiveMbps: needleMbps,
-                    uploadAverageMbps: averageMbps,
-                    serverName: serverName,
-                    stage: "measurement", usefulElapsedSeconds: elapsed
-                ))
+                progress?(.measurement(phase: .upload, serverName: serverName, elapsed: elapsed,
+                                       duration: usefulDuration, bytes: bytes, liveMbps: needleMbps))
             }
         )
         let ulSamplesBox = ulOutcome.samples
@@ -2286,14 +2276,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             onProgress: { @Sendable bytes, elapsed in
                 let elapsedMs = elapsed * 1000.0
                 let needleMbps = dlLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
-                let averageMbps = (Double(bytes) * 8.0 / 1_000_000.0) / max(0.1, elapsed)
-                progress?(SpeedtestLiveProgress(
-                    phase: .download, currentMbps: needleMbps,
-                    fraction: min(1, elapsed / usefulDuration),
-                    downloadLiveMbps: needleMbps, downloadAverageMbps: averageMbps,
-                    serverName: serverName,
-                    stage: "measurement", usefulElapsedSeconds: elapsed
-                ))
+                progress?(.measurement(phase: .download, serverName: serverName, elapsed: elapsed,
+                                       duration: usefulDuration, bytes: bytes, liveMbps: needleMbps))
             }
         )
         let dlSamplesBox = dlOutcome.samples
@@ -2334,14 +2318,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             onProgress: { @Sendable bytes, elapsed in
                 let elapsedMs = elapsed * 1000.0
                 let needleMbps = ulLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
-                let averageMbps = (Double(bytes) * 8.0 / 1_000_000.0) / max(0.1, elapsed)
-                progress?(SpeedtestLiveProgress(
-                    phase: .upload, currentMbps: needleMbps,
-                    fraction: min(1, elapsed / usefulDuration),
-                    uploadLiveMbps: needleMbps, uploadAverageMbps: averageMbps,
-                    serverName: serverName,
-                    stage: "measurement", usefulElapsedSeconds: elapsed
-                ))
+                progress?(.measurement(phase: .upload, serverName: serverName, elapsed: elapsed,
+                                       duration: usefulDuration, bytes: bytes, liveMbps: needleMbps))
             }
         )
         let ulSamplesBox = ulOutcome.samples
@@ -5334,6 +5312,10 @@ actor IPerf3Runner {
                     guard isTestRunning.value, !Task.isCancelled else { return }
                     let baseline = totalBytesCounter.markMeasurementStart()
                     if omitSeconds > 0 { onWarmup?(baseline.bytes, baseline.timestamp - start) }
+                    // Signaler la frontière immédiatement. Ce point à t = 0
+                    // n’ajoute aucun intervalle ni octet à la trace.
+                    guard isTestRunning.value, !Task.isCancelled else { return }
+                    onProgress?(0, 0)
                     let end = baseline.timestamp + Double(durationSeconds)
                     while isTestRunning.value {
                         if let delay = iperf3NextTickDelay(now: speedtestMonotonicSeconds(), deadline: end) {
@@ -6756,14 +6738,18 @@ private enum SpeedtestOfflineQA {
             .init(phase: .download, currentMbps: 120, fraction: 0, downloadLiveMbps: 120,
                   serverName: name, stage: "warmup", usefulElapsedSeconds: 0),
             .init(phase: .download, currentMbps: 120, fraction: 0.3, downloadLiveMbps: 120,
-                  downloadAverageMbps: 120, serverName: name, stage: "measurement", usefulElapsedSeconds: 3),
+                  downloadAverageMbps: 120, serverName: name, stage: "measurement", usefulElapsedSeconds: 3,
+                  usefulDurationSeconds: 10),
             // Le débit baisse pendant que le temps avance.
             .init(phase: .download, currentMbps: 40, fraction: 0.6, downloadLiveMbps: 40,
-                  downloadAverageMbps: 80, serverName: name, stage: "measurement", usefulElapsedSeconds: 6),
+                  downloadAverageMbps: 80, serverName: name, stage: "measurement", usefulElapsedSeconds: 6,
+                  usefulDurationSeconds: 10),
             .init(phase: .upload, serverName: name, stage: "warmup", usefulElapsedSeconds: 0),
+            // La mesure a commencé, le client n’a encore confirmé aucune écriture utile.
+            .measurement(phase: .upload, serverName: name, elapsed: 2, duration: 10, bytes: 0, liveMbps: 0),
             .init(phase: .upload, currentMbps: 20, fraction: 0.5, downloadAverageMbps: 80,
                   uploadLiveMbps: 20, uploadAverageMbps: 20, serverName: name, stage: "measurement",
-                  usefulElapsedSeconds: 5)
+                  usefulElapsedSeconds: 5, usefulDurationSeconds: 10)
         ]
         for state in states {
             try Task.checkCancellation()
@@ -6833,7 +6819,7 @@ private enum SpeedtestOfflineQA {
             sum += rate
             progress?(.init(phase: .download, currentMbps: rate, fraction: elapsed / 10,
                             downloadLiveMbps: rate, downloadAverageMbps: sum / count, serverName: name,
-                            stage: "measurement", usefulElapsedSeconds: elapsed))
+                            stage: "measurement", usefulElapsedSeconds: elapsed, usefulDurationSeconds: 10))
             try await Task.sleep(for: .milliseconds(150))
         }
         throw CancellationError()
@@ -6861,7 +6847,7 @@ private enum SpeedtestOfflineQA {
             sum += rate
             progress?(.init(phase: .download, currentMbps: rate, fraction: count / Double(rates.count),
                             downloadLiveMbps: rate, downloadAverageMbps: sum / count, serverName: name,
-                            stage: "measurement", usefulElapsedSeconds: count / 8))
+                            stage: "measurement", usefulElapsedSeconds: count / 8, usefulDurationSeconds: 30))
             try await Task.sleep(for: .milliseconds(125))
         }
         let average = sum / Double(rates.count)
@@ -6870,7 +6856,7 @@ private enum SpeedtestOfflineQA {
             let elapsed = Double(sample) / 8
             progress?(.init(phase: .upload, currentMbps: 120, fraction: elapsed / 30,
                             downloadAverageMbps: average, uploadLiveMbps: 120, uploadAverageMbps: 120,
-                            serverName: name, stage: "measurement", usefulElapsedSeconds: elapsed))
+                            serverName: name, stage: "measurement", usefulElapsedSeconds: elapsed, usefulDurationSeconds: 30))
             try await Task.sleep(for: .milliseconds(125))
         }
         throw CancellationError()

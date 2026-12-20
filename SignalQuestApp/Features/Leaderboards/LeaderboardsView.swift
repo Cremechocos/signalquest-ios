@@ -1748,6 +1748,17 @@ extension GamificationProfile {
 
 // MARK: - Reçu après un test
 
+extension LeaderboardMetric {
+    /// Le reçu conserve les libellés de la mesure et du bilan.
+    var receiptTitle: String {
+        switch self {
+        case .download: return String(localized: "Réception")
+        case .upload: return String(localized: "Envoi")
+        case .points: return String(localized: "Points")
+        }
+    }
+}
+
 /// Feuille « Test enregistré » de l'écran de résultat (planche Classement du 24/11) :
 /// le passage de rang sur 7 jours, le chiffre classé (la moyenne, pas le pic), l'ancien
 /// record, ou la raison d'être hors classement. Ne paraît que quand le serveur a joint
@@ -1850,9 +1861,8 @@ struct LeaderboardReceiptSheet: View {
 
     @ViewBuilder
     private func rankMove(before: Int?, after: Int, category: LeaderboardMetric) -> some View {
-        let label = String(localized: "7 jours · \(String(localized: String.LocalizationValue(category.title)))")
-        // Très grand texte : la période passe sous les rangs, en pleine largeur ; entre eux,
-        // « Download » se coupait au milieu du mot (« Downloa / d »).
+        let label = receipt.period == "week" ? String(localized: "7 jours · \(category.receiptTitle)") : category.receiptTitle
+        // En très grand texte, placer la période sous les rangs, en pleine largeur.
         if dynamicTypeSize.isAccessibilitySize {
             rankMoveStacked(before: before, after: after, label: label)
         } else {

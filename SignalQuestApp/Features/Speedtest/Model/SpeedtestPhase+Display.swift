@@ -98,8 +98,11 @@ extension SpeedtestLiveProgress {
             return next
         }
         let finalizing = next.phase == .saving || next.phase == .finished
-        let resetDownload = finalizing || (next.resetsTransfer && next.phase == .download)
-        let resetUpload = finalizing || (next.resetsTransfer && next.phase == .upload)
+        // Même sans premier octet utile, la valeur de chauffe cesse d’être valide.
+        let startsMeasurement = next.stage == "measurement" && (stage != "measurement" || next.usefulElapsedSeconds == 0)
+        let resetTransfer = next.resetsTransfer || startsMeasurement
+        let resetDownload = finalizing || (resetTransfer && next.phase == .download)
+        let resetUpload = finalizing || (resetTransfer && next.phase == .upload)
         // Sans ICMP, les RTT viennent des connexions des flux descendants.
         // Le changement de démon rend ces seuls RTT caducs.
         let retryingTCP = next.phase == .download && next.stage == "portChange" && pingProtocol == "TCP"
@@ -133,6 +136,7 @@ extension SpeedtestLiveProgress {
             notice: next.notice ?? notice,
             stage: next.stage,
             usefulElapsedSeconds: next.usefulElapsedSeconds,
+            usefulDurationSeconds: next.usefulDurationSeconds ?? (next.phase == phase && !resetTransfer ? usefulDurationSeconds : nil),
             totalElapsedSeconds: next.totalElapsedSeconds ?? totalElapsedSeconds
         )
     }

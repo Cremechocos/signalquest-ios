@@ -366,6 +366,7 @@ final class SpeedtestPreparationQATests: XCTestCase {
         let timer = elements["speedtest.elapsed"].firstMatch
         checkPhase("Chauffe", value: "120")
         XCTAssertFalse(timer.exists)
+        let initialY = stop.frame.midY
         checkPhase("Réception", value: "120")
         XCTAssertTrue(timer.waitForExistence(timeout: 1))
         XCTAssertTrue((timer.value as? String)?.hasPrefix("3") == true)
@@ -373,7 +374,18 @@ final class SpeedtestPreparationQATests: XCTestCase {
         XCTAssertTrue((timer.value as? String)?.hasPrefix("6") == true)
         checkPhase("Chauffe")
         XCTAssertFalse(timer.exists)
+        XCTAssertTrue(stop.isHittable)
+        XCTAssertEqual(stop.frame.midY, initialY, accuracy: 3)
+        XCTAssertTrue(timer.waitForExistence(timeout: 5))
+        XCTAssertTrue((timer.value as? String)?.hasPrefix("2") == true)
+        XCTAssertTrue((timer.value as? String)?.contains("10 s") == true)
+        // Le chrono a démarré, mais aucune écriture utile ne justifie encore un chiffre.
+        let waiting = elements.matching(NSPredicate(
+            format: "identifier == 'speedtest.phase' AND label == 'Envoi'"
+        )).firstMatch
+        XCTAssertTrue(waiting.exists)
         checkPhase("Envoi", value: "20")
+        XCTAssertEqual(stop.frame.midY, initialY, accuracy: 3)
         XCTAssertTrue((timer.value as? String)?.hasPrefix("5") == true)
         XCTAssertEqual(elements["speedtest.server"].firstMatch.label, "Laboratoire B")
         stop.tap()
@@ -417,6 +429,48 @@ final class SpeedtestPreparationQATests: XCTestCase {
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
     }
 
+    func testRankStaysInlineUntilTapped() throws {
+        try verifyInlineReceipt(locale: "fr", largeText: false)
+    }
+
+    func testRankInEnglishWithLargeText() throws {
+        try verifyInlineReceipt(locale: "en", largeText: true)
+    }
+
+    private func verifyInlineReceipt(locale: String, largeText: Bool) throws {
+        try checkRecipeOptIn()
+        let app = XCUIApplication()
+        var arguments = ["--mock-auth", "--qa-leaderboard-receipt"]
+        if largeText { arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] }
+        SignalQuestUITestSupport.launch(app, arguments: arguments, locale: locale)
+        defer { app.terminate() }
+        let tab = SignalQuestUITestSupport.tab(named: locale == "fr" ? "Tester" : "Test", in: app)
+        XCTAssertTrue(tab.waitForExistence(timeout: 15))
+        tab.tap()
+        let all = app.descendants(matching: .any)
+        let row = app.buttons["speedtest.result.receipt"].firstMatch
+        let close = app.buttons["speedtest.receipt.close"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertFalse(close.exists)
+        let download = all["speedtest.result.download"].firstMatch
+        let metrics = app.buttons["speedtest.result.latency"].firstMatch
+        XCTAssertTrue((download.value as? String)?.contains("291") == true)
+        XCTAssertTrue((metrics.value as? String)?.contains("90") == true)
+        XCTAssertTrue((all["speedtest.result.duration"].firstMatch.value as? String)?.contains("8") == true)
+        XCTAssertTrue((row.value as? String)?.contains("7") == true)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Bilan et classement intégré - " + locale
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(row, in: app))
+        row.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(close, in: app))
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+    }
+
     func testResultKeepsSettingsAvailable() throws {
         let app = XCUIApplication()
         try checkRecipeOptIn()
@@ -433,6 +487,8 @@ final class SpeedtestPreparationQATests: XCTestCase {
         XCTAssertTrue(app.buttons["speedtest.share"].firstMatch.exists)
         XCTAssertTrue(app.buttons["speedtest.result.latency"].firstMatch.exists)
         XCTAssertTrue(app.descendants(matching: .any)["speedtest.result.saved"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["speedtest.result.receipt"].exists)
+        XCTAssertFalse(app.buttons["speedtest.receipt.close"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Essentiel - résultat"
         shot.lifetime = .keepAlways

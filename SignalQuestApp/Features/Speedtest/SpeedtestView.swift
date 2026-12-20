@@ -107,6 +107,8 @@ struct SpeedtestView: View {
     /// Test de l'historique ouvert en fiche détaillée.
     @State private var detailResult: SpeedtestRunResult?
     /// Reçu de classement joint à l'accusé de réception du test qui vient de finir.
+    @State private var singleResultID: UUID?
+    @State private var resultReceipt: PresentedLeaderboardReceipt?
     @State private var leaderboardReceipt: PresentedLeaderboardReceipt?
     @State private var showLeaderboard = false
     /// Mesure du reçu : « Voir ma place » ouvre le Classement sur l'upload quand le reçu le montre.
@@ -294,8 +296,6 @@ struct SpeedtestView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .sqAnimation(.snappy(duration: 0.32), value: phase)
-        .sqAnimation(.snappy(duration: 0.28), value: result)
         .task(id: result?.id) { await loadTypicalNearby(for: result) }
         .task {
             // L'historique du compte n'attend pas l'identification de
@@ -493,11 +493,16 @@ struct SpeedtestView: View {
                 settingsSummary: settingsSummary,
                 saving: isRunning && phase == .saving,
                 pending: pendingHistoryIds.contains(result.id) || failedSaveID == result.id,
-                compact: stageScale < 0.84
+                compact: stageScale < 0.84,
+                receipt: resultReceipt?.receipt,
+                onReceipt: {
+                    guard let resultReceipt else { return }
+                    Haptics.selection()
+                    leaderboardReceipt = resultReceipt
+                }
             )
             // Une apparition par test, pas à chaque retour sur l'onglet.
             .id(result.id)
-            .transition(.opacity)
             dataNoticeLabel
         } else {
             idleStage
@@ -615,9 +620,11 @@ struct SpeedtestView: View {
                             label: liveProgress.displayTitle,
                             target: liveProgress.gaugeValue,
                             phase: phase,
+                            stage: liveProgress.stage,
                             glideKey: "\(runGeneration)-\(phase.order)-\(transferGeneration)",
                             progress: liveProgress.fraction,
                             elapsedSeconds: liveProgress.stage == "measurement" ? liveProgress.usefulElapsedSeconds : nil,
+                            totalSeconds: liveProgress.usefulDurationSeconds,
                             reduceMotion: reduceMotion
                         )
                         .frame(maxWidth: 428 * stageScale)
@@ -1618,6 +1625,8 @@ struct SpeedtestView: View {
     }
 
     private func prepareLatency() {
+        singleResultID = nil
+        resultReceipt = nil
         idlePingStart = nil
         idlePingEnd = nil
         phase = .ping
@@ -1717,6 +1726,10 @@ struct SpeedtestView: View {
                     } else if phase == .ping {
                         idlePingEnd = ProcessInfo.processInfo.systemUptime
                     }
+                    if update.phase == .upload, phase == .download, scenePhase == .active,
+                       runTotal == 1, !reduceMotion {
+                        Haptics.selection()
+                    }
                     phase = update.phase
                     let merged = liveProgress.merging(update)
                     liveProgress = merged
@@ -1734,6 +1747,7 @@ struct SpeedtestView: View {
         )
         try ensureActiveRunSession(sessionID)
         lastRunBytes = max(0, SpeedtestDataMeter.shared.bytes - bytesBefore)
+        singleResultID = runTotal == 1 ? measured.id : nil
         result = measured
         sharePreviewResult = nil
         liveProgress = SpeedtestLiveProgress(
@@ -1766,12 +1780,8 @@ struct SpeedtestView: View {
         await refreshPendingSaves()
         try ensureActiveRunSession(sessionID)
         phase = .finished
-        // Classements v1 : la feuille ne paraît qu'avec un reçu joint à l'accusé de réception ;
-        // sans lui, l'écran de résultat ne change pas.
-        // Toujours retiré du magasin ; pas de feuille au milieu d'une rafale.
-        if let receipt = SpeedtestLeaderboardReceiptStore.take(forClientId: measured.id.uuidString),
-           receipt.isDisplayable, burstCount <= 1 {
-            leaderboardReceipt = PresentedLeaderboardReceipt(receipt: receipt)
+        if failedSaveID != measured.id {
+            receiveRanking(for: measured.id)
         }
         liveProgress = SpeedtestLiveProgress(
             phase: .finished,
@@ -2005,10 +2015,25 @@ struct SpeedtestView: View {
         return (ids, failedID)
     }
 
+    /// Consommer aussi les reçus de rafale ou d'une ancienne tentative.
+    /// Seul le test simple encore à l'écran peut afficher son propre rang.
+    static func takeRanking(for savedID: UUID, singleResultID: UUID?) -> SpeedtestLeaderboardReceipt? {
+        guard let receipt = SpeedtestLeaderboardReceiptStore.take(forClientId: savedID.uuidString),
+              savedID == singleResultID, receipt.isDisplayable else { return nil }
+        return receipt
+    }
+
+    private func receiveRanking(for savedID: UUID) {
+        if let receipt = Self.takeRanking(for: savedID, singleResultID: singleResultID) {
+            resultReceipt = PresentedLeaderboardReceipt(receipt: receipt)
+        }
+    }
+
     private func refreshPendingSaves() async {
         let snapshot = await Self.pendingSaves(in: services.speedtest, failedID: failedSaveID)
         pendingHistoryIds = snapshot.ids
         if let confirmed = snapshot.confirmedID, confirmed == failedSaveID {
+            receiveRanking(for: confirmed)
             failedSaveID = nil
         }
     }
@@ -2067,18 +2092,55 @@ struct SpeedtestView: View {
         start()
     }
 
-    /// Recette de la feuille de reçu sans speedtest réel (`--qa-leaderboard-receipt`, et
-    /// `--qa-leaderboard-receipt-wifi` pour un test hors classement). Debug seulement.
+    /// Rejouer le bilan et l’ouverture volontaire du reçu sans appeler le serveur.
     @MainActor
     private func presentLeaderboardReceiptQAIfNeeded() {
         #if DEBUG
-        if AppEnvironment.hasQAFlag("leaderboard-receipt-wifi") {
-            leaderboardReceipt = PresentedLeaderboardReceipt(receipt: .demoWiFi)
-        } else if AppEnvironment.hasQAFlag("leaderboard-receipt") {
-            leaderboardReceipt = PresentedLeaderboardReceipt(receipt: .demo)
-        }
+        let wifi = AppEnvironment.hasQAFlag("leaderboard-receipt-wifi")
+        guard wifi || AppEnvironment.hasQAFlag("leaderboard-receipt") else { return }
+        result = Self.receiptFixture(wifi: wifi)
+        resultReceipt = PresentedLeaderboardReceipt(receipt: wifi ? .demoWiFi : SpeedtestLeaderboardReceipt(
+            period: "week", exclusionReason: nil,
+            download: .init(rankBefore: 7, rankAfter: 7, total: 9, rankedValue: 291, peakValue: 338, previousRecord: 317),
+            upload: nil
+        ))
         #endif
     }
+
+    #if DEBUG
+    /// Séries synthétiques à une seconde. Les deux secondes de chauffe
+    /// contribuent au volume transféré, jamais à la moyenne utile.
+    private static func receiptFixture(wifi: Bool) -> SpeedtestRunResult {
+        func trace(_ phase: String, rates: [Int64], start: Int64, total: Int64) -> SpeedtestPhaseTrace {
+            let source = phase == "download" ? "client-received" : "client-written"
+            let samples = rates.enumerated().map { index, rate in
+                let t = start + 2_000 + Int64(index) * 1_000
+                return SpeedtestMeasurementInterval(startMs: t, endMs: t + 1_000, bytes: rate * 125_000)
+            }
+            return SpeedtestPhaseTrace(
+                phase: phase, attemptId: phase, startOffsetMs: start, warmupEndOffsetMs: start + 2_000,
+                measurementEndOffsetMs: start + 10_000, totalEndOffsetMs: start + 10_000,
+                measuredBytes: samples.reduce(0) { $0 + $1.bytes }, totalTransferredBytes: total,
+                byteSource: source, sampleByteSource: source, liveWindowMs: 1_000, peakWindowMs: 1_000,
+                samples: samples
+            )
+        }
+        let bytes = SpeedtestRunTransferredBytes(download: 357_000_000, upload: 111_800_000)
+        let down = trace("download", rates: [320, 338, 330, 297, 253, 261, 263, 266], start: 3_000, total: bytes.download)
+        let up = trace("upload", rates: [65, 71, 91, 99, 100, 98, 98, 98], start: 13_600, total: bytes.upload)
+        return SpeedtestRunResult(
+            label: "QA bilan", downloadMbps: 291, downloadAverageMbps: 291, downloadMaxMbps: 338,
+            uploadMbps: 90, uploadAverageMbps: 90, uploadMaxMbps: 100,
+            pingMs: 27, pingMinMs: 13, jitterMs: 9.6, pingDlMs: 63, pingUlMs: 45, pingProtocol: "TCP",
+            durationSeconds: 23.6, connectionType: wifi ? .wifi : .cellular,
+            cellularTechnology: wifi ? nil : .fiveGNSA, networkOperatorName: "Bouygues",
+            serverName: "Lyon BBR", downloadServerName: "Lyon BBR",
+            measurementTrace: SpeedtestMeasurementTrace(runId: "qa-result", phases: [down, up],
+                                                       abandonedAttempts: [], runTransferredBytes: bytes),
+            methodologyVersion: SpeedtestMethodology.current
+        )
+    }
+    #endif
 
     @MainActor
     private func presentSpeedtestSharePreviewQAIfNeeded() async -> Bool {
@@ -2279,10 +2341,12 @@ private struct SpeedtestModeButton: View {
 }
 
 /// Reçu présenté par `.sheet(item:)`, avec l'heure de l'accusé de réception.
-private struct PresentedLeaderboardReceipt: Identifiable {
+private final class PresentedLeaderboardReceipt: Identifiable {
     let id = UUID()
     let receipt: SpeedtestLeaderboardReceipt
-    var countedAt = Date()
+    let countedAt = Date()
+
+    init(receipt: SpeedtestLeaderboardReceipt) { self.receipt = receipt }
 }
 
 /// Le mode Drive Test de Tester (refonte de la navigation, choix d'Alexandre du 16/12 « Panneau,
