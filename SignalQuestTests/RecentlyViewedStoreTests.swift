@@ -135,12 +135,13 @@ final class HomeLayoutTests: XCTestCase {
         super.tearDown()
     }
 
-    func testDefaultIsTheCommunityPresetWithTwoSmallSideBySide() {
+    func testDefaultLeadsWithLocalEventsAndPairsPersonalStats() {
         let layout = HomeLayout.default
-        XCTAssertEqual(layout.matchingPreset, .community)
-        XCTAssertEqual(layout.entries.first?.module, .network, "« Mon réseau » ouvre l'accueil")
+        XCTAssertEqual(layout.matchingPreset, .nearby)
+        XCTAssertEqual(layout.entries.map(\.module), [.localMap, .outages, .evolutions, .network, .latestTest, .week, .operators])
+        XCTAssertEqual(layout.entries.map(\.size), [.large, .medium, .medium, .medium, .small, .small, .medium])
         let rows = layout.rows(pairingSmall: true)
-        XCTAssertEqual(rows.map { $0.map(\.module) }[2], [.latestTest, .week])
+        XCTAssertTrue(rows.contains { $0.map(\.module) == [.latestTest, .week] })
         XCTAssertTrue(layout.rows(pairingSmall: false).allSatisfy { $0.count == 1 },
                       "Aux grandes tailles de texte, chaque module prend la pleine largeur")
     }
@@ -167,10 +168,10 @@ final class HomeLayoutTests: XCTestCase {
         layout.add(.week)
         layout.add(.week)
         XCTAssertEqual(layout.entries.filter { $0.module == .week }.count, 1)
-        layout.toggleSize(.week)
-        XCTAssertEqual(layout.entries.last?.size, .small)
-        layout.toggleSize(.outages)
-        XCTAssertEqual(layout.entries[1].size, .large, "Les pannes n'existent qu'en Large")
+        layout.setSize(.large, for: .week)
+        XCTAssertEqual(layout.entries.last?.size, .large)
+        layout.setSize(.small, for: .outages)
+        XCTAssertEqual(layout.entries[1].size, .small)
         layout.move(.week, by: -10)
         XCTAssertEqual(layout.entries.first?.module, .week)
         layout.move(.week, by: 1)
@@ -180,6 +181,75 @@ final class HomeLayoutTests: XCTestCase {
         layout.remove(.network)
         XCTAssertTrue(layout.available.contains(.network), "Un module retiré revient dans « À ajouter »")
         XCTAssertNil(layout.matchingPreset)
+    }
+
+    func testVersionOneLayoutIsReadInPlaceWithoutAddingAnyNewModule() {
+        // Fixture de la build 207, sans carte, ordre personnalisé, deux tailles.
+        let key = "SignalQuest.HomeLayout.v1.\(LocalAccountScope.storageNamespace(for: alice))"
+        let legacy = #"{"version":1,"entries":[{"module":"week","size":"small"},{"module":"network","size":"large"}]}"#
+        defaults.set(Data(legacy.utf8), forKey: key)
+        var layout = HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults)
+        XCTAssertEqual(layout.entries, [.init(module: .week, size: .small), .init(module: .network, size: .large)])
+        XCTAssertEqual(layout.mapLayers, [.outages, .news, .measures])
+        XCTAssertEqual(defaults.data(forKey: key), Data(legacy.utf8), "Une simple lecture ne réécrit pas le compte")
+        layout.add(.localMap)
+        layout.mapLayers = [.news]
+        HomeLayoutStore.save(layout, ownerScopeId: alice, defaults: defaults)
+        XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults), layout)
+        XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: bruno, defaults: defaults).mapLayers, [.outages, .news, .measures])
+    }
+
+    func testEmptyVersionOneLayoutIsPreservedAndEveryModuleCanBeAddedAndResized() throws {
+        let data = Data(#"{"version":1,"entries":[]}"#.utf8)
+        var layout = try JSONDecoder().decode(HomeLayout.self, from: data)
+        XCTAssertTrue(layout.entries.isEmpty)
+        XCTAssertEqual(layout.available.count, 12)
+        for module in HomeModule.allCases {
+            layout.add(module)
+            for size in [HomeModuleSize.small, .medium, .large] {
+                layout.setSize(size, for: module)
+                let stored = try JSONEncoder().encode(layout)
+                let restored = try JSONDecoder().decode(HomeLayout.self, from: stored)
+                XCTAssertEqual(restored.entries.last, .init(module: module, size: size))
+            }
+        }
+        XCTAssertTrue(layout.available.isEmpty)
+        for module in HomeModule.allCases { layout.remove(module) }
+        HomeLayoutStore.save(layout, ownerScopeId: alice, defaults: defaults)
+        XCTAssertTrue(HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults).entries.isEmpty)
+    }
+
+    func testMapLayersCanBeEmptyAndStayIndependentOfModules() throws {
+        var layout = HomeLayout.default
+        layout.mapLayers = []
+        layout.remove(.localMap)
+        HomeLayoutStore.save(layout, ownerScopeId: alice, defaults: defaults)
+        var restored = HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults)
+        restored.add(.localMap)
+        XCTAssertTrue(restored.mapLayers.isEmpty)
+        XCTAssertTrue(restored.entries.contains { $0.module == .outages })
+        let future = #"{"version":3,"entries":[{"module":"localMap","size":"medium"}],"mapLayers":["measures","future"]}"#
+        let compatible = try JSONDecoder().decode(HomeLayout.self, from: Data(future.utf8))
+        XCTAssertEqual(compatible.mapLayers, [.measures])
+    }
+
+    func testUndoAfterResetRestoresDraftWithoutWritingStorage() {
+        var draft = HomeLayoutDraft(.default)
+        draft.apply { $0.remove(.network) }
+        draft.apply { $0.move(.evolutions, by: -1) }
+        draft.apply { $0.mapLayers = [.measures] }
+        let edited = draft.layout
+        draft.apply { $0 = .default }
+        draft.apply { $0 = .default }
+        draft.undo()
+        XCTAssertEqual(draft.layout, edited, "Une action sans effet ne doit pas consommer une annulation")
+        XCTAssertEqual(HomeLayoutStore.layout(ownerScopeId: alice, defaults: defaults), .default)
+        draft.undo()
+        XCTAssertEqual(draft.layout.mapLayers, [.outages, .news, .measures])
+        draft.undo()
+        draft.undo()
+        XCTAssertEqual(draft.layout, .default)
+        XCTAssertFalse(draft.canUndo)
     }
 
     func testEachAccountKeepsItsOwnHome() {
@@ -195,7 +265,7 @@ final class HomeLayoutTests: XCTestCase {
         let layout = try JSONDecoder().decode(HomeLayout.self, from: Data(json.utf8))
         XCTAssertEqual(layout.entries, [
             HomeModuleEntry(module: .week, size: .small),
-            HomeModuleEntry(module: .outages, size: .large),
+            HomeModuleEntry(module: .outages, size: .small),
         ])
         let roundTrip = try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(layout))
         XCTAssertEqual(roundTrip, layout)

@@ -471,6 +471,7 @@
 		6F80A4769D7B734AD57BE151 /* MapContextControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2BBB2FC1142CC65081EA76 /* MapContextControls.swift */; };
 		6FE744C860420CD2FA84EAC2 /* SocialFeedService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 109A301B55F7538F8267E4DB /* SocialFeedService.swift */; };
 		705787474C4AA97E1CE08765 /* EmailVerificationHTTPQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 778C35EAFC6F349073E319F2 /* EmailVerificationHTTPQATests.swift */; };
+		708C14F4A98E8E8C079539A2 /* HomeLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC95A7EDD4CAD005CF2CD5F2 /* HomeLayout.swift */; };
 		708C9838A6C36E4E2E91DF1D /* Figtree-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 551B7C118FD22A527E98C238 /* Figtree-Bold.ttf */; };
 		7096F670FCADA61FB6F60E05 /* E2EEAutoHistoryKeyAlertView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED6BF3D06BD3FA0FF5EF40F6 /* E2EEAutoHistoryKeyAlertView.swift */; };
 		712C372A8C110A42DCD0F0B9 /* ShareContentLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4ABAC896B0F7D40AB2F97B5 /* ShareContentLoader.swift */; };
@@ -725,6 +726,7 @@
 		AB9235DDDF648868D2871F40 /* GenerationBandsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70E80ABDCA0DF655F39F48AA /* GenerationBandsTests.swift */; };
 		ABC8DD56868B3F5E0F9BC4DE /* SQOledPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 764597B2F05EB51056FE2ECD /* SQOledPalette.swift */; };
 		ABC9F8282F99A9040260EFCE /* AntennaProfileGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1910B256F9C57AE17860A42A /* AntennaProfileGeometryTests.swift */; };
+		ABDDCE2BA84A9BB020DE38AF /* HomeNetworkNewsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BF2CA89075032B5176DC6C5 /* HomeNetworkNewsTests.swift */; };
 		ABDE8427B9A061661F007E05 /* AntennaIdentification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07FAF9C9275A2FB0BF6558F7 /* AntennaIdentification.swift */; };
 		AC0E3A17246AC53079793B7E /* RadioLogsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2BA4BE9B82CEBAF420AC06 /* RadioLogsService.swift */; };
 		AC94D51B2FCCA7EE1B96BA59 /* AntennaSightGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50E224DF9C30B2416798A0F5 /* AntennaSightGeometryTests.swift */; };
@@ -749,6 +751,7 @@
 		AFCF285F3A9D181434BDB320 /* CommunityFirstContentQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E69486C7604BF325A3D24CED /* CommunityFirstContentQATests.swift */; };
 		AFEA862A5C0C8720ACEE0A0C /* FollowedAntennaIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 887BA35C4B8B1BD36ECD57D2 /* FollowedAntennaIntents.swift */; };
 		B08E0E2192F630A0ECEECCE9 /* DirectionsRequestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DD63B04CFDED17637F04A03 /* DirectionsRequestTests.swift */; };
+		B0BBE590A19696BDDB28C4ED /* HomeLocalMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = F66F71C45940458C771275B8 /* HomeLocalMap.swift */; };
 		B11527ED2AE1705CF5EAA4AD /* NotificationsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAB0F4B51977FF72375533F /* NotificationsService.swift */; };
 		B1553F600EEACD650C4103BE /* AntennaGlossaryIllustrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67298253C20F58314208B87 /* AntennaGlossaryIllustrations.swift */; };
 		B162D142D8B239436C94A73F /* PhotoEdits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 213F29AC1CD7A54F8C664B06 /* PhotoEdits.swift */; };
@@ -786,6 +789,7 @@
 		BA8A3EC30454B762CADD63FC /* SQUnits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83C9EF44824936928E504EF7 /* SQUnits.swift */; };
 		BAC49D332D3DD4B14B041B54 /* ProfileTodoQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8AF34B4A9C770ABA9AB668B /* ProfileTodoQATests.swift */; };
 		BAD151601E9899F111CCF831 /* ExperienceResultReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 733D33A624A8C5153BC0CF5F /* ExperienceResultReader.swift */; };
+		BAE3DDF36235711EE79D132F /* HomeCustomizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0745C8BFA3D9938F3326DA51 /* HomeCustomizationTests.swift */; };
 		BB43E08A6DDF3E6F594B81FF /* AppLockController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3300B0156FFEE46C1CC81882 /* AppLockController.swift */; };
 		BB6E1D18529AF1CB880F1817 /* CommunityOutagesListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4B07689CEE23E4CB2951068 /* CommunityOutagesListView.swift */; };
 		BBDB6CA0C0170E72A212922C /* DriveShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F31154A5745C4C6E2BFDE87B /* DriveShareSheet.swift */; };
@@ -873,6 +877,7 @@
 		CF75B90E565F83CD57C5323C /* runtime-plmn-cases-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = 766FB16A823E5BAC3F99F9E7 /* runtime-plmn-cases-v1.json */; };
 		CFB2D1FBE55E4AA0E34CFA32 /* E2EEAutoDeviceDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 874D0BF68DE8BA708F809AB3 /* E2EEAutoDeviceDirectory.swift */; };
 		CFBA45A0F84A42EAA877DE8A /* FeedTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F7194ED546885B8FCFAFCB /* FeedTab.swift */; };
+		D00C839D88493A7D259DEE21 /* HomeLayoutEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF55FDABDFD13B7056DC48B3 /* HomeLayoutEditor.swift */; };
 		D043126A09173C8CBF05BFE8 /* SpeedtestVisibilityViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AECE142FCC30F85CEB64842 /* SpeedtestVisibilityViewModel.swift */; };
 		D0A7A2B036271364A7174960 /* CoverageFocusAndFiveGTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDE01721AE7EDEE86744D7C7 /* CoverageFocusAndFiveGTests.swift */; };
 		D120D072F0DCAB7A5C95558E /* TwoFactorErrorQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D5360BD0D52EF7D1245729B /* TwoFactorErrorQATests.swift */; };
@@ -891,6 +896,7 @@
 		D6CEFBA50FB780C0C6B045ED /* NetworkPathDedupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83991EBA39D411D1F2DE6744 /* NetworkPathDedupTests.swift */; };
 		D6DE2ADD3CE6FC6F1DDEC1E8 /* CarPlayRootTemplateBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0CBAF083A564C5029D6059 /* CarPlayRootTemplateBuilder.swift */; };
 		D72ED4D58DFD852006B20DF1 /* DataExportsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CFF3AD88253592D3EED1EC0 /* DataExportsTests.swift */; };
+		D72EF610111C197001F70497 /* HomeNetworkNews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 987C428470406BE5E8C6E6D6 /* HomeNetworkNews.swift */; };
 		D794EE40CF5E7B73E5E675FB /* RemoteVoiceNoteBubble.swift in Sources */ = {isa = PBXBuildFile; fileRef = 650E578A11F7C683E4ABFCA9 /* RemoteVoiceNoteBubble.swift */; };
 		D7A64FBC491AB29258026F4B /* RemoteImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B47BDB4D6F4BC76820FA3D2 /* RemoteImage.swift */; };
 		D7FC5454189D8C3F20258AD3 /* nci-provenance-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = BE36E5E28521B4EE522771A1 /* nci-provenance-v1.json */; };
@@ -1044,6 +1050,7 @@
 		FA0A4B864AE7E567E269269C /* E2EEAutoHistoryRotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF62D16F7D84BB868FDD6993 /* E2EEAutoHistoryRotation.swift */; };
 		FA1FA3B1FB3F9621CC897800 /* ReportsRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED23939334EC481F2A096590 /* ReportsRoutingTests.swift */; };
 		FA49697B83EAB963AF6A1115 /* TripEndpointMask.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDECA1F69BA7396CC97F6083 /* TripEndpointMask.swift */; };
+		FA55991934FDC3F4DCD6709C /* HomeAreaPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB883457758825168A33E2E /* HomeAreaPicker.swift */; };
 		FA8A1167522105F2D6EBEFB7 /* MockURLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9594367DF3047FDF3B240AB /* MockURLProtocol.swift */; };
 		FB57CD4C24B26102CCD880A0 /* SpeedtestBurstSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8E8ED2F3CAFB9F5358E68F4 /* SpeedtestBurstSummary.swift */; };
 		FB93AB8D7D38D9C8DD23C134 /* DisplayNamePrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6368196354CE3462E9559DBC /* DisplayNamePrompt.swift */; };
@@ -1153,6 +1160,7 @@
 		067D3AF65AE57675EBBE798B /* CrashHardeningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashHardeningTests.swift; sourceTree = "<group>"; };
 		068132547A0F68C33228E66B /* MarketRegistryLoadingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketRegistryLoadingTests.swift; sourceTree = "<group>"; };
 		06CBBB2A485EB0E8C6DC23BB /* Figtree-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Figtree-Medium.ttf"; sourceTree = "<group>"; };
+		0745C8BFA3D9938F3326DA51 /* HomeCustomizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCustomizationTests.swift; sourceTree = "<group>"; };
 		076CFD0CB1CB34BEB0F0E9C3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		07A7DA9468B6B3940F6BF5A4 /* UsernameAvailabilityModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsernameAvailabilityModelTests.swift; sourceTree = "<group>"; };
 		07F171B3F68A705687228A73 /* ModerationDecisionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModerationDecisionModels.swift; sourceTree = "<group>"; };
@@ -1575,6 +1583,7 @@
 		6BA9674B5DDC443128824F1B /* E2EEAutoHistoryImporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoHistoryImporterTests.swift; sourceTree = "<group>"; };
 		6BB896FE06E7411B91CC373D /* SpeedtestUploadStreamLadderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedtestUploadStreamLadderTests.swift; sourceTree = "<group>"; };
 		6BDD13E6A80233AA4C49D1F1 /* SQShareCardRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SQShareCardRenderTests.swift; sourceTree = "<group>"; };
+		6BF2CA89075032B5176DC6C5 /* HomeNetworkNewsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeNetworkNewsTests.swift; sourceTree = "<group>"; };
 		6BF8B112D68BFFD45FD2B81B /* NetworkVocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkVocabulary.swift; sourceTree = "<group>"; };
 		6C417B0E3A5B8BAEA89F18C7 /* LastSpeedtestResultIntentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LastSpeedtestResultIntentTests.swift; sourceTree = "<group>"; };
 		6C7FDA09EB9502659D0A0D15 /* ComposerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerSheet.swift; sourceTree = "<group>"; };
@@ -1759,6 +1768,7 @@
 		97931562EA09A31FFFA313C5 /* TwoFactorLoginFieldQATests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFactorLoginFieldQATests.swift; sourceTree = "<group>"; };
 		97E995D86EB1D6FE8BFA16CA /* VoiceNoteRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceNoteRecorder.swift; sourceTree = "<group>"; };
 		981E7B41486B91A9E6788632 /* SpeedtestHistoryRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedtestHistoryRow.swift; sourceTree = "<group>"; };
+		987C428470406BE5E8C6E6D6 /* HomeNetworkNews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeNetworkNews.swift; sourceTree = "<group>"; };
 		98EFA20D5BA8CABB5D2C2BB8 /* AppPrivacyShield.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPrivacyShield.swift; sourceTree = "<group>"; };
 		997AA9AFAD74ED7F29B4F2BF /* E2EEAutoStrictModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoStrictModeTests.swift; sourceTree = "<group>"; };
 		99C9901D890216AE19A1F278 /* E2EEAutoLogAlertViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoLogAlertViewModelTests.swift; sourceTree = "<group>"; };
@@ -1909,6 +1919,7 @@
 		BBF2AD7AC7DAD4AF23D40B47 /* E2EEAutoAttachmentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoAttachmentView.swift; sourceTree = "<group>"; };
 		BC0528597DB985754DD4A9AD /* WeeklyRecapCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeeklyRecapCard.swift; sourceTree = "<group>"; };
 		BC160421CE1CD7BA1CC39557 /* LocationFixPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationFixPolicy.swift; sourceTree = "<group>"; };
+		BC95A7EDD4CAD005CF2CD5F2 /* HomeLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeLayout.swift; sourceTree = "<group>"; };
 		BDEE562AC31C8F1E4B78EB0B /* E2EEAutoPasskeyContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoPasskeyContract.swift; sourceTree = "<group>"; };
 		BE07B2B79534DEE898416D4B /* PlannedSiteDetailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannedSiteDetailTests.swift; sourceTree = "<group>"; };
 		BE1882206E87BDC3D7752ECD /* DriveTestSessionRecapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveTestSessionRecapTests.swift; sourceTree = "<group>"; };
@@ -1979,6 +1990,7 @@
 		CD5CE895431C6656F170B5EE /* ISEDCarriersPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ISEDCarriersPage.swift; sourceTree = "<group>"; };
 		CD92F7CAEF5CE9D9F233D172 /* NearbyNetworkQualityDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyNetworkQualityDetailSheet.swift; sourceTree = "<group>"; };
 		CE9C7190AEB0D08E27839A20 /* CallsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallsService.swift; sourceTree = "<group>"; };
+		CF55FDABDFD13B7056DC48B3 /* HomeLayoutEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeLayoutEditor.swift; sourceTree = "<group>"; };
 		CFDAD214195625D9424B1132 /* SpeedtestVisibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedtestVisibility.swift; sourceTree = "<group>"; };
 		CFDF16B243853AE40E37D07C /* FluidityQATests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FluidityQATests.swift; sourceTree = "<group>"; };
 		CFF416296360049A8524F98B /* SpeedtestAccountHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedtestAccountHistory.swift; sourceTree = "<group>"; };
@@ -2133,6 +2145,7 @@
 		F629B4E5D61FC9E98885BCD0 /* RemindersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemindersView.swift; sourceTree = "<group>"; };
 		F63EF77993765BA9F7283F76 /* E2EEAutoHistoryKeyAlert.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoHistoryKeyAlert.swift; sourceTree = "<group>"; };
 		F641F437482259809F38B8F9 /* TwoFactorEnrollmentServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwoFactorEnrollmentServiceTests.swift; sourceTree = "<group>"; };
+		F66F71C45940458C771275B8 /* HomeLocalMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeLocalMap.swift; sourceTree = "<group>"; };
 		F67298253C20F58314208B87 /* AntennaGlossaryIllustrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntennaGlossaryIllustrations.swift; sourceTree = "<group>"; };
 		F680267D2F6D4D6A1ADDA594 /* MessageDraftStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageDraftStore.swift; sourceTree = "<group>"; };
 		F7FC8EF017841F78C280399C /* PrivacySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacySettingsView.swift; sourceTree = "<group>"; };
@@ -2154,6 +2167,7 @@
 		FB6C44B8774426189E2CBF50 /* MessagesService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesService.swift; sourceTree = "<group>"; };
 		FBEB88B2CA9EC99EE88C5146 /* OledTourQATests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OledTourQATests.swift; sourceTree = "<group>"; };
 		FC9EA04A2FABF43889866431 /* FrequencyBlocksCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrequencyBlocksCard.swift; sourceTree = "<group>"; };
+		FCB883457758825168A33E2E /* HomeAreaPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeAreaPicker.swift; sourceTree = "<group>"; };
 		FCC9C691A3F3F1874DAD506F /* AntennaMarkerRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntennaMarkerRenderTests.swift; sourceTree = "<group>"; };
 		FCEC5A582077D796474FB4D1 /* PostDetailActionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostDetailActionsTests.swift; sourceTree = "<group>"; };
 		FD162FB28B7CB0A7E2FE891E /* ComposerPollTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerPollTests.swift; sourceTree = "<group>"; };
@@ -2817,6 +2831,7 @@
 				FFF852357E76EA3FBE622AF9 /* FilterChipsQATests.swift */,
 				CFDF16B243853AE40E37D07C /* FluidityQATests.swift */,
 				102DC9580336DD3FD9659049 /* ForcedUpdateQATests.swift */,
+				0745C8BFA3D9938F3326DA51 /* HomeCustomizationTests.swift */,
 				AEF301566BC00073B5C158FA /* Info.plist */,
 				C704EE10C88C7A44ADB51EC7 /* KeyboardShortcutsQATests.swift */,
 				9F7996D06DFF212012F7841D /* MapAccessibilityQATests.swift */,
@@ -3469,6 +3484,7 @@
 				6B9E8492384527EEB77D013B /* GlossaryTests.swift */,
 				8802D8BA20849F26ECA82246 /* HaloNoBlurTests.swift */,
 				1D950D5C7C51D9A8646DD9B2 /* HiddenStoryAuthorsStoreTests.swift */,
+				6BF2CA89075032B5176DC6C5 /* HomeNetworkNewsTests.swift */,
 				896071B7533980CBAF23DA8A /* ICMPPingerLiveCallbackTests.swift */,
 				EC90EEA12944FF6F69C6632B /* ICMPPingerTests.swift */,
 				08089438698C62E48DCF7EDD /* IdentificationStatsTests.swift */,
@@ -3825,6 +3841,11 @@
 		FF1D16EA9CA4056738BE95E5 /* Home */ = {
 			isa = PBXGroup;
 			children = (
+				FCB883457758825168A33E2E /* HomeAreaPicker.swift */,
+				BC95A7EDD4CAD005CF2CD5F2 /* HomeLayout.swift */,
+				CF55FDABDFD13B7056DC48B3 /* HomeLayoutEditor.swift */,
+				F66F71C45940458C771275B8 /* HomeLocalMap.swift */,
+				987C428470406BE5E8C6E6D6 /* HomeNetworkNews.swift */,
 				CD92F7CAEF5CE9D9F233D172 /* NearbyNetworkQualityDetailSheet.swift */,
 				86DE66430CD630753AC76945 /* NearbyOperatorComparisonSheet.swift */,
 				6570A8819FE179AAFE0B2546 /* NearbyOperatorStat.swift */,
@@ -4423,6 +4444,11 @@
 				D8B502074515888EFFA296B9 /* GroupSettingsView.swift in Sources */,
 				0F93CA162732A4E9F82EC1AF /* Haptics.swift in Sources */,
 				2652E7DB8E184DD3896C42AB /* HiddenStoryAuthorsStore.swift in Sources */,
+				FA55991934FDC3F4DCD6709C /* HomeAreaPicker.swift in Sources */,
+				708C14F4A98E8E8C079539A2 /* HomeLayout.swift in Sources */,
+				D00C839D88493A7D259DEE21 /* HomeLayoutEditor.swift in Sources */,
+				B0BBE590A19696BDDB28C4ED /* HomeLocalMap.swift in Sources */,
+				D72EF610111C197001F70497 /* HomeNetworkNews.swift in Sources */,
 				45E031C6AB7C6A13B13FCE19 /* ICMPPinger.swift in Sources */,
 				7B2E163A3536AB5845B515FC /* IPerfCatalogService.swift in Sources */,
 				213B417E1BDB59B0B5FF3E65 /* ISEDCarriersPage.swift in Sources */,
@@ -4793,6 +4819,7 @@
 				0F45DA9182F7FE0F51DCD54D /* FilterChipsQATests.swift in Sources */,
 				3D1F0588D592CF8DED9BD1EB /* FluidityQATests.swift in Sources */,
 				9BBEA8BCA31C96AB96163886 /* ForcedUpdateQATests.swift in Sources */,
+				BAE3DDF36235711EE79D132F /* HomeCustomizationTests.swift in Sources */,
 				14F9B1F1C6BFB7DFD7619108 /* KeyboardShortcutsQATests.swift in Sources */,
 				62CF993ACDFACFCCA22BB1D1 /* MapAccessibilityQATests.swift in Sources */,
 				A5AA3462F22A107D8665BAEC /* MapAntennaProfileQATests.swift in Sources */,
@@ -5005,6 +5032,7 @@
 				D385A942F047077A34FD1D6B /* GlossaryTests.swift in Sources */,
 				A151E6FD5C139E9DDF3762BF /* HaloNoBlurTests.swift in Sources */,
 				69FED86790884C42156C03F6 /* HiddenStoryAuthorsStoreTests.swift in Sources */,
+				ABDDCE2BA84A9BB020DE38AF /* HomeNetworkNewsTests.swift in Sources */,
 				4C052575B1B6C1C04E37F62D /* ICMPPingerLiveCallbackTests.swift in Sources */,
 				E7CE9DC50F6EB2A39D1FB723 /* ICMPPingerTests.swift in Sources */,
 				059BE1CD01ACD97E2AEB0368 /* IPerfLoadedProbePortTests.swift in Sources */,
@@ -5264,7 +5292,7 @@
 			baseConfigurationReference = C5B4A61B546243ACDB9EAA06 /* Staging.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SignalQuestWidget/SignalQuestWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestWidget/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5323,7 +5351,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestShare/SignalQuestShare.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestShare/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5345,7 +5373,7 @@
 			baseConfigurationReference = 53482F595BA7C9973BE76955 /* Debug.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SignalQuestWidget/SignalQuestWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestWidget/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5453,7 +5481,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestShare/SignalQuestShare.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestShare/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5476,7 +5504,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestNotificationService/SignalQuestNotificationService.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestNotificationService/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5498,7 +5526,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestNotificationService/SignalQuestNotificationService.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestNotificationService/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5521,7 +5549,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(SQ_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				INFOPLIST_FILE = SignalQuestApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5561,7 +5589,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestShare/SignalQuestShare.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestShare/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5585,7 +5613,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(SQ_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				INFOPLIST_FILE = SignalQuestApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5606,7 +5634,7 @@
 			baseConfigurationReference = 0412AAD8AE4FABC8AFE66ADE /* Release.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SignalQuestWidget/SignalQuestWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestWidget/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5646,7 +5674,7 @@
 			baseConfigurationReference = 9752903ED64C1C7546E4C054 /* DebugBeta.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = SignalQuestWidget/SignalQuestWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestWidget/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5730,7 +5758,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(SQ_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				INFOPLIST_FILE = SignalQuestApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5788,7 +5816,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestNotificationService/SignalQuestNotificationService.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestNotificationService/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5810,7 +5838,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestShare/SignalQuestShare.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestShare/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
@@ -5833,7 +5861,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = SignalQuestNotificationService/SignalQuestNotificationService.entitlements;
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				INFOPLIST_FILE = SignalQuestNotificationService/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -5856,7 +5884,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(SQ_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 207;
+				CURRENT_PROJECT_VERSION = 208;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				INFOPLIST_FILE = SignalQuestApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

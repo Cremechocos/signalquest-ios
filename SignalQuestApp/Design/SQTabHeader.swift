@@ -22,6 +22,7 @@ struct SQTabHeader: View {
     var searchIdentifier = "header.search"
     var onSearch: (() -> Void)?
     var onNotifications: (() -> Void)?
+    var onCustomize: (() -> Void)? = nil
     /// Le mode de l'onglet sous le titre (« Débit ⌄ », « Pour toi ⌄ »), qui ouvre sa feuille
     /// (choix d'Alexandre du 16/12, à la place des segments et des onglets soulignés).
     var mode: AnyView? = nil
@@ -63,6 +64,9 @@ struct SQTabHeader: View {
 
     private var tools: some View {
         HStack(spacing: SQSpace.sm) {
+            if let onCustomize {
+                SQIconButton("slider.horizontal.3", label: "Modifier l’accueil", identifier: "home.customize", action: onCustomize)
+            }
             if let onSearch {
                 SQIconButton("magnifyingglass", label: searchLabel, identifier: searchIdentifier, action: onSearch)
             }

@@ -1,6 +1,1012 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "SQEnGB|Personnaliser" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Customise"
+          }
+        }
+      }
+    },
+    "SQEnGB|Le registre ISED indique les autorisations, sans confirmer la mise en service." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ISED lists authorisations without confirming that service has started."
+          }
+        }
+      }
+    },
+    "SQFormal|Pour une ville, les distances partent du lieu choisi. Ta connexion et tes tests restent ceux de ton appareil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour une ville, les distances partent du lieu choisi. Votre connexion et vos tests restent ceux de votre appareil."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Aucun résultat disponible. Vérifie le nom et ta connexion." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun résultat disponible. Vérifiez le nom et votre connexion."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Choisis une ville ou utilise ta position pour consulter les données locales." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez une ville ou utilisez votre position pour consulter les données locales."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Accède aux outils que tu utilises souvent." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accédez aux outils que vous utilisez souvent."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Carte, pannes et nouveautés du quartier, puis tes tests et les opérateurs à proximité. Par défaut." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte, pannes et nouveautés du quartier, puis vos tests et les opérateurs à proximité. Par défaut."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Débits et latence de ton dernier test." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Débits et latence de votre dernier test."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Glisse les poignées ou utilise les flèches pour changer l’ordre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glissez les poignées ou utilisez les flèches pour changer l’ordre."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Les derniers tests partagés près de toi." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les derniers tests partagés près de vous."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Retrouve les sites que tu as mis de côté." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retrouvez les sites que vous avez mis de côté."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ta connexion et le bouton de test." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre connexion et le bouton de test."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Tes points et ton classement entre amis." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos points et votre classement entre amis."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Touche « Ajouter » pour créer ton accueil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez « Ajouter » pour créer votre accueil."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Mon réseau, pannes, ton test, ta semaine, les nouveautés, la communauté et tes antennes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mon réseau, pannes, votre test, votre semaine, les nouveautés, la communauté et vos antennes."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Un préréglage remplace les modules, leur ordre, leur taille et les repères de la carte. Tu peux ensuite tout ajuster." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un préréglage remplace les modules, leur ordre, leur taille et les repères de la carte. Vous pouvez ensuite tout ajuster."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Accède aux outils que tu utilises souvent." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accède aux outils que tu utilises souvent."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access the tools you use often."
+          }
+        }
+      }
+    },
+    "Ajouter un module" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter un module"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a module"
+          }
+        }
+      }
+    },
+    "Annuler la dernière modification" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler la dernière modification"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo last change"
+          }
+        }
+      }
+    },
+    "Aucun résultat disponible. Vérifie le nom et ta connexion." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun résultat disponible. Vérifie le nom et ta connexion."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No results available. Check the name and your connection."
+          }
+        }
+      }
+    },
+    "Aucune nouveauté à proximité." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune nouveauté à proximité."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No nearby updates."
+          }
+        }
+      }
+    },
+    "Aucune panne signalée dans un rayon de 5 km" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune panne signalée dans un rayon de 5 km"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No outages reported within 5 km"
+          }
+        }
+      }
+    },
+    "Autour de moi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autour de moi"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Around me"
+          }
+        }
+      }
+    },
+    "Carte locale" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte locale"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local map"
+          }
+        }
+      }
+    },
+    "Carte, pannes et nouveautés du quartier, puis tes tests et les opérateurs à proximité. Par défaut." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte, pannes et nouveautés du quartier, puis tes tests et les opérateurs à proximité. Par défaut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your map, outages and local news, followed by your tests and nearby carriers. Default layout."
+          }
+        }
+      }
+    },
+    "Choisir une ville" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une ville"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a city"
+          }
+        }
+      }
+    },
+    "Choisis une ville ou utilise ta position pour consulter les données locales." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisis une ville ou utilise ta position pour consulter les données locales."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a city or use your location to see local information."
+          }
+        }
+      }
+    },
+    "Disponibles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disponibles"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available"
+          }
+        }
+      }
+    },
+    "Débits et latence de ton dernier test." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Débits et latence de ton dernier test."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speeds and latency from your last test."
+          }
+        }
+      }
+    },
+    "Enregistrer la disposition" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer la disposition"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save layout"
+          }
+        }
+      }
+    },
+    "Glisse les poignées ou utilise les flèches pour changer l’ordre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glisse les poignées ou utilise les flèches pour changer l’ordre."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag the handles or use the arrows to reorder modules."
+          }
+        }
+      }
+    },
+    "Grand" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grand"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Large"
+          }
+        }
+      }
+    },
+    "Le registre ISED indique les autorisations, sans confirmer la mise en service." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le registre ISED indique les autorisations, sans confirmer la mise en service."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ISED lists authorizations without confirming that service has started."
+          }
+        }
+      }
+    },
+    "Les amis qui partagent leur activité." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les amis qui partagent leur activité."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Friends who are sharing their activity."
+          }
+        }
+      }
+    },
+    "Les derniers tests partagés près de toi." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les derniers tests partagés près de toi."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latest tests shared nearby."
+          }
+        }
+      }
+    },
+    "Les dernières évolutions du réseau local." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les dernières évolutions du réseau local."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent changes to local networks."
+          }
+        }
+      }
+    },
+    "Les données seront chargées après validation." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les données seront chargées après validation."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data will load when you save your layout."
+          }
+        }
+      }
+    },
+    "Les débits médians dans un rayon de 1 km." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les débits médians dans un rayon de 1 km."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Median speeds within 1 km."
+          }
+        }
+      }
+    },
+    "Les publications et tendances de la communauté." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les publications et tendances de la communauté."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Community posts and trends."
+          }
+        }
+      }
+    },
+    "Les signalements ouverts à moins de 5 km." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les signalements ouverts à moins de 5 km."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open reports within 5 km."
+          }
+        }
+      }
+    },
+    "Les événements du quartier sur la carte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les événements du quartier sur la carte."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See what’s happening nearby on the map."
+          }
+        }
+      }
+    },
+    "Lieu choisi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lieu choisi"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selected location"
+          }
+        }
+      }
+    },
+    "Mes modules" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mes modules"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My modules"
+          }
+        }
+      }
+    },
+    "Mesures locales" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesures locales"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nearby results"
+          }
+        }
+      }
+    },
+    "Mon réseau, pannes, ton test, ta semaine, les nouveautés, la communauté et tes antennes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mon réseau, pannes, ton test, ta semaine, les nouveautés, la communauté et tes antennes."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your network, outages, your last test, your week, news, the community and your sites."
+          }
+        }
+      }
+    },
+    "Nouveautés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouveautés"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What’s new"
+          }
+        }
+      }
+    },
+    "Opérateurs à proximité" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opérateurs à proximité"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nearby carriers"
+          }
+        }
+      }
+    },
+    "Pannes à proximité" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pannes à proximité"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nearby outages"
+          }
+        }
+      }
+    },
+    "Par défaut" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Par défaut"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        }
+      }
+    },
+    "Personnaliser" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personnaliser"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Customize"
+          }
+        }
+      }
+    },
+    "Plan indisponible" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan indisponible"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Map unavailable"
+          }
+        }
+      }
+    },
+    "Pour une ville, les distances partent du lieu choisi. Ta connexion et tes tests restent ceux de ton appareil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour une ville, les distances partent du lieu choisi. Ta connexion et tes tests restent ceux de ton appareil."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distances are relative to the selected place. Your connection and tests stay tied to your device."
+          }
+        }
+      }
+    },
+    "Registre ISED" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registre ISED"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ISED registry"
+          }
+        }
+      }
+    },
+    "Repères de la carte" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repères de la carte"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Map markers"
+          }
+        }
+      }
+    },
+    "Retrouve les sites que tu as mis de côté." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retrouve les sites que tu as mis de côté."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick access to the sites you follow."
+          }
+        }
+      }
+    },
+    "Site déclaré à l’ANFR" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site déclaré à l’ANFR"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site filed with ANFR"
+          }
+        }
+      }
+    },
+    "Ta connexion et le bouton de test." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta connexion et le bouton de test."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your connection and the test button."
+          }
+        }
+      }
+    },
+    "Tes points et ton classement entre amis." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tes points et ton classement entre amis."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your points and ranking among friends."
+          }
+        }
+      }
+    },
+    "Touche « Ajouter » pour créer ton accueil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touche « Ajouter » pour créer ton accueil."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap Add to build your Home screen."
+          }
+        }
+      }
+    },
+    "Un préréglage remplace les modules, leur ordre, leur taille et les repères de la carte. Tu peux ensuite tout ajuster." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un préréglage remplace les modules, leur ordre, leur taille et les repères de la carte. Tu peux ensuite tout ajuster."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A preset replaces your modules, their order, sizes and map markers. You can adjust everything afterwards."
+          }
+        }
+      }
+    },
+    "Ville ou commune" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ville ou commune"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "City or town"
+          }
+        }
+      }
+    },
+    "Voir toutes les nouveautés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voir toutes les nouveautés"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See all updates"
+          }
+        }
+      }
+    },
+    "home.module.size.medium" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moyen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium"
+          }
+        }
+      }
+    },
+    "Évolution prévue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Évolution prévue"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upgrade planned"
+          }
+        }
+      }
+    },
     "%@ s / %@ s" : {
       "extractionState" : "manual",
       "localizations" : {
