@@ -37,6 +37,8 @@ struct SignalDetailSheet: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var detent = PresentationDetent.large
+    /// Série touchée d'un trajet à plusieurs SIM ; nil : la première (choix du 21/12).
+    @State private var chosenSeries: String?
 
     @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
@@ -158,7 +160,9 @@ struct SignalDetailSheet: View {
                     // Post de trajet : le résumé de sa carte, sans l'ancienne fiche radio.
                     FeedKindLine(symbol: block.source == .driveTest ? "car" : "point.topleft.down.curvedto.point.bottomright.up",
                                  title: SessionPostText.title(block.source), points: item.earnedPoints)
-                    SessionPostSummary(block: block)
+                    // Une ligne se touche seulement quand la carte montre ses points.
+                    SessionPostSummary(block: block, shownSeries: showsTrace ? shownSeries : nil,
+                                       onSelectSeries: { chosenSeries = $0 })
                         .accessibilityIdentifier("signal.detail.sessionPost")
                 } else {
                     detailsSection
@@ -752,14 +756,33 @@ struct SignalDetailSheet: View {
     /// Un point seul serait le départ du parcours, souvent le domicile : sans tracé, pas de carte
     /// (contrat social-session-preview). `nil` pour les autres publications.
     nonisolated static func trace(kind: String, signal: SocialSignalSummary?) -> [CLLocationCoordinate2D]? {
+        trace(kind: kind, points: signal?.mapPoints ?? [])
+    }
+
+    /// Même règle pour une partie des points (la série montrée d'un trajet à plusieurs SIM).
+    nonisolated static func trace(kind: String, points: [SocialMapPoint]) -> [CLLocationCoordinate2D]? {
         guard ["session", "drive_test"].contains(kind.lowercased()) else { return nil }
-        let points = (signal?.mapPoints ?? []).map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-        return points.count >= 2 ? points : []
+        let coordinates = points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+        return coordinates.count >= 2 ? coordinates : []
+    }
+
+    private var shownSeries: String? {
+        SessionSeriesSelection.shown(chosenSeries, among: SessionSeriesSelection.choices(block: item.session, points: signal?.mapPoints ?? []))
+    }
+
+    /// Points de la série montrée d'un trajet à plusieurs SIM ; tous sinon.
+    private var shownMapPoints: [SocialMapPoint] {
+        SessionSeriesSelection.points(signal?.mapPoints ?? [], series: shownSeries)
+    }
+
+    /// La carte du parcours est affichée : mêmes conditions que `map`.
+    private var showsTrace: Bool {
+        !detailsHidden && mayShowLocation && !(Self.trace(kind: item.kind, points: shownMapPoints) ?? []).isEmpty
     }
 
     /// État de chaque point du tracé (contrat session-signal-trace), comme la carte du fil.
     private func traceStates(count: Int) -> [SQQualityScale.Signal]? {
-        let points = signal?.mapPoints ?? []
+        let points = shownMapPoints
         guard points.count == count, points.contains(where: { $0.technology != nil }) else { return nil }
         return SessionSignalTrace.states(points.map { .init(technology: $0.technology, signalStrength: $0.signalStrength) })
     }
@@ -775,7 +798,7 @@ struct SignalDetailSheet: View {
             Label("Localisation non partagée", systemImage: "location.slash")
                 .font(SQType.subhead)
                 .foregroundStyle(SQColor.labelSecondary)
-        } else if let trace = Self.trace(kind: item.kind, signal: signal) {
+        } else if let trace = Self.trace(kind: item.kind, points: shownMapPoints) {
             if !trace.isEmpty {
                 SignalTraceMap(coordinates: trace, color: UIColor(accent), states: traceStates(count: trace.count))
                     .frame(height: 180)

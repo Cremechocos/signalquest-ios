@@ -196,8 +196,11 @@ enum FeedHaloFixtures {
             let track: [JSONValue] = [(-0.006, -0.02), (0.008, -0.013), (0.004, -0.008),
                                       (0.007, 0.001), (0.002, 0.006), (0.009, 0.012), (0.011, 0.020)]
                 .enumerated().map { index, offset in
+                    // Deux SIM mêlées dans l'ordre du trajet, comme l'aperçu servi par #2095.
                     .object(["latitude": .number(48.86 + offset.0), "longitude": .number(2.34 + offset.1),
-                             "technology": .string("5G"), "signalStrength": .number(Double(-76 - index * 6))])
+                             "technology": .string("5G"), "signalStrength": .number(Double(-76 - index * 6)),
+                             "seriesKey": .string(index.isMultiple(of: 2) ? "a" : "b"),
+                             "operatorKey": .string(index.isMultiple(of: 2) ? "ORANGE" : "SFR")])
                 }
             items = [
                 post("halo-trip", by: 0, minutes: 9, likes: 0, replies: 0, kind: "drive_test",

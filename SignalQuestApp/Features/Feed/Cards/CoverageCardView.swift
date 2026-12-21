@@ -27,17 +27,38 @@ struct CoverageCardView: View {
         signal?.distanceMeters != nil || signal?.pointsCount != nil
     }
 
+    /// Série touchée par le membre ; nil : la première (trajet à plusieurs SIM, 21/12).
+    @State private var chosenSeries: String?
+
+    /// Séries qu'on peut choisir : vide tant que les points de l'aperçu ne portent pas leur série.
+    private var seriesChoices: [String] {
+        SessionSeriesSelection.choices(block: item.session, points: signal?.mapPoints ?? [])
+    }
+
+    private var shownSeries: String? { SessionSeriesSelection.shown(chosenSeries, among: seriesChoices) }
+
+    /// Points de la série montrée ; tous sans choix possible.
+    private var shownMapPoints: [SocialMapPoint] {
+        SessionSeriesSelection.points(signal?.mapPoints ?? [], series: shownSeries)
+    }
+
     /// Tracé d'une session ou d'un drive test (au moins 2 points), vide sans tracé, nil sinon :
     /// la même règle que le détail, jamais de repli sur une position isolée.
     private var trace: [CLLocationCoordinate2D]? {
         guard item.allowsFeedLocation else { return nil }
-        return SignalDetailSheet.trace(kind: item.kind, signal: signal)
+        return SignalDetailSheet.trace(kind: item.kind, points: shownMapPoints)
+    }
+
+    /// Cadre du plan : tous les points, pour que le fond (mis en cache par publication)
+    /// et le cadrage ne bougent pas quand on change de série.
+    private var traceFrame: [CLLocationCoordinate2D] {
+        (signal?.mapPoints ?? []).map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
     }
 
     /// Points du tracé avec leur signal (#957) ; vide quand le serveur ne sert pas
     /// encore la techno par point : le tracé garde alors une seule couleur.
     private var tracePoints: [SessionSignalTrace.Point] {
-        let points = signal?.mapPoints ?? []
+        let points = shownMapPoints
         guard points.contains(where: { $0.technology != nil }) else { return [] }
         return points.map { SessionSignalTrace.Point(technology: $0.technology, signalStrength: $0.signalStrength) }
     }
@@ -102,7 +123,7 @@ struct CoverageCardView: View {
     private func route(_ coordinates: [CLLocationCoordinate2D]) -> some View {
         let points = tracePoints
         return CoverageRouteThumbnail(
-            postId: item.id, coordinates: coordinates, lineColor: Self.traceFallbackState.color,
+            postId: item.id, coordinates: coordinates, frameCoordinates: traceFrame, lineColor: Self.traceFallbackState.color,
             states: points.isEmpty ? nil : SessionSignalTrace.states(points),
             spokenSummary: points.isEmpty ? nil : SessionSignalTrace.spokenSummary(points)
         )
@@ -122,7 +143,9 @@ struct CoverageCardView: View {
             || (block.speedtests?.count ?? 0) > 0 || !block.annotations.isEmpty {
             FeedResultPanel(link: link, hasMap: !path.isEmpty, onTap: onTap) {
                 if !path.isEmpty { route(path) }
-                SessionPostSummary(block: block)
+                // Une ligne se touche seulement quand la carte peut montrer ses points.
+                SessionPostSummary(block: block, shownSeries: path.isEmpty ? nil : shownSeries,
+                                   onSelectSeries: { chosenSeries = $0 })
             }
         } else {
             // Le serveur peut livrer uniquement le type du trajet.
@@ -434,17 +457,50 @@ private struct SessionPostSeriesList: View {
     @Environment(\.feedImmersive) private var immersive
     @Environment(\.dynamicTypeSize) private var typeSize
     let series: [SocialSessionPostBlock.Series]
+    /// Série montrée par la carte ; avec `onSelect`, chaque ligne se touche (choix du 21/12).
+    var shownSeries: String? = nil
+    var onSelect: ((String) -> Void)? = nil
+
+    private var selectable: Bool { shownSeries != nil && onSelect != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm) {
+        // Touchables, les lignes portent leur propre marge (4 + 8 = les 12 pt d'avant) :
+        // le texte ne bouge pas, seule la ligne montrée prend un fond.
+        VStack(alignment: .leading, spacing: selectable ? SQSpace.xs : SQSpace.sm) {
             ForEach(Array(series.enumerated()), id: \.element.id) { position, line in
-                if position > 0 { Divider() }
-                row(line)
+                if position > 0, !selectable { Divider() }
+                if selectable, let key = SessionSeriesSelection.key(seriesKey: line.seriesKey, operatorKey: line.operatorKey),
+                   let onSelect {
+                    selectableRow(line, key: key, position: position, onSelect: onSelect)
+                } else {
+                    row(line).padding(selectable ? SQSpace.sm : 0)
+                }
             }
         }
-        .padding(immersive ? 0 : SQSpace.md)
+        .padding(immersive ? 0 : (selectable ? SQSpace.xs : SQSpace.md))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(immersive ? Color.clear : SQColor.fill, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+    }
+
+    private func selectableRow(_ line: SocialSessionPostBlock.Series, key: String, position: Int,
+                               onSelect: @escaping (String) -> Void) -> some View {
+        let isShown = key == shownSeries
+        let shape = RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous)
+        return Button {
+            guard !isShown else { return }
+            Haptics.selection()
+            onSelect(key)
+        } label: {
+            row(line)
+                .padding(SQSpace.sm)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(isShown ? (immersive ? SQColor.fill : SQColor.surface) : Color.clear, in: shape)
+                .contentShape(shape)
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityAddTraits(isShown ? .isSelected : [])
+        .accessibilityHint(isShown ? Text("Ses points sont sur la carte") : Text("Afficher ses points sur la carte"))
+        .accessibilityIdentifier("feed.session.series.\(position)")
     }
 
     private func row(_ line: SocialSessionPostBlock.Series) -> some View {
@@ -524,6 +580,9 @@ private struct SessionPostSeriesList: View {
 private struct CoverageRouteThumbnail: View {
     let postId: String
     let coordinates: [CLLocationCoordinate2D]
+    /// Cadre du plan quand le tracé n'est qu'une partie des points (une série d'un trajet
+    /// à plusieurs SIM) ; nil ou vide : celui du tracé.
+    var frameCoordinates: [CLLocationCoordinate2D]? = nil
     let lineColor: Color
     /// État de chaque point (contrat session-signal-trace) ; nil : une seule couleur.
     var states: [SQQualityScale.Signal]? = nil
@@ -538,7 +597,8 @@ private struct CoverageRouteThumbnail: View {
     @State private var background: UIImage?
 
     var body: some View {
-        let rect = RouteSnapshotCache.frame(for: coordinates, aspect: Self.aspect)
+        let framed = frameCoordinates.flatMap { $0.isEmpty ? nil : $0 } ?? coordinates
+        let rect = RouteSnapshotCache.frame(for: framed, aspect: Self.aspect)
         // Hauteur réservée d'avance : rien ne saute pendant le défilement.
         Color.clear
             .aspectRatio(Self.aspect, contentMode: .fit)
@@ -861,14 +921,69 @@ final class RouteSnapshotCache {
 
 /// Tuiles, une ligne par SIM, speedtests et repères d'un post de trajet : le même
 /// résumé dans le fil et dans le détail du post (DT-POST-1, 12/11).
+/// Trajet à plusieurs SIM (choix d'Alexandre du 21/12) : la carte montre une série à la fois,
+/// la première dans l'ordre servi par défaut, jamais toutes mélangées. On en change en
+/// touchant sa ligne (publication) ou son nom (bandeau de l'onglet Carte).
+enum SessionSeriesSelection {
+    /// Série d'un point ou d'une ligne, découpée comme l'analyse du trajet (contrat
+    /// social-session-preview, #2095) : sa clé, à défaut son réseau ; nil sans l'un ni l'autre.
+    static func key(seriesKey: String?, operatorKey: String?) -> String? {
+        if let seriesKey, !seriesKey.isEmpty { return seriesKey }
+        if let operatorKey, !operatorKey.isEmpty { return "operator:" + operatorKey }
+        return nil
+    }
+
+    /// Séries qu'on peut choisir, dans l'ordre servi : celles qui ont au moins deux points, de
+    /// quoi tracer (une série d'un seul point ferait disparaître la carte, et avec elle le
+    /// moyen d'en changer). Moins de deux séries : aucun choix, tous les points comme avant.
+    static func choices(seriesKeys: [String?], pointKeys: [String?]) -> [String] {
+        var counts: [String: Int] = [:]
+        for key in pointKeys.compactMap({ $0 }) { counts[key, default: 0] += 1 }
+        let present = Set(counts.filter { $0.value >= 2 }.keys)
+        var seen = Set<String>()
+        let keys = seriesKeys.compactMap { $0 }.filter { present.contains($0) && seen.insert($0).inserted }
+        return keys.count >= 2 ? keys : []
+    }
+
+    /// Séries d'une publication de trajet, d'après les points de son aperçu.
+    static func choices(block: SocialSessionPostBlock?, points: [SocialMapPoint]) -> [String] {
+        guard let block else { return [] }
+        return choices(seriesKeys: block.series.map { key(seriesKey: $0.seriesKey, operatorKey: $0.operatorKey) },
+                       pointKeys: points.map { key(seriesKey: $0.seriesKey, operatorKey: $0.operatorKey) })
+    }
+
+    /// Le choix du membre s'il désigne encore une série, sinon la première ; nil sans choix.
+    static func shown(_ chosen: String?, among choices: [String]) -> String? {
+        guard let first = choices.first else { return nil }
+        if let chosen, choices.contains(chosen) { return chosen }
+        return first
+    }
+
+    /// Série suivante, pour une bascule qui fait le tour des séries.
+    static func next(after current: String?, among choices: [String]) -> String? {
+        guard !choices.isEmpty else { return nil }
+        guard let current, let index = choices.firstIndex(of: current) else { return choices.first }
+        return choices[(index + 1) % choices.count]
+    }
+
+    /// Les points de la série montrée ; tous sans choix.
+    static func points(_ points: [SocialMapPoint], series: String?) -> [SocialMapPoint] {
+        guard let series else { return points }
+        return points.filter { key(seriesKey: $0.seriesKey, operatorKey: $0.operatorKey) == series }
+    }
+}
+
 struct SessionPostSummary: View {
     let block: SocialSessionPostBlock
+    /// Série montrée par la carte (trajet à plusieurs SIM) ; nil : lignes non touchables.
+    var shownSeries: String? = nil
+    var onSelectSeries: ((String) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: SQSpace.md2) {
             FeedResultMetrics(metrics: SessionPostText.metrics(block))
             if !block.series.isEmpty {
-                SessionPostSeriesList(series: block.series)
+                SessionPostSeriesList(series: block.series, shownSeries: shownSeries, onSelect: onSelectSeries)
             }
             let extras = [SessionPostText.speedtests(block.speedtests), SessionPostText.annotations(block.annotations)]
             if extras.contains(where: { $0 != nil }) {

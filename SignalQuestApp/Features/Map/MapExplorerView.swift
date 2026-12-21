@@ -2581,10 +2581,18 @@ struct MapExplorerView: View {
                 // Le tracé est servi en vignette, sans speedtests : ils viennent du résumé,
                 // en parallèle, et s'ajoutent après le tracé, qui ne les attend pas.
                 async let speedtests = try? await services.sessions.sessionSpeedtests(id: request.id)
+                // L'ordre des SIM est celui de l'analyse, comme les lignes de la publication.
+                async let analysis = try? await services.sessions.sessionAnalysis(id: request.id)
                 let track = try await services.sessions.sessionTrack(id: request.id)
+                let located = track.points.filter(\.hasValidCoordinate)
+                let series = MapSessionFocus.series(analysis: (await analysis)?.operators ?? [], points: located)
+                let shown = SessionSeriesSelection.shown(nil, among: series.map(\.key))
                 // Une mesure Android = plusieurs lignes au même endroit : on en dessine une.
-                let measurements = SessionMeasurement.group(track.points.filter(\.hasValidCoordinate))
+                let measurements = SessionMeasurement.group(MapSessionFocus.points(located, series: shown))
                 guard !Task.isCancelled, sessionFocus?.id == request.id else { return }
+                sessionFocus?.allPoints = located
+                sessionFocus?.series = series
+                sessionFocus?.shownSeries = shown
                 sessionFocus?.measurements = measurements
                 sessionFocus?.points = measurements.map(\.drawPoint)
                 sessionFocus?.deviceModel = track.deviceModel
@@ -2615,6 +2623,50 @@ struct MapExplorerView: View {
         let region = sessionFocus?.returnRegion
         sessionFocus = nil
         if let region { requestCamera(region: region) }
+    }
+
+    /// Change la SIM montrée d'un trajet à plusieurs SIM : même cadrage, autre tracé.
+    private func showSessionSeries(_ key: String) {
+        guard let focus = sessionFocus, focus.shownSeries != key,
+              focus.series.contains(where: { $0.key == key }) else { return }
+        let measurements = SessionMeasurement.group(MapSessionFocus.points(focus.allPoints, series: key))
+        sessionFocus?.shownSeries = key
+        sessionFocus?.measurements = measurements
+        sessionFocus?.points = measurements.map(\.drawPoint)
+        sessionFocus?.revision &+= 1
+        sessionFocus?.layerRevision &+= 1
+    }
+
+    /// Nom de la SIM montrée ; le toucher passe à la suivante (choix d'Alexandre du 21/12).
+    private func sessionSeriesSwitch(_ focus: MapSessionFocus) -> some View {
+        let keys = focus.series.map(\.key)
+        let current = focus.series.first { $0.key == focus.shownSeries } ?? focus.series[0]
+        let nextKey = SessionSeriesSelection.next(after: current.key, among: keys)
+        let next = focus.series.first { $0.key == nextKey && $0.key != current.key }
+        return Button {
+            guard let next else { return }
+            Haptics.selection()
+            showSessionSeries(next.key)
+        } label: {
+            HStack(spacing: SQSpace.xs) {
+                Circle()
+                    .fill(SQBrand.operatorColor(current.operatorKey))
+                    .frame(width: 8, height: 8)
+                Text(verbatim: current.label)
+                    .font(SQType.caption(.semibold))
+                    .foregroundStyle(SQColor.label)
+                    .lineLimit(1)
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(SQColor.labelSecondary)
+            }
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityLabel(Text("Opérateur affiché : \(current.label)"))
+        .accessibilityHint(next.map { Text("Afficher \($0.label)") } ?? Text(verbatim: ""))
+        .accessibilityIdentifier("map.session.series")
     }
 
     /// Cadre la carte sur la coordonnée demandée depuis un test de l'historique.
@@ -3696,28 +3748,34 @@ struct MapExplorerView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: focus.title ?? String(localized: "Ce trajet seulement"))
-                        .font(SQFont.body(13, .semibold))
-                        .lineLimit(2)
-                    Group {
-                        switch focus.phase {
-                        case .loading:
-                            Text("Chargement du trajet…")
-                        case .loaded:
-                            Text(verbatim: SessionSignalTrace.displaySummary(
-                                focus.points.map { SessionSignalTrace.Point(technology: $0.tech, signalStrength: $0.signalStrength) }
-                            ))
-                        case .failed(let message):
-                            Text(verbatim: message)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: focus.title ?? String(localized: "Ce trajet seulement"))
+                            .font(SQFont.body(13, .semibold))
+                            .lineLimit(2)
+                        Group {
+                            switch focus.phase {
+                            case .loading:
+                                Text("Chargement du trajet…")
+                            case .loaded:
+                                Text(verbatim: SessionSignalTrace.displaySummary(
+                                    focus.points.map { SessionSignalTrace.Point(technology: $0.tech, signalStrength: $0.signalStrength) }
+                                ))
+                            case .failed(let message):
+                                Text(verbatim: message)
+                            }
                         }
+                        .font(SQType.caption)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("map.session.banner")
+                    // Trajet à plusieurs SIM : une seule à la fois sur la carte, au choix.
+                    if focus.series.count >= 2 {
+                        sessionSeriesSwitch(focus)
+                    }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("map.session.banner")
                 Spacer(minLength: SQSpace.sm)
                 Button {
                     Haptics.light()
@@ -6656,6 +6714,62 @@ struct MapSessionFocus {
     var revision = 0
     /// Change quand le tracé ou les speedtests changent (couches de la carte).
     var layerRevision = 0
+    /// Trajet à plusieurs SIM (choix d'Alexandre du 21/12) : tous les points reçus, ses séries
+    /// dans l'ordre de l'analyse, et celle que la carte montre (la première par défaut).
+    var allPoints: [CoverageSessionPoint] = []
+    var series: [Series] = []
+    var shownSeries: String?
+
+    /// Une série du trajet : une SIM, nommée par son réseau comme sur la publication.
+    struct Series: Equatable {
+        let key: String
+        let operatorKey: String?
+        let operatorRank: Int?
+
+        var label: String {
+            guard let operatorKey, !operatorKey.isEmpty else { return String(localized: "Réseau inconnu") }
+            let name = SQBrand.operatorName(operatorKey) ?? operatorKey
+            return operatorRank.map { "\(name) (\($0))" } ?? name
+        }
+    }
+
+    static func seriesKey(of point: CoverageSessionPoint) -> String? {
+        SessionSeriesSelection.key(seriesKey: point.seriesKey, operatorKey: point.operatorKey)
+    }
+
+    /// Séries qu'on peut choisir, dans l'ordre de l'analyse ; sans analyse, dans le même ordre
+    /// que le serveur (drive-analysis : le plus de points d'abord, puis la clé), nommées par
+    /// leur réseau le plus fréquent. Moins de deux : aucune.
+    static func series(analysis: [SessionAnalysis.Series], points: [CoverageSessionPoint]) -> [Series] {
+        var candidates = analysis.compactMap { line in
+            SessionSeriesSelection.key(seriesKey: line.seriesKey, operatorKey: line.operatorKey)
+                .map { Series(key: $0, operatorKey: line.operatorKey, operatorRank: line.operatorRank) }
+        }
+        if candidates.isEmpty {
+            var counts: [String: Int] = [:]
+            var networks: [String: [String: Int]] = [:]
+            for point in points {
+                guard let key = seriesKey(of: point) else { continue }
+                counts[key, default: 0] += 1
+                if let network = point.operatorKey, !network.isEmpty {
+                    networks[key, default: [:]][network, default: 0] += 1
+                }
+            }
+            let order = counts.keys.sorted { counts[$0]! != counts[$1]! ? counts[$0]! > counts[$1]! : $0 < $1 }
+            candidates = order.map { key in
+                let network = networks[key]?.max { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) }?.key
+                return Series(key: key, operatorKey: network, operatorRank: nil)
+            }
+        }
+        let keys = SessionSeriesSelection.choices(seriesKeys: candidates.map(\.key), pointKeys: points.map(seriesKey(of:)))
+        return keys.compactMap { key in candidates.first { $0.key == key } }
+    }
+
+    /// Points de la série montrée ; tous sans série.
+    static func points(_ points: [CoverageSessionPoint], series: String?) -> [CoverageSessionPoint] {
+        guard let series else { return points }
+        return points.filter { seriesKey(of: $0) == series }
+    }
 
     /// Un test sans position ni débit descendant ne se place pas sur la carte.
     static func speedtestFeatures(_ speedtests: [SessionSpeedtest]) -> [SpeedtestFeature] {

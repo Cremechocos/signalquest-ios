@@ -545,6 +545,104 @@ final class NewModelDecodeTests: XCTestCase {
 /// DT-POST-1 r2 : le bloc `session` d'un post de fin de trajet, d'après la fixture du serveur
 /// (`apps/web/lib/social/session-post.test.ts`, trajet A : médiane 854,85 servie à 854,9).
 final class SessionPostBlockDecodeTests: XCTestCase {
+    // MARK: Trajet à plusieurs SIM (choix d'Alexandre du 21/12)
+
+    /// L'aperçu sert la série et le réseau de chaque point (#2095, exemple de Backend) ;
+    /// un ancien serveur n'en sert pas.
+    func testPreviewPointsCarryTheirSeries() throws {
+        let points = try JSONDecoder.signalQuest.decode([SocialMapPoint].self, from: Data(#"""
+        [{"latitude":45.2,"longitude":5.72,"signalStrength":-90,"technology":"4G","seriesKey":"sim-free","operatorKey":"FREE"},
+         {"latitude":45.3,"longitude":5.73}]
+        """#.utf8))
+        XCTAssertEqual(points.count, 2)
+        XCTAssertEqual(points[0].seriesKey, "sim-free")
+        XCTAssertEqual(points[0].operatorKey, "FREE")
+        XCTAssertEqual(points[0].signalStrength, -90)
+        XCTAssertNil(points[1].seriesKey)
+        XCTAssertNil(points[1].operatorKey)
+    }
+
+    /// Une ligne par série, dans l'ordre servi ; la carte en montre une, la première par défaut,
+    /// jamais toutes mélangées. Une série sans point n'est pas proposée.
+    func testOnlyTheShownSeriesIsDrawn() {
+        func point(_ series: String?, _ network: String?) -> SocialMapPoint {
+            SocialMapPoint(latitude: 45, longitude: 5, seriesKey: series, operatorKey: network)
+        }
+        let key = SessionSeriesSelection.key(seriesKey:operatorKey:)
+        let points = [point("sim-free", "FREE"), point("sim-byt", "BOUYGUES"), point("sim-free", "FREE"), point(nil, "ORANGE"),
+                      point("sim-byt", "BOUYGUES"), point(nil, "ORANGE")]
+        let lines = [key("sim-free", "FREE"), key("sim-byt", "BOUYGUES"), key("sim-sfr", "SFR"), key(nil, "ORANGE")]
+        let choices = SessionSeriesSelection.choices(seriesKeys: lines, pointKeys: points.map { key($0.seriesKey, $0.operatorKey) })
+        // Sans clé de série, le réseau découpe, comme l'analyse du serveur.
+        XCTAssertEqual(choices, ["sim-free", "sim-byt", "operator:ORANGE"])
+
+        XCTAssertEqual(SessionSeriesSelection.shown(nil, among: choices), "sim-free")
+        XCTAssertEqual(SessionSeriesSelection.shown("sim-byt", among: choices), "sim-byt")
+        XCTAssertEqual(SessionSeriesSelection.shown("sim-sfr", among: choices), "sim-free", "une série sans point retombe sur la première")
+        XCTAssertEqual(SessionSeriesSelection.next(after: "sim-byt", among: choices), "operator:ORANGE")
+        XCTAssertEqual(SessionSeriesSelection.next(after: "operator:ORANGE", among: choices), "sim-free")
+
+        XCTAssertEqual(SessionSeriesSelection.points(points, series: "sim-free").count, 2)
+        XCTAssertEqual(SessionSeriesSelection.points(points, series: "operator:ORANGE").map(\.operatorKey), ["ORANGE", "ORANGE"])
+        XCTAssertEqual(SessionSeriesSelection.points(points, series: nil).count, 6)
+        // Une série d'un seul point ne se trace pas : la proposer ferait disparaître la carte.
+        XCTAssertEqual(SessionSeriesSelection.choices(seriesKeys: ["a", "b", "c"], pointKeys: ["a", "a", "b", "b", "c"]), ["a", "b"])
+
+        // Une seule série, ou un serveur qui ne sert pas encore la série des points : aucun choix,
+        // la carte garde tous ses points et les lignes ne se touchent pas.
+        XCTAssertEqual(SessionSeriesSelection.choices(seriesKeys: ["sim-free"], pointKeys: ["sim-free", "sim-free"]), [])
+        XCTAssertEqual(SessionSeriesSelection.choices(seriesKeys: lines, pointKeys: [nil, nil]), [])
+        XCTAssertNil(SessionSeriesSelection.shown("sim-free", among: []))
+    }
+
+    /// Les lignes de la publication et les points de son aperçu s'apparient par la clé servie.
+    func testPublishedSeriesPairWithTheirPreviewPoints() throws {
+        let block = try XCTUnwrap(item(session: """
+        {"id":"s1","source":"drive_test","analysisStatus":"ready",
+         "analysis":{"series":[{"seriesKey":"sim1","operatorKey":"FREE","score":46},
+                               {"seriesKey":"sim2","operatorKey":"BOUYGUES","score":46}]}}
+        """).session)
+        let points = [SocialMapPoint(latitude: 45, longitude: 5, seriesKey: "sim2", operatorKey: "BOUYGUES"),
+                      SocialMapPoint(latitude: 45.1, longitude: 5.1, seriesKey: "sim1", operatorKey: "FREE"),
+                      SocialMapPoint(latitude: 45.2, longitude: 5.2, seriesKey: "sim2", operatorKey: "BOUYGUES"),
+                      SocialMapPoint(latitude: 45.3, longitude: 5.3, seriesKey: "sim1", operatorKey: "FREE")]
+        XCTAssertEqual(SessionSeriesSelection.choices(block: block, points: points), ["sim1", "sim2"])
+        XCTAssertEqual(SessionSeriesSelection.choices(block: block, points: points.map {
+            SocialMapPoint(latitude: $0.latitude, longitude: $0.longitude)
+        }), [], "avant #2095, la publication reste comme avant")
+        XCTAssertEqual(SessionSeriesSelection.choices(block: nil, points: points), [])
+    }
+
+    /// L'onglet Carte suit l'ordre de l'analyse et ne dessine qu'une SIM ; sans analyse,
+    /// l'ordre du serveur (le plus de points d'abord), nommée par son réseau le plus fréquent.
+    func testTripMapShowsOneSeriesInTheAnalysisOrder() throws {
+        let points = try JSONDecoder.signalQuest.decode([CoverageSessionPoint].self, from: Data(#"""
+        [{"id":"a","latitude":45.1,"longitude":5.1,"seriesKey":"sim2","operatorKey":"SFR","technology":"4G"},
+         {"id":"b","latitude":45.2,"longitude":5.2,"seriesKey":"sim1","operatorKey":"ORANGE","technology":"5G"},
+         {"id":"c","latitude":45.3,"longitude":5.3,"seriesKey":"sim2","operatorKey":"SFR","technology":"4G"},
+         {"id":"d","latitude":45.4,"longitude":5.4,"seriesKey":"sim2","operatorKey":"FREE","technology":"3G"},
+         {"id":"e","latitude":45.5,"longitude":5.5,"seriesKey":"sim1","operatorKey":"ORANGE","technology":"5G"}]
+        """#.utf8))
+        let analysis = try XCTUnwrap(try JSONDecoder.signalQuest.decode(SessionAnalysisResponse.self, from: Data(#"""
+        {"analysis":{"status":"ready","operators":[{"seriesKey":"sim1","operatorKey":"ORANGE"},
+                                                  {"seriesKey":"sim2","operatorKey":"SFR","operatorRank":null}]}}
+        """#.utf8)).analysis)
+
+        let series = MapSessionFocus.series(analysis: analysis.operators, points: points)
+        XCTAssertEqual(series.map(\.key), ["sim1", "sim2"])
+        XCTAssertEqual(series.map(\.label), ["Orange", "SFR"])
+        XCTAssertEqual(MapSessionFocus.points(points, series: series.first?.key).map(\.id), ["b", "e"])
+        XCTAssertEqual(MapSessionFocus.points(points, series: "sim2").map(\.id), ["a", "c", "d"])
+
+        let fallback = MapSessionFocus.series(analysis: [], points: points)
+        XCTAssertEqual(fallback.map(\.key), ["sim2", "sim1"], "3 points avant 2")
+        XCTAssertEqual(fallback.first?.operatorKey, "SFR", "le réseau le plus fréquent de la série")
+
+        let single = points.filter { $0.seriesKey == "sim2" }
+        XCTAssertEqual(MapSessionFocus.series(analysis: analysis.operators, points: single), [])
+        XCTAssertEqual(MapSessionFocus.points(single, series: nil).count, 3)
+    }
+
     /// La carte d'un trajet place ses speedtests servis ; un test sans position
     /// ou sans débit descendant n'a pas de pastille (choix du 12/11).
     func testTripMapPlacesOnlyLocatedSpeedtests() throws {

@@ -584,6 +584,10 @@ struct SocialMapPoint: Codable, Equatable {
     /// sessions (contrat session-signal-trace v1, #957) ; absents ailleurs.
     var signalStrength: Double? = nil
     var technology: String? = nil
+    /// Série du point (`sessionPost.series[].seriesKey`) et son réseau, demandés à Backend
+    /// le 21/12 pour les trajets à plusieurs SIM ; absents tant qu'ils ne sont pas servis.
+    var seriesKey: String? = nil
+    var operatorKey: String? = nil
 }
 
 /// Droits servis pour le lecteur (contrat social-post-author-options §A). Ils disent quoi
