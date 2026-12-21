@@ -235,6 +235,7 @@ struct ProfileView: View {
                 case .sessions: SessionsListView(service: services.sessions)
                 case .subscription: PaywallView(store: services.entitlements, entryPoint: .profile)
                 case .settings: SettingsView(userService: services.users, authService: services.auth)
+                case .identifications: MyIdentificationsView(service: services.identify)
                 }
             }
         }
@@ -385,6 +386,11 @@ struct ProfileView: View {
         // Les Réglages se poussent comme depuis le menu : leur bouton retour ramène au Profil.
         if screen == .settings {
             push(ProfileDestination.settings)
+            return
+        }
+        // « Mes identifications » a son propre retour, pensé pour une page poussée (revue du 21/12).
+        if screen == .identifications {
+            push(ProfileDestination.identifications)
             return
         }
         deepLinkScreen = screen

@@ -79,6 +79,31 @@ final class MyIdentificationsViewModel: ObservableObject {
     @Published private(set) var declarationsUnavailable = false
     @Published private(set) var withdrawingDeclarationId: String?
 
+    // MARK: Revue (contrat identification-review-apps-v1, règle du web et d'Android, 21/12)
+
+    /// Lignes à vérifier ; nil tant qu'elles n'ont pas été lues.
+    @Published private(set) var reviewFlags: [IdentificationReviewFlag]?
+    /// La liste à vérifier n'a pas pu être lue : un dossier peut sembler vérifié à tort.
+    @Published private(set) var reviewFlagsFailed = false
+    /// Onglet touché par le membre ; nil : « À vérifier » s'il reste un dossier, sinon « Toutes ».
+    @Published var chosenReviewFilter: IdentificationReview.Filter? { didSet { rebuild() } }
+    /// État de chaque dossier chargé, par identifiant de dossier.
+    @Published private(set) var reviewed: [String: IdentificationReview.Reviewed] = [:]
+    @Published private(set) var reviewCounts = IdentificationReview.Counts()
+    /// Le serveur sert la revue (REV-OK) : progression, « Vérifiées » et « Tout est correct ».
+    @Published private(set) var reviewSupported = false
+    /// Total en supports (support et opérateur), comme l'e-mail.
+    @Published private(set) var supportCount = 0
+    @Published private(set) var keepingGroupId: String?
+    private var groupsById: [String: IdentifiedNodeGroup] = [:]
+
+    var reviewFilter: IdentificationReview.Filter {
+        IdentificationReview.effectiveFilter(chosen: chosenReviewFilter, counts: reviewCounts, supported: reviewSupported)
+    }
+
+    /// Les onglets de revue n'apparaissent que si le serveur sert la revue ou une ligne à vérifier.
+    var showsReview: Bool { reviewSupported || reviewCounts.priority > 0 }
+
     enum Filter: String, CaseIterable, Identifiable {
         case all, lte, nr
         var id: String { rawValue }
@@ -134,7 +159,15 @@ final class MyIdentificationsViewModel: ObservableObject {
     }
 
     private func rebuild() {
-        filteredGroups = IdentifiedNodeGroup.group(filtered)
+        // La revue porte sur tous les dossiers chargés ; l'onglet 4G/5G ne fait que filtrer l'affichage.
+        let all = IdentifiedNodeGroup.group(items)
+        groupsById = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        reviewed = IdentificationReview.review(all, items: items, flags: reviewFlags ?? [])
+        reviewCounts = IdentificationReview.counts(Array(reviewed.values))
+        reviewSupported = IdentificationReview.reviewSupported(all)
+        supportCount = IdentificationReview.supportCount(all)
+        let shown = IdentifiedNodeGroup.group(filtered)
+        filteredGroups = showsReview ? IdentificationReview.ordered(shown, reviewed: reviewed, filter: reviewFilter) : shown
         if let totals, !conflictOnly {
             // Les totaux du serveur comptent toute la liste, même avant la dernière page.
             counts = [.all: totals.nodes, .lte: totals.enb, .nr: totals.gnb]
@@ -154,6 +187,9 @@ final class MyIdentificationsViewModel: ObservableObject {
         errorMessage = nil
         loadMoreError = nil
         defer { if current == generation { isLoading = false } }
+        // La liste à vérifier se relit avec la première page, après chaque geste (contrat §1).
+        let flags = Task { await loadReviewFlags() }
+        defer { flags.cancel() }
         do {
             let page = try await service.minePage(cursor: nil, conflictOnly: conflictOnly, includeRelated: true, limit: nil)
             guard current == generation else { return }
@@ -167,6 +203,68 @@ final class MyIdentificationsViewModel: ObservableObject {
         } catch {
             guard current == generation else { return }
             if !error.isCancellation { errorMessage = error.userFacingMessage }
+        }
+        await flags.value
+    }
+
+    /// Lit la liste à vérifier. Un échec garde l'état d'avant et le dit ; une annulation (service
+    /// sans revue) ne dit rien.
+    func loadReviewFlags() async {
+        do {
+            reviewFlags = try await service.reviewFlags()
+            reviewFlagsFailed = false
+        } catch {
+            guard !error.isCancellation else { return }
+            reviewFlagsFailed = true
+        }
+        rebuild()
+    }
+
+    /// Dossier d'une ligne de la liste ou de la fiche.
+    func group(for item: MyIdentification) -> IdentifiedNodeGroup? {
+        groupsById[IdentifiedNodeGroup.node(of: item).key]
+    }
+
+    func review(for item: MyIdentification) -> IdentificationReview.Reviewed? {
+        reviewed[IdentifiedNodeGroup.node(of: item).key]
+    }
+
+    /// « Tout est correct » : revue servie, dossier eNB/gNB d'un opérateur connu, pas encore vérifié.
+    func canKeep(_ item: MyIdentification) -> Bool {
+        guard reviewSupported, let group = group(for: item), group.kind == .enb || group.kind == .gnb,
+              !(group.representative.operatorName ?? "").isEmpty else { return false }
+        return reviewed[group.id]?.state != .verified
+    }
+
+    /// Garde le dossier tel quel, puis relit la liste. Vrai si le dossier est gardé.
+    func keep(_ item: MyIdentification) async -> Bool {
+        guard canKeep(item), let group = group(for: item), let operatorName = group.representative.operatorName else { return false }
+        keepingGroupId = group.id
+        defer { keepingGroupId = nil }
+        do {
+            _ = try await service.keepReview(
+                siteId: group.representative.siteId, operatorName: operatorName,
+                enb: group.kind == .enb ? group.nodeValue : nil, gnb: group.kind == .gnb ? group.nodeValue : nil
+            )
+            toast = String(localized: "Dossier vérifié")
+            Haptics.success()
+            await load()
+            return true
+        } catch APIError.http(404, "IDENTIFICATION_NOT_FOUND"?, _, _, _) {
+            toast = String(localized: "Cette identification a changé : la liste est relue.")
+            Haptics.error()
+            await load()
+            return false
+        } catch {
+            guard !error.isCancellation else { return false }
+            // 429 : le quota des corrections, passager ; son message dit d'attendre.
+            if case APIError.http(429, _, _, _, _) = error {
+                toast = error.userFacingMessage
+            } else {
+                toast = String(localized: "Impossible de garder cette identification telle quelle.")
+            }
+            Haptics.error()
+            return false
         }
     }
 
@@ -327,6 +425,18 @@ struct MyIdentificationsView: View {
                 header
                     .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: SQSpace.xs, trailing: 0))
                     .listRowBackground(Color.clear)
+                // Revue (21/12) : « À vérifier » d'abord, comme le web et Android.
+                if model.showsReview {
+                    SQSegmentedFilter(
+                        selection: Binding(get: { model.reviewFilter }, set: { model.chosenReviewFilter = $0 }),
+                        options: reviewFilters.map { filter in
+                            (value: filter, label: reviewSegmentLabel(filter), icon: String?.none)
+                        }
+                    )
+                    .accessibilityIdentifier("identifications.review.filter")
+                    .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: -SQSpace.lg, bottom: SQSpace.xs, trailing: -SQSpace.lg))
+                    .listRowBackground(Color.clear)
+                }
                 SQSegmentedFilter(
                     selection: $model.filter,
                     options: MyIdentificationsViewModel.Filter.allCases.map { filter in
@@ -349,6 +459,10 @@ struct MyIdentificationsView: View {
                     }
                     if model.restartAdvised {
                         restartNote
+                    }
+                    if model.reviewFlagsFailed {
+                        notice(String(localized: "La liste à vérifier n’a pas pu être lue : un dossier peut sembler vérifié alors qu’un contrôle l’attend encore."),
+                               systemImage: "questionmark.circle", identifier: "identifications.reviewUnavailable")
                     }
                     if model.declarationsUnavailable && model.declarations.isEmpty {
                         notice(String(localized: "Déclarations d’opérateurs indisponibles pour le moment."),
@@ -388,9 +502,18 @@ struct MyIdentificationsView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             } else if model.filteredGroups.isEmpty && !model.isLoading {
-                emptyState
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
+                Group {
+                    if model.showsReview && model.reviewFilter == .priority {
+                        reviewDoneState
+                    } else if model.showsReview && model.reviewFilter == .verified {
+                        EmptyStateView(title: "Aucun dossier vérifié", message: "Touche « Tout est correct » dans un dossier pour le marquer vérifié.",
+                                       systemImage: "checkmark.seal")
+                    } else {
+                        emptyState
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
             } else {
                 ForEach(model.filteredGroups) { group in
                     Section {
@@ -400,7 +523,8 @@ struct MyIdentificationsView: View {
                             Button {
                                 selected = group.representative
                             } label: {
-                                IdentificationNodeRow(group: group, isWithdrawing: model.withdrawingId == group.representative.id)
+                                IdentificationNodeRow(group: group, isWithdrawing: model.withdrawingId == group.representative.id,
+                                                      state: model.showsReview ? model.reviewed[group.id]?.state : nil)
                             }
                                 .buttonStyle(.plain)
                                 .listRowBackground(SQColor.surface)
@@ -547,7 +671,13 @@ struct MyIdentificationsView: View {
                     selected = nil
                     Task { await model.load() }
                 },
-                onStale: { Task { await model.load() } }
+                onStale: { Task { await model.load() } },
+                review: model.showsReview ? model.review(for: item) : nil,
+                canKeep: model.canKeep(item),
+                isKeeping: model.keepingGroupId != nil && model.keepingGroupId == model.group(for: item)?.id,
+                onKeep: {
+                    Task { if await model.keep(item) { selected = nil } }
+                }
             )
         }
         .overlay(alignment: .bottom) {
@@ -584,15 +714,61 @@ struct MyIdentificationsView: View {
                     .font(SQType.callout)
                     .foregroundStyle(SQColor.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if model.showsReview {
+                    Text(verbatim: reviewSummary)
+                        .font(SQType.caption(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("identifications.review.summary")
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// « Toutes · 14 » : le nombre n'apparaît qu'une fois la liste chargée.
+    /// « Toutes · 14 » : le nombre n'apparaît qu'une fois la liste chargée. Sous les onglets de
+    /// revue, « Toutes » y devient « 4G et 5G » : deux « Toutes » se seraient confondus.
     private func segmentLabel(_ filter: MyIdentificationsViewModel.Filter) -> String {
-        guard let count = model.counts[filter] else { return filter.label }
-        return "\(filter.label) · \(count.formatted())"
+        let label = filter == .all && model.showsReview ? String(localized: "4G et 5G") : filter.label
+        guard let count = model.counts[filter] else { return label }
+        return "\(label) · \(count.formatted())"
+    }
+
+    /// « Vérifiées » n'existe qu'avec la revue servie.
+    private var reviewFilters: [IdentificationReview.Filter] {
+        model.reviewSupported ? [.priority, .all, .verified] : [.priority, .all]
+    }
+
+    /// « À vérifier · 3 », compté en dossiers.
+    private func reviewSegmentLabel(_ filter: IdentificationReview.Filter) -> String {
+        let counts = model.reviewCounts
+        switch filter {
+        case .priority: return "\(String(localized: "À vérifier")) · \(counts.priority.formatted())"
+        case .all: return "\(String(localized: "Toutes")) · \(counts.total.formatted())"
+        case .verified: return "\(String(localized: "Vérifiées")) · \(counts.verified.formatted())"
+        }
+    }
+
+    /// « Supports : 12 · Vérifiées : 5 sur 20 » ; la progression attend la revue servie.
+    private var reviewSummary: String {
+        var parts = [String(localized: "Supports : \(model.supportCount)")]
+        if model.reviewSupported {
+            parts.append(String(localized: "Vérifiées : \(model.reviewCounts.verified) sur \(model.reviewCounts.total)"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Plus rien à vérifier : un merci, et le chemin vers toute la liste.
+    private var reviewDoneState: some View {
+        VStack(spacing: SQSpace.md) {
+            EmptyStateView(title: "Tout est vérifié, merci", message: "Tu peux revenir ici à tout moment.",
+                           systemImage: "checkmark.seal")
+            GradientButton("Voir toutes mes identifications", systemImage: "list.bullet", style: .secondary) {
+                model.chosenReviewFilter = .all
+            }
+            .accessibilityIdentifier("identifications.review.showAll")
+        }
     }
 
     /// Compte tous les conflits (totaux du serveur) ; le toucher n'affiche qu'eux.
@@ -781,6 +957,8 @@ private struct IdentificationNodeRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let group: IdentifiedNodeGroup
     let isWithdrawing: Bool
+    /// État de revue du dossier ; nil sans revue (serveur ancien, liste non lue).
+    var state: IdentificationReview.State? = nil
 
     /// Retrait des cellules : leur pastille s'aligne sur le texte du nœud.
     static let textInset: CGFloat = 44 + SQSpace.md
@@ -814,6 +992,7 @@ private struct IdentificationNodeRow: View {
                 (dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
                     : AnyLayout(HStackLayout(spacing: SQSpace.md))) {
+                    if let state { ReviewStateLabel(state: state) }
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark.seal.fill").accessibilityHidden(true)
                         Text("Validée \(group.validations) fois")
@@ -842,6 +1021,22 @@ private struct IdentificationNodeRow: View {
         }
         .padding(.vertical, SQSpace.xs)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// « ◆ À vérifier », « ○ Non vérifiée », « ✓ Vérifiée » : le glyphe double le mot, jamais seul.
+private struct ReviewStateLabel: View {
+    let state: IdentificationReview.State
+
+    var body: some View {
+        switch state {
+        case .priority:
+            Text(verbatim: "◆ " + String(localized: "À vérifier")).foregroundStyle(SQColor.accentInk).fontWeight(.semibold)
+        case .unchecked:
+            Text(verbatim: "○ " + String(localized: "Non vérifiée")).foregroundStyle(SQColor.labelSecondary)
+        case .verified:
+            Text(verbatim: "✓ " + String(localized: "Vérifiée")).foregroundStyle(OutageTint.resolvedInk)
+        }
     }
 }
 
@@ -930,6 +1125,11 @@ private struct IdentificationDetailSheet: View {
     var onChanged: () -> Void = {}
     /// Le consensus a bougé : la liste se recharge, la fiche reste ouverte avec le message.
     var onStale: () -> Void = {}
+    /// Revue du dossier (21/12) ; nil sans revue.
+    var review: IdentificationReview.Reviewed? = nil
+    var canKeep = false
+    var isKeeping = false
+    var onKeep: () -> Void = {}
     @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingWithdraw = false
@@ -951,6 +1151,7 @@ private struct IdentificationDetailSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 header
+                reviewSection
                 if item.conflict {
                     conflictSection
                 }
@@ -992,6 +1193,67 @@ private struct IdentificationDetailSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    /// Revue (contrat identification-review-apps-v1) : l'état du dossier, ce qu'il demande, puis
+    /// « Tout est correct ». Les gestes précis restent plus bas : « Adopter ce site » pour un conflit,
+    /// la correction du secteur dans la fiche de la cellule.
+    @ViewBuilder
+    private var reviewSection: some View {
+        if let review, review.state != .verified || !review.issues.isEmpty {
+            VStack(alignment: .leading, spacing: SQSpace.sm) {
+                ReviewStateLabel(state: review.state)
+                    .font(SQType.subhead(.semibold))
+                ForEach(Array(review.issues.enumerated()), id: \.offset) { _, issue in
+                    HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
+                        Image(systemName: Self.issueSymbol(issue))
+                            .foregroundStyle(SQColor.labelSecondary)
+                            .accessibilityHidden(true)
+                        Text(verbatim: Self.issueText(issue))
+                            .font(SQType.callout)
+                            .foregroundStyle(SQColor.label)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if canKeep {
+                    GradientButton("Tout est correct", systemImage: "checkmark", isBusy: isKeeping, style: .secondary) {
+                        onKeep()
+                    }
+                    .accessibilityIdentifier("identification.review.keep")
+                    Text("Le nœud et ses cellules restent tels quels sur ce support.")
+                        .font(SQType.caption)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(SQSpace.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sqNoticeBackground(review.state == .priority ? SQColor.warningSoft : SQColor.fill)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("identification.review")
+        }
+    }
+
+    static func issueSymbol(_ issue: IdentificationReview.Issue) -> String {
+        switch issue {
+        case .conflict: return "mappin.and.ellipse"
+        case .sector: return "dot.radiowaves.right"
+        case .audit: return "exclamationmark.circle"
+        }
+    }
+
+    /// Le problème en une phrase ; le motif d'audit arrive déjà rédigé par le serveur.
+    static func issueText(_ issue: IdentificationReview.Issue) -> String {
+        switch issue {
+        case .conflict:
+            return String(localized: "Un autre support est proposé pour ce nœud.")
+        case .sector(_, let pci, let current, let expected):
+            let cell = pci.map { "PCI \($0)" } ?? String(localized: "Cellule")
+            let stored = current.isEmpty ? String(localized: "aucun") : current.map(String.init).joined(separator: ", ")
+            return String(localized: "\(cell) : secteur \(stored) enregistré, le PCI indique le secteur \(expected).")
+        case .audit(let reason, _, _):
+            return reason.isEmpty ? String(localized: "Une vérification est demandée.") : reason
+        }
     }
 
     /// Conflit de consensus (MYID-TELECOM-02) : avertissement + bloc « Site communautaire »

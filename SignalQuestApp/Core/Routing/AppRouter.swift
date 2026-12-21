@@ -212,7 +212,8 @@ final class AppRouter: ObservableObject {
     /// photos modérées, badge ou niveau, trajet clos par le serveur, statut de soutien ;
     /// ou les Réglages et leur rubrique Sécurité (codes de secours, contrat 2FA r3.3).
     enum ProfileScreen: String, Identifiable {
-        case photos, progression, sessions, subscription, settings
+        /// `identifications` : « Mes identifications », ouvertes par la revue (identification_review).
+        case photos, progression, sessions, subscription, settings, identifications
         var id: String { rawValue }
     }
     @Published var openProfileScreen: ProfileScreen?
@@ -481,6 +482,10 @@ final class AppRouter: ObservableObject {
             route(toProfileScreen: .sessions)
         case "supporter_granted":
             route(toProfileScreen: .subscription)
+        // Revue des identifications (contrat identification-review-apps-v1 §3) : « Mes identifications »,
+        // qui s'ouvre sur « À vérifier » s'il reste un dossier. La charge ne porte aucun identifiant.
+        case "identification_review":
+            route(toProfileScreen: .identifications)
         // Panne communautaire : le fan-out serveur (`lib/outages/fanout.ts`) envoie
         // `type: "community_outage"`, `outageId` et `siteId: outage.targetId`.
         // Le cas était déjà servi par le repli plus bas, mais par accident : ce

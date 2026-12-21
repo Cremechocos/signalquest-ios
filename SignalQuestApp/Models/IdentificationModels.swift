@@ -67,6 +67,11 @@ struct MyIdentification: Decodable, Identifiable, Equatable {
     let orphan: Bool
     /// v2 : nœud dont seules les 4 000 cellules les plus récentes sont servies.
     let cellsTruncated: Bool
+    /// REV-OK (contrat identification-review-apps-v1 §2) : dernière revue du membre, ou nil.
+    let reviewedAt: Date?
+    /// Le champ est servi, même nul. Absent : sa lecture a échoué côté serveur, et l'app masque
+    /// alors « Tout est correct » et la progression.
+    let servesReviewedAt: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, siteId, type, enb, gnb, cellId, pci, ci, tech, band
@@ -74,7 +79,7 @@ struct MyIdentification: Decodable, Identifiable, Equatable {
         case createdAt, lastValidated, conflict
         case conflictSiteId, conflictSiteAddress, conflictSiteValidations, conflictSiteLat, conflictSiteLng
         case conflictStatus, contested, cellConflict, sectorCheck, derivedSector, sectorStatus, myConfirmation, orphan, cellsTruncated
-        case sectorConfirmations, sectorVerifiedConfirmations
+        case sectorConfirmations, sectorVerifiedConfirmations, reviewedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -121,6 +126,8 @@ struct MyIdentification: Decodable, Identifiable, Equatable {
         }
         orphan = (try? c.decodeIfPresent(Bool.self, forKey: .orphan)) ?? false
         cellsTruncated = (try? c.decodeIfPresent(Bool.self, forKey: .cellsTruncated)) ?? false
+        servesReviewedAt = c.contains(.reviewedAt)
+        reviewedAt = (try? c.decodeIfPresent(Date.self, forKey: .reviewedAt)) ?? nil
     }
 
     /// Ma confirmation encore valide. Sans `myConfirmation` (serveur d'avant r1.3.2), seul l'auteur
@@ -304,6 +311,10 @@ struct IdentifiedNodeGroup: Identifiable, Equatable {
     /// Ligne nœud « contestée » (signal seul, jamais avec `conflict`).
     let contested: Bool
     let cellsTruncated: Bool
+    /// REV-OK : la revue la plus récente du nœud et de ses cellules ; nil s'il n'a jamais été revu.
+    let reviewedAt: Date?
+    /// Une de ses lignes sert `reviewedAt` (même nul) : la revue est disponible.
+    let reviewServed: Bool
 
     var title: String {
         kind == .unassigned ? String(localized: "Cellules sans nœud") : "\(kind.rawValue) \(nodeValue)"
@@ -323,6 +334,42 @@ struct IdentifiedNodeGroup: Identifiable, Equatable {
         return "\(representative.operatorDisplayName ?? String(localized: "Opérateur inconnu")) · \(representative.techLabel) · \(cellPart)"
     }
 
+    /// Dossier d'une ligne : son nœud et sa clé (support, opérateur, eNB/gNB), comme le serveur
+    /// rattache ses cellules. La revue y range aussi les lignes d'audit (identification-review-apps-v1).
+    static func node(of item: MyIdentification) -> (kind: IdentifiedNodeKind, value: String, key: String) {
+        let node: (IdentifiedNodeKind, String)
+        if item.orphan {
+            // Orpheline (v2) : aucune ligne nœud active ne la porte, même si
+            // elle garde son eNB/gNB. Elle rejoint « Cellules sans nœud ».
+            node = (.unassigned, "")
+        } else if item.techLabel.uppercased().contains("5G"), let gnb = item.gnb?.nilIfBlank {
+            node = (.gnb, gnb)
+        } else if let enb = item.enb?.nilIfBlank {
+            node = (.enb, enb)
+        } else if let gnb = item.gnb?.nilIfBlank {
+            node = (.gnb, gnb)
+        } else {
+            node = (.unassigned, "")
+        }
+        let (kind, nodeValue) = node
+        // Le même numéro chez deux opérateurs, ou sur deux supports, fait deux nœuds.
+        let key = kind == .unassigned ? "\(kind.rawValue):"
+            : "\(kind.rawValue):\(nodeValue)|\(item.siteId)|\(item.operatorName ?? "")"
+        return (kind, nodeValue, key)
+    }
+
+    /// Identifiant de la cellule d'une ligne dans son dossier. Une cellule (cellId) passe avant
+    /// son PCI : plusieurs cellules portent le même PCI (SECTOR-PCI r1). Sans nœud commun, deux
+    /// cellules de même PCI peuvent venir de sites différents : la ligne elle-même les distingue.
+    static func cellKey(of item: MyIdentification, kind: IdentifiedNodeKind, nodeKey: String) -> String {
+        let cellId = kind == .unassigned ? item.id
+            : item.ci.map { "ci:\($0)" }
+            ?? item.cellId.map { "cell:\($0)" }
+            ?? item.pciValue.map { "pci:\($0)" }
+            ?? item.id
+        return "\(nodeKey):\(cellId)"
+    }
+
     static func group(_ items: [MyIdentification]) -> [IdentifiedNodeGroup] {
         struct Acc {
             let kind: IdentifiedNodeKind
@@ -334,30 +381,15 @@ struct IdentifiedNodeGroup: Identifiable, Equatable {
             var conflict = false
             var contested = false
             var cellsTruncated = false
+            var reviewedAt: Date?
+            var reviewServed = false
             var order = 0
         }
 
         var values: [String: Acc] = [:]
         for item in items {
-            let node: (IdentifiedNodeKind, String)
-            if item.orphan {
-                // Orpheline (v2) : aucune ligne nœud active ne la porte, même si
-                // elle garde son eNB/gNB. Elle rejoint « Cellules sans nœud ».
-                node = (.unassigned, "")
-            } else if item.techLabel.uppercased().contains("5G"), let gnb = item.gnb?.nilIfBlank {
-                node = (.gnb, gnb)
-            } else if let enb = item.enb?.nilIfBlank {
-                node = (.enb, enb)
-            } else if let gnb = item.gnb?.nilIfBlank {
-                node = (.gnb, gnb)
-            } else {
-                node = (.unassigned, "")
-            }
-            let (kind, nodeValue) = node
-            // Un nœud est (support, opérateur, eNB/gNB), comme le serveur rattache ses cellules :
-            // le même numéro chez deux opérateurs, ou sur deux supports, fait deux nœuds.
-            let key = kind == .unassigned ? "\(kind.rawValue):"
-                : "\(kind.rawValue):\(nodeValue)|\(item.siteId)|\(item.operatorName ?? "")"
+            // Un nœud est (support, opérateur, eNB/gNB), comme le serveur rattache ses cellules.
+            let (kind, nodeValue, key) = node(of: item)
             var acc = values[key] ?? Acc(kind: kind, nodeValue: nodeValue, representative: item, order: values.count)
             // La ligne du NŒUD (eNB/gNB) représente le groupe dès qu'elle existe :
             // la plus récente pouvait être une cellule PCI, et toucher le nœud ouvrait
@@ -375,17 +407,11 @@ struct IdentifiedNodeGroup: Identifiable, Equatable {
             acc.conflict = acc.conflict || item.conflict
             acc.contested = acc.contested || item.contested != nil
             acc.cellsTruncated = acc.cellsTruncated || item.cellsTruncated
+            acc.reviewServed = acc.reviewServed || item.servesReviewedAt
+            if let reviewed = item.reviewedAt, reviewed > (acc.reviewedAt ?? .distantPast) { acc.reviewedAt = reviewed }
             if kind == .unassigned || item.kind == .pci || item.kind == .cellid || item.pciValue != nil || item.ci != nil || item.cellId != nil {
-                // Sans nœud commun, deux cellules de même PCI peuvent venir de sites
-                // différents : la ligne elle-même les distingue. Une cellule (cellId) passe
-                // avant son PCI : plusieurs cellules portent le même PCI (SECTOR-PCI r1).
-                let cellId = kind == .unassigned ? item.id
-                    : item.ci.map { "ci:\($0)" }
-                    ?? item.cellId.map { "cell:\($0)" }
-                    ?? item.pciValue.map { "pci:\($0)" }
-                    ?? item.id
                 let cell = IdentifiedCell(
-                    id: "\(key):\(cellId)",
+                    id: cellKey(of: item, kind: kind, nodeKey: key),
                     source: item,
                     pci: item.pciValue,
                     ci: item.ci,
@@ -410,7 +436,9 @@ struct IdentifiedNodeGroup: Identifiable, Equatable {
                 sectorsUnion: acc.sectors.sorted(),
                 conflict: acc.conflict,
                 contested: acc.contested,
-                cellsTruncated: acc.cellsTruncated
+                cellsTruncated: acc.cellsTruncated,
+                reviewedAt: acc.reviewedAt,
+                reviewServed: acc.reviewServed
             )
         }
         // Ordre du serveur (createdAt décroissant, stable d'une page à l'autre) :
@@ -714,4 +742,232 @@ struct DeleteResult: Decodable, Equatable {
     }
 
     var changed: Bool { success && deleted + softWithdrawn > 0 }
+}
+
+// MARK: - Revue des identifications (contrat identification-review-apps-v1, 21/12)
+
+/// Une ligne de la liste à vérifier (`GET /api/android/map/identify/review`). `reason` arrive prêt
+/// à afficher dans la langue demandée ; `priority` vaut 1, 2 ou 3, la liste arrive triée.
+struct IdentificationReviewFlag: Decodable, Equatable, Identifiable, Sendable {
+    let id: String
+    let validationId: String
+    let priority: Int
+    let reason: String
+    let siteId: String?
+    let marketCode: String?
+    let operatorName: String?
+    let tech: String?
+    let type: String?
+    let value: String?
+
+    enum CodingKeys: String, CodingKey { case id, validationId, priority, reason, siteId, marketCode, `operator`, tech, type, value }
+
+    init(id: String, validationId: String, priority: Int, reason: String, siteId: String? = nil,
+         marketCode: String? = nil, operatorName: String? = nil, tech: String? = nil, type: String? = nil, value: String? = nil) {
+        self.id = id; self.validationId = validationId; self.priority = priority; self.reason = reason
+        self.siteId = siteId; self.marketCode = marketCode; self.operatorName = operatorName
+        self.tech = tech; self.type = type; self.value = value
+    }
+
+    /// Une priorité hors 1…3 ne se devine pas : la ligne est écartée plutôt que classée au hasard.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let id = c.decodeFlexibleString(forKey: .id), let validationId = c.decodeFlexibleString(forKey: .validationId),
+              let priority = (try? c.decodeIfPresent(Int.self, forKey: .priority)) ?? nil, (1...3).contains(priority) else {
+            throw DecodingError.dataCorruptedError(forKey: .priority, in: c, debugDescription: "ligne à vérifier illisible")
+        }
+        self.init(id: id, validationId: validationId, priority: priority,
+                  reason: c.decodeFlexibleString(forKey: .reason) ?? "",
+                  siteId: c.decodeFlexibleString(forKey: .siteId), marketCode: c.decodeFlexibleString(forKey: .marketCode),
+                  operatorName: c.decodeFlexibleString(forKey: .operator), tech: c.decodeFlexibleString(forKey: .tech),
+                  type: c.decodeFlexibleString(forKey: .type), value: c.decodeFlexibleString(forKey: .value))
+    }
+}
+
+/// Réponse de la liste à vérifier. Sans tableau `reviews`, elle n'est pas exploitable : erreur,
+/// jamais « plus rien à vérifier ».
+struct IdentificationReviewResponse: Decodable {
+    let reviews: [IdentificationReviewFlag]
+
+    enum CodingKeys: String, CodingKey { case reviews }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard (try? c.decode([JSONValue].self, forKey: .reviews)) != nil else {
+            throw DecodingError.keyNotFound(CodingKeys.reviews, .init(codingPath: c.codingPath, debugDescription: "reviews absent"))
+        }
+        reviews = c.decodeLossyArray([IdentificationReviewFlag].self, forKey: .reviews)
+    }
+}
+
+/// Réponse de « Tout est correct » (`POST …/identify/review/keep`).
+struct IdentificationReviewKeep: Decodable, Equatable, Sendable {
+    let reviewedAt: Date?
+    let kept: Int?
+    let closedReviews: Int?
+}
+
+/// La revue de « Mes identifications », règle PARTAGÉE avec le web et Android : copie de
+/// `apps/web/lib/my-identifications-review.ts` (nodeIssues, demandsAttention, nodeState, PR #2096)
+/// et d'Android (ef0d5780d).
+/// - « À vérifier » : une ligne d'audit de niveau 1 ou 2 encore ouverte, toujours ; ou bien un conflit
+///   de support ou un secteur que le PCI contredit, tant que le membre n'a pas revu le dossier.
+/// - « Vérifiée » : le membre a revu le dossier et aucune ligne d'audit de niveau 1 ou 2 n'est ouverte,
+///   même si un conflit reste vivant : « Je garde mon support » est une réponse.
+/// - « Non vérifiée » : le reste. Un niveau 3 seul se lit dans le dossier sans le mettre à vérifier.
+enum IdentificationReview {
+    enum State: Int, Equatable, Sendable { case priority, unchecked, verified }
+
+    enum Filter: String, CaseIterable, Identifiable, Sendable {
+        case priority, all, verified
+        var id: String { rawValue }
+    }
+
+    /// Ce qu'un dossier demande au membre, dans l'ordre où la fiche le montre.
+    enum Issue: Equatable, Sendable {
+        /// D'autres membres placent le nœud sur un autre support.
+        case conflict(siteId: String?, validations: Int?, address: String?)
+        /// Le PCI de la cellule prouve un autre secteur que celui stocké.
+        case sector(cellId: String, pci: String?, current: [Int], expected: Int)
+        /// Une ligne d'audit ouverte ; `cellId` nil : elle porte sur le nœud.
+        case audit(reason: String, priority: Int, cellId: String?)
+    }
+
+    struct Reviewed: Equatable, Sendable {
+        let state: State
+        let issues: [Issue]
+    }
+
+    struct Counts: Equatable, Sendable {
+        var priority = 0
+        var unchecked = 0
+        var verified = 0
+        var total: Int { priority + unchecked + verified }
+    }
+
+    /// Le serveur sert-il la revue (REV-OK) ? Sans elle : ni progression, ni « Tout est correct ».
+    static func reviewSupported(_ groups: [IdentifiedNodeGroup]) -> Bool {
+        groups.contains { $0.kind != .unassigned && $0.reviewServed }
+    }
+
+    /// Un secteur que le PCI contredit, sauf si le membre l'a confirmé ou relevé sur place, ou s'il
+    /// est déjà passé au secteur indiqué.
+    static func sectorIssue(_ cell: IdentifiedCell) -> Issue? {
+        let row = cell.source
+        guard let check = row.sectorCheck, check.status == .mismatch, let expected = check.expected else { return nil }
+        if row.ownConfirmation != nil || row.sectorStatus == .verifiedOnSite { return nil }
+        if row.sectors == [expected] { return nil }
+        return .sector(cellId: cell.id, pci: cell.pci, current: row.sectors, expected: expected)
+    }
+
+    /// Les problèmes du dossier : conflit, secteurs contredits, puis lignes d'audit par priorité.
+    static func issues(of group: IdentifiedNodeGroup, flags: [(flag: IdentificationReviewFlag, cellId: String?)]) -> [Issue] {
+        var issues: [Issue] = []
+        if group.conflict {
+            let row = group.representative
+            issues.append(.conflict(siteId: row.conflictSiteId, validations: row.conflictSiteValidations,
+                                    address: row.conflictSiteAddress))
+        }
+        issues += group.cells.compactMap(sectorIssue)
+        let audits = flags.enumerated().sorted { ($0.element.flag.priority, $0.offset) < ($1.element.flag.priority, $1.offset) }
+        issues += audits.map { .audit(reason: $0.element.flag.reason, priority: $0.element.flag.priority, cellId: $0.element.cellId) }
+        return issues
+    }
+
+    /// Un niveau 3 de l'audit se lit dans le dossier, mais ne le met pas « À vérifier ».
+    private static func demandsAttention(_ issue: Issue) -> Bool {
+        if case .audit(_, let priority, _) = issue { return priority <= 2 }
+        return true
+    }
+
+    static func state(of group: IdentifiedNodeGroup, issues: [Issue]) -> State {
+        // Une ligne d'audit ouverte reste à vérifier même après un geste ailleurs dans le dossier.
+        if issues.contains(where: { if case .audit(_, let priority, _) = $0 { return priority <= 2 }; return false }) {
+            return .priority
+        }
+        if group.reviewedAt != nil { return .verified }
+        return issues.contains(where: demandsAttention) ? .priority : .unchecked
+    }
+
+    /// Les lignes d'audit par dossier, rattachées par l'identifiant EXACT de la ligne signalée (ligne
+    /// nœud ou ligne d'une cellule). Une ligne qu'aucun dossier ne porte (liste partielle, ligne retirée
+    /// depuis), ou que deux dossiers portent, n'est rattachée à rien : jamais à un numéro semblable.
+    static func flagsByGroup(_ flags: [IdentificationReviewFlag], items: [MyIdentification],
+                             groups: [IdentifiedNodeGroup]) -> [String: [(flag: IdentificationReviewFlag, cellId: String?)]] {
+        guard !flags.isEmpty else { return [:] }
+        let groupsById = Dictionary(groups.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var owners: [String: (group: String, cell: String?, siteId: String)] = [:]
+        var ambiguous = Set<String>()
+        for item in items {
+            let node = IdentifiedNodeGroup.node(of: item)
+            guard node.kind != .unassigned, let group = groupsById[node.key] else { continue }
+            let isNodeRow = item.kind == .enb || item.kind == .gnb
+            let cell = isNodeRow ? nil : IdentifiedNodeGroup.cellKey(of: item, kind: node.kind, nodeKey: node.key)
+            if let previous = owners[item.id], previous.group != group.id || previous.cell != cell {
+                ambiguous.insert(item.id)
+            }
+            owners[item.id] = (group.id, cell, item.siteId)
+        }
+        var result: [String: [(flag: IdentificationReviewFlag, cellId: String?)]] = [:]
+        for flag in flags where !ambiguous.contains(flag.validationId) {
+            guard let owner = owners[flag.validationId] else { continue }
+            if let siteId = flag.siteId, siteId != owner.siteId { continue }
+            result[owner.group, default: []].append((flag, owner.cell))
+        }
+        return result
+    }
+
+    /// Chaque dossier (hors cellules sans nœud) avec son état, par identifiant de dossier.
+    static func review(_ groups: [IdentifiedNodeGroup], items: [MyIdentification],
+                       flags: [IdentificationReviewFlag]) -> [String: Reviewed] {
+        let byGroup = flagsByGroup(flags, items: items, groups: groups)
+        var result: [String: Reviewed] = [:]
+        for group in groups where group.kind != .unassigned {
+            let issues = issues(of: group, flags: byGroup[group.id] ?? [])
+            result[group.id] = Reviewed(state: state(of: group, issues: issues), issues: issues)
+        }
+        return result
+    }
+
+    static func counts(_ reviewed: [Reviewed]) -> Counts {
+        var counts = Counts()
+        for item in reviewed {
+            switch item.state {
+            case .priority: counts.priority += 1
+            case .unchecked: counts.unchecked += 1
+            case .verified: counts.verified += 1
+            }
+        }
+        return counts
+    }
+
+    /// Le total de l'e-mail et du résumé : des supports (support et opérateur), pas des lignes.
+    static func supportCount(_ groups: [IdentifiedNodeGroup]) -> Int {
+        Set(groups.filter { $0.kind != .unassigned }
+            .map { "\($0.representative.siteId)|\($0.representative.operatorName ?? "")" }).count
+    }
+
+    /// En arrivant, « À vérifier » s'il reste quelque chose, sinon « Toutes » ; « Vérifiées »
+    /// n'existe pas sans la revue servie.
+    static func effectiveFilter(chosen: Filter?, counts: Counts, supported: Bool) -> Filter {
+        let filter = chosen ?? (counts.priority > 0 ? .priority : .all)
+        return filter == .verified && !supported ? .all : filter
+    }
+
+    /// À vérifier d'abord, puis non vérifiés, puis vérifiés ; dans chaque état, l'ordre du serveur
+    /// (le plus récent d'abord, stable d'une page à l'autre). Les cellules sans nœud ferment la liste.
+    static func ordered(_ groups: [IdentifiedNodeGroup], reviewed: [String: Reviewed], filter: Filter) -> [IdentifiedNodeGroup] {
+        let kept = groups.enumerated().filter { _, group in
+            switch filter {
+            case .all: return true
+            case .priority: return reviewed[group.id]?.state == .priority
+            case .verified: return reviewed[group.id]?.state == .verified
+            }
+        }
+        return kept.sorted { lhs, rhs in
+            let a = reviewed[lhs.element.id]?.state.rawValue ?? Int.max
+            let b = reviewed[rhs.element.id]?.state.rawValue ?? Int.max
+            return (a, lhs.offset) < (b, rhs.offset)
+        }.map(\.element)
+    }
 }

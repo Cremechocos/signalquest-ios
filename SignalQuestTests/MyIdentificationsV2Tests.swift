@@ -634,6 +634,156 @@ final class MyIdentificationsV2Tests: XCTestCase {
         ] as NSDictionary, "toSiteId est toujours le support affiché")
     }
 
+    // MARK: Revue des identifications (contrat identification-review-apps-v1, 21/12)
+
+    private func reviewLine(_ id: String, site: String, type: String = "enb", enb: String, extra: String = "") throws -> MyIdentification {
+        try line(#"{"id":"\#(id)","siteId":"\#(site)","type":"\#(type)","enb":"\#(enb)","tech":"4G","operator":"FREE","reviewedAt":null\#(extra)}"#)
+    }
+
+    /// La règle du web et d'Android, cas par cas : une ligne d'audit de niveau 1 ou 2 l'emporte
+    /// toujours ; sinon une revue vaut « Vérifiée », même avec un conflit vivant ; un niveau 3 seul
+    /// ne met jamais « À vérifier » ; un secteur confirmé par le membre ne demande plus rien.
+    func testReviewStateFollowsTheSharedRule() throws {
+        let reviewed = #","reviewedAt":"2026-12-21T10:00:00.000Z""#
+        let items = [
+            try reviewLine("a", site: "S1", enb: "1"),
+            try reviewLine("b", site: "S2", enb: "2", extra: #","conflict":true,"conflictSiteId":"S9""#),
+            try line(#"{"id":"c","siteId":"S3","type":"enb","enb":"3","tech":"4G","operator":"FREE","conflict":true\#(reviewed)}"#),
+            try line(#"{"id":"d","siteId":"S4","type":"enb","enb":"4","tech":"4G","operator":"FREE"\#(reviewed)}"#),
+            try reviewLine("e", site: "S5", enb: "5"),
+            try reviewLine("f", site: "S6", enb: "6"),
+            try reviewLine("f1", site: "S6", type: "pci", enb: "6",
+                           extra: #","pci":"336","sectors":[1],"sectorCheck":{"status":"mismatch","expected":2}"#),
+            try reviewLine("g", site: "S7", enb: "7"),
+            try reviewLine("g1", site: "S7", type: "pci", enb: "7",
+                           extra: #","pci":"12","sectors":[1],"sectorCheck":{"status":"mismatch","expected":2},"myConfirmation":"confirmed""#),
+        ]
+        let flags = [
+            IdentificationReviewFlag(id: "r1", validationId: "d", priority: 1, reason: "PCI incohérent", siteId: "S4"),
+            IdentificationReviewFlag(id: "r2", validationId: "e", priority: 3, reason: "À relire"),
+            IdentificationReviewFlag(id: "r3", validationId: "inconnue", priority: 1, reason: "Ligne absente de la page"),
+            IdentificationReviewFlag(id: "r4", validationId: "a", priority: 1, reason: "Autre support", siteId: "S-autre"),
+        ]
+        let groups = IdentifiedNodeGroup.group(items)
+        let review = IdentificationReview.review(groups, items: items, flags: flags)
+        func state(_ site: String) -> IdentificationReview.State? {
+            review[groups.first { $0.representative.siteId == site }!.id]?.state
+        }
+        XCTAssertEqual(state("S1"), .unchecked, "une ligne d'audit d'un autre support ne s'y rattache pas")
+        XCTAssertEqual(state("S2"), .priority, "conflit non revu")
+        XCTAssertEqual(state("S3"), .verified, "« Je garde mon support » est une réponse")
+        XCTAssertEqual(state("S4"), .priority, "l'audit de niveau 1 l'emporte sur la revue")
+        XCTAssertEqual(state("S5"), .unchecked, "un niveau 3 seul ne met pas à vérifier")
+        XCTAssertEqual(state("S6"), .priority, "secteur contredit par le PCI")
+        XCTAssertEqual(state("S7"), .unchecked, "secteur confirmé par le membre")
+
+        let s6 = try XCTUnwrap(review[groups.first { $0.representative.siteId == "S6" }!.id])
+        guard case .sector(_, let pci, let current, let expected)? = s6.issues.first else { return XCTFail("\(s6.issues)") }
+        XCTAssertEqual(pci, "336"); XCTAssertEqual(current, [1]); XCTAssertEqual(expected, 2)
+        let s5 = try XCTUnwrap(review[groups.first { $0.representative.siteId == "S5" }!.id])
+        XCTAssertEqual(s5.issues, [.audit(reason: "À relire", priority: 3, cellId: nil)], "le niveau 3 se lit dans le dossier")
+
+        let counts = IdentificationReview.counts(Array(review.values))
+        XCTAssertEqual(counts, IdentificationReview.Counts(priority: 3, unchecked: 3, verified: 1))
+        XCTAssertEqual(IdentificationReview.supportCount(groups), 7)
+        XCTAssertTrue(IdentificationReview.reviewSupported(groups))
+        XCTAssertEqual(IdentificationReview.effectiveFilter(chosen: nil, counts: counts, supported: true), .priority)
+        XCTAssertEqual(IdentificationReview.effectiveFilter(chosen: nil, counts: .init(unchecked: 2), supported: true), .all)
+        XCTAssertEqual(IdentificationReview.effectiveFilter(chosen: .verified, counts: counts, supported: false), .all)
+        // À vérifier d'abord, l'ordre du serveur dans chaque état.
+        let ordered = IdentificationReview.ordered(groups, reviewed: review, filter: .all).map(\.representative.siteId)
+        XCTAssertEqual(ordered, ["S2", "S4", "S6", "S1", "S5", "S7", "S3"])
+        XCTAssertEqual(IdentificationReview.ordered(groups, reviewed: review, filter: .priority).count, 3)
+    }
+
+    /// Une ligne illisible est écartée sans faire tomber les autres ; sans tableau `reviews`, la
+    /// réponse est une erreur, jamais « plus rien à vérifier ».
+    func testReviewFlagsDecodeLossilyAndNeverReadEmptyFromABrokenAnswer() throws {
+        let response = try JSONDecoder.signalQuest.decode(IdentificationReviewResponse.self, from: Data(#"""
+        {"reviews":[{"id":"r1","validationId":"v1","priority":2,"reason":"Secteur à vérifier","siteId":"S","operator":"FREE","tech":"4G","type":"pci","value":"336"},
+                    {"id":"r2","validationId":"v2","priority":4,"reason":"x"},
+                    {"id":"r3","priority":1,"reason":"x"}]}
+        """#.utf8))
+        XCTAssertEqual(response.reviews.map(\.id), ["r1"])
+        XCTAssertEqual(response.reviews.first?.operatorName, "FREE")
+        XCTAssertThrowsError(try JSONDecoder.signalQuest.decode(IdentificationReviewResponse.self, from: Data(#"{"items":[]}"#.utf8)))
+        let row = try reviewLine("n", site: "S", enb: "1")
+        XCTAssertTrue(row.servesReviewedAt)
+        XCTAssertFalse(try line(#"{"id":"o","siteId":"S","type":"enb","enb":"1"}"#).servesReviewedAt)
+    }
+
+    /// À l'arrivée, « À vérifier » ; « Tout est correct » garde le nœud puis relit la liste ;
+    /// un 404 relit la liste ; une liste à vérifier illisible est signalée.
+    func testReviewOpensOnToCheckAndKeepReloads() async throws {
+        let service = PagedIdentifyService()
+        service.pages = [nil: try JSONDecoder.signalQuest.decode(MyIdentificationsPage.self, from: Data(#"""
+        {"identifications":[
+          {"id":"a","siteId":"S1","type":"enb","enb":"1","tech":"4G","operator":"FREE","reviewedAt":null},
+          {"id":"b","siteId":"S2","type":"enb","enb":"2","tech":"4G","operator":"FREE","reviewedAt":null,"conflict":true}],
+         "nextCursor":null,"truncated":false,"restartAdvised":false,
+         "checks":{"conflict":"ok","cellConflict":"ok","sectorCheck":"ok"}}
+        """#.utf8))]
+        service.flags = .success([])
+        let model = MyIdentificationsViewModel(service: service)
+        await model.load()
+        XCTAssertTrue(model.showsReview)
+        XCTAssertEqual(model.reviewFilter, .priority)
+        XCTAssertEqual(model.filteredGroups.map(\.representative.id), ["b"])
+        XCTAssertEqual(model.supportCount, 2)
+        let conflicted = try XCTUnwrap(model.items.first { $0.id == "b" })
+        XCTAssertTrue(model.canKeep(conflicted))
+
+        let kept = await model.keep(conflicted)
+        XCTAssertTrue(kept)
+        XCTAssertEqual(service.keeps.first, PagedIdentifyService.Keep(siteId: "S2", operatorName: "FREE", enb: "2", gnb: nil))
+        XCTAssertEqual(model.toast, String(localized: "Dossier vérifié"))
+
+        service.keepError = APIError.http(status: 404, code: "IDENTIFICATION_NOT_FOUND", message: "", requestId: nil, retryAfter: nil)
+        let loadsBefore = service.requests.count
+        let refused = await model.keep(conflicted)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(model.toast, String(localized: "Cette identification a changé : la liste est relue."))
+        XCTAssertEqual(service.requests.count, loadsBefore + 1, "la liste est relue")
+
+        model.chosenReviewFilter = .all
+        XCTAssertEqual(model.filteredGroups.map(\.representative.id), ["b", "a"])
+
+        service.flags = .failure(APIError.http(status: 500, code: nil, message: "", requestId: nil, retryAfter: nil))
+        await model.loadReviewFlags()
+        XCTAssertTrue(model.reviewFlagsFailed)
+    }
+
+    /// Requêtes servies : la liste à vérifier dans la langue de l'app ; « Tout est correct » avec
+    /// exactement un nœud.
+    func testReviewRequestsFollowTheContract() async throws {
+        let client = APIClient(
+            config: .test,
+            credentials: CredentialStore(tokenStore: InMemoryTokenStore()),
+            session: Self.mockSession()
+        )
+        var paths: [String] = []
+        var language: String?
+        var body: [String: Any] = [:]
+        MockURLProtocol.requestHandler = { request in
+            paths.append(request.url?.path ?? "")
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if request.httpMethod == "POST", let data = Self.requestBody(request) {
+                body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                return (response, Data(#"{"ok":true,"reviewedAt":"2026-12-21T10:00:00.000Z","kept":3,"closedReviews":1}"#.utf8))
+            }
+            language = request.value(forHTTPHeaderField: "Accept-Language")
+            return (response, Data(#"{"reviews":[{"id":"r","validationId":"v","priority":1,"reason":"x"}]}"#.utf8))
+        }
+        let service = IdentifyService(api: client)
+        let flags = try await service.reviewFlags()
+        XCTAssertEqual(flags.map(\.id), ["r"])
+        XCTAssertEqual(language, APIError.appLanguageIsFrench ? "fr" : "en")
+        let kept = try await service.keepReview(siteId: "S2", operatorName: "FREE", enb: "2", gnb: nil)
+        XCTAssertEqual(kept.kept, 3)
+        XCTAssertEqual(body as NSDictionary, ["siteId": "S2", "operator": "FREE", "enb": "2"] as NSDictionary)
+        XCTAssertEqual(paths, ["/api/android/map/identify/review", "/api/android/map/identify/review/keep"])
+    }
+
     private static func mockSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]
@@ -660,6 +810,19 @@ final class MyIdentificationsV2Tests: XCTestCase {
 
 private final class PagedIdentifyService: IdentifyServicing, @unchecked Sendable {
     struct Request { let cursor: String?; let conflictOnly: Bool }
+    struct Keep: Equatable { let siteId: String; let operatorName: String; let enb: String?; let gnb: String? }
+    /// Liste à vérifier ; l'annulation par défaut vaut « service sans revue ».
+    var flags: Result<[IdentificationReviewFlag], Error> = .failure(APIError.cancelled)
+    var keeps: [Keep] = []
+    var keepError: Error?
+
+    func reviewFlags() async throws -> [IdentificationReviewFlag] { try flags.get() }
+
+    func keepReview(siteId: String, operatorName: String, enb: String?, gnb: String?) async throws -> IdentificationReviewKeep {
+        if let keepError { throw keepError }
+        keeps.append(Keep(siteId: siteId, operatorName: operatorName, enb: enb, gnb: gnb))
+        return IdentificationReviewKeep(reviewedAt: Date(), kept: 1, closedReviews: 1)
+    }
     var pages: [String?: MyIdentificationsPage] = [:]
     var invalidCursor = false
     var requests: [Request] = []

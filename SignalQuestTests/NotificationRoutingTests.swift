@@ -369,6 +369,8 @@ final class NotificationRoutingTests: XCTestCase {
             ("badge", .progression), ("badge_unlocked", .progression), ("level_up", .progression),
             ("streak_milestone", .progression), ("coverage_session_auto_closed", .sessions),
             ("supporter_granted", .subscription),
+            // Revue des identifications (21/12) : sans identifiant dans la charge, jamais une fiche.
+            ("identification_review", .identifications),
         ]
         for (type, screen) in cases {
             let router = AppRouter()

@@ -413,9 +413,23 @@ protocol IdentifyServicing: Sendable {
         marketCode: String?,
         sectors: [Int]
     ) async throws -> ConfirmSectorResult
+
+    /// Liste à vérifier du membre, déjà triée (contrat identification-review-apps-v1 §1).
+    func reviewFlags() async throws -> [IdentificationReviewFlag]
+
+    /// « Tout est correct » : le membre garde tel quel SON nœud actif sur ce support, et ses cellules
+    /// (§2). Rien ne change, sauf la date de revue et la fermeture des lignes à vérifier de ce nœud.
+    func keepReview(siteId: String, operatorName: String, enb: String?, gnb: String?) async throws -> IdentificationReviewKeep
 }
 
 extension IdentifyServicing {
+    /// Sans revue (doublures de test, ancien service) : une annulation, jamais « rien à vérifier ».
+    func reviewFlags() async throws -> [IdentificationReviewFlag] { throw APIError.cancelled }
+
+    func keepReview(siteId: String, operatorName: String, enb: String?, gnb: String?) async throws -> IdentificationReviewKeep {
+        throw APIError.cancelled
+    }
+
     func identifyOfferingDeclaration(_ request: IdentifyDirectRequest) async throws -> IdentifyDirectOutcome {
         .identified(try await identify(request))
     }
@@ -564,6 +578,30 @@ final class IdentifyService: IdentifyServicing {
         return try await api.request(
             APIEndpoint(path: "/api/android/map/identify/mine", query: query),
             as: MyIdentificationsPage.self
+        )
+    }
+
+    func reviewFlags() async throws -> [IdentificationReviewFlag] {
+        // `reason` suit Accept-Language : la langue de l'app, pas celle de la région.
+        let language = APIError.appLanguageIsFrench ? "fr" : "en"
+        return try await api.request(
+            APIEndpoint(path: "/api/android/map/identify/review", headers: ["Accept-Language": language]),
+            as: IdentificationReviewResponse.self
+        ).reviews
+    }
+
+    func keepReview(siteId: String, operatorName: String, enb: String?, gnb: String?) async throws -> IdentificationReviewKeep {
+        // Exactement un des deux nœuds : un nil n'est pas encodé.
+        struct Body: Encodable {
+            let siteId: String
+            let `operator`: String
+            let enb: String?
+            let gnb: String?
+        }
+        return try await api.requestJSON(
+            "/api/android/map/identify/review/keep",
+            method: .post,
+            body: Body(siteId: siteId, operator: operatorName, enb: gnb == nil ? enb : nil, gnb: gnb)
         )
     }
 
