@@ -47,6 +47,7 @@
 - Une build TestFlight part **toujours d’un commit de `main`** (décision d’Alexandre du 20/12). Ordre : fusionner la PR de la branche (avec son accord), puis monter `CURRENT_PROJECT_VERSION` dans `project.yml` (toutes les occurrences, puis `xcodegen generate`) par un commit poussé sur `main`, puis archiver ce commit.
 - Jamais d’archive depuis une branche de fonctionnalité : `main` ne porterait pas la build distribuée. Les 208 à 213 étaient parties de la branche de la PR #42, rattrapée par sa fusion le 20/12.
 - Archiver depuis un worktree propre dont `HEAD` est le commit poussé, envoyer les dSYM à Crashlytics, puis noter le numéro de build, le commit et l’heure dans la PR ou le compte rendu.
+- Xcode Cloud (depuis le 21/12) : le flux « Default » ne part plus d’un push sur `main`, mais d’une étiquette `build-N` poussée sur le commit de version. Xcode Cloud remplace le numéro du projet par son propre compteur : avant l’étiquette, « Numéro du prochain build » doit valoir N dans App Store Connect (Xcode Cloud ▸ Réglages), sinon `ci_pre_xcodebuild.sh` arrête l’archive. Pas de `[skip ci]` dans le commit étiqueté. Une archive locale reste possible, mais jamais avec un numéro que Xcode Cloud a déjà pris : remonter ensuite son compteur.
 - Ne jamais soumettre à la revue App Store : la validation dans App Store Connect reste à Alexandre.
 
 ## Architecture
