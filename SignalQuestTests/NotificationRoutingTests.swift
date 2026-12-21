@@ -114,21 +114,78 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertEqual(router.openBugId, "bug-2")
     }
 
-    func testAntennaAlertsOpenTheSite() {
+    /// L'alerte porte le code interne de l'opérateur, pas un numéro de site : elle ouvre la panne,
+    /// jamais la recherche d'antenne, qui répondait « Site introuvable ».
+    func testOperatorOutageAlertsOpenTheOutageNotTheSite() {
+        let site = Coordinates(latitude: 45.62, longitude: 5.35)
         for type in ["favorite_antenna_issue", "zone_antenna_issue"] {
             let router = AppRouter()
-            router.handle(type: type, conversationId: nil, postId: nil, siteId: "0382203")
+            router.handle(type: type, conversationId: nil, postId: nil, siteId: "SI014946", market: "FR",
+                          operatorKey: "SFR", outagePosition: site)
             XCTAssertEqual(router.selectedTab, .map, type)
-            XCTAssertEqual(router.openSiteId, "0382203", type)
+            XCTAssertNil(router.openSiteId, type)
+            XCTAssertEqual(router.pendingOperatorOutage,
+                           OperatorOutageRequest(codeSiteOp: "SI014946", operatorKey: "SFR", market: "FR", position: site), type)
+            XCTAssertEqual(router.pendingMapFocus, site, type)
+            XCTAssertEqual(router.pendingMapLayer, .outage, type)
+            XCTAssertTrue(router.hasPendingContentRoute, type)
         }
     }
 
-    func testFavoriteAlertOpensTheSiteInItsMarketWhenTheChargeGivesIt() {
+    /// Alerte reçue avant le 21/12 : ni opérateur ni position, la carte s'ouvre et cherche la panne.
+    func testOldOutageAlertWithoutPositionStillOpensTheMap() {
         let router = AppRouter()
-        router.handle(type: "favorite_antenna_issue", conversationId: nil, postId: nil, siteId: "DROM:97100001", market: "DROM")
+        router.handle(type: "zone_antenna_issue", conversationId: nil, postId: nil, siteId: "SI014946")
         XCTAssertEqual(router.selectedTab, .map)
-        XCTAssertEqual(router.openSiteId, "DROM:97100001")
-        XCTAssertEqual(router.openSiteMarket, "DROM")
+        XCTAssertNil(router.pendingMapFocus)
+        XCTAssertNil(router.pendingMapLayer)
+        XCTAssertEqual(router.pendingOperatorOutage?.codeSiteOp, "SI014946")
+        XCTAssertEqual(router.pendingOperatorOutage?.feedMarket, "FR")
+    }
+
+    func testOperatorOutageFeedFollowsTheMarketAndTerritory() {
+        let guadeloupe = Coordinates(latitude: 16.25, longitude: -61.55)
+        let old = OperatorOutageRequest(codeSiteOp: "A1", operatorKey: nil, market: nil, position: guadeloupe)
+        XCTAssertEqual(old.feedMarket, "DROM")
+        XCTAssertEqual(old.feedTerritory, "971")
+        let paris = OperatorOutageRequest(codeSiteOp: "A1", operatorKey: "SFR", market: "FR",
+                                          position: Coordinates(latitude: 48.85, longitude: 2.35))
+        XCTAssertEqual(paris.feedMarket, "FR")
+        XCTAssertNil(paris.feedTerritory)
+    }
+
+    func testOperatorOutageMatchesTheOperatorCode() throws {
+        let feed = try JSONDecoder().decode(OutageSitesResponse.self, from: Data("""
+        {"sites":[
+          {"sourceId":"orange-fr","code_site_op":"42","operator":"ORANGE","lat":43.30,"lon":5.37,"issueType":"down"},
+          {"sourceId":"sfr-fr","code_site_op":"42","operator":"SFR","lat":45.62,"lon":5.35,"issueType":"down"},
+          {"sourceId":"sfr-fr","code_site_op":"SI014946","operator":"SFR","lat":45.70,"lon":5.30,"issueType":"down"}
+        ]}
+        """.utf8)).sites
+        let near = Coordinates(latitude: 45.61, longitude: 5.34)
+        func request(_ code: String?, _ key: String?, _ position: Coordinates?) -> OperatorOutageRequest {
+            OperatorOutageRequest(codeSiteOp: code, operatorKey: key, market: nil, position: position)
+        }
+        XCTAssertEqual(request("SI014946", "SFR", nil).match(in: feed)?.siteId, "SI014946")
+        // Le même code chez deux opérateurs : la panne voisine, ou aucune si rien ne départage.
+        XCTAssertEqual(request("42", nil, near).match(in: feed)?.operator, "SFR")
+        XCTAssertNil(request("42", nil, nil).match(in: feed))
+        // Sans opérateur, une panne du même code à l'autre bout du pays n'est pas la bonne.
+        XCTAssertNil(request("SI014946", nil, Coordinates(latitude: 48.85, longitude: 2.35)).match(in: feed))
+        XCTAssertNil(request("ABSENT", "SFR", near).match(in: feed))
+        XCTAssertNil(request(nil, "SFR", near).match(in: feed))
+    }
+
+    /// Le centre de notifications : le site (metadata ou lien de la ligne) avant la zone.
+    func testOutagePositionFromTheNotificationCenter() {
+        let zone: [String: JSONValue] = ["zoneLatitude": .number(45.61), "zoneLongitude": .number(5.34)]
+        XCTAssertEqual(NotificationsCenterView.outagePosition(zone, link: "/carte?lat=45.62&lng=5.35&operator=SFR"),
+                       Coordinates(latitude: 45.62, longitude: 5.35))
+        XCTAssertEqual(NotificationsCenterView.outagePosition(zone, link: "/"), Coordinates(latitude: 45.61, longitude: 5.34))
+        XCTAssertEqual(NotificationsCenterView.outagePosition(["lat": .number(45.7), "lon": .number(5.3)], link: nil),
+                       Coordinates(latitude: 45.7, longitude: 5.3))
+        XCTAssertNil(NotificationsCenterView.outagePosition(["lat": .number(0), "lon": .number(0)], link: nil))
+        XCTAssertNil(NotificationsCenterView.outagePosition(nil, link: nil))
     }
 
     func testSiteFollowOpensTheSiteInItsMarket() {

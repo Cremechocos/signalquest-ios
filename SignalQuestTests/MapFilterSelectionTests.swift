@@ -233,6 +233,18 @@ final class MapFilterSelectionTests: XCTestCase {
         XCTAssertNil(model.takeInitialMapRegion(restoring: paris), "Returning to the same map must not recenter again")
     }
 
+    /// App ouverte par une alerte de panne : la position, connue après coup, ne recadre pas la carte.
+    func testRoutedFocusKeepsItsCameraAfterTheInitialResolution() async throws {
+        let model = makeModel(markets: LocatedFilterMarkets(payload: try registry(), locatedCode: "CA"))
+        let network = NetworkPathMonitor()
+        defer { network.stop(); model.endInitialSelection() }
+        model.skipInitialMapRegion()
+        await model.resolveInitialSelection(networkPath: network, networkOperator: NoNetworkOperator(),
+            location: makeLocation(latitude: 45.5019, longitude: -73.5674))
+        XCTAssertNil(model.takeInitialMapRegion(restoring: nil))
+        XCTAssertEqual(model.marketFilter, "CA", "Le pays, lui, est toujours résolu")
+    }
+
     func testDromGPSFramesTheDetectedTerritoryInsteadOfTheRegistryPlaceholder() async throws {
         let payload = try registry()
         let model = makeModel(markets: LocatedFilterMarkets(payload: payload, locatedCode: "DROM"))

@@ -168,6 +168,9 @@ final class AppRouter: ObservableObject {
     /// ici, contrairement au champ ci-dessus : un push ne transporte que des chaînes, c'est donc à
     /// la carte d'aller chercher la fiche.
     @Published var openCommunityOutageId: String?
+    /// Panne déclarée par un opérateur, visée par une alerte de zone ou d'antenne favorite ; la
+    /// carte la cherche dans le flux des pannes.
+    @Published var pendingOperatorOutage: OperatorOutageRequest?
     /// Demande d'ouverture DIRECTE du fil de discussion d'un signalement d'antenne
     /// (tap sur une notification `antenna_report_reply`). Consommé par ProfileView,
     /// racine de l'onglet Profil qui héberge « Mes signalements d'antenne ».
@@ -293,7 +296,7 @@ final class AppRouter: ObservableObject {
     var hasPendingContentRoute: Bool {
         openConversationId != nil || openMessagesInbox || openMessageRequests || openPostId != nil || openPhotoId != nil
             || openUserProfileId != nil || openSiteId != nil || openCommunityOutage != nil
-            || openCommunityOutageId != nil || openAntennaReportId != nil || openBugId != nil
+            || openCommunityOutageId != nil || pendingOperatorOutage != nil || openAntennaReportId != nil || openBugId != nil
             || openE2EEDeviceApprovalId != nil || openE2EEApprovalQR != nil
             || openSentinelleTargetId != nil || openFriendRequests
             || openSentinelle || openSentinelleShareSlug != nil || openNotificationSettings
@@ -389,7 +392,8 @@ final class AppRouter: ObservableObject {
         operatorKey: String? = nil,
         commentId: String? = nil,
         month: String? = nil,
-        decisionId: String? = nil
+        decisionId: String? = nil,
+        outagePosition: Coordinates? = nil
     ) {
         switch rawType?.lowercased() {
         // Bilan mensuel prêt (contrat Abonnements v1.20 §3) : le Bilan du mois porté.
@@ -435,12 +439,15 @@ final class AppRouter: ObservableObject {
         // `new_bug` va aux administrateurs : ProfileView leur ouvre la fiche Admin.
         case "bug_status_change", "bug_response", "bug_comment", "bug_resolved_reward", "new_bug":
             route(toBug: bugId)
-        // Antenne suivie ou proche d'un lieu : le site porte son code sous `siteId`
-        // ou `antennaId` (push) et `codeSiteOp` (centre de notifications), et son marché quand
-        // la charge le donne.
-        case "site", "antenna", "validation", "favorite_antenna_issue", "zone_antenna_issue",
-             "zone_new_antenna", "zone_antenna_upgrade":
+        // Antenne proche d'un lieu : le site, dans son marché quand la charge le donne.
+        case "site", "antenna", "validation", "zone_new_antenna", "zone_antenna_upgrade":
             route(toSite: siteId, market: market)
+        // Panne d'opérateur sur une antenne favorite ou près d'un lieu : la PANNE. Son code arrive
+        // sous `siteId` ou `antennaId` (push) et `codeSiteOp` (centre de notifications).
+        case "favorite_antenna_issue", "zone_antenna_issue":
+            route(toOperatorOutage: OperatorOutageRequest(
+                codeSiteOp: siteId, operatorKey: operatorKey, market: market, position: outagePosition
+            ))
         // Site suivi (message, activation, nouvelle bande, panne confirmée) : la charge porte
         // son marché, sans lequel un site hors de France ne se retrouve pas, et l'opérateur
         // suivi : sur un support partagé, la fiche ouverte sur un autre montrait un autre fil.
@@ -659,6 +666,17 @@ final class AppRouter: ObservableObject {
         }
         selectedTab = .map
         openCommunityOutageId = id
+    }
+
+    /// Alerte d'une panne d'opérateur : la carte cadrée sur le site (à défaut sur la zone), pannes
+    /// affichées ; la carte ouvre ensuite la panne si l'opérateur la déclare encore.
+    func route(toOperatorOutage request: OperatorOutageRequest) {
+        selectedTab = .map
+        if let position = request.position {
+            pendingMapFocus = position
+            pendingMapLayer = .outage
+        }
+        if request.codeSiteOp != nil { pendingOperatorOutage = request }
     }
 
     func route(toAntennaReport id: String?) {

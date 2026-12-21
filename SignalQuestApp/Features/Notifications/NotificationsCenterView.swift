@@ -503,28 +503,39 @@ struct NotificationsCenterView: View {
             commentId: metaString(meta, "commentId") ?? metaString(meta, "replyId"),
             month: metaString(meta, "month")
                 ?? item.link.flatMap { URL(string: $0)?.path ?? $0 }.flatMap(MonthlyRecapLink.month(fromPath:)),
-            decisionId: metaString(meta, "decisionId", "decision_id")
+            decisionId: metaString(meta, "decisionId", "decision_id"),
+            outagePosition: Self.outagePosition(meta, link: item.link)
         )
+    }
+
+    /// Panne d'opérateur : le site (metadata d'un favori, lien de la ligne pour une zone), sinon la zone.
+    static func outagePosition(_ metadata: [String: JSONValue]?, link: String?) -> Coordinates? {
+        OperatorOutageRequest.position(latitude: decimalText(metadata, "lat"), longitude: decimalText(metadata, "lon"))
+            ?? OperatorOutageRequest.position(fromMapLink: link)
+            ?? OperatorOutageRequest.position(latitude: decimalText(metadata, "zoneLatitude"),
+                                              longitude: decimalText(metadata, "zoneLongitude"))
     }
 
     /// Relevé et zone d'une mise à jour ANFR : la metadata en base écrit la zone
     /// `zoneLatitude` / `zoneLongitude` / `zoneRadius`, en nombres (`metaString` les
     /// tronquerait en entiers).
     private func anfrFocus(_ metadata: [String: JSONValue]?) -> ANFRFocus? {
-        func text(_ keys: String...) -> String? {
-            for key in keys {
-                switch metadata?[key] {
-                case .string(let value)? where !value.isEmpty: return value
-                case .number(let value)?: return String(value)
-                default: continue
-                }
-            }
-            return nil
-        }
-        return ANFRFocus.parse(
-            date: text("date"), latitude: text("zoneLatitude", "zoneLat"),
-            longitude: text("zoneLongitude", "zoneLon"), radiusMeters: text("zoneRadius", "zoneRadiusMeters")
+        ANFRFocus.parse(
+            date: Self.decimalText(metadata, "date"), latitude: Self.decimalText(metadata, "zoneLatitude", "zoneLat"),
+            longitude: Self.decimalText(metadata, "zoneLongitude", "zoneLon"),
+            radiusMeters: Self.decimalText(metadata, "zoneRadius", "zoneRadiusMeters")
         )
+    }
+
+    private static func decimalText(_ metadata: [String: JSONValue]?, _ keys: String...) -> String? {
+        for key in keys {
+            switch metadata?[key] {
+            case .string(let value)? where !value.isEmpty: return value
+            case .number(let value)?: return String(value)
+            default: continue
+            }
+        }
+        return nil
     }
 
     /// Modération sans écran iOS (message ou photo signalés, contestation, nom d'antenne

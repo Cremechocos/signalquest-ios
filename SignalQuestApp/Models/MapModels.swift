@@ -571,6 +571,64 @@ struct OutageSitesResponse: Decodable, Equatable {
     }
 }
 
+/// Panne d'opérateur visée par une alerte (`zone_antenna_issue`, `favorite_antenna_issue`).
+///
+/// Le serveur la désigne par `code_site_op`, le code INTERNE de l'opérateur (« SI014946 »), jamais
+/// par un numéro de site : la chercher parmi les antennes finissait sur « Site introuvable ». Elle
+/// se retrouve dans le flux des pannes, le même que la couche de la carte.
+struct OperatorOutageRequest: Equatable, Sendable {
+    let codeSiteOp: String?
+    /// Absents des alertes de zone envoyées avant le 21/12.
+    let operatorKey: String?
+    let market: String?
+    /// Le site en panne, sinon la zone surveillée. nil quand la charge n'en porte aucun.
+    let position: Coordinates?
+
+    /// Sans opérateur, le même code peut exister chez un autre : la panne trouvée doit être voisine.
+    static let maxDistanceWithoutOperator: CLLocationDistance = 50_000
+
+    var feedMarket: String {
+        market ?? (dromRegion == nil ? "FR" : "DROM")
+    }
+    var feedTerritory: String? {
+        feedMarket.uppercased() == "DROM" ? dromRegion?.department : nil
+    }
+    private var dromRegion: DromRegion? {
+        position.flatMap { DromRegion.from(latitude: $0.latitude, longitude: $0.longitude) }
+    }
+
+    func match(in outages: [OutageSiteLive]) -> OutageSiteLive? {
+        guard let codeSiteOp else { return nil }
+        let candidates = outages.filter { $0.siteId == codeSiteOp }
+        guard let position else {
+            return operatorKey != nil || candidates.count == 1 ? candidates.first : nil
+        }
+        let here = CLLocation(latitude: position.latitude, longitude: position.longitude)
+        let ranked = candidates.map { outage in
+            (outage, distance: outage.lat.flatMap { lat in
+                outage.lon.map { here.distance(from: CLLocation(latitude: lat, longitude: $0)) }
+            } ?? .infinity)
+        }
+        guard let nearest = ranked.min(by: { $0.distance < $1.distance }) else { return nil }
+        return operatorKey != nil || nearest.distance <= Self.maxDistanceWithoutOperator ? nearest.0 : nil
+    }
+
+    /// Une position lue dans la charge, en texte ; 0/0 et les valeurs hors bornes n'en sont pas une.
+    static func position(latitude: String?, longitude: String?) -> Coordinates? {
+        guard let latitude = latitude.flatMap(Double.init), let longitude = longitude.flatMap(Double.init),
+              (-90...90).contains(latitude), (-180...180).contains(longitude),
+              latitude != 0 || longitude != 0 else { return nil }
+        return Coordinates(latitude: latitude, longitude: longitude)
+    }
+
+    /// La position du lien carte d'une ligne de cloche (`/carte?lat=…&lng=…`) : celle du site.
+    static func position(fromMapLink link: String?) -> Coordinates? {
+        let query = link.flatMap(URLComponents.init(string:))?.queryItems ?? []
+        func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
+        return position(latitude: value("lat"), longitude: value("lng") ?? value("lon"))
+    }
+}
+
 /// Un incident déclaré par un OPÉRATEUR pour un site précis
 /// (`GET /api/network-incidents/site`).
 ///

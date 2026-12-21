@@ -537,6 +537,10 @@ final class MapExplorerViewModel: ObservableObject {
         return defaultMapRegion(forMarketCode: marketFilter)
     }
 
+    /// Un lien ou une alerte vient de cadrer la carte : la région de départ, connue jusqu'à
+    /// 4 s plus tard, ne la ramène plus ailleurs.
+    func skipInitialMapRegion() { initialCameraConsumed = true }
+
     /// SwiftUI observes the country after the startup task has returned. Keep
     /// its origin until that observation so it cannot recenter over the GPS fix.
     func consumeInitialSelectionObservation(_ selection: MapFilterSelection) -> Bool {
@@ -1966,6 +1970,8 @@ struct MapExplorerView: View {
     @State private var sessionTraceColoring: SessionPointColoring = .rsrp
     @State private var sessionFitToken = 0
     @State private var sessionLoadTask: Task<Void, Never>?
+    /// Recherche de la panne d'opérateur visée par la dernière alerte touchée.
+    @State private var operatorOutageTask: Task<Void, Never>?
 
     private static let resetStoresOnce: Void = {
         MapRegionStore.reset()
@@ -2482,6 +2488,8 @@ struct MapExplorerView: View {
         .onChangeCompat(of: router.openCommunityOutage) { _, _ in openCommunityOutageFromRouterIfNeeded() }
         // Tap sur une notification de panne : seul l'identifiant a voyagé.
         .onChangeCompat(of: router.openCommunityOutageId) { _, _ in openCommunityOutageFromNotificationIfNeeded() }
+        // Alerte de zone ou d'antenne favorite : la panne déclarée par l'opérateur.
+        .onChangeCompat(of: router.pendingOperatorOutage) { _, _ in openOperatorOutageFromRouterIfNeeded() }
         // Alerte de partage de position : la fiche de l'ami.
         .onChangeCompat(of: router.pendingLiveFriendId) { _, _ in openLiveFriendFromRouterIfNeeded() }
         // « Voir le tracé » d'un post : cette session seule.
@@ -2500,6 +2508,7 @@ struct MapExplorerView: View {
             focusFromRouterIfNeeded()
             openCommunityOutageFromRouterIfNeeded()
             openCommunityOutageFromNotificationIfNeeded()
+            openOperatorOutageFromRouterIfNeeded()
             openLiveFriendFromRouterIfNeeded()
             openSessionFromRouterIfNeeded()
         }
@@ -2540,6 +2549,38 @@ struct MapExplorerView: View {
                 } else {
                     model.showMarketNotice(error.userFacingMessage)
                 }
+            }
+        }
+    }
+
+    /// Ouvre la panne d'opérateur visée par une alerte. Elle se cherche dans le flux entier de son
+    /// opérateur, pas dans `model.outages`, limité à la vue et au filtre de la carte. Rétablie
+    /// entre-temps, elle n'y est plus : la carte reste cadrée sur le lieu et le dit.
+    private func openOperatorOutageFromRouterIfNeeded() {
+        guard let request = router.pendingOperatorOutage else { return }
+        router.pendingOperatorOutage = nil
+        // Deux alertes de suite : la dernière touchée gagne, pas la dernière réponse.
+        operatorOutageTask?.cancel()
+        operatorOutageTask = Task {
+            do {
+                let feed = try await services.map.outageSitesLayer(
+                    market: request.feedMarket, operatorName: request.operatorKey ?? "ALL",
+                    territory: request.feedTerritory, bands: []
+                )
+                guard !Task.isCancelled else { return }
+                guard let outage = request.match(in: feed.sites) else {
+                    model.showMarketNotice(feed.availability.isComplete
+                        ? String(localized: "Cette panne n’est plus disponible")
+                        : String(localized: "Pannes indisponibles"))
+                    return
+                }
+                if let lat = outage.lat, let lon = outage.lon {
+                    model.skipInitialMapRegion()
+                    requestCamera(center: CLLocationCoordinate2D(latitude: lat, longitude: lon), zoom: 15)
+                }
+                selectedOutage = outage
+            } catch {
+                if !error.isCancellation { model.showMarketNotice(error.userFacingMessage) }
             }
         }
     }
@@ -2682,6 +2723,7 @@ struct MapExplorerView: View {
             }
         }
         let coordinate = CLLocationCoordinate2D(latitude: focus.latitude, longitude: focus.longitude)
+        model.skipInitialMapRegion()
         requestCamera(center: coordinate, zoom: 15)
     }
 

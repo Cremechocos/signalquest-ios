@@ -1014,6 +1014,9 @@ extension PushNotificationService: UNUserNotificationCenterDelegate {
         let month = Self.string(info, "month")
         // Décision de modération (MOD-1) : la décision visée.
         let decisionId = Self.string(info, "decisionId", "decision_id")
+        // Panne d'opérateur : le site (`lat`/`lon`), sinon la zone surveillée.
+        let outagePosition = OperatorOutageRequest.position(latitude: Self.string(info, "lat"), longitude: Self.string(info, "lon"))
+            ?? OperatorOutageRequest.position(latitude: Self.string(info, "zoneLat"), longitude: Self.string(info, "zoneLon"))
         // Mise à jour ANFR : relevé (`date`) et zone surveillée, tous facultatifs.
         let anfrFocus = ANFRFocus.parse(
             date: Self.string(info, "date"), latitude: Self.string(info, "zoneLat"),
@@ -1071,7 +1074,8 @@ extension PushNotificationService: UNUserNotificationCenterDelegate {
                     operatorKey: operatorKey,
                     commentId: commentId,
                     month: month,
-                    decisionId: decisionId
+                    decisionId: decisionId,
+                    outagePosition: outagePosition
                 )
                 AppServicesHolder.services.syncIconBadge()
             }
