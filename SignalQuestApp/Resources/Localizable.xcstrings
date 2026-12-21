@@ -131585,6 +131585,22 @@
           }
         }
       }
+    },
+    "Ce support est en zone blanche : il n’accueille aucun gNB. Ce relevé 5G se rattache à une autre antenne." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is a white-zone site: it carries no gNB. This 5G measurement belongs to another site."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce support est en zone blanche : il n’accueille aucun gNB. Ce relevé 5G se rattache à une autre antenne."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

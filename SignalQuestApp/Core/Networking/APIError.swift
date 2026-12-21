@@ -189,6 +189,10 @@ enum APIError: Error, LocalizedError, Equatable {
         "IDENTIFY_MARKET_MISMATCH": String(localized: "Ce relevé et cette antenne ne sont pas dans le même pays."),
         "IDENTIFY_OPERATOR_MISMATCH": String(localized: "Ce relevé et cette antenne ne sont pas du même opérateur."),
         "VALIDATION_NODE_SITE_MISMATCH": String(localized: "L'identifiant radio ne correspond pas au site choisi."),
+        // #2078 : un support en zone blanche ne porte plus de gNB (identify/direct et
+        // validations). Le serveur n'écrit qu'en français : sans ce libellé, l'anglais
+        // ne lisait que « Invalid request. ».
+        "GNB_NOT_ALLOWED_ON_ZB": String(localized: "Ce support est en zone blanche : il n’accueille aucun gNB. Ce relevé 5G se rattache à une autre antenne."),
         // Vote sur les identifiants d'un site : on ne rejette pas sa propre identification.
         "CANNOT_REJECT_OWN_IDENTIFICATION": String(localized: "Tu ne peux pas rejeter ta propre identification."),
         // Ces deux-là ne peuvent pas tomber sur les routes en politique `session`

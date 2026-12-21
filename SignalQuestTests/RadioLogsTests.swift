@@ -1217,6 +1217,26 @@ final class RadioLogsTests: XCTestCase {
         }
     }
 
+    /// GNB_NOT_ALLOWED_ON_ZB (#2078) : un gNB sur un support en zone blanche. Le serveur
+    /// n'écrit qu'en français, donc l'app garde son propre libellé dans les deux langues
+    /// au lieu du repli « Requête invalide. ».
+    func testGnbOnAWhiteZoneSiteGetsItsOwnLabelInBothLanguages() throws {
+        let label = String(localized: "Ce support est en zone blanche : il n’accueille aucun gNB. Ce relevé 5G se rattache à une autre antenne.")
+        for appIsFrench in [true, false] {
+            let shown = APIError.userFacingMessage(status: 400, code: "GNB_NOT_ALLOWED_ON_ZB",
+                                                   serverMessage: "Aucun gNB en zone blanche", appIsFrench: appIsFrench)
+            XCTAssertEqual(shown, label, "appIsFrench=\(appIsFrench)")
+            XCTAssertNotEqual(shown, APIError.statusFallback(400))
+        }
+
+        let english = try XCTUnwrap(Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)))
+        let key = "Ce support est en zone blanche : il n’accueille aucun gNB. Ce relevé 5G se rattache à une autre antenne."
+        let translated = english.localizedString(forKey: key, value: "\u{1}missing", table: nil)
+        XCTAssertNotEqual(translated, "\u{1}missing", "traduction anglaise absente")
+        XCTAssertNotEqual(translated, key)
+        XCTAssertTrue(translated.contains("gNB"))
+    }
+
     // MARK: Relevé d'une cellule (IOS-037)
 
     /// Toucher une cellule ouvre ses relevés, retrouvés par la clé même du regroupement, et la
