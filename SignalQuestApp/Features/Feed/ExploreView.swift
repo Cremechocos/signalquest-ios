@@ -710,15 +710,17 @@ struct ExploreView: View {
         .onReceive(NotificationCenter.default.publisher(for: RecentlyViewedStore.didChange)) { _ in
             recentProfiles = Self.storedRecentProfiles()
         }
-        .navigationDestinationItemCompat($profileAuthor) { author in
-            UserProfileView(userId: author.id, prefill: author, service: service)
-        }
-        .navigationDestinationItemCompat($roomsRoute) { route in
-            switch route {
-            case .list: RoomsListView()
-            case .room(let room): RoomThreadView(room: room, service: services.rooms)
+        .sqPushes([
+            .item("author", $profileAuthor) { author in
+                UserProfileView(userId: author.id, prefill: author, service: service)
+            },
+            .item("rooms", $roomsRoute) { route in
+                switch route {
+                case .list: RoomsListView()
+                case .room(let room): RoomThreadView(room: room, service: services.rooms)
+                }
             }
-        }
+        ])
         .sqPresent(item: $presentedSheet) { sheet in
             switch sheet {
             case .detail(let opened):

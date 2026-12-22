@@ -88,6 +88,113 @@ extension View {
     }
 }
 
+/// Une page qu'une vue peut pousser : un drapeau, ou une valeur à montrer.
+///
+/// Plusieurs `navigationDestination` posées sur une même vue se redéposent leur demande l'une après
+/// l'autre à chaque ouverture. Dès que le processeur est chargé, la boucle ne se referme plus et
+/// l'app reste figée (15 à 35 s mesurées le 22/12, iOS 27). `sqPushes` les réunit derrière une seule.
+@MainActor
+struct SQPush {
+    /// La page ouverte : son nom et, pour une page de détail, la valeur montrée.
+    struct Key: Hashable {
+        let name: String
+        let value: AnyHashable
+    }
+
+    let name: String
+    let key: () -> Key?
+    let close: () -> Void
+    let content: (Key) -> AnyView
+
+    static func page(
+        _ name: String,
+        isPresented: Binding<Bool>,
+        @ViewBuilder content: @escaping () -> some View
+    ) -> SQPush {
+        SQPush(
+            name: name,
+            key: { isPresented.wrappedValue ? Key(name: name, value: true) : nil },
+            close: { isPresented.wrappedValue = false },
+            content: { _ in AnyView(content()) }
+        )
+    }
+
+    static func item<Item: Hashable>(
+        _ name: String,
+        _ item: Binding<Item?>,
+        @ViewBuilder content: @escaping (Item) -> some View
+    ) -> SQPush {
+        SQPush(
+            name: name,
+            key: { item.wrappedValue.map { Key(name: name, value: AnyHashable($0)) } },
+            close: { item.wrappedValue = nil },
+            // La valeur vient de la clé : pendant le retour, `item` est déjà vide.
+            content: { key in
+                guard let value = key.value.base as? Item else { return AnyView(EmptyView()) }
+                return AnyView(content(value))
+            }
+        )
+    }
+
+    /// La page à montrer. Deux pages ouvertes à la fois (une notification touchée dans la cloche
+    /// ouvre une conversation) : la dernière demandée, celle qui n'était pas déjà montrée.
+    static func top(of open: [Key], shown: Key?) -> Key? {
+        guard open.count > 1 else { return open.first }
+        return open.first { $0.name != shown?.name } ?? open.first
+    }
+
+    /// Ce que la pile montre tant que la relève n'est pas décidée : la page déjà affichée.
+    static func displayed(of open: [Key], shown: Key?) -> Key? {
+        open.first { $0.name == shown?.name } ?? open.first
+    }
+
+    static func open(_ pushes: [SQPush]) -> [Key] { pushes.compactMap { $0.key() } }
+
+    /// Referme toutes les pages ouvertes, sauf `kept`.
+    static func close(_ pushes: [SQPush], except kept: Key? = nil) {
+        for push in pushes where push.key() != nil && push.name != kept?.name { push.close() }
+    }
+
+    static func view(for key: Key, in pushes: [SQPush]) -> AnyView {
+        pushes.first { $0.name == key.name }?.content(key) ?? AnyView(EmptyView())
+    }
+}
+
+extension View {
+    /// Toutes les pages que cette vue peut pousser, derrière une seule destination de navigation.
+    func sqPushes(_ pushes: [SQPush]) -> some View {
+        modifier(SQPushesModifier(pushes: pushes))
+    }
+}
+
+private struct SQPushesModifier: ViewModifier {
+    let pushes: [SQPush]
+    @State private var shown: SQPush.Key?
+    /// Une page remplacée peut en porter d'autres : la pile revient d'abord à cette vue, le temps
+    /// du retour, puis la nouvelle page s'ouvre (comme `popRoutedDestination` du fil).
+    @State private var isReplacing = false
+
+    func body(content: Content) -> some View {
+        let open = SQPush.open(pushes)
+        content
+            .navigationDestinationItemCompat(Binding<SQPush.Key?>(
+                get: { isReplacing ? nil : SQPush.displayed(of: SQPush.open(pushes), shown: shown) },
+                set: { if $0 == nil, !isReplacing { SQPush.close(pushes) } }
+            )) { key in SQPush.view(for: key, in: pushes) }
+            .onChangeCompat(of: open) { _, open in
+                let top = SQPush.top(of: open, shown: shown)
+                if let shown, let top, shown.name != top.name { isReplacing = true }
+                shown = top
+                if open.count > 1 { SQPush.close(pushes, except: top) }
+            }
+            .task(id: isReplacing) {
+                guard isReplacing else { return }
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                isReplacing = false
+            }
+    }
+}
+
 private struct OnChangeCompatModifier<V: Equatable>: ViewModifier {
     let value: V
     let action: (V, V) -> Void

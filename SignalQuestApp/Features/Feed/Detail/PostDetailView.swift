@@ -217,15 +217,17 @@ struct PostDetailView: View {
         .sqPresent(isPresented: $showReportSheet) {
             ReportSheet(target: .post(actions.item.backendPostId), service: reportsService)
         }
-        .navigationDestinationItemCompat($profileAuthor) { author in
-            UserProfileView(userId: author.id, prefill: author, service: feedService)
-        }
-        .navigationDestinationItemCompat($quotedPost) { route in
-            PostDetailView(
-                item: route.item, feedService: feedService, messagesService: messagesService,
-                commentsService: commentsService, reportsService: reportsService
-            )
-        }
+        .sqPushes([
+            .item("author", $profileAuthor) { author in
+                UserProfileView(userId: author.id, prefill: author, service: feedService)
+            },
+            .item("quotedPost", $quotedPost) { route in
+                PostDetailView(
+                    item: route.item, feedService: feedService, messagesService: messagesService,
+                    commentsService: commentsService, reportsService: reportsService
+                )
+            }
+        ])
     }
 
     /// Vote (ou retrait de vote) sur le sondage ; l'échec remonte à l'écran

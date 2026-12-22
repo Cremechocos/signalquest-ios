@@ -295,18 +295,20 @@ struct SignalQuestHomeView: View {
                 Task { await refreshNearby(forceFresh: true) }
             }
         }
-        .navigationDestination(isPresented: $showOutages) {
-            CommunityOutagesListView(service: services.communityOutages, markets: services.markets,
-                                     zones: services.privacy, alerts: .live(api: services.api, users: services.users), locate: { [location = services.location] in await location.currentLocation(maxAge: 600) })
-        }
-        .navigationDestination(isPresented: $showLeaderboards) {
-            if let user {
-                LeaderboardsView(service: services.leaderboards, gamification: services.gamification, user: user)
+        .sqPushes([
+            .page("outages", isPresented: $showOutages) {
+                CommunityOutagesListView(service: services.communityOutages, markets: services.markets,
+                                         zones: services.privacy, alerts: .live(api: services.api, users: services.users), locate: { [location = services.location] in await location.currentLocation(maxAge: 600) })
+            },
+            .page("leaderboards", isPresented: $showLeaderboards) {
+                if let user {
+                    LeaderboardsView(service: services.leaderboards, gamification: services.gamification, user: user)
+                }
+            },
+            .page("notifications", isPresented: $showNotifications) {
+                NotificationsCenterView(service: services.notifications, badge: services)
             }
-        }
-        .navigationDestination(isPresented: $showNotifications) {
-            NotificationsCenterView(service: services.notifications, badge: services)
-        }
+        ])
         .sqPresent(isPresented: $showNearbyReports) {
             ScrollView {
                 LazyVStack(spacing: SQSpace.md) {

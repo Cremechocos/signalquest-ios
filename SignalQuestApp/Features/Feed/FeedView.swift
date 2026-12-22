@@ -1413,17 +1413,6 @@ struct FeedView: View {
         .sqDockAutoMinimize()
         // Header custom (DA Crème) : plus de gros titre nav système.
         .toolbar(.hidden, for: .navigationBar)
-        // Destinations du menu `⋯`. En navigation (et non en feuille) : ce sont
-        // des écrans à part entière, avec leur propre profondeur, exactement
-        // comme quand ils vivaient dans le menu du Profil.
-        .navigationDestination(isPresented: $showNotifications) {
-            NotificationsCenterView(service: services.notifications, badge: services)
-        }
-        .navigationDestination(isPresented: $showFeedPreferences) {
-            FeedPreferencesView(service: services.feed) {
-                Task { await model.load() }
-            }
-        }
         .signalQuestBackground()
         // La commande adjacente au dock reste accessible pendant le défilement.
         .sqTabAction("Publier", systemImage: "square.and.pencil",
@@ -1480,37 +1469,50 @@ struct FeedView: View {
             } else { model.stopStream() }
         }
         .refreshable { await refreshFeed() }
-        .navigationDestination(isPresented: $showExplore) {
-            ExploreView(service: services.feed)
-        }
-        .navigationDestinationItemCompat($profileAuthor) { author in
-            UserProfileView(
-                userId: author.id,
-                prefill: author,
-                hasActiveStory: (visibleStories?.contains(where: { $0.author.id == author.id })) ?? false,
-                service: services.feed
-            )
-        }
-        .navigationDestinationItemCompat($routedProfileId) { id in
-            UserProfileView(userId: id, service: services.feed)
-        }
-        .navigationDestinationItemCompat($routedPostItem) { routed in
-            PostDetailView(
-                item: routed.item,
-                feedService: services.feed,
-                messagesService: services.messages,
-                commentsService: services.comments,
-                reportsService: services.reports,
-                onItemChanged: { model.acceptDetailItem($0) },
-                onDeleted: { model.removeItem($0) },
-                onDelete: { deleteWithUndo($0) }
-            )
-        }
-        // Publication supprimée, ouverte depuis une notification : un état, pas une
-        // erreur (plan Fil Communauté, C6).
-        .navigationDestination(isPresented: $routedPostMissing) {
-            DeletedPostView()
-        }
+        .sqPushes([
+            // Destinations du menu `⋯`. En navigation (et non en feuille) : ce sont
+            // des écrans à part entière, avec leur propre profondeur, exactement
+            // comme quand ils vivaient dans le menu du Profil.
+            .page("notifications", isPresented: $showNotifications) {
+                NotificationsCenterView(service: services.notifications, badge: services)
+            },
+            .page("preferences", isPresented: $showFeedPreferences) {
+                FeedPreferencesView(service: services.feed) {
+                    Task { await model.load() }
+                }
+            },
+            .page("explore", isPresented: $showExplore) {
+                ExploreView(service: services.feed)
+            },
+            .item("author", $profileAuthor) { author in
+                UserProfileView(
+                    userId: author.id,
+                    prefill: author,
+                    hasActiveStory: (visibleStories?.contains(where: { $0.author.id == author.id })) ?? false,
+                    service: services.feed
+                )
+            },
+            .item("routedProfile", $routedProfileId) { id in
+                UserProfileView(userId: id, service: services.feed)
+            },
+            .item("routedPost", $routedPostItem) { routed in
+                PostDetailView(
+                    item: routed.item,
+                    feedService: services.feed,
+                    messagesService: services.messages,
+                    commentsService: services.comments,
+                    reportsService: services.reports,
+                    onItemChanged: { model.acceptDetailItem($0) },
+                    onDeleted: { model.removeItem($0) },
+                    onDelete: { deleteWithUndo($0) }
+                )
+            },
+            // Publication supprimée, ouverte depuis une notification : un état, pas une
+            // erreur (plan Fil Communauté, C6).
+            .page("deletedPost", isPresented: $routedPostMissing) {
+                DeletedPostView()
+            }
+        ])
         .alert("Publication", isPresented: Binding(
             get: { failedRoutedPostID != nil },
             set: { if !$0 { failedRoutedPostID = nil } }

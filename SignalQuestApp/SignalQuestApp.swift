@@ -1401,12 +1401,14 @@ struct MainTabView: View {
             NavigationStack {
                 MapTabRoot()
 #if DEBUG
-                    .navigationDestination(isPresented: .constant(AppEnvironment.opensANFRMap)) {
-                        ANFRMapView(service: services.anfr)
-                    }
-                    .navigationDestination(isPresented: .constant(AppEnvironment.opensANFRStats)) {
-                        ANFRStatsView(service: services.anfr)
-                    }
+                    .sqPushes([
+                        .page("anfrMap", isPresented: .constant(AppEnvironment.opensANFRMap)) {
+                            ANFRMapView(service: services.anfr)
+                        },
+                        .page("anfrStats", isPresented: .constant(AppEnvironment.opensANFRStats)) {
+                            ANFRStatsView(service: services.anfr)
+                        }
+                    ])
 #endif
             }
                 .tabItem { Label("Carte", systemImage: "map") }
@@ -1456,12 +1458,14 @@ struct MainTabView: View {
                 MapTabRoot()
                     .toolbar(.hidden, for: .tabBar)
 #if DEBUG
-                    .navigationDestination(isPresented: .constant(AppEnvironment.opensANFRMap)) {
-                        ANFRMapView(service: services.anfr)
-                    }
-                    .navigationDestination(isPresented: .constant(AppEnvironment.opensANFRStats)) {
-                        ANFRStatsView(service: services.anfr)
-                    }
+                    .sqPushes([
+                        .page("anfrMap", isPresented: .constant(AppEnvironment.opensANFRMap)) {
+                            ANFRMapView(service: services.anfr)
+                        },
+                        .page("anfrStats", isPresented: .constant(AppEnvironment.opensANFRStats)) {
+                            ANFRStatsView(service: services.anfr)
+                        }
+                    ])
 #endif
             }
                 .tag(AppRouter.AppTab.map)

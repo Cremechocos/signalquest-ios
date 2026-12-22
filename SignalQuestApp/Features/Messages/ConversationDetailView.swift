@@ -953,40 +953,42 @@ struct ConversationDetailView: View {
         .sqKeepsSwipeBack()
         .onAppear { OpenConversationTracker.opened(conversation.id) }
         .onDisappear { OpenConversationTracker.closed(conversation.id) }
-        .navigationDestination(isPresented: $showSearch) {
-            MessageSearchView(
-                conversation: conversation, service: service, e2ee: e2ee,
-                localCorpus: isE2EE
-                    ? messages.compactMap { message in
-                        (isReadableV2(message) ? message.content : decryptedMessages[message.id])
-                            .map { (message: message, text: $0) }
-                    }
-                    : nil,
-                subtitle: conversationTitle
-            ) { messageId in
-                handleSearchSelection(messageId)
+        .sqPushes([
+            .page("search", isPresented: $showSearch) {
+                MessageSearchView(
+                    conversation: conversation, service: service, e2ee: e2ee,
+                    localCorpus: isE2EE
+                        ? messages.compactMap { message in
+                            (isReadableV2(message) ? message.content : decryptedMessages[message.id])
+                                .map { (message: message, text: $0) }
+                        }
+                        : nil,
+                    subtitle: conversationTitle
+                ) { messageId in
+                    handleSearchSelection(messageId)
+                }
+            },
+            .page("media", isPresented: $showMedia) {
+                ConversationMediaView(conversation: conversation, service: service, subtitle: conversationTitle)
+            },
+            .page("peerProfile", isPresented: $showPeerProfile) {
+                if let peerId = otherParticipantId {
+                    UserProfileView(userId: peerId, service: services.feed)
+                }
+            },
+            .page("scheduled", isPresented: $showScheduled) {
+                ScheduledMessagesView(conversation: conversation, service: service, e2ee: e2ee, subtitle: conversationTitle, usesV2: usesV2)
+            },
+            .page("reminders", isPresented: $showReminders) {
+                RemindersView(conversation: conversation, service: service, e2ee: e2ee, subtitle: conversationTitle)
             }
-        }
+        ])
         // La colonne de conversation sur iPad ne possède pas la pile du fil.
         // Garder la conversation sélectionnée sous la feuille de médias.
         .sqPresent(isPresented: $showSplitMedia) {
             NavigationStack {
                 ConversationMediaView(conversation: conversation, service: service, subtitle: conversationTitle)
             }
-        }
-        .navigationDestination(isPresented: $showMedia) {
-            ConversationMediaView(conversation: conversation, service: service, subtitle: conversationTitle)
-        }
-        .navigationDestination(isPresented: $showPeerProfile) {
-            if let peerId = otherParticipantId {
-                UserProfileView(userId: peerId, service: services.feed)
-            }
-        }
-        .navigationDestination(isPresented: $showScheduled) {
-            ScheduledMessagesView(conversation: conversation, service: service, e2ee: e2ee, subtitle: conversationTitle, usesV2: usesV2)
-        }
-        .navigationDestination(isPresented: $showReminders) {
-            RemindersView(conversation: conversation, service: service, e2ee: e2ee, subtitle: conversationTitle)
         }
         .sqPresent(item: $threadTarget) { target in
             ThreadView(parentMessage: target, conversation: conversation, service: service, e2ee: e2ee,

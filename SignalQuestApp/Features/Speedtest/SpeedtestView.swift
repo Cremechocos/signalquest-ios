@@ -110,7 +110,9 @@ struct SpeedtestView: View {
     @State private var singleResultID: UUID?
     @State private var resultReceipt: PresentedLeaderboardReceipt?
     @State private var leaderboardReceipt: PresentedLeaderboardReceipt?
-    @State private var showLeaderboard = false
+    /// Pages poussées depuis Tester, derrière une seule destination (voir `SQPush`).
+    private enum Page: Hashable { case driveTest, notifications, leaderboard }
+    @State private var page: Page?
     /// Mesure du reçu : « Voir ma place » ouvre le Classement sur l'upload quand le reçu le montre.
     @State private var leaderboardCategory = "download"
     /// Débit habituel de l'opérateur autour du dernier test (carte verdict).
@@ -128,10 +130,6 @@ struct SpeedtestView: View {
     /// Invalide les mises à jour déjà en file à chaque mesure et chaque arrêt.
     @State private var runGeneration: Int = 0
     @State private var showSettings = false
-    @State private var showNotifications = false
-    /// Page « Serveur de test » ouverte depuis la pastille réseau.
-    @State private var showServerPage = false
-    @State private var showDriveTest = false
     @State private var showLocationPriming = false
     @State private var primingDenied = false
     @State private var currentNetworkStatus: NetworkPathStatus = .unknown
@@ -208,16 +206,16 @@ struct SpeedtestView: View {
         }
         // En invité, garder « Mes tests partagés » directement dans Tester.
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $showDriveTest) {
-            DriveTestView(services: services)
-        }
-        .navigationDestination(isPresented: $showServerPage) { serverPage }
-        .navigationDestination(isPresented: $showNotifications) {
-            NotificationsCenterView(service: services.notifications, badge: services)
-        }
-        .navigationDestination(isPresented: $showLeaderboard) {
-            LeaderboardsView(service: services.leaderboards, gamification: services.gamification, user: user,
-                             category: leaderboardCategory)
+        .navigationDestinationItemCompat($page) { page in
+            switch page {
+            case .driveTest:
+                DriveTestView(services: services)
+            case .notifications:
+                NotificationsCenterView(service: services.notifications, badge: services)
+            case .leaderboard:
+                LeaderboardsView(service: services.leaderboards, gamification: services.gamification, user: user,
+                                 category: leaderboardCategory)
+            }
         }
         .sqPresent(item: $leaderboardReceipt) { presented in
             LeaderboardReceiptSheet(
@@ -225,7 +223,7 @@ struct SpeedtestView: View {
                 countedAt: presented.countedAt,
                 onShowLeaderboard: user == nil ? nil : {
                     leaderboardCategory = presented.receipt.shown?.category == .upload ? "upload" : "download"
-                    showLeaderboard = true
+                    page = .leaderboard
                 }
             )
         }
@@ -269,7 +267,7 @@ struct SpeedtestView: View {
         // L'action de l'onglet, au-dessus de la barre, en Drive Test seulement (choix d'Alexandre
         // du 16/12) : en Débit, elle doublait le GO, et l'Expérience a son propre bouton.
         .modifier(SQDriveAction(model: services.driveTest, visible: mode == .driveTest,
-                                presented: $showDriveTest))
+                                open: { page = .driveTest }))
         .sqPresent(item: $detailResult) { localDetail($0) }
         .sqPresent(item: $selectedAccountTest) { accountDetail($0) }
         .sqPresent(isPresented: $showHistory, onDismiss: {
@@ -750,7 +748,7 @@ struct SpeedtestView: View {
             searchLabel: "Rechercher",
             searchIdentifier: "speedtest.search",
             onSearch: guestMode || user == nil ? nil : { router.openSearch() },
-            onNotifications: guestMode || user == nil ? nil : { showNotifications = true },
+            onNotifications: guestMode || user == nil ? nil : { page = .notifications },
             mode: AnyView(SpeedtestModeButton(mode: $mode, experience: services.experienceSession,
                                               speedtestRunning: isRunning))
         )
@@ -903,7 +901,7 @@ struct SpeedtestView: View {
                 actionStyle: .secondary
             ) {
                 runErrorMessage = nil
-                showDriveTest = true
+                page = .driveTest
             }
         case .failure:
             alertCard(title: "Speedtest impossible", message: message, systemImage: "exclamationmark.triangle", tone: .danger, actionTitle: "Réessayer") {
@@ -1575,7 +1573,7 @@ struct SpeedtestView: View {
         switch action {
         case .confirmStart: confirmExternalStart = true
         case .start: startFromShortcut()
-        case .driveTest: showDriveTest = true
+        case .driveTest: page = .driveTest
         }
     }
 
@@ -2422,13 +2420,11 @@ private struct SpeedtestDriveTestPanel: View {
 private struct SQDriveAction: ViewModifier {
     @ObservedObject var model: DriveTestViewModel
     let visible: Bool
-    @Binding var presented: Bool
+    let open: () -> Void
 
     func body(content: Content) -> some View {
         content.sqTabAction(model.isRunning ? "Ouvrir le Drive Test" : "Démarrer le Drive Test",
                             systemImage: "location.north.line.fill", identifier: "speedtest.driveTest",
-                            tab: .speed, isShown: visible, version: model.isRunning) {
-            presented = true
-        }
+                            tab: .speed, isShown: visible, version: model.isRunning, action: open)
     }
 }

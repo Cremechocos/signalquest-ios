@@ -2014,12 +2014,14 @@ struct MapExplorerView: View {
         .overlay(alignment: .leading) { antennaSidePanel }
         .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: usesAntennaSidePanel ? selectedAntenna?.id : nil)
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $showsANFRMap) {
-            ANFRMapView(service: services.anfr)
-        }
-        .navigationDestination(isPresented: $showsANFRStats) {
-            ANFRStatsView(service: services.anfr, market: anfrStatsMarket)
-        }
+        .sqPushes([
+            .page("anfrMap", isPresented: $showsANFRMap) {
+                ANFRMapView(service: services.anfr)
+            },
+            .page("anfrStats", isPresented: $showsANFRStats) {
+                ANFRStatsView(service: services.anfr, market: anfrStatsMarket)
+            }
+        ])
         .sqPresent(item: $selectedItem) { item in MapItemSheet(item: item) }
         .sqPresent(item: $zoneCompareTarget, onDismiss: {
             guard let annotation = selectionAfterZoneCompare else { return }

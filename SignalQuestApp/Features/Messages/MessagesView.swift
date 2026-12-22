@@ -710,6 +710,19 @@ struct MessagesView: View {
         horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
     }
 
+    /// La conversation ouverte, poussée dans la pile (hors iPad en deux colonnes).
+    private var conversationPush: SQPush {
+        .item("conversation", $routedConversationId) { id in
+            if let conversation = model.openableConversation(id: id) {
+                ConversationDetailView(
+                    conversation: conversation, service: service, e2ee: e2ee,
+                    focusMessageId: routedFocusMessageId
+                )
+                .environment(\.sqConversationContinuity, continuity)
+            }
+        }
+    }
+
     var body: some View {
         if usesSplitLayout {
             NavigationSplitView(columnVisibility: .constant(.all)) {
@@ -747,15 +760,6 @@ struct MessagesView: View {
             }
         } else {
             listColumn
-                .navigationDestinationItemCompat($routedConversationId) { id in
-                    if let conversation = model.openableConversation(id: id) {
-                        ConversationDetailView(
-                            conversation: conversation, service: service, e2ee: e2ee,
-                            focusMessageId: routedFocusMessageId
-                        )
-                        .environment(\.sqConversationContinuity, continuity)
-                    }
-                }
                 .onChangeCompat(of: routedConversationId) { _, id in
                     model.openConversationId = id
                     // Retour à la liste : le dock revient dès le début du retour, pas
@@ -1076,15 +1080,17 @@ struct MessagesView: View {
                      tab: .messages, isShown: !showingShelved && !showingRequests && !showsSearch && !(usesSplitLayout && routedConversationId != nil)) {
             showNewConversation = true
         }
-        .navigationDestination(isPresented: $showFriends) {
-            FriendsListView(service: services.friends)
-        }
-        .navigationDestination(isPresented: $showCalls) {
-            CallHistoryView(service: services.calls)
-        }
-        .navigationDestination(isPresented: $showNotifications) {
-            NotificationsCenterView(service: services.notifications, badge: services)
-        }
+        .sqPushes([
+            .page("friends", isPresented: $showFriends) {
+                FriendsListView(service: services.friends)
+            },
+            .page("calls", isPresented: $showCalls) {
+                CallHistoryView(service: services.calls)
+            },
+            .page("notifications", isPresented: $showNotifications) {
+                NotificationsCenterView(service: services.notifications, badge: services)
+            }
+        ] + (usesSplitLayout ? [] : [conversationPush]))
         // Une demande d'ami ouvre Amis, ici depuis que Messages est un onglet.
         .onAppear { openFriendRequestsIfAsked() }
         .onChangeCompat(of: router.openFriendRequests) { _, _ in openFriendRequestsIfAsked() }
