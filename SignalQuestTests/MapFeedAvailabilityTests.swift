@@ -58,6 +58,42 @@ final class MapFeedAvailabilityTests: XCTestCase {
         XCTAssertFalse(model.displayLimitMessages.isEmpty)
         XCTAssertNil(model.errorMessage, "An unsupported source is information, not a transient failure")
     }
+    /// Couche « Pannes » éteinte, les incidents ne servent qu'aux badges des antennes. Au Canada
+    /// aucune source n'existe : la carte affichait « Chargement interrompu » en permanence.
+    func testAHiddenOutageSourceNeverLeavesTheMapInterrupted() async throws {
+        let fixture = FeedAvailabilityHTTPFixture()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let api = APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()),
+                            session: URLSession(configuration: config))
+        let folder = "MapFeedAvailabilityTests-\(UUID())"
+        let disk = DiskCache(folderName: folder)
+        let map = MapSnapshotService(api: api, cache: disk, tileCache: TileCache(disk: disk, memoryTTL: 0, diskTTL: 0),
+                                     feedCacheTTL: 0)
+        let model = MapExplorerViewModel(map: map, antennas: AntennasService(api: api), markets: MarketRegistryService(api: api),
+                                        communityOutages: CommunityOutageService(api: api))
+        model.marketFilter = "FR"; model.operatorFilter = "SFR"
+        MockURLProtocol.requestHandler = fixture.response
+        defer {
+            MockURLProtocol.requestHandler = nil
+            let cacheRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            try? FileManager.default.removeItem(at: cacheRoot.appendingPathComponent(folder))
+        }
+        let bounds = MapBounds(north: 48.86, south: 48.85, east: 2.36, west: 2.35)
+        for phase in [FeedAvailabilityHTTPFixture.Phase.unavailable, .failure] {
+            fixture.phase = phase
+            let before = fixture.requestCount("/api/android/map/incidents")
+            await model.load(bounds: bounds, zoom: 14, filters: [.antenna])
+            XCTAssertGreaterThan(fixture.requestCount("/api/android/map/incidents"), before, "The badges still ask for the incidents")
+            XCTAssertNil(model.errorMessage)
+            XCTAssertTrue(model.hasCurrentResponse, "Every visible layer has answered (\(phase))")
+        }
+        fixture.phase = .unavailable
+        await model.load(bounds: bounds, zoom: 14, filters: [.antenna, .outage])
+        XCTAssertFalse(model.hasCurrentResponse)
+        XCTAssertFalse(model.displayLimitMessages.isEmpty, "A visible layer without a source says so")
+    }
+
     func testHealthySourceCanClearItsResolvedSitesWhileAnotherSourceFails() async throws {
         let fixture = FeedAvailabilityHTTPFixture()
         let config = URLSessionConfiguration.ephemeral
@@ -146,6 +182,11 @@ private final class FeedAvailabilityHTTPFixture: @unchecked Sendable {
         let state = phase
         var body: [String: Any]
         if url.path == "/api/community-outages" { body = ["outages": []] }
+        else if url.path.contains("/tiles/") {
+            let indices = url.path.split(separator: "/").suffix(3).compactMap { Int($0) }
+            guard indices.count == 3 else { throw URLError(.unsupportedURL) }
+            body = ["tile": ["z": indices[0], "x": indices[1], "y": indices[2]], "clusters": [], "markers": []]
+        }
         else {
             guard url.path == "/api/map/planned-sites" || url.path == "/api/android/map/incidents" else {
                 throw URLError(.unsupportedURL)

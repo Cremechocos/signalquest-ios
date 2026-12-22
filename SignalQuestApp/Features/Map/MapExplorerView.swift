@@ -1396,10 +1396,13 @@ final class MapExplorerViewModel: ObservableObject {
             MapTileLoadIssue.layerName($0.key) + ": " + $0.value.message
         }
         errorMessage = tileMessages.isEmpty ? layerError : tileMessages.joined(separator: "\n")
+        // Couche « Pannes » éteinte : une source d'incidents absente (Canada) ou en panne ne rend
+        // pas la carte incomplète, sinon « Chargement interrompu » restait affiché pour rien.
         hasCurrentResponse = layerError == nil && snap.snapshot != nil
             && (antenna.tiles != nil || antenna.list != nil)
             && community.tiles != nil && custom.tiles != nil && speedtest.tiles != nil
-            && planned.value?.availability.isComplete == true && outage.value?.availability.isComplete == true && communityOutage.value != nil
+            && planned.value?.availability.isComplete == true
+            && (!showsOutageLayer || outage.value?.availability.isComplete == true) && communityOutage.value != nil
             && coverage.value != nil && photos.value != nil
         if MapDataLimits.speedtests(speedtestTiles) || MapDataLimits.coverage(coverageTiles)
             || MapDataLimits.communitySites(communitySiteTiles) || MapDataLimits.customSites(customSiteTiles)
