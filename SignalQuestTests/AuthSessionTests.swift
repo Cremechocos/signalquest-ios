@@ -732,6 +732,19 @@ final class InboxBadgePresentationStateTests: XCTestCase {
         XCTAssertEqual(state.unreadCount, 6)
     }
 
+    /// Deux lectures de la pastille se croisent : la plus ancienne ne remplace pas la plus récente.
+    func testAnOlderBadgeFetchNeverReplacesANewerOne() throws {
+        let session = LocalAccountSession(ownerScopeId: "user:account-a", sessionId: UUID().uuidString)
+        let state = InboxBadgePresentationState(sessionSnapshot: { session })
+        let older = try XCTUnwrap(state.beginRefresh(force: true))
+        let newer = try XCTUnwrap(state.beginRefresh(force: true))
+        XCTAssertTrue(state.publish(unreadCount: 1, for: newer))
+        XCTAssertFalse(state.publish(unreadCount: 4, for: older))
+        XCTAssertEqual(state.unreadCount, 1)
+        XCTAssertTrue(state.publish(unreadCount: 2, for: try XCTUnwrap(state.beginRefresh(force: true))))
+        XCTAssertEqual(state.unreadCount, 2)
+    }
+
     /// Audit perf, D2 : AppServices est observé par toute l'app ; un compteur relu à
     /// l'identique ne doit plus réveiller ses observateurs.
     func testAnUnchangedBadgeCountDoesNotWakeTheAppServicesObservers() throws {

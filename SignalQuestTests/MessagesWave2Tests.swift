@@ -194,4 +194,91 @@ final class MessagesWave2Tests: XCTestCase {
         XCTAssertEqual(merged.map(\.message.id), ["ref_1", "ref_2", "ref_3"])
         XCTAssertEqual(merged.last?.text, "affiché")
     }
+
+    // MARK: PRF-1 : le serveur compte les conversations non lues
+
+    func testListCarriesTheServerUnreadCountOnlyWhenItIsReadable() throws {
+        func unread(_ summary: String) throws -> Int? {
+            let json = #"{"conversations":[]\#(summary)}"#
+            return try JSONDecoder.signalQuest.decode(ConversationsResponse.self, from: Data(json.utf8)).unreadCount
+        }
+        XCTAssertEqual(try unread(#","listSummary":{"count":12,"unreadCount":3}"#), 3)
+        XCTAssertEqual(try unread(#","listSummary":{"count":12,"unreadCount":0}"#), 0)
+        // Page suivante, ancien serveur ou valeur illisible : l'app compte elle-même, jamais 0 à tort.
+        XCTAssertNil(try unread(""))
+        XCTAssertNil(try unread(#","listSummary":{"count":12}"#))
+        XCTAssertNil(try unread(#","listSummary":{"unreadCount":-1}"#))
+    }
+
+    // MARK: MSB-20 : lire une page n'annonce pas « Lu »
+
+    func testReadingAPageNeverMarksTheConversationRead() async throws {
+        var queries: [[URLQueryItem]] = []
+        MockURLProtocol.requestHandler = { request in
+            queries.append(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? [])
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                    headerFields: ["Content-Type": "application/json"])!, Data(#"{"messages":[]}"#.utf8))
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let credentials = CredentialStore(tokenStore: InMemoryTokenStore())
+        try credentials.setAccessToken("page-access-token")
+        let service = MessagesService(api: APIClient(config: .test, credentials: credentials, session: URLSession(configuration: configuration)))
+
+        _ = try await service.messages(conversationId: "c1", cursor: nil)
+        _ = try await service.messages(conversationId: "c1", cursor: "m1")
+
+        XCTAssertEqual(queries.count, 2)
+        for query in queries { XCTAssertEqual(query.first { $0.name == "markRead" }?.value, "0") }
+    }
+
+    func testServedFaceIDSettingProtectsAndReleasesAConversation() throws {
+        let suite = "sq.tests.served.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let shared = try XCTUnwrap(UserDefaults(suiteName: suite + ".shared"))
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            shared.removePersistentDomain(forName: suite + ".shared")
+        }
+        func serve(_ values: [String: Bool], requestedAt: Date = Date().addingTimeInterval(60)) {
+            ConversationSecretPolicyCache.applyServed(
+                values, requestedAt: requestedAt, ownerScopeId: "user:a", defaults: defaults, protectedList: shared
+            )
+        }
+        func policy(_ id: String) -> ConversationSecretPolicy? {
+            ConversationSecretPolicyCache.policy(conversationId: id, ownerScopeId: "user:a", defaults: defaults)
+        }
+        ConversationSecretPolicyCache.store(
+            ConversationSecretPolicy(blockScreenshots: true), conversationId: "c2", ownerScopeId: "user:a",
+            defaults: defaults, protectedList: shared
+        )
+
+        serve(["c1": true, "c2": false, "c3": false])
+        XCTAssertEqual(policy("c1")?.requireBiometric, true, "Protégée depuis un autre appareil, jamais ouverte ici")
+        XCTAssertTrue(ProtectedConversationList.contains("c1", defaults: shared))
+        XCTAssertTrue(ProtectedConversationList.contains("c2", defaults: shared), "Capture bloquée : toujours protégée")
+        XCTAssertNil(policy("c3"), "Rien n'est inventé pour une conversation ordinaire")
+
+        serve(["c1": false])
+        XCTAssertEqual(policy("c1")?.requireBiometric, false)
+        XCTAssertFalse(ProtectedConversationList.contains("c1", defaults: shared))
+
+        // Protégée ici pendant qu'une liste demandée plus tôt revient : le réglage fait ici tient.
+        let before = Date().addingTimeInterval(-5)
+        ConversationSecretPolicyCache.store(
+            ConversationSecretPolicy(requireBiometric: true), conversationId: "c1", ownerScopeId: "user:a",
+            defaults: defaults, protectedList: shared
+        )
+        serve(["c1": false], requestedAt: before)
+        XCTAssertEqual(policy("c1")?.requireBiometric, true)
+        XCTAssertTrue(ProtectedConversationList.contains("c1", defaults: shared))
+        ConversationSecretPolicyCache.purge(ownerScopeId: "user:a", defaults: defaults, protectedList: shared)
+        XCTAssertFalse(ProtectedConversationList.contains("c1", defaults: shared), "Tout part avec le compte")
+    }
+
+    func testProtectionChangedOnAnotherDeviceIsItsOwnTrigger() {
+        XCTAssertEqual(SyncTrigger.from(event: "feature_sync", data: #"{"type":"feature_sync","feature":"secret_policy"}"#), .secretPolicyEvent)
+        XCTAssertEqual(SyncTrigger.from(event: "update", data: #"{"type":"feature_sync","feature":"secret_policy"}"#), .secretPolicyEvent)
+        XCTAssertEqual(SyncTrigger.from(event: "feature_sync", data: #"{"type":"feature_sync","feature":"folders"}"#), .serverEvent)
+    }
 }

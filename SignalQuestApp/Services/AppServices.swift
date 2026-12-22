@@ -16,12 +16,16 @@ final class InboxBadgePresentationState {
     struct RefreshTicket: Equatable {
         let session: LocalAccountSession
         let generation: UInt
+        /// Rang de la lecture : une réponse plus ancienne que la dernière publiée ne la remplace pas.
+        let order: UInt
     }
 
     private let sessionSnapshot: () -> LocalAccountSession?
     private(set) var unreadCount = 0
     private var lastRefresh: Date = .distantPast
     private var generation: UInt = 0
+    private var issued: UInt = 0
+    private var published: UInt = 0
 
     init(sessionSnapshot: @escaping () -> LocalAccountSession? = LocalAccountScope.sessionSnapshot) {
         self.sessionSnapshot = sessionSnapshot
@@ -30,12 +34,15 @@ final class InboxBadgePresentationState {
     func beginRefresh(force: Bool, now: Date = Date()) -> RefreshTicket? {
         guard let session = sessionSnapshot() else { return nil }
         if !force, now.timeIntervalSince(lastRefresh) < 20 { return nil }
-        return RefreshTicket(session: session, generation: generation)
+        issued &+= 1
+        return RefreshTicket(session: session, generation: generation, order: issued)
     }
 
     @discardableResult
     func publish(unreadCount: Int, for ticket: RefreshTicket, now: Date = Date()) -> Bool {
-        guard ticket.generation == generation, sessionSnapshot() == ticket.session else { return false }
+        guard ticket.generation == generation, ticket.order >= published,
+              sessionSnapshot() == ticket.session else { return false }
+        published = ticket.order
         self.unreadCount = max(0, unreadCount)
         lastRefresh = now
         return true
@@ -280,6 +287,7 @@ final class AppServices: ObservableObject {
     }
     private let inboxBadgeState = InboxBadgePresentationState()
     private let inboxBadgeJoiner = RecentRefreshJoiner()
+    private var inboxReadIsComplete = true
     @Published private(set) var unreadNotifications = 0
     private let notificationBadgeState = InboxBadgePresentationState()
     private let notificationBadgeJoiner = RecentRefreshJoiner()
@@ -433,30 +441,52 @@ final class AppServices: ObservableObject {
     /// plan, changement d'onglet). Après un geste (lu, quitté) ou un push, l'état du serveur vient
     /// de changer : une lecture partie juste avant ne le refléterait pas.
     func refreshInboxBadge(force: Bool = false, joiningRecent: Bool = false) async {
-        if joiningRecent, let recent = inboxBadgeJoiner.recent() { return await recent.value }
+        // Une lecture courte ne remplace pas la lecture complète que demande la routine.
+        if joiningRecent, inboxReadIsComplete, let recent = inboxBadgeJoiner.recent() { return await recent.value }
         guard let ticket = inboxBadgeState.beginRefresh(force: force) else { return }
+        inboxReadIsComplete = joiningRecent
         await inboxBadgeJoiner.start { [weak self] in
-            guard let self, let conversations = try? await self.messages.conversations() else { return }
+            guard let self else { return }
+            // Après un message lu ou reçu, une courte page suffit : le serveur y joint le nombre de
+            // non lues de toute la liste. Les relectures de routine lisent tout, pour accuser
+            // « Distribué » ce qui est arrivé pendant l'absence.
+            if !joiningRecent {
+                guard let page = try? await self.messages.conversationPage(cursor: nil, take: Self.badgePageSize) else { return }
+                if !page.hasMore || page.unreadCount != nil {
+                    return self.applyInbox(page.conversations, ticket: ticket, serverUnread: page.hasMore ? page.unreadCount : nil)
+                }
+            }
+            guard let conversations = try? await self.messages.conversations() else { return }
             self.applyInbox(conversations, ticket: ticket)
         }
     }
 
+    /// Les conversations les plus récentes, là où arrivent les messages à accuser.
+    private static let badgePageSize = 30
+
     /// La liste des conversations vient de lire le serveur : le badge s'en déduit sans
-    /// refaire le même appel (P02). Une liste incomplète (pages restantes) retombe
-    /// sur la lecture complète, qui suit les curseurs.
-    func applyLoadedInbox(_ conversations: [MessageConversation], isComplete: Bool) async {
-        guard isComplete else { return await refreshInboxBadge(force: true) }
-        guard let ticket = inboxBadgeState.beginRefresh(force: true) else { return }
-        applyInbox(conversations, ticket: ticket)
+    /// refaire le même appel (P02). Une liste incomplète (pages restantes) prend le nombre
+    /// du serveur, lu avec elle ; sans lui, elle retombe sur une lecture.
+    /// `ticket` : pris avant la lecture de la liste, pour qu'un geste fait entre-temps prime sur elle.
+    func applyLoadedInbox(_ conversations: [MessageConversation], isComplete: Bool, serverUnread: Int?,
+                          ticket: InboxBadgePresentationState.RefreshTicket?) async {
+        guard isComplete || serverUnread != nil else { return await refreshInboxBadge(force: true) }
+        guard let ticket else { return }
+        applyInbox(conversations, ticket: ticket, serverUnread: isComplete ? nil : serverUnread)
     }
 
-    private func applyInbox(_ conversations: [MessageConversation], ticket: InboxBadgePresentationState.RefreshTicket) {
+    /// À prendre avant de lire la liste, pour `applyLoadedInbox`.
+    func inboxRefreshTicket() -> InboxBadgePresentationState.RefreshTicket? { inboxBadgeState.beginRefresh(force: true) }
+
+    /// `serverUnread` : nombre du serveur quand `conversations` n'est pas toute la liste.
+    private func applyInbox(_ conversations: [MessageConversation], ticket: InboxBadgePresentationState.RefreshTicket,
+                            serverUnread: Int? = nil) {
         // Même règle que la liste : son propre dernier message ne compte pas.
         let userId = LocalAccountScope.currentUserId
         // Une demande reçue en attente ne compte pas au badge et n'est jamais accusée « Distribuée »
         // (DM-REQ-1) : l'expéditeur ne doit rien apprendre avant l'acceptation.
         let conversations = conversations.filter { $0.request?.isIncomingPending != true }
-        let unread = conversations.filter { $0.isUnread(currentUserId: userId) }.count
+        let unread = serverUnread ?? conversations.filter { $0.isUnread(currentUserId: userId) }.count
         // Messages reçus : l'expéditeur les voit « Distribués » sans attendre l'ouverture de la conversation.
         Task { await deliveryAcks.acknowledgeLatest(of: conversations, currentUserId: userId, using: messages) }
         guard inboxBadgeState.publish(unreadCount: unread, for: ticket) else { return }

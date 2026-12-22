@@ -412,12 +412,13 @@ final class MessagesService: MessagesServicing {
 
     func conversationPage(cursor: String?, take: Int) async throws -> ConversationList {
         let session = LocalAccountScope.sessionSnapshot()
+        let requestedAt = Date()
         var query = [URLQueryItem(name: "take", value: String(min(max(take, 1), 100)))]
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
         let response = try await api.request(
             APIEndpoint(path: "/api/messages/conversations", query: query), as: ConversationsResponse.self
         )
-        rememberForCalls(response.conversations, session: session)
+        rememberForCalls(response.conversations, session: session, requestedAt: requestedAt)
         return ConversationList(
             // DM-REQ-1 : une demande reçue en attente n'est pas une conversation (liste, badge, cibles
             // de transfert) ; le serveur l'écarte déjà, ce filtre le garantit pour chaque appelant.
@@ -426,13 +427,15 @@ final class MessagesService: MessagesServicing {
             hasMore: response.hasMore ?? false,
             nextCursor: response.nextCursor,
             shelvedSummary: response.shelvedSummary,
-            requestsSummary: response.requestsSummary
+            requestsSummary: response.requestsSummary,
+            unreadCount: response.unreadCount
         )
     }
 
     func shelvedConversations() async throws -> [MessageConversation] {
         if AppEnvironment.usesDemoData { return [] }
         let session = LocalAccountScope.sessionSnapshot()
+        let requestedAt = Date()
         var all: [MessageConversation] = []
         var seen = Set<String>()
         var cursor: String?
@@ -457,7 +460,7 @@ final class MessagesService: MessagesServicing {
             guard page.hasMore ?? false, let next = page.nextCursor, next != cursor else { break }
             cursor = next
         }
-        rememberForCalls(all, session: session)
+        rememberForCalls(all, session: session, requestedAt: requestedAt)
         return all
     }
 
@@ -620,18 +623,24 @@ final class MessagesService: MessagesServicing {
     func conversation(id: String) async throws -> MessageConversation {
         struct Response: Decodable { let conversation: MessageConversation }
         let session = LocalAccountScope.sessionSnapshot()
+        let requestedAt = Date()
         let conversation = try await api.request(
             APIEndpoint(path: "/api/messages/conversations/\(id)"), as: Response.self
         ).conversation
-        rememberForCalls([conversation], session: session)
+        rememberForCalls([conversation], session: session, requestedAt: requestedAt)
         return conversation
     }
 
     /// Nom et discrétion gardés sur l'appareil pour l'écran d'appel d'iOS : la
     /// notification d'un appel chiffré n'en porte plus (spec §10.5).
-    private func rememberForCalls(_ conversations: [MessageConversation], session: LocalAccountSession?) {
+    private func rememberForCalls(_ conversations: [MessageConversation], session: LocalAccountSession?, requestedAt: Date) {
         guard let session, session.isCurrent else { return }
         E2EEAutoConversationMarkers().record(conversations, ownerScopeId: session.ownerScopeId)
+        // Réglage Face ID servi avec la liste : protégée depuis un autre appareil, elle l'est aussi ici.
+        ConversationSecretPolicyCache.applyServed(
+            Dictionary(conversations.compactMap { c in c.requireBiometric.map { (c.id, $0) } }, uniquingKeysWith: { $1 }),
+            requestedAt: requestedAt, ownerScopeId: session.ownerScopeId
+        )
         // Les conversations protégées déjà connues passent à l'extension de notification.
         ProtectedConversationList.update(
             adding: ConversationSecretPolicyCache.protectedConversationIds(ownerScopeId: session.ownerScopeId)
@@ -666,7 +675,9 @@ final class MessagesService: MessagesServicing {
     }
 
     func messages(conversationId: String, cursor: String? = nil) async throws -> MessagesPageResponse {
-        var query = [URLQueryItem(name: "take", value: "80")]
+        // `markRead=0` : lire la page n'annonce rien. L'écran dit « lu » lui-même, une fois le fil
+        // vraiment visible (Face ID passé, demande acceptée), et signale sa présence à part.
+        var query = [URLQueryItem(name: "take", value: "80"), URLQueryItem(name: "markRead", value: "0")]
         // Curseur de pagination ascendante : charge la page de messages PLUS ANCIENS
         // (le backend renvoie nextCursor/hasMore). Permet de remonter au-delà des 80
         // derniers (cf. audit COMPLETENESS-04).
@@ -2505,8 +2516,39 @@ enum ConversationSecretPolicyCache {
             ProtectedConversationList.update(adding: [], removing: [conversationId], defaults: protectedList)
         }
         guard all[conversationId] != policy else { return }
+        storedAt.withLock { $0[key(ownerScopeId) + conversationId] = Date() }
         all[conversationId] = policy
         if let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: key(ownerScopeId)) }
+    }
+
+    /// Heure du dernier changement de réglage enregistré ici, par compte et conversation.
+    private static let storedAt = OSAllocatedUnfairLock<[String: Date]>(initialState: [:])
+
+    /// Réglage Face ID servi avec la liste des conversations : protégée depuis un autre appareil, une
+    /// conversation l'est ici avant sa première ouverture, même hors ligne. Le reste se lit à l'ouverture.
+    /// Une réponse demandée avant le dernier réglage connu ici est plus vieille que lui : ignorée.
+    static func applyServed(
+        _ served: [String: Bool],
+        requestedAt: Date,
+        ownerScopeId: String,
+        defaults: UserDefaults = .standard,
+        protectedList: UserDefaults? = ProtectedConversationList.appGroupDefaults()
+    ) {
+        guard !served.isEmpty else { return }
+        var all = defaults.data(forKey: key(ownerScopeId))
+            .flatMap { try? JSONDecoder().decode([String: ConversationSecretPolicy].self, from: $0) } ?? [:]
+        var changed = false
+        var protected = Set<String>(), open = Set<String>()
+        let settled = storedAt.withLock { $0 }
+        for (id, requireBiometric) in served where (settled[key(ownerScopeId) + id] ?? .distantPast) < requestedAt {
+            if requireBiometric || all[id] != nil, all[id]?.requireBiometric != requireBiometric {
+                all[id, default: ConversationSecretPolicy()].requireBiometric = requireBiometric
+                changed = true
+            }
+            if all[id]?.isProtectedFromOutsideApp == true { protected.insert(id) } else { open.insert(id) }
+        }
+        ProtectedConversationList.update(adding: protected, removing: open, defaults: protectedList)
+        if changed, let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: key(ownerScopeId)) }
     }
 
     /// Réglage à jour quand le réseau répond, sinon le dernier connu : de quoi

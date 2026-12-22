@@ -305,6 +305,8 @@ struct ConversationDetailView: View {
     // Conversation protégée : Face ID, voile, alerte de capture, suppression automatique.
     @State private var secretPolicy: ConversationSecretPolicy?
     @State private var protectionUnlocked = false
+    /// Invite refusée ou annulée : elle ne revient pas seule, le bouton « Déverrouiller » la redemande.
+    @State private var unlockDeclined = false
     @State private var isAuthenticating = false
     @State private var isScreenCaptured = false
     @State private var policyFetchGaveUp = false
@@ -1278,7 +1280,9 @@ struct ConversationDetailView: View {
         // Face ID à l'ouverture, et au retour au premier plan.
         .task(id: shouldPromptUnlock) {
             guard shouldPromptUnlock else { return }
-            await unlockProtection()
+            // L'invite rend l'app « inactive » : demandée par cette tâche, elle s'annulait elle-même
+            // et revenait en boucle, sans jamais laisser entrer.
+            Task { await unlockProtection() }
         }
         .onAppear { isScreenCaptured = ScreenCaptureState.isCaptured }
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
@@ -1410,9 +1414,12 @@ struct ConversationDetailView: View {
                 guard isOnScreen else { return }
                 startSync()
                 startActivePing()
+                // Face ID activé sur un autre appareil pendant l'absence : l'événement est passé sans nous.
+                Task { await refreshSecretPolicy() }
                 Task {
                     if usesV2 { await loadV2() } else { await refreshDelta() }
                     await markReadIfLastIncoming()
+                    await sendOwedRead()
                     // Les accusés reçus en arrière-plan ne reviennent pas par le flux.
                     await refreshReceipts()
                 }
@@ -1422,6 +1429,7 @@ struct ConversationDetailView: View {
                 if let draftAutosaver { Task { await draftAutosaver.flush() } }
                 if phase == .background, secretPolicy?.requireBiometric == true {
                     protectionUnlocked = false
+                    unlockDeclined = false
                     dismissContentPresentations()
                 }
             }
@@ -4002,6 +4010,7 @@ struct ConversationDetailView: View {
             refreshPolls()
             await acknowledgeDelivery()
             await refreshReceipts()
+            await sendOwedRead()
         } catch let error where ConversationMembershipLoss(error: error) != nil {
             membershipLoss = ConversationMembershipLoss(error: error)
             errorMessage = nil
@@ -4197,6 +4206,8 @@ struct ConversationDetailView: View {
                     await refreshViewers()
                 case .callEvent(let event):
                     await MainActor.run { acceptCallEvent(event) }
+                case .secretPolicyEvent:
+                    await refreshSecretPolicy()
                 case .receiptsEvent(let userId):
                     // Notre propre « lu » ou « distribué » revient aussi par le flux : sans objet.
                     if let userId, userId == currentUserId { continue }
@@ -4225,6 +4236,7 @@ struct ConversationDetailView: View {
                     } else {
                         await refreshDelta()
                     }
+                    await sendOwedRead()
                 }
             }
             MessageSyncLog.logger.debug("sync stream ended \(conversationId, privacy: .public)")
@@ -4242,12 +4254,13 @@ struct ConversationDetailView: View {
     /// backend qu'on regarde la conv (ping 30 s) ; il diffuse l'event `viewing`
     /// aux autres participants. Coupé en arrière-plan / à la fermeture.
     private func startActivePing() {
-        guard !AppEnvironment.usesDemoData, !isPreviewingRequest else { return }
+        guard !AppEnvironment.usesDemoData else { return }
         activePingTask?.cancel()
         let conversationId = conversation.id
         activePingTask = Task {
             while !Task.isCancelled {
-                await service.setConversationActive(conversationId: conversationId, active: true)
+                // Sous le voile de Face ID, personne ne lit ; une demande en aperçu n'annonce rien.
+                if !holdsProtection, !isPreviewingRequest { await service.setConversationActive(conversationId: conversationId, active: true) }
                 try? await Task.sleep(for: .seconds(30))
             }
         }
@@ -4446,7 +4459,7 @@ struct ConversationDetailView: View {
     }
 
     private var shouldPromptUnlock: Bool {
-        protectionRequiresUnlock && !protectionUnlocked && scenePhase == .active && !policyIsUnresolved
+        protectionRequiresUnlock && !protectionUnlocked && !unlockDeclined && scenePhase == .active && !policyIsUnresolved
     }
 
     private var protectionVeil: some View {
@@ -4527,16 +4540,24 @@ struct ConversationDetailView: View {
             reason: String(localized: "Déverrouille cette conversation protégée."),
             allowPasscode: true
         )
+        unlockDeclined = !granted
         guard granted else { return }
         protectionUnlocked = true
-        // Le fil est lisible : la lecture et l'accusé reprennent là où ils étaient retenus.
+        await resumeRetainedReading()
+    }
+
+    /// Le fil devient lisible : la lecture et l'accusé reprennent là où ils étaient retenus.
+    private func resumeRetainedReading() async {
         await acknowledgeDelivery()
-        await markReadIfLastIncoming()
+        guard isOnScreen else { return }
+        startActivePing()
+        await markRead()
     }
 
     /// Lit le réglage du serveur et garde-le pour la prochaine ouverture.
     private func refreshSecretPolicy() async {
         guard !AppEnvironment.usesDemoData else { return }
+        let wasHeld = holdsProtection
         if let known = secretPolicy { applySecretPolicy(known) }
         do {
             let fresh = try await service.secretPolicy(conversationId: conversation.id)
@@ -4546,6 +4567,8 @@ struct ConversationDetailView: View {
             // Sans réglage connu ni réseau, le fil s'ouvre : rien ne dit qu'il est protégé.
             if secretPolicy == nil { policyFetchGaveUp = true }
         }
+        // Le fil était déjà chargé sous le voile : avant, sa lecture partait avec la page.
+        if wasHeld, !holdsProtection, hasLoadedOnce { await resumeRetainedReading() }
     }
 
     private func applySecretPolicy(_ policy: ConversationSecretPolicy) {
@@ -5887,6 +5910,7 @@ struct ConversationDetailView: View {
     private func markRead() async {
         // Tant que le fil est masqué, il n'est pas lu : l'autre personne ne verrait pas « Vu » à tort.
         // Une demande en aperçu n'est pas lue non plus : pas de « Vu » avant l'acceptation (DM-REQ-1).
+        readGate.owesRead = true
         guard !holdsProtection, !isPreviewingRequest else { return }
         // Une bulle encore locale n'existe pas côté serveur : on lit jusqu'au dernier vrai message.
         let lastServerId = messages.last { !$0.id.hasPrefix("local-") }?.id
@@ -5904,9 +5928,10 @@ struct ConversationDetailView: View {
             // Échec (réseau, 429, 5xx) : le message n'est pas lu, le prochain relevé ou
             // le retour au premier plan renvoie le « lu » au lieu de croire que c'est fait.
             // Un refus définitif (conversation supprimée, retirée) ne se rejoue pas.
-            if !error.isPermanentRequestFailure { readGate.lastMarkedMessageId = nil }
+            if error.isPermanentRequestFailure { readGate.owesRead = false } else { readGate.lastMarkedMessageId = nil }
             return
         }
+        readGate.owesRead = false
         // Le badge restait allumé jusqu'au prochain rafraîchissement (SOC-23).
         await services.refreshInboxBadge(force: true)
     }
@@ -5918,6 +5943,13 @@ struct ConversationDetailView: View {
               let last = messages.last(where: { !$0.id.hasPrefix("local-") }),
               last.senderId != currentUserId,
               last.id != readGate.lastMarkedMessageId,
+              readGate.bottom.allowsReading(isNearBottom: isNearBottom) else { return }
+        await markRead()
+    }
+
+    /// La lecture restée due part dès que le fil est visible, en bas.
+    private func sendOwedRead() async {
+        guard readGate.owesRead, isOnScreen, scenePhase == .active,
               readGate.bottom.allowsReading(isNearBottom: isNearBottom) else { return }
         await markRead()
     }
@@ -7168,6 +7200,9 @@ private final class OwnReadGate {
     var lastMarkReadAt: Date = .distantPast
     /// Dernier message déjà marqué lu, pour ne pas le renvoyer à chaque relevé.
     var lastMarkedMessageId: String?
+    /// Une lecture demandée n'est pas partie (réseau coupé, fil masqué, demande en aperçu) : elle
+    /// part à la prochaine occasion. Lire une page ne le fait plus à sa place (MSB-20).
+    var owesRead = false
     /// Un message est arrivé pendant qu'on lisait plus haut : lu au retour en bas (choix du 22/12).
     var bottom = BottomReadGate()
 }

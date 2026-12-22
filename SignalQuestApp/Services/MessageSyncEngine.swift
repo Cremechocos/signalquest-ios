@@ -23,6 +23,8 @@ enum SyncTrigger: Sendable, Equatable {
     /// Un appel vient de se terminer dans la conversation : l'appel annoncé, ou
     /// `nil` si le corps n'a pas pu être lu (la page récente est alors relue).
     case callEvent(CallThreadEvent?)
+    /// Le membre a changé la protection de cette conversation sur un de ses appareils.
+    case secretPolicyEvent
 
     /// Le flux ne rejoue pas ce qui est arrivé pendant une coupure (appels terminés,
     /// accusés « distribué » et « lu », état d'une demande) : seul le tick de repli,
@@ -74,6 +76,7 @@ enum SyncTrigger: Sendable, Equatable {
             return .callEvent(payload?.call)
         }
         let object = data.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        if object?["feature"] as? String == "secret_policy" { return .secretPolicyEvent }
         if receiptTypes.contains(name) || receiptTypes.contains((object?["type"] as? String)?.lowercased() ?? "") {
             return .receiptsEvent(userId: object?["userId"] as? String)
         }

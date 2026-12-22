@@ -14,10 +14,15 @@ struct ConversationsResponse: Decodable {
     /// Demandes de message en attente (DM-REQ-1), servies avec la liste par défaut
     /// seulement. Absent sur un serveur qui ne propose pas les demandes.
     let requestsSummary: MessageRequestsSummary?
+    /// Conversations non lues de toute la liste, comptées par le serveur avec la règle de
+    /// `isUnread` ; servi avec la première page seulement, `nil` s'il manque ou ne se lit pas.
+    let unreadCount: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case conversations, hasMore, nextCursor, pinLimit, shelvedSummary, requestsSummary
+        case conversations, hasMore, nextCursor, pinLimit, shelvedSummary, requestsSummary, listSummary
     }
+
+    private struct ListSummary: Decodable { let unreadCount: Int }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -35,6 +40,8 @@ struct ConversationsResponse: Decodable {
             ?? (try? c.decodeIfPresent(String.self, forKey: .pinLimit)).flatMap { $0.flatMap(Int.init) }
         shelvedSummary = (try? c.decodeIfPresent(ShelvedSummary.self, forKey: .shelvedSummary)) ?? nil
         requestsSummary = (try? c.decodeIfPresent(MessageRequestsSummary.self, forKey: .requestsSummary)) ?? nil
+        let summary = (try? c.decodeIfPresent(ListSummary.self, forKey: .listSummary)) ?? nil
+        unreadCount = summary.flatMap { $0.unreadCount >= 0 ? $0.unreadCount : nil }
     }
 }
 
@@ -338,6 +345,8 @@ struct ConversationList: Sendable {
     var shelvedSummary: ShelvedSummary? = nil
     /// Présent seulement quand le serveur propose les demandes de message (DM-REQ-1).
     var requestsSummary: MessageRequestsSummary? = nil
+    /// Conversations non lues de toute la liste (première page seulement).
+    var unreadCount: Int? = nil
 }
 
 struct MessageConversation: Decodable, Identifiable, Equatable {
@@ -364,6 +373,9 @@ struct MessageConversation: Decodable, Identifiable, Equatable {
     /// le serveur ne voit pas les mentions et une conversation coupée l'est en entier.
     var muted = false
     var mentionsMuted = false
+    /// Protégée par Face ID, réglé sur un des appareils du membre (clé additive de la liste et
+    /// du détail) ; `nil` si le serveur ne la sert pas.
+    var requireBiometric: Bool? = nil
     /// Archivée pour soi, sans avoir quitté (clé additive de la liste).
     var shelved = false
     var shelvedAt: Date? = nil
@@ -438,7 +450,7 @@ struct MessageConversation: Decodable, Identifiable, Equatable {
         case id, title, isGroup, e2eeEnabled, groupPhotoUrl, createdAt, updatedAt, lastMessageAt, lastReadAt, pinnedAt, participants, lastMessage
         case directPeerUserId, e2eeV2, muted, mentionsMuted, shelved, shelvedAt, request
         case blockedByMe, blockedMe
-        case e2eeAuto, firstAutoEpochNumber, e2eeProtocolVersion
+        case e2eeAuto, firstAutoEpochNumber, e2eeProtocolVersion, requireBiometric
     }
 
     init(
@@ -502,6 +514,7 @@ struct MessageConversation: Decodable, Identifiable, Equatable {
             )
         }
         e2eeProtocolVersion = (try? c.decodeIfPresent(Int.self, forKey: .e2eeProtocolVersion)) ?? nil
+        requireBiometric = (try? c.decodeIfPresent(Bool.self, forKey: .requireBiometric)) ?? nil
         let e2eeAuto = (try? c.decodeIfPresent(Bool.self, forKey: .e2eeAuto)) ?? nil
         let first = (try? c.decodeIfPresent(String.self, forKey: .firstAutoEpochNumber)) ?? nil
         if e2eeAuto == true, let first, let number = E2EEAutoLog.decimal(first, in: 1...E2EEV2Canonical.maxSafeInteger) {

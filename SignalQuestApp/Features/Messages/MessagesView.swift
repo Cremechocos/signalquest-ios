@@ -29,6 +29,8 @@ final class MessagesViewModel: ObservableObject {
     /// Nombre d'archivées, servi avec la liste par défaut. `nil` : le serveur ne
     /// sait pas archiver, et aucune action d'archivage ne se propose.
     @Published private(set) var shelvedSummary: ShelvedSummary?
+    /// Non lues de toute la liste, au dernier chargement réussi ; rien ne s'y abonne.
+    private(set) var serverUnreadCount: Int?
     /// Archivées chargées à l'ouverture de l'écran « Archivées ».
     @Published private(set) var shelvedConversations: [MessageConversation] = []
     @Published private(set) var isLoadingShelved = false
@@ -119,6 +121,7 @@ final class MessagesViewModel: ObservableObject {
             }
             conversations = all.inDisplayOrder()
             pinLimit = first.pinLimit
+            serverUnreadCount = first.unreadCount
             shelvedSummary = first.shelvedSummary
             requestsSummary = first.requestsSummary
             if !keepsLaterPages {
@@ -129,6 +132,7 @@ final class MessagesViewModel: ObservableObject {
             }
             errorMessage = nil
         } catch {
+            serverUnreadCount = nil
             if !error.isCancellation { errorMessage = error.userFacingMessage }
         }
     }
@@ -1136,9 +1140,10 @@ struct MessagesView: View {
         // Message v1 reçu au premier plan : liste et badge se mettent à jour.
         .onReceive(NotificationCenter.default.publisher(for: PushNotificationService.inboxMessageReceived)) { _ in
             Task {
+                let ticket = services.inboxRefreshTicket()
                 await model.load(firstPageOnly: true)
                 await model.decryptPreviews(e2ee: e2ee, v2: services.e2eeV2Messaging)
-                await services.applyLoadedInbox(model.conversations, isComplete: !model.hasMoreConversations)
+                await services.applyLoadedInbox(model.conversations, isComplete: !model.hasMoreConversations, serverUnread: model.serverUnreadCount, ticket: ticket)
             }
         }
         // Pas de flux au niveau de la boîte : la liste se relit toutes les ~15 s
@@ -1151,10 +1156,11 @@ struct MessagesView: View {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 guard !Task.isCancelled else { break }
                 model.endFocusIfOver()
+                let ticket = services.inboxRefreshTicket()
                 await model.load(firstPageOnly: true)
                 if showingRequests { await model.loadRequests() }
                 await model.decryptPreviews(e2ee: e2ee, v2: services.e2eeV2Messaging)
-                await services.applyLoadedInbox(model.conversations, isComplete: !model.hasMoreConversations)
+                await services.applyLoadedInbox(model.conversations, isComplete: !model.hasMoreConversations, serverUnread: model.serverUnreadCount, ticket: ticket)
             }
         }
         // Au retour d'une conversation : la liste restait figée jusqu'au
@@ -1162,11 +1168,12 @@ struct MessagesView: View {
         .onAppear {
             guard !model.conversations.isEmpty else { return }
             Task {
+                let ticket = services.inboxRefreshTicket()
                 await model.load()
                 await model.loadOrganization()
                 if showingRequests { await model.loadRequests() }
                 await model.decryptPreviews(e2ee: e2ee, v2: services.e2eeV2Messaging)
-                await services.applyLoadedInbox(model.conversations, isComplete: !model.hasMoreConversations)
+                await services.applyLoadedInbox(model.conversations, isComplete: !model.hasMoreConversations, serverUnread: model.serverUnreadCount, ticket: ticket)
             }
         }
         .sqRefreshable {

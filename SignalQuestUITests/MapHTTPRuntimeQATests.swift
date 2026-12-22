@@ -549,6 +549,8 @@ final class MapHTTPRuntimeQATests: XCTestCase {
         let button = app.buttons["map.layer." + kind]
         try reveal(button, in: app, sheet: Self.layersSheet)
         if button.isSelected != selected { try tap(button, in: app) }
+        // En « Tous », la tuile Couverture s'en va dès qu'on l'éteint : c'est bien éteint.
+        if kind == "coverage", !selected, button.waitForNonExistence(timeout: 2) { return }
         XCTAssertEqual(button.isSelected, selected)
     }
 
