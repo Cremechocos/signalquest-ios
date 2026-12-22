@@ -23197,22 +23197,6 @@
         }
       }
     },
-    "Ce lien mène hors de SignalQuest, vers %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This link leads outside SignalQuest, to %@."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce lien mène hors de SignalQuest, vers %@."
-          }
-        }
-      }
-    },
     "Ce membre masque ses listes." : {
       "localizations" : {
         "en" : {
@@ -31572,22 +31556,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ouvrir le message dans la conversation"
-          }
-        }
-      }
-    },
-    "Ouvrir un lien externe ?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open an external link?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrir un lien externe ?"
           }
         }
       }

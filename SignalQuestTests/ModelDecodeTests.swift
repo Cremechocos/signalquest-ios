@@ -1098,17 +1098,55 @@ final class ModelDecodeTests: XCTestCase {
         XCTAssertNotNil(SiteShareCard.parse("📡 ANTENNE Orange\nSupport: 1"))
     }
 
-    func testSiteShareLinkOpensOnlyWhenHTTPSAndSignalQuest() throws {
+    func testSiteShareLinkOpensOnlyTheExpectedSignalQuestPages() throws {
         let card = try XCTUnwrap(SiteShareCard.parse(Self.gerlandLines.joined(separator: "\n")))
-        let url = try XCTUnwrap(card.openURL)
-        XCTAssertTrue(ShareCardData.isSignalQuestURL(url))
-        // Lien d'un autre domaine : lisible, mais jamais ouvert sans confirmation.
-        let foreign = try XCTUnwrap(SiteShareCard.parse("Antenne\nSupport: 1\nLien: https://exemple.test/carte"))
-        XCTAssertNotNil(foreign.openURL)
-        XCTAssertFalse(ShareCardData.isSignalQuestURL(try XCTUnwrap(foreign.openURL)))
-        // http en clair : pas de lien du tout.
-        XCTAssertNil(SiteShareCard.parse("Antenne\nSupport: 1\nLien: http://signalquest.fr/carte")?.openURL)
+        XCTAssertNotNil(card.openURL)
         XCTAssertNil(SiteShareCard.parse("Antenne\nSupport: 1")?.openURL)
+        // SignalQuest hors des pages attendues : la carte reste, sans lien.
+        for url in ["https://signalquest.fr/authorize?client_id=x", "https://signalquest.fr/carte/../authorize", "https://signalquest.fr/speedtest/st_1"] {
+            let other = try XCTUnwrap(SiteShareCard.parse("Antenne SFR (eNB 812345)\nSupport: 1234567\nLien: \(url)"), url)
+            XCTAssertNil(other.openURL, url)
+        }
+    }
+
+    /// Contrat share-text §4, mêmes adresses que `share-card-links.test.ts` : la règle vaut aussi pour
+    /// les anciens textes et les métadonnées, que le serveur ne peut pas filtrer.
+    func testAShareCardNeverDressesALinkToAnotherSite() throws {
+        func metadata(_ kind: String, _ url: String, metrics: String = "{}") -> String {
+            let escaped = url.replacingOccurrences(of: "\\", with: "\\\\")
+            return #"{"shareCard":{"version":1,"kind":"\#(kind)","id":"s","title":"Partage","url":"\#(escaped)","metrics":\#(metrics)}}"#
+        }
+        let foreign = [
+            "https://exemple.test/carte", "http://signalquest.fr/carte", "https://signalquest.fr.exemple.test/carte",
+            "https://signalquest.fr@exemple.test/carte", "https://signalquest.fr:443@exemple.test/carte",
+            "https://signalquest.fr\\@exemple.test/carte", "https://signalquest.fr./carte", "https://signalquest.fr:8443/carte",
+            "https://s3.signalquest.fr/fichier.html", "HTTPS://EXEMPLE.TEST/carte",
+        ]
+        for url in foreign {
+            XCTAssertTrue(ShareCardLinks.hasForeignLink(url), url)
+            XCTAssertNil(SiteShareCard.parse("Antenne SFR (eNB 812345)\nSupport: 1234567\nLien: \(url)"), url)
+            XCTAssertNil(ShareCardData.parse(fromMetadataJSON: metadata("session", url)), url)
+        }
+        // Un second lien, étranger, suffit, même avec un lien SignalQuest en dernier.
+        XCTAssertNil(SiteShareCard.parse("Antenne\nSupport: 1\nAdresse: https://exemple.test/x\nLien: https://signalquest.fr/carte"))
+        XCTAssertNil(ShareCardData.parse(fromMetadataJSON: metadata("antenna", "https://signalquest.fr/carte", metrics: #"{"Voir":"https://exemple.test/x"}"#)))
+
+        // Les liens que les partages ont vraiment écrits restent ouverts.
+        for (kind, url) in [
+            ("antenna", "https://signalquest.fr/carte?lat=45.72869&lng=4.83312&siteId=1234567&market=FR&operator=ORANGE&open=antenna"),
+            ("antenna", "https://signalquest.fr/?search=1234567"), ("antenna", "https://www.signalquest.fr/carte"),
+            ("speedtest", "https://signalquest.fr/speedtest/st_1"), ("session", "https://signalquest.fr/sessions/s_1"),
+            ("session", "https://signalquest.fr/sessions/shared/AbC123"), ("social_post", "https://signalquest.fr/feed?post=p1"),
+        ] {
+            let card = try XCTUnwrap(ShareCardData.parse(fromMetadataJSON: metadata(kind, url)), url)
+            XCTAssertEqual(card.openURL?.absoluteString, url)
+        }
+        // Page SignalQuest inattendue, adresse qui n'est pas du web, partage inconnu : la carte reste, sans lien.
+        for (kind, url) in [("session", "https://signalquest.fr/authorize?client_id=x"), ("session", "javascript:alert(1)"),
+                            ("speedtest", "https://signalquest.fr/carte"), ("nouveau", "https://signalquest.fr/carte")] {
+            let card = try XCTUnwrap(ShareCardData.parse(fromMetadataJSON: metadata(kind, url)), url)
+            XCTAssertNil(card.openURL, url)
+        }
     }
 
     func testSiteShareOldWebFormatKeepsTheENBAndNoOperator() throws {

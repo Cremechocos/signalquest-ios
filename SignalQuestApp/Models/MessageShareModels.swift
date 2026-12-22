@@ -10,6 +10,46 @@ import Foundation
 // produire pour le rendu). Le metadata des cartes voyage EN CLAIR même en
 // conversation E2EE (Android n'y chiffre que le texte de repli).
 
+/// Les adresses d'une carte lue dans un ancien texte ou une métadonnée : la liste blanche du contrat
+/// share-text (§4) leur vaut aussi, comme sur le site. Une conversation peut être chiffrée, le serveur
+/// ne filtre donc rien à l'écriture : c'est au lecteur de vérifier.
+enum ShareCardLinks {
+    /// Lu sur la chaîne brute : l'hôte exact, aucun sous-domaine (`s3` sert des fichiers de membres).
+    private static let origin = #"^https://(?:www\.)?signalquest\.fr(?::443)?(?=[/?]|\z)"#
+    /// Le lien des partages d'antenne d'avant octobre 2026.
+    private static let legacySiteLink = #"^https://(?:www\.)?signalquest\.fr(?::443)?/\?search=[\x{21}-\x{22}\x{24}-\x{7e}]*\z"#
+
+    /// Un lien http(s) vers un autre site : le message n'est plus présenté comme un partage SignalQuest.
+    static func hasForeignLink(_ text: String) -> Bool {
+        var rest = text.startIndex..<text.endIndex
+        while let found = text.range(of: #"https?://[^\s<]*"#, options: [.regularExpression, .caseInsensitive], range: rest) {
+            if !matches(canonical(String(text[found])), origin) { return true }
+            rest = found.upperBound..<text.endIndex
+        }
+        return false
+    }
+
+    /// Le lien à ouvrir, ou `nil` hors des pages attendues pour ces partages : la carte reste, sans lien.
+    static func safeURL(_ link: String?, kinds: [ShareTextV1.Kind]) -> URL? {
+        guard let link else { return nil }
+        let target = canonical(link)
+        guard kinds.contains(where: { ShareTextV1.isSafeLink(target, kind: $0) })
+            || (kinds.contains(.site) && matches(target, legacySiteLink)) else { return nil }
+        return URL(string: link)
+    }
+
+    /// En Staging, l'app écrit des liens vers sa propre origine : lus comme ceux de la production.
+    private static func canonical(_ link: String) -> String {
+        var own = AppConfig.current.appBaseURL.absoluteString
+        while own.hasSuffix("/") { own.removeLast() }
+        return link.hasPrefix(own + "/") ? "https://signalquest.fr" + link.dropFirst(own.count) : link
+    }
+
+    private static func matches(_ value: String, _ pattern: String) -> Bool {
+        value.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+}
+
 /// Données structurées d'une « Mesure de signal » partagée (carte dédiée).
 struct SignalShareData: Equatable {
     let rsrp: Int?
@@ -99,13 +139,19 @@ struct ShareCardData: Equatable {
     let speedtest: SpeedtestShareData?
     let session: SessionShareData?
 
-    /// Le lien vient de l'expéditeur : seul `https` est ouvert. Hors des
-    /// domaines SignalQuest, la carte montre la destination avant d'ouvrir.
-    var openURL: URL? {
-        guard let url = url.flatMap(URL.init(string:)),
-              url.scheme?.lowercased() == "https",
-              url.host?.isEmpty == false else { return nil }
-        return url
+    /// Le lien vient de l'expéditeur : il ne s'ouvre que vers une page attendue pour ce partage.
+    var openURL: URL? { ShareCardLinks.safeURL(url, kinds: linkKinds) }
+
+    private var linkKinds: [ShareTextV1.Kind] {
+        switch kind.lowercased() {
+        case "speedtest": return [.speedtest]
+        case "session": return [.session]
+        case "social_post": return [.post]
+        case "antenna": return [.site]
+        case "radio": return [.radioInfo]
+        case "signal_rating", "signal": return [.site, .radioInfo]
+        default: return []
+        }
     }
 
     /// Domaine SignalQuest (site, API, médias) ou hôte de l'environnement courant.
@@ -134,7 +180,8 @@ struct ShareCardData: Equatable {
     }
 
     /// Décode la carte depuis la chaîne JSON `message.metadata`. Renvoie nil si la
-    /// clé `shareCard` est absente/invalide.
+    /// clé `shareCard` est absente/invalide, ou si un lien mène à un autre site : le
+    /// message s'affiche alors en simple texte.
     static func parse(fromMetadataJSON json: String?) -> ShareCardData? {
         guard
             let json,
@@ -146,6 +193,7 @@ struct ShareCardData: Equatable {
         let kind = (card["kind"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
         let title = (card["title"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
         guard !kind.isEmpty, !title.isEmpty else { return nil }
+        if let url = ShareCardData.optString(card["url"]), ShareCardLinks.hasForeignLink(url) { return nil }
 
         // Lignes génériques : metadata.shareCard.metrics = { label: value }.
         // JSONSerialization ne préserve pas l'ordre des clés → tri stable par label.
@@ -159,6 +207,7 @@ struct ShareCardData: Equatable {
                 }
                 .sorted { $0.label.localizedCompare($1.label) == .orderedAscending }
         }
+        if rows.contains(where: { ShareCardLinks.hasForeignLink($0.value) }) { return nil }
 
         // Objet structuré dédié à la carte signal.
         var signal: SignalShareData?
@@ -366,14 +415,8 @@ struct SiteShareCard: Equatable {
     var coordinate: SiteShareCoordinate?
     var link: String?
 
-    /// Le lien vient de l'expéditeur : seul `https` est retenu (même règle que
-    /// `ShareCardData.openURL`).
-    var openURL: URL? {
-        guard let url = link.flatMap(URL.init(string:)),
-              url.scheme?.lowercased() == "https",
-              url.host?.isEmpty == false else { return nil }
-        return url
-    }
+    /// Le lien vient de l'expéditeur : même règle que `ShareCardData.openURL`.
+    var openURL: URL? { ShareCardLinks.safeURL(link, kinds: [.site]) }
 
     /// Plusieurs opérateurs sur un support (fiche ANFR) : une liste, pas un nom de marque.
     var hasSeveralOperators: Bool { operatorName?.contains(",") == true }
@@ -386,14 +429,16 @@ struct SiteShareCard: Equatable {
 
     /// Relit le texte d'un message. `nil` si ce n'est pas un partage de site : il
     /// faut l'en-tête « Antenne… » ET au moins une ligne de donnée connue, pour
-    /// qu'un texte libre qui commence par « Antenne » reste un texte.
+    /// qu'un texte libre qui commence par « Antenne » reste un texte. `nil` aussi si un
+    /// lien mène à un autre site.
     static func parse(_ raw: String) -> SiteShareCard? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= maxTextLength else { return nil }
         let lines = text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && !isSeparator($0) }
-        guard let first = lines.first, let header = parseHeader(first) else { return nil }
+        guard let first = lines.first, let header = parseHeader(first),
+              !ShareCardLinks.hasForeignLink(text) else { return nil }
 
         var card = SiteShareCard()
         var known = 0
