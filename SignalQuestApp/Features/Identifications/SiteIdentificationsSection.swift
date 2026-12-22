@@ -43,7 +43,8 @@ final class SiteIdentificationsModel: ObservableObject {
         var seen = Set<String>()
         return IdentifiedNodeGroup.group(items).compactMap { group in
             guard group.kind == .enb || group.kind == .gnb, group.representative.siteId == siteId else { return nil }
-            let target = IdentificationCorrectionTarget(siteId: siteId, kind: group.kind, node: group.nodeValue)
+            let target = IdentificationCorrectionTarget(siteId: siteId, kind: group.kind, node: group.nodeValue,
+                                                    operatorName: group.representative.operatorName)
             return seen.insert(target.id).inserted ? target : nil
         }
     }

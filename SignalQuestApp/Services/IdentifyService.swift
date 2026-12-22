@@ -347,6 +347,10 @@ protocol IdentifyServicing: Sendable {
     /// `409 CONSENSUS_TARGET_CHANGED` plutôt qu'un déplacement vers un support non vu.
     func adoptConsensus(fromSiteId: String, toSiteId: String, enb: String?, gnb: String?) async throws -> EditSiteResult
 
+    /// Même chose pour le dossier d'UN opérateur : le numéro de nœud peut être porté par deux
+    /// opérateurs sur le même support (deux dossiers), le serveur ne traite alors que celui nommé.
+    func adoptConsensus(fromSiteId: String, toSiteId: String, enb: String?, gnb: String?, operatorName: String?) async throws -> EditSiteResult
+
     /// Retrait (soft) d'une identification de l'utilisateur. Idempotent.
     func withdraw(
         siteId: String,
@@ -381,6 +385,17 @@ protocol IdentifyServicing: Sendable {
         enb: String?,
         gnb: String?,
         reason: String?
+    ) async throws -> EditSiteResult
+
+    /// Même chose pour le dossier d'UN opérateur (champ `operator` de la route) : sans lui, toutes
+    /// les lignes du nœud bougent, celles de l'autre opérateur comprises.
+    func editSite(
+        fromSiteId: String,
+        toSiteId: String,
+        enb: String?,
+        gnb: String?,
+        reason: String?,
+        operatorName: String?
     ) async throws -> EditSiteResult
 
     /// Corrige le(s) secteur(s) d'une cellule (PCI/CellID). Le secteur saisi est écrit ;
@@ -461,6 +476,15 @@ extension IdentifyServicing {
 
     func adoptConsensus(fromSiteId: String, toSiteId: String, enb: String?, gnb: String?) async throws -> EditSiteResult {
         throw APIError.cancelled
+    }
+
+    /// Doublures sans opérateur : elles gardent leur comportement d'avant.
+    func adoptConsensus(fromSiteId: String, toSiteId: String, enb: String?, gnb: String?, operatorName: String?) async throws -> EditSiteResult {
+        try await adoptConsensus(fromSiteId: fromSiteId, toSiteId: toSiteId, enb: enb, gnb: gnb)
+    }
+
+    func editSite(fromSiteId: String, toSiteId: String, enb: String?, gnb: String?, reason: String?, operatorName: String?) async throws -> EditSiteResult {
+        try await editSite(fromSiteId: fromSiteId, toSiteId: toSiteId, enb: enb, gnb: gnb, reason: reason)
     }
 }
 
@@ -605,18 +629,29 @@ final class IdentifyService: IdentifyServicing {
         )
     }
 
+    /// Le champ `operator` des déplacements : absent quand on ne sait pas lequel (tout le numéro bouge).
+    private static func operatorField(_ name: String?) -> String? {
+        let value = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? nil : value
+    }
+
     func adoptConsensus(fromSiteId: String, toSiteId: String, enb: String?, gnb: String?) async throws -> EditSiteResult {
+        try await adoptConsensus(fromSiteId: fromSiteId, toSiteId: toSiteId, enb: enb, gnb: gnb, operatorName: nil)
+    }
+
+    func adoptConsensus(fromSiteId: String, toSiteId: String, enb: String?, gnb: String?, operatorName: String?) async throws -> EditSiteResult {
         struct Body: Encodable {
             let fromSiteId: String
             let toSiteId: String
             let enb: String?
             let gnb: String?
+            let `operator`: String?
             let adoptConsensus = true
         }
         return try await api.requestJSON(
             "/api/android/map/identify/edit-site",
             method: .post,
-            body: Body(fromSiteId: fromSiteId, toSiteId: toSiteId, enb: enb, gnb: gnb)
+            body: Body(fromSiteId: fromSiteId, toSiteId: toSiteId, enb: enb, gnb: gnb, operator: Self.operatorField(operatorName))
         )
     }
 
@@ -681,17 +716,29 @@ final class IdentifyService: IdentifyServicing {
         gnb: String?,
         reason: String?
     ) async throws -> EditSiteResult {
+        try await editSite(fromSiteId: fromSiteId, toSiteId: toSiteId, enb: enb, gnb: gnb, reason: reason, operatorName: nil)
+    }
+
+    func editSite(
+        fromSiteId: String,
+        toSiteId: String,
+        enb: String?,
+        gnb: String?,
+        reason: String?,
+        operatorName: String?
+    ) async throws -> EditSiteResult {
         struct Body: Encodable {
             let fromSiteId: String
             let toSiteId: String
             let enb: String?
             let gnb: String?
             let reason: String?
+            let `operator`: String?
         }
         return try await api.requestJSON(
             "/api/android/map/identify/edit-site",
             method: .post,
-            body: Body(fromSiteId: fromSiteId, toSiteId: toSiteId, enb: enb, gnb: gnb, reason: reason)
+            body: Body(fromSiteId: fromSiteId, toSiteId: toSiteId, enb: enb, gnb: gnb, reason: reason, operator: Self.operatorField(operatorName))
         )
     }
 

@@ -156,7 +156,7 @@ final class SiteRemapViewModel: ObservableObject {
         do {
             let result = try await identify.editSite(
                 fromSiteId: item.siteId, toSiteId: toSiteId,
-                enb: item.enb, gnb: item.gnb, reason: nil
+                enb: item.enb, gnb: item.gnb, reason: nil, operatorName: item.operatorName
             )
             if result.changed {
                 Haptics.success()

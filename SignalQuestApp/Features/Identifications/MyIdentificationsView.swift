@@ -1370,7 +1370,7 @@ private struct IdentificationDetailSheet: View {
             // Le serveur recalcule le consensus ; `toSiteId` est celui affiché ici.
             let result = try await services.identify.adoptConsensus(
                 fromSiteId: item.siteId, toSiteId: toSiteId,
-                enb: item.enb, gnb: item.gnb
+                enb: item.enb, gnb: item.gnb, operatorName: item.operatorName
             )
             if result.changed {
                 Haptics.success()

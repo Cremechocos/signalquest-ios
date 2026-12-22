@@ -8,8 +8,16 @@ struct IdentificationCorrectionTarget: Identifiable, Equatable, Sendable {
     let node: String
     /// PCI observés, du plus vu au moins vu : « Corriger » s'ouvre sur la première cellule qui en porte un.
     var observedPcis: [Int] = []
+    /// Opérateur du dossier : le même numéro de nœud peut avoir un dossier par opérateur sur un support
+    /// partagé. Sans lui (nil), le premier dossier du nœud est pris.
+    var operatorName: String? = nil
 
-    var id: String { "\(siteId)|\(kind.rawValue)|\(node)" }
+    var id: String { "\(siteId)|\(kind.rawValue)|\(node)|\(Self.operatorIdentity(operatorName))" }
+
+    /// « Orange », « ORANGE » et « orange » se valent, comme côté serveur : minuscules, lettres et chiffres seuls.
+    static func operatorIdentity(_ name: String?) -> String {
+        (name ?? "").lowercased().filter { $0.isLetter || $0.isNumber }
+    }
 }
 
 /// Ce qu'une correction a changé, pour que l'écran d'identification se remette à jour.
@@ -121,11 +129,17 @@ final class IdentificationCorrectionModel: ObservableObject {
         _ target: IdentificationCorrectionTarget,
         in items: [MyIdentification]
     ) -> (node: MyIdentification, cells: [MyIdentification])? {
-        let group = IdentifiedNodeGroup.group(items).first { group in
+        let wanted = IdentificationCorrectionTarget.operatorIdentity(target.operatorName)
+        let groups = IdentifiedNodeGroup.group(items).filter { group in
             group.kind == target.kind && group.nodeValue == target.node
                 && group.representative.siteId == target.siteId
                 && (group.representative.kind == .enb || group.representative.kind == .gnb)
         }
+        // L'opérateur ne départage que plusieurs dossiers : seul sur ce support, le dossier est le bon
+        // même si son opérateur s'écrit autrement que celui du réseau observé (Canada).
+        let group = groups.count > 1 && !wanted.isEmpty
+            ? groups.first { IdentificationCorrectionTarget.operatorIdentity($0.representative.operatorName) == wanted }
+            : groups.first
         guard let group else { return nil }
         return (group.representative, group.cells.map(\.source))
     }

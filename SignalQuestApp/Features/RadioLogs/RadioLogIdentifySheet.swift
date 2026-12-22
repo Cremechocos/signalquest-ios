@@ -78,7 +78,8 @@ struct RadioLogIdentifySheet: View {
                                 siteId: identifiedSiteId,
                                 kind: site.kind == .gnb ? .gnb : .enb,
                                 node: site.node,
-                                observedPcis: site.cells.compactMap(\.pci)
+                                observedPcis: site.cells.compactMap(\.pci),
+                                operatorName: site.operatorKey
                             ),
                             service: identify,
                             onOutcome: applyCorrection
