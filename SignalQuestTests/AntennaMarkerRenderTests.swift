@@ -64,14 +64,15 @@ final class AntennaMarkerRenderTests: XCTestCase {
 
     // MARK: Géométrie
 
-    /// La vue s'agrandit pour contenir les lobes, mais la pastille garde sa
-    /// taille et reste centrée sur la coordonnée : un `centerOffset` non nul
-    /// décalerait visuellement toutes les antennes de la carte.
-    func testViewGrowsWithReachButStaysCentered() {
+    /// La vue garde 44 pt quelle que soit la longueur des lobes : MapKit choisit
+    /// l'antenne touchée d'après ce cadre, et un cadre agrandi ouvrait la fiche d'un
+    /// site voisin. Un `centerOffset` non nul décalerait toutes les antennes de la carte.
+    func testViewKeepsItsTapSizeWhateverTheReach() {
         let short = markerView(payload(reach: 24))
-        let long = markerView(payload(reach: 44))
-        XCTAssertEqual(short.frame.width, 48)
-        XCTAssertEqual(long.frame.width, 88)
+        let long = markerView(payload(reach: 66))
+        XCTAssertEqual(short.frame.size, CGSize(width: 44, height: 44))
+        XCTAssertEqual(long.frame.size, short.frame.size, "Les secteurs dépassent de la vue sans l'agrandir")
+        XCTAssertFalse(long.clipsToBounds)
         XCTAssertEqual(short.centerOffset, .zero)
         XCTAssertEqual(long.centerOffset, .zero)
         XCTAssertEqual(short.dot.frame.width, long.dot.frame.width, "La pastille ne dépend pas du zoom")

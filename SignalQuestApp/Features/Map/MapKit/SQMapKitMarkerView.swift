@@ -60,8 +60,8 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
     private static let otherDotSize: CGFloat = 36
     private static let badgeSize: CGFloat = 14
     private static let operatorDotSize: CGFloat = 13
-    /// Rayon minimal de la vue, badges et anneau compris : 22 pt, soit une cible
-    /// tactile de 44 pt de diamètre.
+    /// Rayon de la vue, badges et anneau compris : 22 pt, soit une cible tactile de
+    /// 44 pt de diamètre. Les lobes, eux, dépassent de la vue.
     private static let minRadius: CGFloat = 22
 
     /// Liseré crème du marqueur, CONSTANT dans les deux modes.
@@ -73,9 +73,9 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
     /// point se borde de noir la nuit.
     private static let outlineColor = UIColor(red: 0xFB / 255, green: 0xF7 / 255, blue: 0xEF / 255, alpha: 1)
 
-    /// Rayon tappable, indépendant de la taille de la vue. Sans lui, une vue de
-    /// 88 pt de côté (lobes déployés à z16) capterait les taps destinés aux sites
-    /// voisins — soit exactement l'imprécision que les lobes attachés évitent.
+    /// Rayon tappable. MapKit choisit l'annotation touchée d'après le CADRE de la vue,
+    /// sans passer par `point(inside:)` : ce rayon seul ne protège donc pas les sites
+    /// voisins, c'est la taille de la vue qui le fait (cf. `resize`).
     private var hitRadius: CGFloat = SQMapKitMarkerView.otherDotSize / 2
 
     /// Décalage du marqueur de panne par rapport au point d'antenne qu'il concerne.
@@ -236,7 +236,7 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
             let isAntenna = payload.kind == .antenna
             let size = isAntenna ? Self.antennaDotSize : Self.otherDotSize
             let reach = isAntenna ? payload.azimuthReachPoints : 0
-            resize(to: size, radius: max(reach, Self.minRadius))
+            resize(to: size, radius: Self.minRadius)
             // Un marqueur de panne est posé À CÔTÉ du point d'antenne, quelle que
             // soit la source (cf. `communityOutageOffset` / `operatorIncidentOffset`).
             // Un cluster, lui, siège au barycentre d'un groupe et ne désigne aucun
@@ -290,9 +290,12 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
         }
     }
 
-    /// Recentre pastille et badges dans une vue de `2 × radius` de côté. La vue
-    /// s'agrandit avec les lobes, la pastille garde sa taille et le point ancré
+    /// Recentre pastille et badges dans une vue de `2 × radius` de côté ; le point ancré
     /// reste le centre (`centerOffset` nul).
+    ///
+    /// La vue ne s'agrandit PAS avec les lobes : ils se dessinent hors de son cadre. Avec
+    /// un cadre de 132 pt en centre-ville, toucher une antenne ouvrait la fiche d'une
+    /// voisine dont les secteurs passaient sous le doigt.
     private func resize(to dotSize: CGFloat, radius: CGFloat) {
         let side = radius * 2
         frame = CGRect(x: 0, y: 0, width: side, height: side)
