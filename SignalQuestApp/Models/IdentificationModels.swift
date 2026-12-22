@@ -827,7 +827,7 @@ enum IdentificationReview {
     enum Issue: Equatable, Sendable {
         /// D'autres membres placent le nœud sur un autre support.
         case conflict(siteId: String?, validations: Int?, address: String?)
-        /// Le PCI de la cellule prouve un autre secteur que celui stocké.
+        /// La règle de l'opérateur prouve un autre secteur que celui stocké.
         case sector(cellId: String, pci: String?, current: [Int], expected: Int)
         /// Une ligne d'audit ouverte ; `cellId` nil : elle porte sur le nœud.
         case audit(reason: String, priority: Int, cellId: String?)
@@ -858,6 +858,23 @@ enum IdentificationReview {
         if row.ownConfirmation != nil || row.sectorStatus == .verifiedOnSite { return nil }
         if row.sectors == [expected] { return nil }
         return .sector(cellId: cell.id, pci: cell.pci, current: row.sectors, expected: expected)
+    }
+
+    /// Les problèmes tels que la fiche les montre : un PCI se corrige d'un seul envoi (SECTOR-PCI r1),
+    /// donc ses cellules qui portent le même écart ne font qu'une ligne. L'état du dossier, lui, lit tout.
+    static func shown(_ issues: [Issue]) -> [Issue] {
+        var seen = Set<String>()
+        return issues.filter { issue in
+            guard case .sector(_, let pci?, let current, let expected) = issue else { return true }
+            return seen.insert("\(pci)|\(current)|\(expected)").inserted
+        }
+    }
+
+    /// Ce que corrige une ligne de secteur : la cellule signalée, avec celles du même PCI, comme Android.
+    static func sectorCorrection(cellId: String, in cells: [IdentifiedCell]) -> (item: MyIdentification, cells: [MyIdentification])? {
+        guard let cell = cells.first(where: { $0.id == cellId }) else { return nil }
+        let row = cell.pci?.nilIfBlank.map { pci in cells.filter { $0.pci == pci } } ?? [cell]
+        return (cell.source, row.map(\.source))
     }
 
     /// Les problèmes du dossier : conflit, secteurs contredits, puis lignes d'audit par priorité.

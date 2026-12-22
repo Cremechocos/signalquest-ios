@@ -132086,18 +132086,18 @@
         }
       }
     },
-    "%@ : secteur %@ enregistré, le PCI indique le secteur %lld." : {
+    "%@ : secteur %@ enregistré. D’après la règle de l’opérateur, ce serait le secteur %lld." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@: sector %2$@ saved, the PCI points to sector %3$lld."
+            "value" : "%1$@: sector %2$@ saved. According to the operator’s rule, it would be sector %3$lld."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ : secteur %@ enregistré, le PCI indique le secteur %lld."
+            "value" : "%1$@ : secteur %2$@ enregistré. D’après la règle de l’opérateur, ce serait le secteur %3$lld."
           }
         }
       }

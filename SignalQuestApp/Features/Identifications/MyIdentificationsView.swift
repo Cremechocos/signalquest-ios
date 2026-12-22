@@ -673,6 +673,7 @@ struct MyIdentificationsView: View {
                 },
                 onStale: { Task { await model.load() } },
                 review: model.showsReview ? model.review(for: item) : nil,
+                nodeCells: model.group(for: item)?.cells ?? [],
                 canKeep: model.canKeep(item),
                 isKeeping: model.keepingGroupId != nil && model.keepingGroupId == model.group(for: item)?.id,
                 onKeep: {
@@ -1114,6 +1115,16 @@ private struct IdentificationCellRow: View {
     }
 }
 
+/// Ce que « Corriger le secteur » ouvre : la ligne de la fiche, ou une cellule du dossier en revue.
+private struct SectorCorrection: Identifiable {
+    let item: MyIdentification
+    /// Les lignes du même PCI, corrigées ensemble ; vide : la ligne seule.
+    var cells: [MyIdentification] = []
+    /// Secteur proposé à l'ouverture (écart de règle) ; le membre reste libre de choisir autre chose.
+    var prefill: Int?
+    var id: String { item.id }
+}
+
 /// Fiche détaillée d'une identification : tous les identifiants radio + retrait.
 private struct IdentificationDetailSheet: View {
     let item: MyIdentification
@@ -1127,6 +1138,8 @@ private struct IdentificationDetailSheet: View {
     var onStale: () -> Void = {}
     /// Revue du dossier (21/12) ; nil sans revue.
     var review: IdentificationReview.Reviewed? = nil
+    /// Cellules du dossier : un problème de secteur s'y corrige depuis sa ligne.
+    var nodeCells: [IdentifiedCell] = []
     var canKeep = false
     var isKeeping = false
     var onKeep: () -> Void = {}
@@ -1135,9 +1148,7 @@ private struct IdentificationDetailSheet: View {
     @State private var confirmingWithdraw = false
     @State private var confirmingDelete = false
     @State private var showRemap = false
-    @State private var showSector = false
-    /// Secteur proposé à l'ouverture de « Corriger le secteur » (écart de règle).
-    @State private var sectorPrefill: Int?
+    @State private var sectorCorrection: SectorCorrection?
     @State private var adoptBusy = false
     @State private var adoptError: String?
 
@@ -1181,12 +1192,13 @@ private struct IdentificationDetailSheet: View {
                 onDone: { _ in onChanged(); dismiss() }
             )
         }
-        .sqPresent(isPresented: $showSector) {
+        .sqPresent(item: $sectorCorrection) { correction in
             SectorEditSheet(
-                item: item,
+                item: correction.item,
+                cells: correction.cells,
                 antennas: services.antennas,
                 identify: services.identify,
-                prefilledSector: sectorPrefill,
+                prefilledSector: correction.prefill,
                 onReload: { onChanged(); dismiss() },
                 onDone: { onChanged(); dismiss() }
             )
@@ -1196,23 +1208,23 @@ private struct IdentificationDetailSheet: View {
     }
 
     /// Revue (contrat identification-review-apps-v1) : l'état du dossier, ce qu'il demande, puis
-    /// « Tout est correct ». Les gestes précis restent plus bas : « Adopter ce site » pour un conflit,
-    /// la correction du secteur dans la fiche de la cellule.
+    /// « Tout est correct ». Un secteur contredit se corrige depuis sa ligne ; « Adopter ce site » reste
+    /// plus bas, dans le bloc du conflit.
     @ViewBuilder
     private var reviewSection: some View {
         if let review, review.state != .verified || !review.issues.isEmpty {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 ReviewStateLabel(state: review.state)
                     .font(SQType.subhead(.semibold))
-                ForEach(Array(review.issues.enumerated()), id: \.offset) { _, issue in
-                    HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
-                        Image(systemName: Self.issueSymbol(issue))
-                            .foregroundStyle(SQColor.labelSecondary)
-                            .accessibilityHidden(true)
-                        Text(verbatim: Self.issueText(issue))
-                            .font(SQType.callout)
-                            .foregroundStyle(SQColor.label)
-                            .fixedSize(horizontal: false, vertical: true)
+                ForEach(Array(IdentificationReview.shown(review.issues).enumerated()), id: \.offset) { _, issue in
+                    if let correction = sectorCorrection(for: issue) {
+                        Button { sectorCorrection = correction } label: {
+                            issueLine(issue, action: Text("Corriger le secteur"))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("identification.review.sector")
+                    } else {
+                        issueLine(issue)
                     }
                 }
                 if canKeep {
@@ -1234,6 +1246,44 @@ private struct IdentificationDetailSheet: View {
         }
     }
 
+    /// Une ligne du dossier ; avec un geste, elle se touche en entier et le nomme sous la phrase.
+    private func issueLine(_ issue: IdentificationReview.Issue, action: Text? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
+            Image(systemName: Self.issueSymbol(issue))
+                .foregroundStyle(SQColor.labelSecondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: SQSpace.xxs) {
+                Text(verbatim: Self.issueText(issue))
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let action {
+                    action
+                        .font(SQType.subhead(.semibold))
+                        .foregroundStyle(SQColor.accentInk)
+                }
+            }
+            if action != nil {
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(SQColor.labelTertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: action == nil ? nil : 44)
+        .contentShape(Rectangle())
+    }
+
+    /// La correction qu'ouvre une ligne de secteur ; nil sur la fiche d'une cellule de ce PCI, dont le
+    /// bouton « Corriger le secteur » est juste en dessous.
+    private func sectorCorrection(for issue: IdentificationReview.Issue) -> SectorCorrection? {
+        guard case .sector(let cellId, _, _, let expected) = issue,
+              let target = IdentificationReview.sectorCorrection(cellId: cellId, in: nodeCells),
+              sectorMismatch == nil || !target.cells.contains(where: { $0.id == item.id }) else { return nil }
+        return SectorCorrection(item: target.item, cells: target.cells, prefill: expected)
+    }
+
     static func issueSymbol(_ issue: IdentificationReview.Issue) -> String {
         switch issue {
         case .conflict: return "mappin.and.ellipse"
@@ -1250,7 +1300,7 @@ private struct IdentificationDetailSheet: View {
         case .sector(_, let pci, let current, let expected):
             let cell = pci.map { "PCI \($0)" } ?? String(localized: "Cellule")
             let stored = current.isEmpty ? String(localized: "aucun") : current.map(String.init).joined(separator: ", ")
-            return String(localized: "\(cell) : secteur \(stored) enregistré, le PCI indique le secteur \(expected).")
+            return String(localized: "\(cell) : secteur \(stored) enregistré. D’après la règle de l’opérateur, ce serait le secteur \(expected).")
         case .audit(let reason, _, _):
             return reason.isEmpty ? String(localized: "Une vérification est demandée.") : reason
         }
@@ -1376,9 +1426,7 @@ private struct IdentificationDetailSheet: View {
                                 .foregroundStyle(SQColor.label)
                                 .fixedSize(horizontal: false, vertical: true)
                             GradientButton("Corriger le secteur", style: .secondary) {
-                                // Prérempli avec la règle ; le membre reste libre de choisir autre chose.
-                                sectorPrefill = expected
-                                showSector = true
+                                sectorCorrection = SectorCorrection(item: item, prefill: expected)
                             }
                             .accessibilityIdentifier("identification.sectorMismatch")
                         }
@@ -1473,7 +1521,7 @@ private struct IdentificationDetailSheet: View {
                             subtitle: "Toucher le bon secteur sur le radar",
                             icon: "dot.radiowaves.right",
                             identifier: "identification.sector"
-                        ) { sectorPrefill = nil; showSector = true }
+                        ) { sectorCorrection = SectorCorrection(item: item) }
                     }
                 }
                 .sqCardBackground(SQColor.surface, cornerRadius: SQRadius.lg, elevation: .rest)

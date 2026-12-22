@@ -696,6 +696,39 @@ final class MyIdentificationsV2Tests: XCTestCase {
         XCTAssertEqual(IdentificationReview.ordered(groups, reviewed: review, filter: .priority).count, 3)
     }
 
+    /// Un secteur contredit se corrige depuis la fiche du dossier : les cellules d'un même PCI ne font
+    /// qu'une ligne et partent ensemble, une cellule sans PCI part seule, un autre PCI n'est jamais touché.
+    func testSectorIssuesOpenTheCorrectionOfTheirPci() throws {
+        func cell(_ id: String, _ extra: String) throws -> MyIdentification {
+            try reviewLine(id, site: "S", type: "cellid", enb: "6",
+                           extra: extra + #","sectors":[1],"sectorCheck":{"status":"mismatch","expected":2}"#)
+        }
+        let items = [
+            try reviewLine("n", site: "S", enb: "6"),
+            try cell("a", #","pci":"336","ci":"1537","cellId":"1""#),
+            try cell("b", #","pci":"336","ci":"1540","cellId":"4""#),
+            try cell("c", #","pci":"12","ci":"1543","cellId":"7""#),
+            try cell("d", #","ci":"1546","cellId":"10""#),
+        ]
+        let groups = IdentifiedNodeGroup.group(items)
+        let group = try XCTUnwrap(groups.first); XCTAssertEqual(groups.count, 1)
+        let issues = IdentificationReview.issues(of: group, flags: [])
+        XCTAssertEqual(issues.count, 4, "l'état du dossier lit chaque cellule")
+        let shown = IdentificationReview.shown(issues)
+        XCTAssertEqual(shown.count, 3, "PCI 336 ne fait qu'une ligne")
+
+        let corrections = shown.compactMap { issue -> (item: MyIdentification, cells: [MyIdentification])? in
+            guard case .sector(let cellId, _, _, _) = issue else { return nil }
+            return IdentificationReview.sectorCorrection(cellId: cellId, in: group.cells)
+        }
+        XCTAssertEqual(Set(corrections.map { Set($0.cells.map(\.id)) }), [["a", "b"], ["c"], ["d"]])
+        for correction in corrections {
+            XCTAssertTrue(correction.cells.contains { $0.id == correction.item.id })
+            XCTAssertEqual(SectorRow.rows(correction.cells).count, 1, "la feuille s'ouvre sur ce seul PCI")
+        }
+        XCTAssertNil(IdentificationReview.sectorCorrection(cellId: "inconnue", in: group.cells))
+    }
+
     /// Une ligne illisible est écartée sans faire tomber les autres ; sans tableau `reviews`, la
     /// réponse est une erreur, jamais « plus rien à vérifier ».
     func testReviewFlagsDecodeLossilyAndNeverReadEmptyFromABrokenAnswer() throws {
