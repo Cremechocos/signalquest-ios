@@ -678,19 +678,36 @@ final class MessagesService: MessagesServicing {
         )
     }
 
+    /// Pages de rattrapage lues au plus d'un coup (100 changements chacune).
+    static let maxDeltaPages = 20
+
     func messagesDelta(conversationId: String, since: Date) async throws -> [MessageItem] {
         // Le backend exige `since` (date ISO) et renvoie les messages créés,
-        // édités OU supprimés après cette date.
+        // édités OU supprimés après cette date, du plus ancien au plus récent,
+        // par lots de 100 avec `hasMore`. Les lots sont lus jusqu'au bout : un
+        // rattrapage partiel ferait avancer `lastSync` au-delà de messages non reçus.
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let query = [
-            URLQueryItem(name: "take", value: "100"),
-            URLQueryItem(name: "since", value: formatter.string(from: since))
-        ]
-        return try await api.request(
-            APIEndpoint(path: "/api/messages/conversations/\(conversationId)/messages/delta", query: query),
-            as: MessagesPageResponse.self
-        ).messages
+        var collected: [MessageItem] = []
+        var cursor = since
+        for _ in 0..<Self.maxDeltaPages {
+            let query = [
+                URLQueryItem(name: "take", value: "100"),
+                URLQueryItem(name: "since", value: formatter.string(from: cursor))
+            ]
+            let page = try await api.request(
+                APIEndpoint(path: "/api/messages/conversations/\(conversationId)/messages/delta", query: query),
+                as: MessagesPageResponse.self
+            )
+            let known = Set(collected.map(\.id))
+            collected += page.messages.filter { !known.contains($0.id) }
+            // Le lot suivant reprend 1 ms avant la dernière création lue (même instant : pas de perte).
+            guard page.hasMore == true,
+                  let last = page.messages.compactMap(\.createdAt).max(),
+                  last.addingTimeInterval(-0.001) > cursor else { break }
+            cursor = last.addingTimeInterval(-0.001)
+        }
+        return collected
     }
 
     func sendText(_ text: String, in conversation: MessageConversation, replyToId: String? = nil, idempotencyKey: String? = nil, ttlSeconds: Int = 0) async throws -> MessageItem {

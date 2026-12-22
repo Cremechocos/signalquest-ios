@@ -42,8 +42,8 @@ enum E2EEV2ConversationSyncResult: Sendable, Equatable {
 /// vérifiée comme un destinataire, puis gardée.
 final class E2EEV2ConversationSyncV2: @unchecked Sendable {
     static let maxPages = 20
-    /// Au-delà, les époques sautées ne sont pas relues une à une : leurs
-    /// messages, sans doute hors de la fenêtre de 24 heures, sont perdus.
+    /// Nombre d'époques sautées relues, les plus récentes d'abord retenues : au-delà, les plus
+    /// anciennes ne s'ouvrent plus ici. Le web en relit 32 à la découverte et 20 à la reprise.
     static let maxSkippedEpochs = 32
 
     private let transport: E2EEV2APITransport
@@ -319,23 +319,22 @@ final class E2EEV2ConversationSyncV2: @unchecked Sendable {
         // d'une conversation (aucune époque connue ici), les époques antérieures
         // dont il est destinataire s'ouvrent aussi : un groupe renouvelé avant la
         // première relève garde ses premiers messages lisibles (§3.4).
-        let firstMissing = knownEpoch.map { $0.epochNumber + 1 }
-            ?? max(1, served.accepted.epochNumber - Self.maxSkippedEpochs)
-        if served.accepted.epochNumber - firstMissing <= Self.maxSkippedEpochs {
-            for number in firstMissing..<max(firstMissing, served.accepted.epochNumber) {
-                switch await bound.getJSON(
-                    path: "\(base)/epochs/\(number)", expectedOwnerScopeId: expectedOwnerScopeId, capabilitySet: .message
-                ) {
-                case .failure(let error) where error.statusCode == 404 && error.code == "E2EE_EPOCH_ENVELOPE_NOT_FOUND":
-                    continue
-                case .failure(let error): return .failure(error)
-                case .success(let value, _, _):
-                    guard let skipped = E2EEV2EpochContractV2.parseCurrent(value, conversationId: conversationId),
-                          skipped.accepted.epochNumber == number else {
-                        return .failure(localError("invalid-e2ee-current-epoch"))
-                    }
-                    if let result = open(skipped), result != .waitingForEpoch { return result }
+        let firstMissing = max(
+            knownEpoch.map { $0.epochNumber + 1 } ?? 1, served.accepted.epochNumber - Self.maxSkippedEpochs
+        )
+        for number in firstMissing..<max(firstMissing, served.accepted.epochNumber) {
+            switch await bound.getJSON(
+                path: "\(base)/epochs/\(number)", expectedOwnerScopeId: expectedOwnerScopeId, capabilitySet: .message
+            ) {
+            case .failure(let error) where error.statusCode == 404 && error.code == "E2EE_EPOCH_ENVELOPE_NOT_FOUND":
+                continue
+            case .failure(let error): return .failure(error)
+            case .success(let value, _, _):
+                guard let skipped = E2EEV2EpochContractV2.parseCurrent(value, conversationId: conversationId),
+                      skipped.accepted.epochNumber == number else {
+                    return .failure(localError("invalid-e2ee-current-epoch"))
                 }
+                if let result = open(skipped), result != .waitingForEpoch { return result }
             }
         }
         guard session.isCurrent else { return .failure(localError("e2ee-session-changed")) }

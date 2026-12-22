@@ -154,6 +154,11 @@ final class MessagesViewModel: ObservableObject {
         }
     }
 
+    /// L'heure de fin passée, la session focus s'efface sans attendre une relecture du serveur.
+    func endFocusIfOver(at now: Date = Date()) {
+        if let focus, !focus.isRunning(at: now) { self.focus = nil }
+    }
+
     func folderIds(for conversationId: String) -> Set<String> {
         Set(folders.filter { $0.conversationIds.contains(conversationId) }.map(\.id))
     }
@@ -360,8 +365,15 @@ final class MessagesViewModel: ObservableObject {
     /// Une conversation hors des pages chargées (notification, lien) : elle est
     /// lue seule et ajoutée à la liste, pour pouvoir être ouverte (B01).
     func ensureLoaded(id: String) async {
-        guard openableConversation(id: id) == nil,
-              let conversation = try? await service.conversation(id: id) else { return }
+        guard openableConversation(id: id) == nil else { return }
+        // Lue seule, une conversation ne dit pas qu'elle est archivée : la liste des archivées,
+        // si. Sans elle, l'archivée ouverte depuis une notification revenait dans la liste (MSB-16).
+        if shelvedConversations.isEmpty, !AppEnvironment.usesDemoData,
+           let shelved = try? await service.shelvedConversations() {
+            shelvedConversations = shelved.inDisplayOrder()
+            guard openableConversation(id: id) == nil else { return }
+        }
+        guard let conversation = try? await service.conversation(id: id) else { return }
         // Une demande reçue en attente s'ouvre en aperçu, sans entrer dans la liste ordinaire.
         if conversation.request?.isIncomingPending == true {
             requestConversations = (requestConversations + [conversation]).inDisplayOrder()
@@ -708,6 +720,21 @@ struct MessagesView: View {
     /// L'iPhone, même large en paysage, garde la pile.
     private var usesSplitLayout: Bool {
         horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    /// Pages ouvertes depuis l'en-tête et le menu de la liste.
+    private var listPages: [SQPush] {
+        [
+            .page("friends", isPresented: $showFriends) {
+                FriendsListView(service: services.friends)
+            },
+            .page("calls", isPresented: $showCalls) {
+                CallHistoryView(service: services.calls)
+            },
+            .page("notifications", isPresented: $showNotifications) {
+                NotificationsCenterView(service: services.notifications, badge: services)
+            }
+        ]
     }
 
     /// La conversation ouverte, poussée dans la pile (hors iPad en deux colonnes).
@@ -1080,17 +1107,9 @@ struct MessagesView: View {
                      tab: .messages, isShown: !showingShelved && !showingRequests && !showsSearch && !(usesSplitLayout && routedConversationId != nil)) {
             showNewConversation = true
         }
-        .sqPushes([
-            .page("friends", isPresented: $showFriends) {
-                FriendsListView(service: services.friends)
-            },
-            .page("calls", isPresented: $showCalls) {
-                CallHistoryView(service: services.calls)
-            },
-            .page("notifications", isPresented: $showNotifications) {
-                NotificationsCenterView(service: services.notifications, badge: services)
-            }
-        ] + (usesSplitLayout ? [] : [conversationPush]))
+        // Deux colonnes sur iPad : la colonne de gauche ne peut rien pousser, ces pages s'ouvrent en feuille.
+        .sqPushes(usesSplitLayout ? [] : listPages + [conversationPush])
+        .sqPushesInSheet(usesSplitLayout ? listPages : [], in: .messages)
         // Une demande d'ami ouvre Amis, ici depuis que Messages est un onglet.
         .onAppear { openFriendRequestsIfAsked() }
         .onChangeCompat(of: router.openFriendRequests) { _, _ in openFriendRequestsIfAsked() }
@@ -1131,6 +1150,7 @@ struct MessagesView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 guard !Task.isCancelled else { break }
+                model.endFocusIfOver()
                 await model.load(firstPageOnly: true)
                 if showingRequests { await model.loadRequests() }
                 await model.decryptPreviews(e2ee: e2ee, v2: services.e2eeV2Messaging)
@@ -1248,7 +1268,7 @@ struct MessagesView: View {
                 },
                 onOpenExisting: { id in
                     Task {
-                        if !model.conversations.contains(where: { $0.id == id }) { await model.load() }
+                        if model.openableConversation(id: id) == nil { await model.load() }
                         await model.ensureLoaded(id: id)
                         routedConversationId = id
                     }
@@ -1482,11 +1502,12 @@ struct MessagesView: View {
         // Recharger si la liste est vide OU si le fil ciblé n'y est pas encore : le
         // cas fréquent d'une notification pour un NOUVEAU fil (premier message d'un
         // nouveau contact) échouait sinon en silence (UXP-10).
-        if model.conversations.isEmpty || !model.conversations.contains(where: { $0.id == id }) {
+        if model.conversations.isEmpty || model.openableConversation(id: id) == nil {
             await model.load()
         }
         await model.ensureLoaded(id: id)
-        if model.conversations.contains(where: { $0.id == id }) {
+        // Une conversation archivée ou en demande s'ouvre aussi (listes déjà chargées).
+        if model.openableConversation(id: id) != nil {
             routedFocusMessageId = focusId
             routedConversationId = id
         } else if router.pendingCall?.conversationId == id {
@@ -1992,6 +2013,7 @@ struct MessagesView: View {
             guard !Task.isCancelled else { return }
             messageHits = found.filter {
                 !$0.message.isEncrypted && $0.message.deletedAt == nil && $0.conversation?.id.isEmpty == false
+                    && !ProtectedConversationList.contains($0.conversation?.id ?? "")
             }
         }
     }
@@ -2027,7 +2049,7 @@ struct MessagesView: View {
             guard let conversationId = hit.conversation?.id else { return }
             Task {
                 await model.ensureLoaded(id: conversationId)
-                guard model.conversations.contains(where: { $0.id == conversationId }) else { return }
+                guard model.openableConversation(id: conversationId) != nil else { return }
                 routedFocusMessageId = message.id
                 routedConversationId = conversationId
             }
@@ -2091,6 +2113,10 @@ struct MessagesView: View {
     /// Les replis passent par `String(localized:)` : rendus en `Text(String)`,
     /// ils restaient en français dans l'app anglaise.
     private func lastMessagePreview(_ conversation: MessageConversation) -> String {
+        // Conversation protégée : la liste ne montre rien du dernier message, comme la notification.
+        if ProtectedConversationList.contains(conversation.id) {
+            return String(localized: "Conversation protégée")
+        }
         // Message v2 : le serveur n'en sert qu'un aperçu vide (lot A7) ; le texte
         // vient du message déchiffré ici ; « Nouveau message » seulement quand cet
         // appareil n'a pas encore l'enveloppe : il n'en connaît alors pas le type
@@ -2198,7 +2224,7 @@ struct MessagesView: View {
                     }
                 }
                 HStack(spacing: SQSpace.sm) {
-                    if let draft = drafts[conversation.id] {
+                    if let draft = drafts[conversation.id], !ProtectedConversationList.contains(conversation.id) {
                         draftPreview(draft)
                     } else {
                         Text(lastMessagePreview(conversation))
@@ -3497,7 +3523,7 @@ struct ConversationAvatar: View {
         } else {
             let title = conversation.displayTitle(excluding: currentUserId)
             // À deux : la photo de l'interlocuteur ; en groupe : seulement celle du groupe.
-            let personal = conversation.isGroup ? nil : (others.first ?? conversation.participants.first)?.user.avatarUrl
+            let personal = conversation.isGroup ? nil : others.first?.user.avatarUrl
             SQAvatar(
                 url: conversation.groupPhotoUrl ?? personal,
                 name: title.isEmpty ? "Conversation" : title,
@@ -3555,6 +3581,17 @@ struct ReceivedShareSheet: View {
 
     private var hiddenEncryptedCount: Int {
         (conversations + archived).filter { $0.e2eeEnabled == true && !accepts($0) }.count
+    }
+
+    /// Vidéo ou fichier trop lourd pour une conversation en clair : la note dit pourquoi il en manque.
+    private var isTooHeavyForPlain: Bool { !ShareDestinationPolicy.fits(manifest, route: .plain) }
+
+    private var destinationNote: String? {
+        if isTooHeavyForPlain {
+            return String(localized: "Au-delà de 10 Mo, une vidéo ou un fichier ne part que dans une conversation chiffrée.")
+        }
+        guard hiddenEncryptedCount > 0 else { return nil }
+        return String(localized: "Les conversations pas encore passées au nouveau chiffrement ne reçoivent que du texte.")
     }
 
     private func accepts(_ conversation: MessageConversation) -> Bool {
@@ -3699,9 +3736,7 @@ struct ReceivedShareSheet: View {
                 // Écartées parce que chiffrées en v1 : on dit pourquoi, plutôt qu'un vide.
                 EmptyStateView(
                     title: String(localized: "Aucune conversation"),
-                    message: hiddenEncryptedCount > 0
-                        ? String(localized: "Les conversations pas encore passées au nouveau chiffrement ne reçoivent que du texte.")
-                        : String(localized: "Aucune conversation ne peut recevoir ce partage."),
+                    message: destinationNote ?? String(localized: "Aucune conversation ne peut recevoir ce partage."),
                     systemImage: "bubble.left.and.bubble.right"
                 )
             } else {
@@ -3735,8 +3770,8 @@ struct ReceivedShareSheet: View {
                     .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
                     .accessibilityIdentifier("share.archived")
                 }
-                if hiddenEncryptedCount > 0 {
-                    Text("Les conversations pas encore passées au nouveau chiffrement ne reçoivent que du texte.")
+                if let destinationNote {
+                    Text(verbatim: destinationNote)
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
                         .padding(.horizontal, SQSpace.xs)

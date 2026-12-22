@@ -9,6 +9,17 @@ enum E2EEAutoHistoryImporter {
     /// Envois en vol au plus (§8).
     static let batchSize = 5
 
+    /// Dossier des pièces v1 déchiffrées, le temps d'un envoi.
+    static func workDirectory(in base: URL = FileManager.default.temporaryDirectory) -> URL {
+        base.appendingPathComponent("e2ee-import", isDirectory: true)
+    }
+
+    /// À appeler au lancement, quand aucun import ne tourne : une app coupée en pleine reprise
+    /// laisse des pièces ici, que `prepareAttachments` n'a pas pu retirer.
+    static func purgeWorkDirectory(in base: URL = FileManager.default.temporaryDirectory) {
+        try? FileManager.default.removeItem(at: workDirectory(in: base))
+    }
+
     struct Candidate: Equatable, Sendable {
         let source: E2EEV2LegacyMessageSource
         let body: E2EEV2HistoryImportBody

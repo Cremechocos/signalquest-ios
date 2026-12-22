@@ -71,7 +71,7 @@ struct MessageSearchView: View {
             EmptyStateView(
                 title: "Aucun résultat",
                 message: localCorpus != nil
-                    ? String(localized: "Aucun message déjà ouvert ne contient « \(query) ». La recherche se fait sur ton téléphone : le mot cherché n’est jamais envoyé.")
+                    ? String(localized: "Aucun message gardé sur cet appareil ne contient « \(query) ». La recherche se fait sur ton téléphone : le mot cherché n’est jamais envoyé.")
                     : String(localized: "Aucun message ne correspond à « \(query) »."),
                 systemImage: localCorpus != nil ? "lock.fill" : "magnifyingglass"
             )
@@ -183,16 +183,20 @@ struct MessageSearchView: View {
 
     private func runSearch() {
         searchTask?.cancel()
-        Task { await performSearch() }
+        searchTask = Task { await performSearch() }
     }
 
     private func performSearch() async {
-        defer { searchPending = false }
+        defer { if !Task.isCancelled { searchPending = false } }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         if let localCorpus {
+            // Conversation v2 : tout ce que l'appareil a gardé, pas seulement le fil affiché.
+            let corpus = await Self.mergedCorpus(screen: localCorpus, stored: await storedCorpus())
+            // Une saisie plus récente a déjà lancé sa propre recherche.
+            guard !Task.isCancelled else { return }
             // Plus récents d'abord, comme la recherche du serveur.
-            let matches = localCorpus.filter {
+            let matches = corpus.filter {
                 $0.text.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive]) != nil
             }
             for match in matches { decrypted[match.message.id] = match.text }
@@ -219,6 +223,72 @@ struct MessageSearchView: View {
             }
             hasSearched = true
         }
+    }
+
+    /// Messages v2 du magasin local de l'appareil (jusqu'à `E2EEV2MessageStoreV2.maxMessages`).
+    private func storedCorpus() async -> [(message: MessageItem, text: String)] {
+        let conversationId = conversation.id
+        let ownerScopeId = LocalAccountScope.currentOwnerScopeId
+        let members = Dictionary(conversation.participants.map { ($0.userId, $0.user) }, uniquingKeysWith: { first, _ in first })
+        return await Task.detached(priority: .userInitiated) {
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+            guard let snapshot = try? E2EEV2MessageStoreV2().snapshot(
+                conversationId: conversationId, ownerScopeId: ownerScopeId, nowMs: nowMs
+            ) else { return [] }
+            return Self.corpus(of: snapshot, conversationId: conversationId, members: members)
+        }.value
+    }
+
+    /// Messages affichables du magasin local avec leur texte lisible : ni supprimés, ni imports,
+    /// ni réactions ou éditions. L'identifiant est le `messageRef`, celui du fil.
+    nonisolated static func corpus(
+        of snapshot: E2EEV2MessageStoreV2.Snapshot,
+        conversationId: String,
+        members: [String: MessageUser]
+    ) -> [(message: MessageItem, text: String)] {
+        snapshot.messages.compactMap { stored in
+            guard !stored.deleted, stored.historyImport == nil,
+                  E2EEV2MessageStoreV2.displayedKinds.contains(stored.kind),
+                  let text = stored.text, !text.isEmpty else { return nil }
+            let message = MessageItem(
+                id: stored.messageRef,
+                conversationId: conversationId,
+                senderId: stored.senderUserId,
+                kind: stored.kind,
+                content: text,
+                e2eeVersion: 2,
+                e2eeIvB64: nil,
+                e2eeCiphertextB64: nil,
+                e2eeAadB64: nil,
+                metadata: nil,
+                createdAt: Date(timeIntervalSince1970: TimeInterval(stored.serverTimeMs) / 1_000),
+                editedAt: nil,
+                deletedAt: nil,
+                expiresAt: nil,
+                replyToId: stored.replyToRef,
+                threadReplyCount: nil,
+                sender: members[stored.senderUserId],
+                attachments: [],
+                reactions: []
+            )
+            return (message, text)
+        }
+    }
+
+    /// Le fil affiché prime (messages v1 déchiffrés, éditions du moment) ; le magasin complète
+    /// avec les plus anciens. Ordre chronologique, comme le fil.
+    nonisolated static func mergedCorpus(
+        screen: [(message: MessageItem, text: String)],
+        stored: [(message: MessageItem, text: String)]
+    ) -> [(message: MessageItem, text: String)] {
+        let shown = Set(screen.map(\.message.id))
+        let extra = stored.filter { !shown.contains($0.message.id) }
+        return (screen + extra).enumerated()
+            .sorted {
+                let (lhs, rhs) = ($0.element.message.createdAt ?? .distantPast, $1.element.message.createdAt ?? .distantPast)
+                return lhs == rhs ? $0.offset < $1.offset : lhs < rhs
+            }
+            .map(\.element)
     }
 
     private func decryptResults() async {

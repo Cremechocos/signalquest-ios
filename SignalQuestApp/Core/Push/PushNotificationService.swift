@@ -423,6 +423,11 @@ final class PushNotificationService: NSObject, @unchecked Sendable {
     /// Protégé par un verrou : `didRegister` est appelé sur un thread système
     /// (callback APNs) tandis que `unregister` est appelé depuis une tâche async.
     private let lastToken = OSAllocatedUnfairLock<String?>(initialState: nil)
+    /// Les notifications étaient refusées au dernier contrôle : reconnaît l'accord donné
+    /// ensuite dans les Réglages d'iOS (APL-6).
+    private let wasDenied = OSAllocatedUnfairLock<Bool>(initialState: false)
+    /// Contrôle au retour au premier plan en cours : les appelants simultanés l'attendent ensemble.
+    private let foregroundTask = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
 
     /// Un seul routeur, pour les tests.
     convenience init(
@@ -600,11 +605,64 @@ final class PushNotificationService: NSObject, @unchecked Sendable {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.setNotificationCategories(CarPlayNotificationCategories.all().union(MessageNotificationCategory.declared()))
-        switch await center.notificationSettings().authorizationStatus {
+        let status = await center.notificationSettings().authorizationStatus
+        wasDenied.withLock { $0 = status == .denied }
+        switch status {
         case .authorized, .provisional, .ephemeral:
             await registerForRemoteNotifications()
         default:
             return
+        }
+    }
+
+    /// Ce qu'il faut faire au retour au premier plan selon l'autorisation (APL-6).
+    enum ForegroundRegistration: Equatable {
+        case nothing
+        case register
+        /// Autorisées depuis les Réglages d'iOS après un refus : comme l'accord dans l'app, « Messages privés » s'allume.
+        case registerAndEnableMessages
+    }
+
+    static func foregroundRegistration(status: UNAuthorizationStatus, wasDenied: Bool) -> ForegroundRegistration {
+        switch status {
+        case .authorized, .provisional, .ephemeral: wasDenied ? .registerAndEnableMessages : .register
+        default: .nothing
+        }
+    }
+
+    /// Au retour dans l'app : enregistre l'appareil si les notifications ont été autorisées
+    /// entre-temps (Réglages d'iOS). Idempotent : le jeton n'est renvoyé qu'une fois par heure.
+    @MainActor
+    func registerAfterForeground() async {
+        guard !AppEnvironment.usesDemoData else { return }
+        let task = foregroundTask.withLock { current -> Task<Void, Never> in
+            if let current { return current }
+            let created = Task { @MainActor [weak self] in
+                await self?.applyForegroundRegistration()
+                self?.foregroundTask.withLock { $0 = nil }
+            }
+            current = created
+            return created
+        }
+        await task.value
+    }
+
+    @MainActor
+    private func applyForegroundRegistration() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        let previouslyDenied = wasDenied.withLock { value -> Bool in
+            let previous = value
+            value = status == .denied
+            return previous
+        }
+        switch Self.foregroundRegistration(status: status, wasDenied: previouslyDenied) {
+        case .nothing:
+            return
+        case .register:
+            await registerForRemoteNotifications()
+        case .registerAndEnableMessages:
+            await registerForRemoteNotifications()
+            await enableMessagePushAfterGrant()
         }
     }
 
@@ -798,6 +856,8 @@ final class PushNotificationService: NSObject, @unchecked Sendable {
         Self.resetRegistrations()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         E2EEV2NotificationScope.clearPostedNotifications()
+        // Les rappels de messages programmés sur l'iPhone partent avec le compte (MSG-3).
+        await MessageReminderNotifications.removeAll()
         let inMemoryToken = lastToken.withLock { value -> String? in
             let current = value
             value = nil
@@ -929,6 +989,16 @@ extension PushNotificationService: UNUserNotificationCenterDelegate {
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         let info = notification.request.content.userInfo
         guard acceptsPush(info) else { return completionHandler([]) }
+        // Rappel posé par l'app : il sonne même depuis la conversation qu'il vise, et ne touche
+        // ni la liste des messages ni les badges.
+        if Self.string(info, "type")?.lowercased() == MessageReminderNotifications.type {
+            return completionHandler([.banner, .sound])
+        }
+        // L'écran d'appel dit déjà la fin de l'appel, et la cloche l'appel manqué : une bannière
+        // qui n'ouvre rien ne s'y ajoute pas (MSG-7).
+        if let type = Self.string(info, "type")?.lowercased(), type == "call_cancelled" || type == "call_rejected" {
+            return completionHandler([])
+        }
         if let receipt = OutageNotificationReceiptPayload.parse(info, state: "received") {
             Task { [weak self, receipt] in
                 _ = await self?.acknowledgeOutageNotification(id: receipt.id, payload: receipt.payload)
@@ -997,6 +1067,8 @@ extension PushNotificationService: UNUserNotificationCenterDelegate {
         let conversationId = Self.string(info, "conversationId", "conversation_id")
         let postId = Self.string(info, "postId", "post_id")
         let userId = Self.string(info, "userId", "user_id", "actorId", "actor_id")
+        // Mention, réaction ou rappel : le message visé (MSG-6), et celui des actions rapides.
+        let messageId = Self.string(info, "messageId", "message_id")
         // Une alerte d'antenne près d'un lieu porte le code du site sous `antennaId`.
         let siteId = Self.string(info, "siteId", "site_id", "antennaId")
         let reportId = Self.string(info, "reportId", "report_id")
@@ -1042,7 +1114,6 @@ extension PushNotificationService: UNUserNotificationCenterDelegate {
         let action = response.actionIdentifier
         if action == MessageNotificationCategory.replyAction || action == MessageNotificationCategory.markReadAction {
             let reply = (response as? UNTextInputNotificationResponse)?.userText
-            let messageId = Self.string(info, "messageId", "message_id")
             let encrypted = MessageNotificationCategory.isEncrypted(info)
             let v2 = type?.lowercased() == "e2ee_v2_envelope"
             Task { [weak self] in
@@ -1075,7 +1146,8 @@ extension PushNotificationService: UNUserNotificationCenterDelegate {
                     commentId: commentId,
                     month: month,
                     decisionId: decisionId,
-                    outagePosition: outagePosition
+                    outagePosition: outagePosition,
+                    messageId: messageId
                 )
                 AppServicesHolder.services.syncIconBadge()
             }
@@ -1260,6 +1332,44 @@ private struct MainQueueCompletion: @unchecked Sendable {
     }
 }
 
+extension PushNotificationService {
+    /// Une notification de message de cette conversation, de celles qui se lisent en ouvrant
+    /// le fil. Le rappel d'un message reste, il vise un message précis (MSG-2).
+    static func isReadableMessageNotification(_ info: [AnyHashable: Any], conversationId: String) -> Bool {
+        guard MessageNotificationCategory.conversationId(in: info) == conversationId else { return false }
+        switch string(info, "type")?.lowercased() {
+        case "message_new", "message_mention", "message_reaction", "e2ee_v2_envelope": return true
+        default: return false
+        }
+    }
+
+    /// Retire du centre de notifications d'iOS celles d'une conversation qu'on vient de lire.
+    static func removeDeliveredMessageNotifications(conversationId: String) {
+        UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
+            let identifiers = notifications
+                .filter { isReadableMessageNotification($0.request.content.userInfo, conversationId: conversationId) }
+                .map(\.request.identifier)
+            guard !identifiers.isEmpty else { return }
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
+        }
+    }
+
+    /// Un push qui change le nombre de conversations non lues (MSG-1).
+    static func isInboxMessagePush(_ info: [AnyHashable: Any]) -> Bool {
+        switch string(info, "type")?.lowercased() {
+        case "message_new", "message_mention", "message_reaction", "e2ee_v2_envelope": return true
+        default: return false
+        }
+    }
+
+    /// Message reçu app suspendue : le badge de l'icône se recale sur le serveur. Une seule source,
+    /// `AppServices.syncIconBadge`, que la relecture de la liste appelle.
+    @MainActor
+    static func refreshInboxBadgeAfterMessagePush() async {
+        await AppServicesHolder.services.refreshInboxBadge(force: true)
+    }
+}
+
 private extension PushNotificationService {
     static func string(_ info: [AnyHashable: Any], _ keys: String...) -> String? {
         for key in keys {
@@ -1287,7 +1397,11 @@ enum OpenConversationTracker {
 
     static var conversationId: String? { state.withLock { $0 } }
 
-    static func opened(_ id: String) { state.withLock { $0 = id } }
+    static func opened(_ id: String) {
+        state.withLock { $0 = id }
+        // La conversation est lue : ses bannières n'ont plus lieu de rester (MSG-2).
+        PushNotificationService.removeDeliveredMessageNotifications(conversationId: id)
+    }
 
     /// Ne vide que si c'est bien elle : une autre conversation a pu s'ouvrir
     /// entre-temps (navigation empilée).

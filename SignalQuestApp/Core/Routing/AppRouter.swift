@@ -393,7 +393,8 @@ final class AppRouter: ObservableObject {
         commentId: String? = nil,
         month: String? = nil,
         decisionId: String? = nil,
-        outagePosition: Coordinates? = nil
+        outagePosition: Coordinates? = nil,
+        messageId: String? = nil
     ) {
         switch rawType?.lowercased() {
         // Bilan mensuel prêt (contrat Abonnements v1.20 §3) : le Bilan du mois porté.
@@ -402,9 +403,11 @@ final class AppRouter: ObservableObject {
         // Types réellement émis par le serveur : préfixés `message_*` et
         // `social_*` (confirmé le 30/09) ; les noms nus restent pour les
         // anciennes notifications.
-        case "message", "conversation", "call", "dm", "e2ee_v2_envelope",
-             "message_new", "message_reaction", "message_mention":
+        case "message", "conversation", "call", "dm", "e2ee_v2_envelope", "message_new":
             route(toConversation: conversationId)
+        // Mention ou réaction, et rappel : la conversation, au message visé quand il est connu.
+        case "message_reaction", "message_mention", "message_reminder":
+            route(toConversation: conversationId, messageId: messageId)
         // Demande de message (DM-REQ-1) : l'écran des demandes. La charge ne porte pas de
         // `conversationId` et, s'il y en avait un, il ne doit pas ouvrir le fil : répondre vaudrait acceptation.
         case "message_request":
@@ -412,9 +415,9 @@ final class AppRouter: ObservableObject {
         // Réaction ou mention sur un MESSAGE : elle porte sa conversation, pas
         // un post ; elle ouvrait le fil sur rien (SOC-25).
         case "reaction" where conversationId != nil && postId == nil:
-            route(toConversation: conversationId)
+            route(toConversation: conversationId, messageId: messageId)
         case "mention" where conversationId != nil && postId == nil:
-            route(toConversation: conversationId)
+            route(toConversation: conversationId, messageId: messageId)
         // Mention dans une story : ni post ni story dans la charge, seulement
         // le lien du fil ; le rail des stories est en tête de Communauté.
         case "social_mention" where postId == nil:
@@ -500,16 +503,17 @@ final class AppRouter: ObservableObject {
         // ajoutée au payload le détournerait sans qu'on s'en aperçoive.
         case "community_outage":
             route(toCommunityOutageId: outageId, fallbackSiteId: siteId, market: market)
-        // Partage de position en direct : la carte, où l'ami apparaît. La demande, elle, se
-        // traite dans la conversation qui la porte (le bouton Accepter y est).
+        // Partage de position en direct : la carte quand l'ami est connu. La demande se traite dans
+        // la conversation qui la porte (le bouton Accepter y est) ; sans ami connu, c'est aussi
+        // elle qui montre la position et le bouton « Arrêter » (le serveur n'envoie pas `userId`).
         case let type? where type.hasPrefix("live_share_"):
-            if type == "live_share_request", conversationId != nil {
+            if type == "live_share_request" || userId == nil, conversationId != nil {
                 route(toConversation: conversationId)
             } else {
                 route(toLiveFriend: userId)
             }
-        // Notification d'essai : rien à ouvrir.
-        case "test_push":
+        // Notification d'essai, ou fin d'un appel : rien à ouvrir.
+        case "test_push", "call_cancelled", "call_rejected":
             break
         case "sentinelle", "sentinelle_incident", "sentinelle_follower":
             route(toSentinelle: targetId)

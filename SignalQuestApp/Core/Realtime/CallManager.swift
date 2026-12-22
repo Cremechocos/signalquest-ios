@@ -171,6 +171,27 @@ struct CallLifecyclePolicy {
         (2...maximumParticipants).contains(participantCount)
     }
 
+    /// Le sondage de la sonnerie (`/pending`) ne ferme qu'un appel entrant que
+    /// personne n'a décroché ni n'est en train de décrocher : pendant `/answer`,
+    /// le serveur ne le liste déjà plus (APL-4).
+    static func reconciliationMayClose(_ call: CallManager.ActiveCall) -> Bool {
+        !call.isOutgoing && !call.isAnswered && !call.isAnswering && !call.isEnding
+    }
+
+    /// Annulation annoncée par le serveur : elle coupe un appel entrant qui sonne
+    /// encore et qui porte cet identifiant, jamais un appel décroché ou sortant (APL-1).
+    static func closesOnRemoteCancellation(_ call: CallManager.ActiveCall?, callId: String) -> Bool {
+        guard let call, call.callId == callId else { return false }
+        return reconciliationMayClose(call)
+    }
+
+    /// Après la création d'un appel sortant : l'écran n'a pas été fermé entre-temps,
+    /// sinon l'autre sonnerait pour un appel déjà raccroché (APL-5).
+    static func outgoingCallIsStillWanted(_ call: CallManager.ActiveCall?, uuid: UUID) -> Bool {
+        guard let call else { return false }
+        return call.id == uuid && !call.isEnding
+    }
+
     /// Mode d'un appel lancé depuis une conversation. Dans une conversation
     /// chiffrée, l'appel n'est chiffré de bout en bout qu'une fois le contrat v2
     /// (époques, cryptor LiveKit) négocié. D'ici là, il part protégé pendant le
@@ -222,6 +243,33 @@ enum E2EEV2CallEpochPolicy {
         guard requiresE2EE, let conversationId, conversationId == advance.conversationId,
               let callEpochNumber else { return false }
         return advance.epochNumber > callEpochNumber
+    }
+}
+
+/// À qui sonne un appel entrant. PushKit impose de le rapporter à CallKit, mais
+/// un iPhone sans session, ou dont la session est celle d'un autre compte que le
+/// destinataire annoncé, le ferme aussitôt au lieu de sonner (APL-12, SEC-3).
+enum IncomingCallRecipient {
+    /// `sessionIsReadable` : faux avant le premier déverrouillage après un redémarrage. Le compte
+    /// n'est alors pas lisible : l'appel sonne, comme avant, plutôt que d'être perdu.
+    static func shouldRing(declaredOwnerScope: String?, currentOwnerScopeId: String?, sessionIsReadable: Bool) -> Bool {
+        guard let currentOwnerScopeId else { return !sessionIsReadable }
+        guard let declaredOwnerScope else { return true }
+        return declaredOwnerScope == currentOwnerScopeId
+    }
+}
+
+/// Échec du rapport d'un appel entrant à CallKit.
+enum IncomingCallReportFailure {
+    /// `CXErrorCodeIncomingCallErrorFilteredByDoNotDisturb` (CXError.h).
+    private static let filteredByDoNotDisturbCode = 3
+
+    /// Un mode Concentration a filtré l'appel : il devient un appel manqué, que
+    /// l'appelant ne doit pas lire comme « refusé » (APL-9). Un contact bloqué
+    /// (`FilteredByBlockList`) garde le refus d'aujourd'hui.
+    static func isFilteredByFocus(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        return nsError.domain == CXErrorDomainIncomingCall && nsError.code == filteredByDoNotDisturbCode
     }
 }
 
@@ -392,6 +440,9 @@ final class CallManager: NSObject, ObservableObject {
         /// Passe à true quand un appel ENTRANT a été décroché — distingue
         /// « jamais répondu » (reject) de « répondu puis raccroché » (end). CALL-BUG-02.
         var isAnswered: Bool = false
+        /// Vrai pendant les échanges réseau d'une réponse (vérification, `/answer`) :
+        /// le sondage de la sonnerie ne ferme rien tant qu'elle est en cours (APL-4).
+        var isAnswering: Bool = false
         var isEnding: Bool = false
         /// `nil` means a PushKit wake-up has not yet been reconciled with the
         /// authenticated `/pending` contract. Such a call cannot be answered.
@@ -480,6 +531,9 @@ final class CallManager: NSObject, ObservableObject {
     private let callController = CXCallController()
     private var voipRegistry: PKPushRegistry?
     private var incomingReconciliationTask: Task<Void, Never>?
+    /// Garde l'app active un court instant pendant le sondage d'une sonnerie, pour
+    /// qu'un appel annulé soit retiré sans attendre le retour au premier plan.
+    private let ringBackground = BackgroundTaskScope()
     private var recentlyTerminatedCallIDs: [String: Date] = [:]
     private var epochObserver: NSObjectProtocol?
     private var pushTokenObserver: NSObjectProtocol?
@@ -507,7 +561,7 @@ final class CallManager: NSObject, ObservableObject {
         provider.setDelegate(self, queue: nil)
         // CALL-RTC-01 : quand le média se termine côté distant (l'autre raccroche,
         // room fermée, ou réseau tombé), LiveKit le signale → on clôt l'appel.
-        liveKit.onRemoteDisconnect = { [weak self] in self?.handleRemoteDisconnect() }
+        liveKit.onRemoteDisconnect = { [weak self] networkLost in self?.handleRemoteDisconnect(networkLost: networkLost) }
         liveKit.onE2EETrustLost = { [weak self] reason in self?.handleE2EETrustLost(reason) }
         liveKit.onDataReceived = { [weak self] sender, data, topic in
             if topic == CallRadioPacket.topic { self?.receiveNetwork(from: sender, data: data) }
@@ -725,8 +779,7 @@ final class CallManager: NSObject, ObservableObject {
                 Task { @MainActor in
                     guard let self else { return }
                     self.logger.error("endCall request failed: \(error.localizedDescription, privacy: .public)")
-                    if let call = self.activeCall { await self.notifyBackendCallTerminated(call) }
-                    await self.tearDown()
+                    await self.tearDownThenNotifyBackend(self.activeCall)
                 }
             }
         }
@@ -823,6 +876,19 @@ final class CallManager: NSObject, ObservableObject {
         )
     }
 
+    /// Le correspondant est déjà en appel : le serveur l'a dit à la création, avant
+    /// toute salle. « Rappeler » reste proposé.
+    private func busyNotice(for call: ActiveCall) -> EndNotice {
+        EndNotice(
+            title: String(localized: "Occupé : cette personne est déjà en appel"),
+            message: nil,
+            handle: call.handle,
+            conversationId: call.conversationId,
+            hasVideo: call.hasVideo,
+            requiresE2EE: call.requiresE2EE == true
+        )
+    }
+
     // MARK: Discrétion
 
     /// Conversation connue sur l'appareil, pour le nom et la discrétion d'un appel.
@@ -870,6 +936,7 @@ final class CallManager: NSObject, ObservableObject {
         uuid: UUID,
         handle: String,
         hasVideo: Bool,
+        reason: CXCallEndedReason = .failed,
         completion: (() -> Void)?
     ) {
         updateDiscretion(true)
@@ -884,7 +951,7 @@ final class CallManager: NSObject, ObservableObject {
                 if let errorMessage {
                     self?.logger.error("invalid incoming payload report failed: \(errorMessage, privacy: .public)")
                 } else {
-                    self?.provider.reportCall(with: uuid, endedAt: Date(), reason: .failed)
+                    self?.provider.reportCall(with: uuid, endedAt: Date(), reason: reason)
                 }
                 completionBox.value?()
             }
@@ -1009,6 +1076,7 @@ final class CallManager: NSObject, ObservableObject {
         )
         provider.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
             let errorMessage = error?.localizedDescription
+            let filteredByFocus = error.map(IncomingCallReportFailure.isFilteredByFocus) ?? false
             Task { @MainActor in
                 if let errorMessage {
                     // Échec du report du SEUL nouvel appel : nettoyage local (aucun
@@ -1017,7 +1085,12 @@ final class CallManager: NSObject, ObservableObject {
                     self?.activeCall = nil
                     self?.showCallScreen = false
                     completionBox.value?()
-                    if let self, let callId {
+                    if filteredByFocus, let callId {
+                        // Mode Concentration : ni refus ni fin envoyés. L'appel s'éteint
+                        // côté serveur comme un appel manqué, et l'appelant ne lit pas
+                        // « refusé » (APL-9). Le sondage ne le représente pas.
+                        self?.markRecentlyTerminated(callId)
+                    } else if let self, let callId {
                         await self.notifyBackendCallTerminated(
                             callId: callId,
                             action: CallLifecyclePolicy.terminationAction(
@@ -1041,6 +1114,21 @@ final class CallManager: NSObject, ObservableObject {
         }
     }
 
+    /// Annulation annoncée par une notification (`call_cancelled`) : un appel entrant
+    /// qui sonne encore s'arrête tout de suite, sans attendre le sondage (APL-1). Un
+    /// appel pas encore présenté est retenu comme terminé : sa push VoIP, si elle
+    /// arrive après, est refermée aussitôt.
+    func handleCallCancelled(callId: String) async {
+        guard CallLifecyclePolicy.closesOnRemoteCancellation(activeCall, callId: callId),
+              let call = activeCall else {
+            if activeCall?.callId != callId { markRecentlyTerminated(callId) }
+            return
+        }
+        activeCall?.isEnding = true
+        reportCallEnded(call.id, reason: .remoteEnded)
+        await tearDown()
+    }
+
     /// CALL-INCOMING-03 : filet anti-perte de push VoIP. À appeler au retour au premier
     /// plan (et après login) : demande au serveur les appels en attente et, si un appel
     /// « ringing »/« pending » n'est pas déjà actif, le présente via CallKit.
@@ -1058,7 +1146,7 @@ final class CallManager: NSObject, ObservableObject {
         })
 
         if let active = activeCall {
-            guard !active.isOutgoing, !active.isAnswered, !active.isEnding else { return }
+            guard CallLifecyclePolicy.reconciliationMayClose(active) else { return }
             if let call {
                 if call.id == active.callId {
                     // Un autre membre du groupe peut avoir répondu : l'appel global
@@ -1215,8 +1303,7 @@ final class CallManager: NSObject, ObservableObject {
                 self.logger.error("encrypted call descriptor refused: \(String(describing: failure), privacy: .public)")
                 self.activeCall?.isEnding = true
                 self.reportCallEnded(current.id, reason: .failed)
-                await self.notifyBackendCallTerminated(current)
-                await self.tearDown()
+                await self.tearDownThenNotifyBackend(current)
             }
         }
     }
@@ -1282,6 +1369,15 @@ final class CallManager: NSObject, ObservableObject {
         return false
     }
 
+    /// Marque l'appel « réponse en cours » le temps de ses échanges réseau : le
+    /// sondage de la sonnerie ne le ferme pas entre-temps (APL-4). Rien n'est
+    /// posé si l'appel a changé.
+    private func whileAnswering<T>(_ uuid: UUID, _ work: () async throws -> T) async rethrows -> T {
+        if activeCall?.id == uuid { activeCall?.isAnswering = true }
+        defer { if activeCall?.id == uuid { activeCall?.isAnswering = false } }
+        return try await work()
+    }
+
     private func isStillAnswering(_ callId: String?) -> Bool {
         callId != nil && activeCall?.callId == callId && activeCall?.isEnding == false
     }
@@ -1312,6 +1408,7 @@ final class CallManager: NSObject, ObservableObject {
     private func tearDown(notice: EndNotice? = nil) async {
         incomingReconciliationTask?.cancel()
         incomingReconciliationTask = nil
+        ringBackground.end()
         resetNetworkSharing()
         if let callId = activeCall?.callId { markRecentlyTerminated(callId) }
         await liveKit.disconnect()
@@ -1319,6 +1416,14 @@ final class CallManager: NSObject, ObservableObject {
         // Avec un message, l'écran reste ouvert sur la fin d'appel (SOC-13).
         endNotice = notice
         showCallScreen = notice != nil
+    }
+
+    /// Ferme l'appel d'abord, prévient le serveur ensuite : hors réseau, la requête
+    /// patiente jusqu'à son délai, et l'écran d'appel ne doit pas l'attendre. La
+    /// fin reste dans la file de reprise tant que le serveur ne l'a pas reçue (APL-2).
+    private func tearDownThenNotifyBackend(_ call: ActiveCall?, notice: EndNotice? = nil) async {
+        await tearDown(notice: notice)
+        if let call { await notifyBackendCallTerminated(call) }
     }
 
     /// CALL-RTC-02 : retire de CallKit un appel déjà rapporté quand la fin n'est
@@ -1350,15 +1455,17 @@ final class CallManager: NSObject, ObservableObject {
     ) async {
         markRecentlyTerminated(callId)
         let ownerScopeId = LocalAccountScope.currentOwnerScopeId
+        // Inscrite avant l'envoi : l'écran est déjà fermé, et une app suspendue
+        // pendant une requête hors réseau ne doit pas perdre la fin (APL-2).
+        terminationRetryStore.enqueue(
+            ownerScopeId: ownerScopeId,
+            callId: callId,
+            action: action
+        )
         do {
             try await performBackendCallTermination(callId: callId, action: action)
             terminationRetryStore.remove(ownerScopeId: ownerScopeId, callId: callId)
         } catch {
-            terminationRetryStore.enqueue(
-                ownerScopeId: ownerScopeId,
-                callId: callId,
-                action: action
-            )
             logger.error("backend call termination failed: \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -1397,27 +1504,41 @@ final class CallManager: NSObject, ObservableObject {
         }
     }
 
-    /// CALL-RTC-01/02 : le média s'est terminé côté distant (l'autre a raccroché,
-    /// room fermée, réseau tombé). On clôt l'appel CallKit natif (reportCall) puis
-    /// on nettoie. On NE rappelle PAS le backend : le distant a déjà clos la session.
-    private func handleRemoteDisconnect() {
+    /// CALL-RTC-01/02 : le média s'est terminé (l'autre a raccroché, room fermée,
+    /// réseau tombé). On clôt l'appel CallKit natif (reportCall), on nettoie, puis
+    /// on prévient le serveur : l'appel de la file de reprise est sans effet s'il
+    /// l'a déjà clos.
+    private func handleRemoteDisconnect(networkLost: Bool) {
         guard let call = activeCall else { return }
         // Personne n'a décroché (refus, sonnerie écoulée) : on le dit au lieu
-        // de fermer l'écran comme si l'appel avait eu lieu (SOC-13).
-        let unanswered = call.isOutgoing && liveKit.remoteJoinedAt == nil
-        let notice = unanswered ? EndNotice(
-            title: String(localized: "Pas de réponse"),
-            message: nil,
-            handle: call.handle,
-            conversationId: call.conversationId,
-            hasVideo: call.hasVideo,
-            requiresE2EE: call.requiresE2EE == true
-        ) : nil
-        reportCallEnded(call.id, reason: unanswered ? .unanswered : .remoteEnded)
-        Task {
-            await notifyBackendCallTerminated(call)
-            await tearDown(notice: notice)
+        // de fermer l'écran comme si l'appel avait eu lieu (SOC-13). Un réseau
+        // perdu passe avant : ce n'est pas l'autre qui n'a pas répondu (APL-3).
+        let unanswered = !networkLost && call.isOutgoing && liveKit.remoteJoinedAt == nil
+        let notice: EndNotice?
+        if networkLost {
+            notice = EndNotice(
+                title: String(localized: "Connexion perdue"),
+                message: String(localized: "Ton réseau s’est coupé pendant l’appel. Rappelle dès que tu as de nouveau du réseau."),
+                handle: call.handle,
+                conversationId: call.conversationId,
+                hasVideo: call.hasVideo,
+                requiresE2EE: call.requiresE2EE == true,
+                duration: connectedDuration
+            )
+        } else if unanswered {
+            notice = EndNotice(
+                title: String(localized: "Pas de réponse"),
+                message: nil,
+                handle: call.handle,
+                conversationId: call.conversationId,
+                hasVideo: call.hasVideo,
+                requiresE2EE: call.requiresE2EE == true
+            )
+        } else {
+            notice = nil
         }
+        reportCallEnded(call.id, reason: networkLost ? .failed : (unanswered ? .unanswered : .remoteEnded))
+        Task { await tearDownThenNotifyBackend(call, notice: notice) }
     }
 
     /// La conversation a changé de clé pendant un appel chiffré : il prend fin,
@@ -1487,7 +1608,12 @@ final class CallManager: NSObject, ObservableObject {
 
     private func startIncomingReconciliation(callId: String) {
         incomingReconciliationTask?.cancel()
+        // Un appel annulé par l'appelant doit cesser de sonner même écran verrouillé :
+        // sans cette assertion, iOS suspend l'app et le sondage s'arrête (APL-1).
+        ringBackground.begin(name: "call-ring-reconcile")
         incomingReconciliationTask = Task { [weak self] in
+            // Une tâche annulée laisse l'assertion à celui qui l'a annulée.
+            defer { if !Task.isCancelled { self?.ringBackground.end() } }
             // Le backend expire les sonneries à 45 s. Une vérification toutes les
             // trois secondes suffit à retirer rapidement une réponse autre appareil
             // sans polling agressif.
@@ -1506,12 +1632,11 @@ final class CallManager: NSObject, ObservableObject {
             guard let self,
                   let call = self.activeCall,
                   call.callId == callId,
-                  !call.isAnswered,
-                  !call.isEnding else { return }
+                  CallLifecyclePolicy.reconciliationMayClose(call) else { return }
             self.activeCall?.isEnding = true
             self.reportCallEnded(call.id, reason: .unanswered)
-            await self.notifyBackendCallTerminated(call)
             await self.tearDown()
+            await self.notifyBackendCallTerminated(call)
         }
     }
 
@@ -1622,7 +1747,9 @@ final class CallManager: NSObject, ObservableObject {
                 responseDeadline: PushNotificationService.signOutDeadline
             )
         } catch {
-            // Best-effort : la route DELETE peut ne pas encore exister côté backend.
+            // Au mieux : la route demande une session valide, donc aucune reprise
+            // possible une fois déconnecté. Un appel reçu ensuite est refermé par
+            // `IncomingCallRecipient` au lieu de sonner.
             logger.error("VoIP token unregister failed: \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -1650,10 +1777,9 @@ extension CallManager: CXProviderDelegate {
     nonisolated func providerDidReset(_ provider: CXProvider) {
         Task { @MainActor in
             // CALL-RTC-06 : le système a réinitialisé le provider (crash CallKit,
-            // changement d'état système) → on signale la fin au serveur AVANT le
-            // teardown pour ne pas laisser de session fantôme, puis on nettoie.
-            if let call = self.activeCall { await self.notifyBackendCallTerminated(call) }
-            await self.tearDown()
+            // changement d'état système) → on nettoie, puis la fin part au serveur
+            // (file de reprise comprise) pour ne pas laisser de session fantôme.
+            await self.tearDownThenNotifyBackend(self.activeCall)
         }
     }
 
@@ -1672,6 +1798,29 @@ extension CallManager: CXProviderDelegate {
             self.provider.reportCall(with: action.callUUID, updated: named)
             do {
                 let session = try await self.initiate(call, conversationId: conversationId)
+                // Raccroché pendant la création : l'autre ne doit pas sonner, et la
+                // salle n'est pas rejointe (APL-5).
+                guard CallLifecyclePolicy.outgoingCallIsStillWanted(self.activeCall, uuid: action.callUUID) else {
+                    action.fail()
+                    if session.isBusy {
+                        self.markRecentlyTerminated(session.id)
+                    } else {
+                        await self.notifyBackendCallTerminated(callId: session.id, action: .leave)
+                    }
+                    return
+                }
+                // Occupé : rien à rejoindre ni à terminer, le serveur referme l'appel
+                // de lui-même. L'identifiant reste connu pour ignorer tout écho tardif.
+                if session.isBusy {
+                    self.markRecentlyTerminated(session.id)
+                    let notice = self.busyNotice(for: call)
+                    action.fulfill()
+                    // CallKit n'a pas de motif « occupé » : un appel sortant que personne
+                    // n'a pris, comme « Pas de réponse ».
+                    self.reportCallEnded(action.callUUID, reason: .unanswered)
+                    await self.tearDown(notice: notice)
+                    return
+                }
                 self.activeCall?.callId = session.id
                 self.activeCall?.requiresE2EE = session.e2eeRequired
                 self.activeCall?.e2eeDescriptor = session.e2eeV2
@@ -1681,10 +1830,15 @@ extension CallManager: CXProviderDelegate {
                 action.fulfill()
             } catch {
                 self.logger.error("initiate failed: \(error.localizedDescription, privacy: .public)")
+                // Déjà raccroché, ou remplacé par un autre appel : rien à fermer ici.
+                guard CallLifecyclePolicy.outgoingCallIsStillWanted(self.activeCall, uuid: action.callUUID) else {
+                    action.fail()
+                    return
+                }
                 let notice = self.failureNotice(for: error)
-                if let call = self.activeCall { await self.notifyBackendCallTerminated(call) }
+                let ended = self.activeCall
                 action.fail()
-                await self.tearDown(notice: notice)
+                await self.tearDownThenNotifyBackend(ended, notice: notice)
             }
         }
     }
@@ -1696,10 +1850,11 @@ extension CallManager: CXProviderDelegate {
             guard let call = self.activeCall, let callId = call.callId else { action.fail(); return }
             var fulfilled = false
             do {
-                var reconciled = try await self.reconcileE2EEForAnswer(call)
+                var reconciled = try await self.whileAnswering(call.id) { try await self.reconcileE2EEForAnswer(call) }
                 let session: CallSession
                 do {
-                    session = try await self.answerOnce(reconciled, callId: callId)
+                    let current = reconciled
+                    session = try await self.whileAnswering(call.id) { try await self.answerOnce(current, callId: callId) }
                 } catch where Self.waitsForUnlock(error) {
                     // Décroché : CallKit le montre, et l'appel attend le
                     // déverrouillage plutôt que d'échouer (§2.6, v0.4.13).
@@ -1709,8 +1864,10 @@ extension CallManager: CXProviderDelegate {
                     try await self.waitForUnlockToAnswer(reconciled)
                     // Relu après l'attente : un appel terminé ou décroché ailleurs
                     // entre-temps n'est jamais rejoint.
-                    reconciled = try await self.reconcileE2EEForAnswer(reconciled)
-                    session = try await self.answerOnce(reconciled, callId: callId)
+                    let waiting = reconciled
+                    reconciled = try await self.whileAnswering(call.id) { try await self.reconcileE2EEForAnswer(waiting) }
+                    let current = reconciled
+                    session = try await self.whileAnswering(call.id) { try await self.answerOnce(current, callId: callId) }
                 }
                 guard self.isStillAnswering(callId) else {
                     // Raccroché pendant la réponse : le serveur l'a peut-être déjà
@@ -1739,9 +1896,9 @@ extension CallManager: CXProviderDelegate {
                 // pas laisser une entrée d'appel fantôme côté système.
                 if let id = self.activeCall?.id { self.reportCallEnded(id, reason: .failed) }
                 let notice = self.failureNotice(for: error)
-                if let call = self.activeCall { await self.notifyBackendCallTerminated(call) }
+                let ended = self.activeCall
                 if !fulfilled { action.fail() }
-                await self.tearDown(notice: notice)
+                await self.tearDownThenNotifyBackend(ended, notice: notice)
             }
         }
     }
@@ -1754,13 +1911,14 @@ extension CallManager: CXProviderDelegate {
             self.activeCall?.isEnding = true
             let call = self.activeCall
             await self.liveKit.disconnect()
-            // CALL-BUG-02 / CALL-RTC-06 : reject (entrant jamais décroché) vs end
-            // (sortant ou décroché), factorisé dans notifyBackendCallTerminated.
-            if let call { await self.notifyBackendCallTerminated(call) }
             self.activeCall = nil
             self.endNotice = nil
             self.showCallScreen = false
             action.fulfill()
+            // CALL-BUG-02 / CALL-RTC-06 : reject (entrant jamais décroché) vs end
+            // (sortant ou décroché), factorisé dans notifyBackendCallTerminated.
+            // Après la fermeture : hors réseau, la requête patiente, pas l'écran (APL-2).
+            if let call { await self.notifyBackendCallTerminated(call) }
         }
     }
 
@@ -1809,6 +1967,7 @@ extension CallManager: PKPushRegistryDelegate {
         let payloadName = CallManager.string(dict, "caller", "callerName", "handle", "title")
         let hasVideo = CallManager.string(dict, "mode", "type")?.lowercased() == "video"
         let e2eeExpectation = IncomingCallE2EEContract.parse(dict)
+        let declaredOwnerScope = CallManager.string(dict, "recipientOwnerScope")
         // `callId` est l'identité canonique. Elle prime sur un UUID de push pour
         // qu'une relivraison APNs (ou un producteur qui régénère son UUID) ne
         // crée jamais une seconde entrée CallKit pour le même appel.
@@ -1822,6 +1981,22 @@ extension CallManager: PKPushRegistryDelegate {
         // SYNCHRONEMENT via `assumeIsolated` au lieu d'un `Task` différé (ROB-06).
         let completionBox = UnsafeMainActorBox(value: completion)
         MainActor.assumeIsolated {
+            // Aucune session, ou un autre compte que le destinataire : rapporté puis
+            // refermé aussitôt, sans le nom de l'appelant (APL-12, SEC-3).
+            guard IncomingCallRecipient.shouldRing(
+                declaredOwnerScope: declaredOwnerScope,
+                currentOwnerScopeId: PushOwnerScope.current,
+                sessionIsReadable: UIApplication.shared.isProtectedDataAvailable
+            ) else {
+                self.reportInvalidIncomingPush(
+                    uuid: uuid,
+                    handle: CallDiscretionPolicy.fallbackName,
+                    hasVideo: hasVideo,
+                    reason: .declinedElsewhere,
+                    completion: completionBox.value
+                )
+                return
+            }
             // Nom retrouvé sur l'appareil, lu de façon synchrone (§10.5).
             let handle = CallDiscretionPolicy.displayName(
                 payloadName: payloadName,

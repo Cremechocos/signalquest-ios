@@ -27,6 +27,18 @@ final class E2EEAutoHistoryImporterTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
     }
 
+    /// REC-5 : ce qu'une app coupée en pleine reprise a laissé dans le dossier de travail est balayé.
+    func testPurgeRemovesLeftoverImportFiles() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let work = E2EEAutoHistoryImporter.workDirectory(in: base)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: work.appendingPathComponent(UUID().uuidString))
+        E2EEAutoHistoryImporter.purgeWorkDirectory(in: base)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: work.path))
+        E2EEAutoHistoryImporter.purgeWorkDirectory(in: base)
+    }
+
     /// Le message v1 du vecteur `history-migration-v1`, déchiffré ici, donne ses
     /// octets canoniques, son condensat et son `clientRequestId`, à l'octet.
     func testADecryptedV1MessageBecomesTheVectorImport() throws {

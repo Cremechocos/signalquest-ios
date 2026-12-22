@@ -1017,6 +1017,26 @@ final class E2EEAutoLogReaderTests: XCTestCase {
         XCTAssertNil(otherRetry)
     }
 
+    /// CHG-6 (§3.5) : le `404` de son propre compte lève l'alerte ; chez un contact, le compte reste
+    /// seulement illisible, sans alerte.
+    func testOwnAccountNotFoundRaisesTheAlertButAContactDoesNot() async throws {
+        let reference = try reference(), server = Server(reference), store = makeStore()
+        let alice = "user_alice_00000000001", bob = "user_bob_0000000000002"
+        server.accounts[alice] = nil
+        server.accounts[bob] = nil
+        let reader = makeReader(reference, server: server, store: store, nowMs: reference.headNowMs)
+        _ = try await reader.refreshLinks()
+
+        let contact = try await reader.account(bob)
+        XCTAssertNil(contact)
+        XCTAssertNil(try store.anchor(ownerScopeId: Self.owner)?.alert)
+        XCTAssertNil(try store.anchor(ownerScopeId: Self.owner)?.accountAlerts)
+
+        let own = try await reader.account(alice)
+        XCTAssertNil(own)
+        XCTAssertEqual(try store.anchor(ownerScopeId: Self.owner)?.alert?.error, E2EEAutoLog.AccountError.accountWithheld.rawValue)
+    }
+
     func testOnlyTheCodedNotFoundIsDecisive() {
         XCTAssertTrue(E2EEAutoLogReader.isAccountNotFound(.init(kind: .permanent, statusCode: 404, code: "E2EE_AUTO_ACCOUNT_NOT_FOUND", message: "x")))
         XCTAssertFalse(E2EEAutoLogReader.isAccountNotFound(.init(kind: .permanent, statusCode: 404, message: "x")))

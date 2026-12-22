@@ -96,9 +96,10 @@ extension View {
 @MainActor
 struct SQPush {
     /// La page ouverte : son nom et, pour une page de détail, la valeur montrée.
-    struct Key: Hashable {
+    struct Key: Hashable, Identifiable {
         let name: String
         let value: AnyHashable
+        var id: Key { self }
     }
 
     let name: String
@@ -164,6 +165,35 @@ extension View {
     /// Toutes les pages que cette vue peut pousser, derrière une seule destination de navigation.
     func sqPushes(_ pushes: [SQPush]) -> some View {
         modifier(SQPushesModifier(pushes: pushes))
+    }
+
+    /// Les mêmes pages en feuille, là où rien ne peut être poussé : les deux colonnes de Messages sur
+    /// iPad, où une page demandée ne s'ouvrait nulle part, même avec sa propre pile (22/12).
+    func sqPushesInSheet(_ pushes: [SQPush], in tab: AppRouter.AppTab) -> some View {
+        modifier(SQPushesInSheetModifier(pushes: pushes, tab: tab))
+    }
+}
+
+private struct SQPushesInSheetModifier: ViewModifier {
+    let pushes: [SQPush]
+    let tab: AppRouter.AppTab
+    @EnvironmentObject private var router: AppRouter
+
+    func body(content: Content) -> some View {
+        content
+            .sqPresent(item: Binding<SQPush.Key?>(
+                get: { SQPush.open(pushes).first },
+                set: { if $0 == nil { SQPush.close(pushes) } }
+            )) { key in
+                NavigationStack { SQPush.view(for: key, in: pushes) }
+            }
+            // Une ligne touchée dans la page mène ailleurs : la feuille ne reste pas par-dessus.
+            .onChangeCompat(of: router.selectedTab) { _, selected in
+                if selected != tab { SQPush.close(pushes) }
+            }
+            .onChangeCompat(of: router.openConversationId) { _, id in
+                if id != nil { SQPush.close(pushes) }
+            }
     }
 }
 

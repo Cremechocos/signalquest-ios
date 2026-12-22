@@ -65,6 +65,10 @@ struct ConversationDetailView: View {
     /// Fil v2 : nombre de messages présentés (les plus récents) et existence de plus anciens.
     @State private var v2Limit = E2EEV2ThreadWindow.pageSize
     @State private var v2HasOlder = false
+    /// Fil v2 : le magasin local a écarté des messages plus anciens (plafond), qu'on ne peut plus remonter.
+    @State private var v2HistoryTrimmed = false
+    /// Le chargement des messages plus anciens a échoué : « Réessayer » remplace la sentinelle.
+    @State private var olderLoadFailed = false
     /// Tous les appareils des membres lisent les réactions chiffrées (D.16).
     @State private var v2ReactionsAvailable = false
     @State private var isLoadingOlder = false
@@ -207,6 +211,8 @@ struct ConversationDetailView: View {
     /// Sondages agrégés par id de message porteur, fusionnant la lecture du
     /// metadata et les réponses de /vote /close.
     @State private var pollsByMessageId: [String: MessagePoll] = [:]
+    /// Messages de cette conversation que j'ai enregistrés (v1) : le menu propose alors de les retirer.
+    @State private var savedMessageIds: Set<String> = []
     @State private var transcriptions: [String: String] = [:]
     @State private var transcriptionRequested: Set<String> = []
     @State private var scrollTargetId: String?
@@ -232,7 +238,6 @@ struct ConversationDetailView: View {
     @State private var showSaved = false
     /// Médias et fichiers de la conversation (plan 3, vague 2).
     @State private var showMedia = false
-    @State private var showSplitMedia = false
     /// Messages éphémères (parité Android) : quand actif, tout ce qui part
     /// (texte, photo, note vocale, position) porte un TTL de 24 h (le backend
     /// pose `expiresAt`).
@@ -585,10 +590,20 @@ struct ConversationDetailView: View {
                         // Plus fiable que l'onAppear du premier message (qui se
                         // redéclenchait à chaque insertion). Le garde isLoadingOlder
                         // + olderCursor (dans loadOlder) évite les appels en doublon.
-                        if olderCursor != nil || v2HasOlder {
+                        if olderLoadFailed {
+                            olderRetryRow
+                        } else if olderCursor != nil || v2HasOlder {
                             Color.clear
                                 .frame(height: 1)
                                 .onAppear { Task { await loadOlder() } }
+                        } else if v2HistoryTrimmed {
+                            Text("Les messages plus anciens ne sont plus gardés sur cet appareil.")
+                                .font(SQType.caption)
+                                .foregroundStyle(SQColor.labelSecondary)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, SQSpace.sm)
+                                .padding(.horizontal, SQSpace.md)
                         }
                         if isLoadingOlder {
                             SQSpinner()
@@ -754,6 +769,7 @@ struct ConversationDetailView: View {
                             .onAppear {
                                 guard !NearBottomWatcher.isAvailable else { return }
                                 isNearBottom = true; hasUnseenMessages = false
+                                reachedBottom()
                             }
                             .onDisappear {
                                 guard !NearBottomWatcher.isAvailable else { return }
@@ -771,6 +787,7 @@ struct ConversationDetailView: View {
                 .modifier(NearBottomWatcher { near in
                     if near != isNearBottom { isNearBottom = near }
                     if near, hasUnseenMessages { hasUnseenMessages = false }
+                    if near { reachedBottom() }
                 })
                 // On suit le DERNIER id (pas le count) : prepender d'anciens messages
                 // ne doit pas refaire défiler vers le bas.
@@ -944,16 +961,9 @@ struct ConversationDetailView: View {
         })
     }
 
-    /// Premier étage : navigation et dialogues de confirmation du fil.
-    private var conversationDialogs: AnyView {
-        AnyView(conversationLayout
-        // Barre masquée pour l'en-tête maison ; le balayage retour, que UIKit
-        // coupe avec la barre, est rétabli (SOC-30).
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
-        .onAppear { OpenConversationTracker.opened(conversation.id) }
-        .onDisappear { OpenConversationTracker.closed(conversation.id) }
-        .sqPushes([
+    /// Pages de la conversation, poussées sur iPhone, en feuille dans la colonne de l'iPad.
+    private var conversationPages: [SQPush] {
+        [
             .page("search", isPresented: $showSearch) {
                 MessageSearchView(
                     conversation: conversation, service: service, e2ee: e2ee,
@@ -980,15 +990,31 @@ struct ConversationDetailView: View {
                 ScheduledMessagesView(conversation: conversation, service: service, e2ee: e2ee, subtitle: conversationTitle, usesV2: usesV2)
             },
             .page("reminders", isPresented: $showReminders) {
-                RemindersView(conversation: conversation, service: service, e2ee: e2ee, subtitle: conversationTitle)
+                RemindersView(
+                    conversation: conversation, service: service, e2ee: e2ee, subtitle: conversationTitle,
+                    deviceText: conversationIsV2 ? { id in
+                        messages.first { $0.id == id }.map { quotePreview(for: $0) }
+                    } : nil
+                )
             }
-        ])
-        // La colonne de conversation sur iPad ne possède pas la pile du fil.
-        // Garder la conversation sélectionnée sous la feuille de médias.
-        .sqPresent(isPresented: $showSplitMedia) {
-            NavigationStack {
-                ConversationMediaView(conversation: conversation, service: service, subtitle: conversationTitle)
-            }
+        ]
+    }
+
+    /// Premier étage : navigation et dialogues de confirmation du fil.
+    private var conversationDialogs: AnyView {
+        AnyView(conversationLayout
+        // Barre masquée pour l'en-tête maison ; le balayage retour, que UIKit
+        // coupe avec la barre, est rétabli (SOC-30).
+        .toolbar(.hidden, for: .navigationBar)
+        .sqKeepsSwipeBack()
+        .onAppear { OpenConversationTracker.opened(conversation.id) }
+        .onDisappear { OpenConversationTracker.closed(conversation.id) }
+        // La colonne de conversation de l'iPad n'a pas de pile : ses pages s'ouvrent en feuille.
+        .sqPushes(inSplitDetail ? [] : conversationPages)
+        .sqPushesInSheet(inSplitDetail ? conversationPages : [], in: .messages)
+        // « Message » touché dans le profil ouvert d'ici : cette conversation est déjà dessous.
+        .onChangeCompat(of: router.openConversationId) { _, id in
+            if id == conversation.id { SQPush.close(conversationPages) }
         }
         .sqPresent(item: $threadTarget) { target in
             ThreadView(parentMessage: target, conversation: conversation, service: service, e2ee: e2ee,
@@ -1046,6 +1072,7 @@ struct ConversationDetailView: View {
                 conversation: conversation,
                 service: service,
                 initialText: seed.text,
+                replyToId: seed.replyToId,
                 subtitle: conversation.isGroup ? sheetSubtitle : String(localized: "À \(conversationTitle)"),
                 usesV2: usesV2
             ) {
@@ -1054,6 +1081,7 @@ struct ConversationDetailView: View {
                 // sur Envoyer le doublait aussitôt (AF-MSG-12).
                 clearComposer()
                 draftAutosaver?.discard()
+                if seed.replyToId != nil { replyTarget = nil }
                 inAppNotifications.show(SQInAppNotificationItem(
                     body: String(localized: "Message programmé."),
                     variant: .success
@@ -1114,7 +1142,8 @@ struct ConversationDetailView: View {
             SelectableTextSheet(text: item.text)
         }
         .sqPresent(item: $reminderTarget) { target in
-            AddReminderSheet(conversation: conversation, message: target, service: service, subtitle: sheetSubtitle) {
+            AddReminderSheet(conversation: conversation, message: target, service: service, subtitle: sheetSubtitle,
+                             staysOnDevice: conversationIsV2) {
                 Haptics.success()
             }
         }
@@ -1327,6 +1356,8 @@ struct ConversationDetailView: View {
             guard !Task.isCancelled else { return }
             await shareKeyIfNeeded()
             await loadPinned()
+            // Ne sert qu'au libellé d'un menu : la synchro et la présence n'attendent pas.
+            Task { await loadSavedMessageIds() }
             if let currentUserId, EncryptedConversationSurfaces.allowsLiveShare(isE2EE: isE2EE, isV2: conversationIsV2) {
                 await services.liveShare.load(
                     conversationId: conversation.id,
@@ -1362,7 +1393,11 @@ struct ConversationDetailView: View {
         .onDisappear {
             isOnScreen = false
             if !inSplitDetail { router.isDockHidden = false }
-            VoiceNotePlayer.shared.sequence = []
+            // Une note en lecture s'arrête avec la conversation, sauf si une de ses pages
+            // (recherche, médias, profil…) s'ouvre par-dessus.
+            VoiceNotePlayer.shared.conversationDidDisappear(
+                keepsPlaying: showSearch || showMedia || showPeerProfile || showScheduled || showReminders
+            )
             stopSync()
             stopActivePing(sendLeave: true)
             if let draftAutosaver { Task { await draftAutosaver.flush() } }
@@ -1543,16 +1578,13 @@ struct ConversationDetailView: View {
                     }
                     SQAction("Rechercher", systemImage: "magnifyingglass") { showSearch = true }
                     if !conversationIsV2 {
-                        SQAction("Médias et fichiers", systemImage: "photo.on.rectangle") {
-                            if inSplitDetail { showSplitMedia = true }
-                            else { showMedia = true }
-                        }
+                        SQAction("Médias et fichiers", systemImage: "photo.on.rectangle") { showMedia = true }
                     }
                     if EncryptedConversationSurfaces.allowsScheduling(isV2: conversationIsV2) {
                         SQAction("Messages programmés", systemImage: "clock") { showScheduled = true }
                     }
+                    SQAction("Rappels", systemImage: "bell") { showReminders = true }
                     if !conversationIsV2 {
-                        SQAction("Rappels", systemImage: "bell") { showReminders = true }
                         SQAction("Messages enregistrés", systemImage: "bookmark") { showSaved = true }
                     }
                 }
@@ -1651,7 +1683,7 @@ struct ConversationDetailView: View {
             if let replyTarget {
                 quoteBar(
                     title: replyTitle(for: replyTarget),
-                    text: displayedContent(for: replyTarget)
+                    text: quotePreview(for: replyTarget)
                 ) { self.replyTarget = nil }
             }
             if let editTarget {
@@ -1713,7 +1745,14 @@ struct ConversationDetailView: View {
                 onSend: { text in Task { await send(text) } },
                 onPoll: { showNewPoll = true },
                 onSchedule: { text in
-                    scheduleSeed = ScheduleSeed(text: text)
+                    // Un envoi programmé ne porte qu'un texte (et sa citation) : une pièce en attente
+                    // resterait dans le plateau, hors de l'envoi. On le dit avant, tout reste en place.
+                    guard stagedAttachments.isEmpty else {
+                        showActionError(String(localized: "Une pièce jointe en attente ne peut pas être programmée. Retire-la pour programmer le texte."))
+                        Haptics.error()
+                        return
+                    }
+                    scheduleSeed = ScheduleSeed(text: text, replyToId: replyTarget?.id)
                 },
                 // Coordonnées précises et adresse : un mauvais choix dans le menu
                 // suffisait à les envoyer (AF-MSG-09).
@@ -1789,7 +1828,9 @@ struct ConversationDetailView: View {
     /// ↑ dans un champ vide : modifie le dernier message envoyé (texte seulement).
     private func beginEditOfLastOwnMessage() {
         guard let currentUserId, editTarget == nil,
+              !isE2EE || usesV2, canSend,
               let last = messages.last(where: { $0.senderId == currentUserId && textOnlyContent(for: $0) != nil }),
+              EncryptedConversationSurfaces.allowsAuthorMutation(createdAt: last.createdAt, isV2: usesV2),
               let text = textOnlyContent(for: last) else { return }
         replyTarget = nil
         editTarget = last
@@ -2129,7 +2170,7 @@ struct ConversationDetailView: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(quoted.sender?.displayName ?? String(localized: "Message"))
                                     .font(SQType.micro)
-                                Text(displayedContent(for: quoted))
+                                Text(quotePreview(for: quoted))
                                     .font(SQType.caption)
                                     .lineLimit(2)
                             }
@@ -2210,6 +2251,7 @@ struct ConversationDetailView: View {
                         poll: poll,
                         mine: mine,
                         canClose: pollCanClose(poll),
+                        allowsClearingVote: usesV2,
                         onVote: { ids in Task { await vote(messageId: message.id, pollId: poll.pollId, optionIds: ids) } },
                         onClose: { Task { await closePoll(messageId: message.id, pollId: poll.pollId) } }
                     )
@@ -2655,13 +2697,21 @@ struct ConversationDetailView: View {
                 forwardTarget = ForwardPayload(text: displayedContent(for: message), sourceIsEncrypted: true, media: media)
             })
         }
-        if alive, serverActions {
+        if alive, EncryptedConversationSurfaces.allowsReminder(messageId: message.id) {
             secondary.append(MessageMenuAction(id: "remind", title: Text("Me le rappeler"), systemImage: "bell") {
                 reminderTarget = message
             })
-            secondary.append(MessageMenuAction(id: "save", title: Text("Enregistrer"), systemImage: "bookmark") {
-                Task { await saveMessage(message) }
-            })
+        }
+        if alive, serverActions {
+            if savedMessageIds.contains(message.id) {
+                secondary.append(MessageMenuAction(id: "unsave", title: Text("Retirer des enregistrés"), systemImage: "bookmark.slash") {
+                    Task { await unsaveMessage(message) }
+                })
+            } else {
+                secondary.append(MessageMenuAction(id: "save", title: Text("Enregistrer"), systemImage: "bookmark") {
+                    Task { await saveMessage(message) }
+                })
+            }
             if canPin {
                 if isPinned(message) {
                     secondary.append(MessageMenuAction(id: "unpin", title: Text("Désépingler"), systemImage: "pin.slash") {
@@ -2688,17 +2738,25 @@ struct ConversationDetailView: View {
                 messageInfoTarget = message
                 Task { await refreshReceipts() }
             })
+            // Le serveur refuse « Modifier » et « Supprimer pour tous » passé 10 minutes (hors v2).
+            let withinWindow = EncryptedConversationSurfaces.allowsAuthorMutation(createdAt: message.createdAt, isV2: usesV2)
+            let editsText = EncryptedConversationSurfaces.allowsTextEdit(
+                hasPoll: pollsByMessageId[message.id] != nil, hasLocation: location(for: message) != nil,
+                hasCard: shareCard(for: message) != nil, hasVoiceNote: message.hasVoiceNote
+            )
             // Un message v1 ne se modifie plus : le serveur refuse toute écriture v1 (E2EE-AUTO §7.2).
-            if !isE2EE || usesV2, canSend {
+            if !isE2EE || usesV2, canSend, withinWindow, editsText {
                 secondary.append(MessageMenuAction(id: "edit", title: Text("Modifier"), systemImage: "pencil") {
                     replyTarget = nil
                     editTarget = message
                     seedComposer(displayedContent(for: message))
                 })
             }
-            destructive.append(MessageMenuAction(id: "delete-all", title: Text("Supprimer pour tous"), systemImage: "trash", destructive: true) {
-                pendingDeletion = PendingMessageDeletion(message: message, forEveryone: true)
-            })
+            if withinWindow {
+                destructive.append(MessageMenuAction(id: "delete-all", title: Text("Supprimer pour tous"), systemImage: "trash", destructive: true) {
+                    pendingDeletion = PendingMessageDeletion(message: message, forEveryone: true)
+                })
+            }
         }
         if !isLocal {
             destructive.append(MessageMenuAction(id: "delete-me", title: Text("Supprimer pour moi"), systemImage: "trash.slash", destructive: true) {
@@ -3365,6 +3423,16 @@ struct ConversationDetailView: View {
         EncryptedConversationSurfaces.displayedText(for: message, usesV2: usesV2, decrypted: decryptedMessages)
     }
 
+    /// Citation d'un message : son texte, sinon « Photo », « Note vocale », « Sondage »…
+    private func quotePreview(for message: MessageItem) -> String {
+        EncryptedConversationSurfaces.quotePreview(
+            for: message, text: displayedContent(for: message),
+            hasPoll: pollsByMessageId[message.id] != nil,
+            hasLocation: location(for: message) != nil,
+            hasCard: shareCard(for: message) != nil
+        )
+    }
+
     private func isReadableV2(_ message: MessageItem) -> Bool {
         EncryptedConversationSurfaces.isReadableV2(message, usesV2: usesV2)
     }
@@ -3547,7 +3615,7 @@ struct ConversationDetailView: View {
         let participantIds = conversation.participants.map(\.userId)
         let e2ee = self.e2ee
         let blobs = messaging.blobClient()
-        let work = FileManager.default.temporaryDirectory.appendingPathComponent("e2ee-import", isDirectory: true)
+        let work = E2EEAutoHistoryImporter.workDirectory()
         let report = await E2EEAutoHistoryImporter.run(candidates) { candidate in
             var body = candidate.body
             if !candidate.pieces.isEmpty {
@@ -3608,6 +3676,7 @@ struct ConversationDetailView: View {
         guard !thread.isEmpty else { return }
         openedFromStore = true
         v2HasOlder = presentation.hasOlder
+        v2HistoryTrimmed = presentation.historyTrimmed
         v2Imports = presentation.imports
         v2Media = presentation.media
         v2Cards = presentation.cards
@@ -3632,6 +3701,7 @@ struct ConversationDetailView: View {
         ) {
         case .thread(let presentation):
             v2HasOlder = presentation.hasOlder
+            v2HistoryTrimmed = presentation.historyTrimmed
             v2ReactionsAvailable = presentation.reactionsAvailable
             // Un texte local que le serveur a déjà accepté (renvoyé par la reprise en arrière-plan,
             // ou passé juste avant la coupure) n'a plus à rester « non envoyé » (B02).
@@ -4026,6 +4096,7 @@ struct ConversationDetailView: View {
             let page = try await service.messages(conversationId: conversation.id, cursor: cursor)
             let known = Set(messages.map(\.id))
             let older = Self.normalized(page.messages).filter { !known.contains($0.id) }
+            olderLoadFailed = false
             guard !older.isEmpty else { olderCursor = nil; return }
             let anchorId = messages.first?.id              // tête AVANT insertion
             messages.insert(contentsOf: older, at: 0)
@@ -4035,8 +4106,34 @@ struct ConversationDetailView: View {
             refreshPolls()
             await syncCallHistory()
         } catch {
-            // Silencieux : l'historique déjà chargé reste utilisable.
+            // L'historique déjà chargé reste utilisable ; « Réessayer » relance la page.
+            if !error.isCancellation { olderLoadFailed = true }
         }
+    }
+
+    /// Les anciens messages n'ont pas pu être lus : la sentinelle ne se redéclenche pas
+    /// d'elle-même, le bouton relance la page.
+    private var olderRetryRow: some View {
+        VStack(spacing: SQSpace.xs) {
+            Text("Impossible de charger la suite")
+                .font(SQType.callout)
+                .foregroundStyle(SQColor.labelSecondary)
+                .sqAnnounce("Impossible de charger la suite")
+            Button {
+                olderLoadFailed = false
+                Task { await loadOlder() }
+            } label: {
+                Text("Réessayer")
+                    .font(SQType.callout(.semibold))
+                    .foregroundStyle(SQColor.accentInk)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(SQPressButtonStyle())
+            .accessibilityIdentifier("conversation.loadOlder.retry")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, SQSpace.sm)
     }
 
     /// Fil v2 : la page précédente vient du magasin local, sans réseau.
@@ -4209,7 +4306,7 @@ struct ConversationDetailView: View {
             refreshPolls()
             await loadPinned()
             await acknowledgeDelivery()
-            await markRead()
+            if readGate.bottom.allowsReading(isNearBottom: isNearBottom) { await markRead() }
         } catch {
             MessageSyncLog.logger.error("delta erreur: \(error.localizedDescription, privacy: .public)")
             SQDiagnostics.record(error, area: .messageSync)
@@ -4470,7 +4567,6 @@ struct ConversationDetailView: View {
         sharedPostDetail = nil
         showSearch = false
         showMedia = false
-        showSplitMedia = false
         showScheduled = false
         showReminders = false
         showSaved = false
@@ -4491,17 +4587,22 @@ struct ConversationDetailView: View {
             return
         }
         // Message plus ancien que les pages chargées : on remonte l'historique
-        // jusqu'à lui (dix pages au plus), puis on y défile. Recharger la
-        // première page ne menait à rien (SOC-21).
+        // jusqu'à lui (de quoi couvrir ce que la recherche voit), puis on y défile.
+        // Recharger la première page ne menait à rien (SOC-21).
+        let pageLimit = EncryptedConversationSurfaces.searchPageLimit(usesV2: usesV2)
         Task {
             var pages = 0
-            while !messages.contains(where: { $0.id == messageId }), olderCursor != nil || v2HasOlder, pages < 10 {
+            olderLoadFailed = false
+            while !messages.contains(where: { $0.id == messageId }), olderCursor != nil || v2HasOlder, pages < pageLimit, !olderLoadFailed {
                 while isLoadingOlder { try? await Task.sleep(for: .milliseconds(100)) }
                 await loadOlder()
                 pages += 1
             }
             guard messages.contains(where: { $0.id == messageId }) else {
-                showActionError(String(localized: "Ce message est trop ancien pour être affiché ici."))
+                // Un réseau tombé n'est pas un message « trop ancien ».
+                showActionError(olderLoadFailed
+                    ? String(localized: "Impossible de charger la suite")
+                    : String(localized: "Ce message est trop ancien pour être affiché ici."))
                 return
             }
             // Laisse le réancrage de l'historique inséré se faire avant de défiler.
@@ -4615,10 +4716,17 @@ struct ConversationDetailView: View {
     private func vote(messageId: String, pollId: String, optionIds: [String]) async {
         if usesV2 {
             // Vote chiffré (§7.7) : une annotation sur le sondage ; le décompte se refait à la relecture.
+            // Le vote s'affiche tout de suite et revient en arrière si l'envoi échoue.
+            let before = pollsByMessageId[messageId]
+            let shown = before?.applyingMyVote(optionIds)
+            if let shown { pollsByMessageId[messageId] = shown }
+            Haptics.selection()
             if await sendV2(.r17(.pollVote(targetRef: messageId, optionIds: optionIds)), replyToId: nil,
                             ttlSeconds: ephemeralTTL, clientRequestId: UUID().uuidString) {
-                Haptics.selection()
+                return
             }
+            if let before, pollsByMessageId[messageId] == shown { pollsByMessageId[messageId] = before }
+            Haptics.error()
             return
         }
         do {
@@ -5141,7 +5249,9 @@ struct ConversationDetailView: View {
 
     /// Met une photo, une vidéo ou un fichier en attente dans le compositeur, avec
     /// les mêmes règles et limites que les envois directs.
-    private func stage(data: Data, fileName: String, uti: String) async {
+    /// Rend `false` si la pièce est refusée.
+    @discardableResult
+    private func stage(data: Data, fileName: String, uti: String) async -> Bool {
         let type = UTType(uti) ?? UTType(filenameExtension: (fileName as NSString).pathExtension)
         let isImage = type?.conforms(to: .image) == true
         guard !isE2EE || usesV2 else {
@@ -5151,12 +5261,12 @@ struct ConversationDetailView: View {
                 showFilesUnavailable()
             }
             Haptics.error()
-            return
+            return false
         }
         guard stagedAttachments.count < Self.maxStagedAttachments else {
             showActionError(String(localized: "Tu peux joindre 10 éléments au plus à la fois."))
             Haptics.error()
-            return
+            return false
         }
         if isImage {
             guard let prepared = await Task.detached(priority: .userInitiated, operation: {
@@ -5164,7 +5274,7 @@ struct ConversationDetailView: View {
             }).value, MessageAttachmentOutboxStore.fits(prepared.data.count) else {
                 showActionError(String(localized: "Image illisible."))
                 Haptics.error()
-                return
+                return false
             }
             stagedAttachments.append(StagedAttachment(
                 data: prepared.data, filename: prepared.filename, mimeType: prepared.mimeType, kind: "IMAGE",
@@ -5172,12 +5282,17 @@ struct ConversationDetailView: View {
             ))
         } else {
             let isVideo = type?.conforms(to: .movie) == true
-            guard MessageAttachmentOutboxStore.fits(data.count) else {
-                showActionError(data.count > MessageAttachmentOutboxStore.maximumSourceBytes
-                    ? (isVideo ? String(localized: "Cette vidéo dépasse 10 Mo. Choisis-en une plus courte.") : String(localized: "Ce fichier dépasse 10 Mo."))
+            guard EncryptedConversationSurfaces.fitsFile(data.count, usesV2: usesV2) else {
+                showActionError(data.count > EncryptedConversationSurfaces.maxFileBytes(usesV2: usesV2)
+                    ? ConversationInputImport.tooLargeMessage(isVideo: isVideo, usesV2: usesV2)
                     : String(localized: "Ce fichier est illisible."))
                 Haptics.error()
-                return
+                return false
+            }
+            guard EncryptedConversationSurfaces.fitsWithStaged(data.count, stagedBytes: stagedAttachments.reduce(0) { $0 + $1.data.count }) else {
+                showActionError(String(localized: "Les pièces en attente dépassent 100 Mo en tout. Envoie d’abord celles qui attendent."))
+                Haptics.error()
+                return false
             }
             let ext = (fileName as NSString).pathExtension
             let clean = await Self.locationFree(data, type: type)
@@ -5189,6 +5304,7 @@ struct ConversationDetailView: View {
             ))
         }
         Haptics.light()
+        return true
     }
 
     /// Texte glissé ou collé : ajouté à la suite de ce qui est tapé, sans écraser.
@@ -5205,7 +5321,7 @@ struct ConversationDetailView: View {
     private func importProviders(_ providers: [NSItemProvider]) async {
         guard canSend, editTarget == nil else { return }
         var texts: [String] = []
-        for item in await ConversationInputImport.items(from: providers) {
+        for item in await ConversationInputImport.items(from: providers, usesV2: usesV2) {
             switch item {
             case .text(let value):
                 texts.append(value)
@@ -5255,9 +5371,14 @@ struct ConversationDetailView: View {
                 autosaver.textChanged(stored)
             }
         }
+        // L'écran peut ne pas avoir fini de s'ouvrir : la limite de taille dépend du chiffrement.
+        if !conversationIsV2 { conversationIsV2 = EncryptedConversationSurfaces.isV2(conversation) }
+        var staged = 0
         for attachment in handoff.attachments {
-            await stage(data: attachment.data, fileName: attachment.fileName, uti: attachment.uti)
+            if await stage(data: attachment.data, fileName: attachment.fileName, uti: attachment.uti) { staged += 1 }
         }
+        // Tout a été refusé : le dépôt reste, et sera reproposé au prochain lancement.
+        guard staged > 0 || handoff.attachments.isEmpty else { return }
         // Repris par la conversation : le dépôt peut quitter la boîte de partage.
         if let entryId = handoff.inboxEntryId { ShareInbox.appGroup()?.remove(id: entryId) }
     }
@@ -5771,12 +5892,20 @@ struct ConversationDetailView: View {
         let lastServerId = messages.last { !$0.id.hasPrefix("local-") }?.id
         readGate.lastMarkReadAt = Date()
         readGate.lastMarkedMessageId = lastServerId
-        if usesV2 {
-            // Lot serveur A7 : lecture jusqu'au dernier message, v1 et v2.
-            try? await service.markReadToLatest(conversationId: conversation.id)
-        } else {
-            guard let lastServerId else { return }
-            try? await service.markRead(conversationId: conversation.id, lastMessageId: lastServerId)
+        do {
+            if usesV2 {
+                // Lot serveur A7 : lecture jusqu'au dernier message, v1 et v2.
+                try await service.markReadToLatest(conversationId: conversation.id)
+            } else {
+                guard let lastServerId else { return }
+                try await service.markRead(conversationId: conversation.id, lastMessageId: lastServerId)
+            }
+        } catch {
+            // Échec (réseau, 429, 5xx) : le message n'est pas lu, le prochain relevé ou
+            // le retour au premier plan renvoie le « lu » au lieu de croire que c'est fait.
+            // Un refus définitif (conversation supprimée, retirée) ne se rejoue pas.
+            if !error.isPermanentRequestFailure { readGate.lastMarkedMessageId = nil }
+            return
         }
         // Le badge restait allumé jusqu'au prochain rafraîchissement (SOC-23).
         await services.refreshInboxBadge(force: true)
@@ -5788,8 +5917,15 @@ struct ConversationDetailView: View {
         guard isOnScreen, scenePhase == .active,
               let last = messages.last(where: { !$0.id.hasPrefix("local-") }),
               last.senderId != currentUserId,
-              last.id != readGate.lastMarkedMessageId else { return }
+              last.id != readGate.lastMarkedMessageId,
+              readGate.bottom.allowsReading(isNearBottom: isNearBottom) else { return }
         await markRead()
+    }
+
+    /// Le bas du fil revient à l'écran : ce qui était arrivé plus bas est vu, donc lu.
+    private func reachedBottom() {
+        guard readGate.bottom.reachedBottom() else { return }
+        Task { await markRead() }
     }
 
     // MARK: - Demandes de message (DM-REQ-1)
@@ -6020,11 +6156,38 @@ struct ConversationDetailView: View {
     private func saveMessage(_ message: MessageItem) async {
         do {
             try await service.saveMessage(messageId: message.id)
+            savedMessageIds.insert(message.id)
             Haptics.success()
+            inAppNotifications.showUndo(
+                body: String(localized: "Message enregistré"),
+                actionLabel: String(localized: "Annuler")
+            ) {
+                Task { await unsaveMessage(message, announces: false) }
+            }
         } catch {
             showActionError(error.userFacingMessage)
             Haptics.error()
         }
+    }
+
+    private func unsaveMessage(_ message: MessageItem, announces: Bool = true) async {
+        do {
+            try await service.unsaveMessage(messageId: message.id)
+            savedMessageIds.remove(message.id)
+            Haptics.success()
+            if announces {
+                inAppNotifications.show(SQInAppNotificationItem(body: String(localized: "Retiré des enregistrés"), variant: .success))
+            }
+        } catch {
+            showActionError(error.userFacingMessage)
+            Haptics.error()
+        }
+    }
+
+    /// Les messages déjà enregistrés de cette conversation, pour que le menu propose de les retirer.
+    private func loadSavedMessageIds() async {
+        guard let saved = try? await service.savedMessages() else { return }
+        savedMessageIds.formUnion(saved.map(\.message).filter { $0.conversationId == conversation.id }.map(\.id))
     }
 
     private func shareKeyIfNeeded() async {
@@ -6062,12 +6225,15 @@ struct ConversationDetailView: View {
         } else {
             verifiedV2 = true
         }
-        guard conversation.participants.count >= 2 else {
+        // Tête-à-tête dont l'autre a supprimé la conversation : il compte toujours comme second participant.
+        let callParticipantCount = conversation.isGroup || otherParticipantId == nil
+            ? conversation.participants.count : max(conversation.participants.count, 2)
+        guard callParticipantCount >= 2 else {
             showActionError(String(localized: "Aucun autre participant n’est disponible pour cet appel."))
             Haptics.error()
             return
         }
-        guard CallLifecyclePolicy.canStartCall(participantCount: conversation.participants.count) else {
+        guard CallLifecyclePolicy.canStartCall(participantCount: callParticipantCount) else {
             showActionError(String(localized: "Les appels de groupe sont limités à 8 participants."))
             Haptics.error()
             return
@@ -6097,7 +6263,9 @@ struct ConversationDetailView: View {
 
     private var otherParticipantId: String? {
         guard !conversation.isGroup else { return nil }
+        // Si l'autre a supprimé la conversation de son côté, il n'est plus listé : le serveur le garde en pair.
         return conversation.participants.map(\.userId).first { $0 != currentUserId }
+            ?? conversation.directPeerUserId.flatMap { $0 == currentUserId ? nil : $0 }
     }
 
     /// L'autre membre d'un tête-à-tête, même s'il a archivé la conversation.
@@ -7000,6 +7168,8 @@ private final class OwnReadGate {
     var lastMarkReadAt: Date = .distantPast
     /// Dernier message déjà marqué lu, pour ne pas le renvoyer à chaque relevé.
     var lastMarkedMessageId: String?
+    /// Un message est arrivé pendant qu'on lisait plus haut : lu au retour en bas (choix du 22/12).
+    var bottom = BottomReadGate()
 }
 
 private struct SelectableText: Identifiable {
@@ -7010,6 +7180,7 @@ private struct SelectableText: Identifiable {
 private struct ScheduleSeed: Identifiable {
     let id = UUID()
     let text: String
+    var replyToId: String? = nil
 }
 
 /// Le texte d'un message, sélectionnable à la main (copier un passage, chercher un mot).
@@ -7251,15 +7422,26 @@ enum ConversationInputImport {
         enum Reason: Sendable { case tooLarge, unreadable }
         let kind: ShareInbox.Kind
         let reason: Reason
+        /// Conversation chiffrée v2 : fichiers et vidéos jusqu'à 100 Mo.
+        var usesV2 = false
 
         var message: String {
             switch (kind, reason) {
             case (.image, .tooLarge): return String(localized: "Cette image dépasse 20 Mo.")
             case (.image, .unreadable): return String(localized: "Image illisible.")
-            case (.video, .tooLarge): return String(localized: "Cette vidéo dépasse 10 Mo. Choisis-en une plus courte.")
-            case (.file, .tooLarge): return String(localized: "Ce fichier dépasse 10 Mo.")
+            case (.video, .tooLarge): return ConversationInputImport.tooLargeMessage(isVideo: true, usesV2: usesV2)
+            case (.file, .tooLarge): return ConversationInputImport.tooLargeMessage(isVideo: false, usesV2: usesV2)
             default: return String(localized: "Ce fichier est illisible.")
             }
+        }
+    }
+
+    static func tooLargeMessage(isVideo: Bool, usesV2: Bool) -> String {
+        switch (isVideo, usesV2) {
+        case (true, true): return String(localized: "Cette vidéo dépasse 100 Mo. Choisis-en une plus courte.")
+        case (true, false): return String(localized: "Cette vidéo dépasse 10 Mo. Choisis-en une plus courte.")
+        case (false, true): return String(localized: "Ce fichier dépasse 100 Mo.")
+        case (false, false): return String(localized: "Ce fichier dépasse 10 Mo.")
         }
     }
 
@@ -7270,7 +7452,7 @@ enum ConversationInputImport {
     }
 
     @MainActor
-    static func items(from providers: [NSItemProvider]) async -> [Item] {
+    static func items(from providers: [NSItemProvider], usesV2: Bool = false) async -> [Item] {
         var result: [Item] = []
         for provider in providers {
             let identifiers = provider.registeredTypeIdentifiers
@@ -7278,15 +7460,15 @@ enum ConversationInputImport {
                 identifiers.first { UTType($0)?.conforms(to: type) == true }
             }
             if let id = first(conformingTo: .image) {
-                result.append(await loadFile(provider, identifier: id, kind: .image))
+                result.append(await loadFile(provider, identifier: id, kind: .image, usesV2: usesV2))
             } else if let id = first(conformingTo: .movie) {
-                result.append(await loadFile(provider, identifier: id, kind: .video))
+                result.append(await loadFile(provider, identifier: id, kind: .video, usesV2: usesV2))
             } else if let id = identifiers.first(where: { id in
                 guard let type = UTType(id) else { return false }
                 return type.conforms(to: .data) && !type.conforms(to: .url) && !type.conforms(to: .text)
                     && !type.conforms(to: .propertyList)
             }) {
-                result.append(await loadFile(provider, identifier: id, kind: .file))
+                result.append(await loadFile(provider, identifier: id, kind: .file, usesV2: usesV2))
             } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                 if let value = await loadString(provider, identifier: UTType.url.identifier) { result.append(.text(value)) }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.text.identifier) {
@@ -7317,8 +7499,8 @@ enum ConversationInputImport {
     }
 
     @MainActor
-    private static func loadFile(_ provider: NSItemProvider, identifier: String, kind: ShareInbox.Kind) async -> Item {
-        let limit = kind == .image ? ShareInbox.maxImageBytes : MessageAttachmentOutboxStore.maximumSourceBytes
+    private static func loadFile(_ provider: NSItemProvider, identifier: String, kind: ShareInbox.Kind, usesV2: Bool) async -> Item {
+        let limit = kind == .image ? ShareInbox.maxImageBytes : EncryptedConversationSurfaces.maxFileBytes(usesV2: usesV2)
         return await withCheckedContinuation { continuation in
             provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
                 guard let url, let size = try? ShareInbox.byteCount(of: url), size > 0 else {
@@ -7326,10 +7508,12 @@ enum ConversationInputImport {
                     return
                 }
                 guard size <= limit else {
-                    continuation.resume(returning: .failure(Failure(kind: kind, reason: .tooLarge)))
+                    continuation.resume(returning: .failure(Failure(kind: kind, reason: .tooLarge, usesV2: usesV2)))
                     return
                 }
-                guard let data = try? Data(contentsOf: url) else {
+                // Mappé : jusqu'à 100 Mo sans les recopier en mémoire. Le fichier du système est retiré
+                // après le rappel, la projection reste valable jusqu'à la fin de la lecture.
+                guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
                     continuation.resume(returning: .failure(Failure(kind: kind, reason: .unreadable)))
                     return
                 }

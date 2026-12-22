@@ -10,8 +10,11 @@ import Foundation
 /// s'écrit dans la mise à jour du registre, avant elle.
 final class E2EEV2MessageStoreV2: @unchecked Sendable {
     static let keyService = "fr.signalquest.ios.e2ee-v2-messages"
-    /// Au-delà, les plus anciens tombent (par séquence du serveur).
+    /// Messages affichables gardés : au-delà, les plus anciens tombent (par séquence du serveur),
+    /// avec les réactions, éditions et votes qui les précèdent. Les réactions et votes ne comptent pas.
     static let maxMessages = 5_000
+    /// Plafond de toutes les entrées gardées, pour qu'un flot de réactions ne gonfle pas le fichier.
+    static let maxEntries = 4 * maxMessages
 
     struct Stored: Codable, Equatable, Sendable {
         let messageRef: String
@@ -64,6 +67,9 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         var reactions: [String: [Reaction]] = [:]
         /// Votes et clôtures (révision 17) par sondage affiché non supprimé, dans l'ordre du serveur.
         var pollEvents: [String: [Stored]] = [:]
+        /// Séquence jusqu'à laquelle l'historique n'est plus gardé ici (plafond atteint) : le serveur
+        /// garde ces messages, mais cet appareil ne les affiche plus. Nil : rien n'a été écarté.
+        var trimmedThroughSequence: Int64? = nil
     }
 
     static let importKind = "HISTORY_IMPORT"
@@ -81,6 +87,8 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         /// Message où la relève s'est arrêtée, et combien de fois de suite.
         var rereadSequence: Int64?
         var rereadCount: Int?
+        /// Plus récente séquence écartée par le plafond ; absent des fichiers plus anciens.
+        var trimmedThroughSequence: Int64?
     }
 
     private let rootURL: URL
@@ -121,7 +129,8 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         return Snapshot(
             cursor: file.cursor, messages: visible, equivocalRefs: file.equivocal,
             reactions: Self.reactions(file, shown: Set(visible.filter { !$0.deleted }.map(\.messageRef))),
-            pollEvents: Self.pollEvents(file, polls: Set(visible.filter { !$0.deleted && $0.kind == "POLL" }.map(\.messageRef)))
+            pollEvents: Self.pollEvents(file, polls: Set(visible.filter { !$0.deleted && $0.kind == "POLL" }.map(\.messageRef))),
+            trimmedThroughSequence: file.trimmedThroughSequence
         )
     }
 
@@ -225,11 +234,25 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         for ref in touched { Self.settle(ref, in: &file.messages, equivocal: file.equivocal) }
         file = Self.expiring(file, nowMs: nowMs)
         file.cursor = max(file.cursor, cursor)
-        if file.messages.count > Self.maxMessages {
-            let kept = file.messages.values.sorted { $0.sequence > $1.sequence }.prefix(Self.maxMessages)
-            file.messages = Dictionary(uniqueKeysWithValues: kept.map { ($0.messageRef, $0) })
-        }
+        Self.trim(&file)
         try write(file, conversationId: conversationId, ownerScopeId: ownerScopeId)
+    }
+
+    /// Plafond sur les messages affichables (pas sur leurs réactions) : tout ce qui précède le plus
+    /// ancien gardé tombe, et la séquence écartée reste notée pour que l'écran puisse le dire.
+    private static func trim(_ file: inout ConversationFile) {
+        var cutoff: Int64?
+        let shown = file.messages.values
+            .filter { displayedKinds.contains($0.kind) || $0.kind == importKind }
+            .map(\.sequence).sorted(by: >)
+        if shown.count > maxMessages { cutoff = shown[maxMessages] }
+        if file.messages.count > maxEntries {
+            let all = file.messages.values.map(\.sequence).sorted(by: >)
+            cutoff = max(cutoff ?? 0, all[maxEntries])
+        }
+        guard let cutoff else { return }
+        file.messages = file.messages.filter { $0.value.sequence > cutoff }
+        file.trimmedThroughSequence = max(file.trimmedThroughSequence ?? 0, cutoff)
     }
 
     /// L'état à l'instant `nowMs` (§13, D.8) : un message éphémère expiré part

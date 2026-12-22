@@ -2,6 +2,23 @@ import Foundation
 
 /// Surfaces fermées par défaut d'une conversation chiffrée (spec E2EE §13),
 /// décidées en un seul endroit et testées.
+/// « Lu » seulement une fois vu : un message arrivé sous l'écran attend le retour en bas du fil.
+struct BottomReadGate: Equatable {
+    private(set) var isWaiting = false
+
+    /// Un message vient d'arriver : le dire lu maintenant, ou au retour en bas.
+    mutating func allowsReading(isNearBottom: Bool) -> Bool {
+        isWaiting = !isNearBottom
+        return isNearBottom
+    }
+
+    /// Le bas du fil est revenu à l'écran : vrai s'il restait un message à dire lu.
+    mutating func reachedBottom() -> Bool {
+        defer { isWaiting = false }
+        return isWaiting
+    }
+}
+
 enum EncryptedConversationSurfaces {
     /// Conversation v2 : état collant, dérivé du manifeste signé de l'époque 1
     /// (§12). Seule une conversation chiffrée peut l'être ; pour elle, un état
@@ -31,6 +48,66 @@ enum EncryptedConversationSurfaces {
             return decrypted[message.id] ?? String(localized: "🔒 Message chiffré")
         }
         return message.content ?? ""
+    }
+
+    /// Taille maximale d'une vidéo ou d'un fichier joint : 100 Mio en conversation chiffrée v2
+    /// (blobs), la limite d'envoi du serveur en clair et en v1 (10 Mio moins la marge multipart).
+    static func maxFileBytes(usesV2: Bool) -> Int {
+        usesV2 ? Int(E2EEAutoContentR17.maxFileBytes) : MessageAttachmentOutboxStore.maximumSourceBytes
+    }
+
+    static func fitsFile(_ byteCount: Int, usesV2: Bool) -> Bool {
+        byteCount > 0 && byteCount <= maxFileBytes(usesV2: usesV2)
+    }
+
+    /// Toutes les pièces en attente restent en mémoire jusqu'à l'envoi : 100 Mio en tout.
+    static func fitsWithStaged(_ byteCount: Int, stagedBytes: Int) -> Bool {
+        stagedBytes + byteCount <= maxFileBytes(usesV2: true)
+    }
+
+    /// Pages d'historique qu'on remonte au plus pour atteindre un résultat de recherche : en v2,
+    /// tout ce que le magasin local garde (plafond ÷ taille de page, plus une page de marge) ;
+    /// en clair, dix pages du serveur.
+    static func searchPageLimit(usesV2: Bool) -> Int {
+        usesV2 ? E2EEV2MessageStoreV2.maxMessages / E2EEV2ThreadWindow.pageSize + 1 : 10
+    }
+
+    /// Ce que montre une citation (barre « Répondre à… » et bulle de réponse) : le texte, sinon
+    /// le genre du message. Une photo, un vocal, un sondage ou une position n'ont pas de texte.
+    static func quotePreview(for message: MessageItem, text: String, hasPoll: Bool, hasLocation: Bool, hasCard: Bool) -> String {
+        if message.deletedAt != nil { return String(localized: "Message supprimé") }
+        if !text.isEmpty { return text }
+        if hasPoll { return String(localized: "Sondage") }
+        if hasLocation { return String(localized: "Position") }
+        if hasCard { return String(localized: "Pièce jointe") }
+        func isKind(_ attachment: MessageAttachment, _ kind: String, _ prefix: String) -> Bool {
+            attachment.kind.uppercased() == kind || (attachment.contentType?.lowercased().hasPrefix(prefix) ?? false)
+        }
+        if message.attachments.contains(where: { isKind($0, "IMAGE", "image/") }) { return String(localized: "Photo") }
+        if message.attachments.contains(where: { isKind($0, "VIDEO", "video/") }) { return String(localized: "Vidéo") }
+        if message.hasVoiceNote { return String(localized: "Note vocale") }
+        if !message.attachments.isEmpty { return String(localized: "Pièce jointe") }
+        return String(localized: "Message")
+    }
+
+    /// Fils, enregistrés et épingles passent par le serveur ; un rappel, lui, tient aussi sur
+    /// l'appareil seul : proposé partout, sauf sur une bulle encore locale (choix du 22/12).
+    static func allowsReminder(messageId: String) -> Bool { !messageId.hasPrefix("local-") }
+
+    /// Fenêtre où le serveur accepte « Modifier » et « Supprimer pour tous » d'un message en
+    /// clair ou chiffré v1 (10 minutes, route PATCH des messages). Une conversation v2 n'en a
+    /// pas : ces écritures y sont signées, sans âge maximal.
+    static let authorMutationWindow: TimeInterval = 10 * 60
+
+    static func allowsAuthorMutation(createdAt: Date?, isV2: Bool, now: Date = Date()) -> Bool {
+        guard !isV2, let createdAt else { return true }
+        return now.timeIntervalSince(createdAt) <= authorMutationWindow
+    }
+
+    /// « Modifier » ne change que le texte : sur une carte, une position, un sondage ou une
+    /// note vocale, la bulle resterait la même et n'afficherait que « modifié ».
+    static func allowsTextEdit(hasPoll: Bool, hasLocation: Bool, hasCard: Bool, hasVoiceNote: Bool) -> Bool {
+        !(hasPoll || hasLocation || hasCard || hasVoiceNote)
     }
 
     /// Bandeau « déverrouille pour lire » : v1 seulement, et jamais avant de
@@ -236,7 +313,14 @@ enum ShareDestinationPolicy {
         route: EncryptedConversationSurfaces.ForwardRoute
     ) -> Bool {
         guard route != .unavailable else { return false }
+        guard fits(manifest, route: route) else { return false }
         return !toEncrypted || manifest.items.isEmpty || route == .v2
+    }
+
+    /// Une vidéo ou un fichier de plus de 10 Mo ne part que vers une conversation chiffrée v2.
+    static func fits(_ manifest: ShareInbox.Manifest, route: EncryptedConversationSurfaces.ForwardRoute) -> Bool {
+        guard let attachment = manifest.attachment else { return true }
+        return EncryptedConversationSurfaces.fitsFile(attachment.byteCount, usesV2: route == .v2)
     }
 }
 

@@ -205,6 +205,13 @@ final class VoiceNotePlayer: NSObject, ObservableObject {
         audioSession = nil
     }
 
+    /// La conversation quitte l'écran : plus d'enchaînement, et la note en cours s'arrête, sauf
+    /// si une page de cette conversation s'ouvre par-dessus (`keepsPlaying`).
+    func conversationDidDisappear(keepsPlaying: Bool) {
+        sequence = []
+        if !keepsPlaying { stop() }
+    }
+
     /// Déplace la lecture à `fraction` (0…1) de la note au premier plan.
     func seek(toFraction fraction: Double) {
         guard let player, player.duration > 0 else { return }

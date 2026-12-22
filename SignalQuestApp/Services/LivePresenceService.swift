@@ -45,6 +45,7 @@ final class LivePresenceService: ObservableObject {
     private var loopGeneration = UUID()
     /// Carte des amis actuellement à l'écran (pilote `mapOpenOnly`).
     private var mapVisible = false
+    private var sceneIsForeground = true
 
     private var loopTask: Task<Void, Never>?
     private var presenceUpdateTask: Task<Void, Never>?
@@ -248,7 +249,19 @@ final class LivePresenceService: ObservableObject {
     }
 
     private var shouldPublishLocation: Bool {
-        shareLocation && (mode == .foregroundLive || mapVisible)
+        Self.publishesLocation(shareLocation: shareLocation, mode: mode, mapVisible: mapVisible, sceneIsForeground: sceneIsForeground)
+    }
+
+    /// « Carte ouverte seulement » : une carte restée affichée sous une app passée en
+    /// arrière-plan ne compte pas comme ouverte (son `onDisappear` ne se déclenche pas).
+    nonisolated static func publishesLocation(shareLocation: Bool, mode: LiveShareMode, mapVisible: Bool, sceneIsForeground: Bool) -> Bool {
+        shareLocation && (mode == .foregroundLive || (mapVisible && sceneIsForeground))
+    }
+
+    /// Appelée à chaque passage au premier plan ou en arrière-plan, y compris quand la
+    /// présence reste active (trajet, appel, CarPlay).
+    func setSceneForeground(_ foreground: Bool) {
+        sceneIsForeground = foreground
     }
 
     private func reevaluate() {

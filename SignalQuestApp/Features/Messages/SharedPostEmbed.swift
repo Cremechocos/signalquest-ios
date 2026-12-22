@@ -45,6 +45,14 @@ final class SharedPostStore: ObservableObject {
     private var service: SocialFeedServicing?
     private var inFlight: Set<String> = []
     private var refreshRevisions: [String: UUID] = [:]
+    /// Publications dont la lecture a échoué sans que le serveur ait répondu non : relues à la prochaine apparition.
+    private var retryable: Set<String> = []
+
+    /// Le serveur a répondu que la publication n'existe plus ou n'est pas lisible : inutile de réessayer.
+    nonisolated static func isDefinitiveFailure(_ error: Error) -> Bool {
+        guard case .http(let status, _, _, _, _)? = error as? APIError else { return false }
+        return [403, 404, 410].contains(status)
+    }
 
     func state(for postId: String) -> SharedPostState {
         states[postId] ?? .loading
@@ -54,15 +62,18 @@ final class SharedPostStore: ObservableObject {
     /// Le service est fourni par la vue appelante (AppServices.feed).
     func ensureLoaded(_ postId: String, service: SocialFeedServicing) {
         self.service = service
-        guard states[postId] == nil, !inFlight.contains(postId) else { return }
+        guard states[postId] == nil || retryable.contains(postId), !inFlight.contains(postId) else { return }
         inFlight.insert(postId)
-        states[postId] = .loading
+        // Une relecture après coupure garde la carte compacte au lieu de repasser par le squelette.
+        if states[postId] == nil { states[postId] = .loading }
         Task { [weak self] in
             defer { self?.inFlight.remove(postId) }
             do {
                 if let item = try await service.post(id: postId) {
+                    self?.retryable.remove(postId)
                     self?.states[postId] = .loaded(item)
                 } else {
+                    self?.retryable.remove(postId)
                     self?.states[postId] = .unavailable
                 }
             } catch {
@@ -70,7 +81,8 @@ final class SharedPostStore: ObservableObject {
                     // Retentera à la prochaine apparition de la bulle.
                     self?.states[postId] = nil
                 } else {
-                    // 404 / non accessible / réseau : repli carte compacte.
+                    // Repli carte compacte ; seule une coupure ou une erreur passagère se relit.
+                    if Self.isDefinitiveFailure(error) { self?.retryable.remove(postId) } else { self?.retryable.insert(postId) }
                     self?.states[postId] = .unavailable
                 }
             }

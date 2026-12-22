@@ -24,6 +24,19 @@ struct CallSession: Decodable, Identifiable, Equatable {
     /// Identité LiveKit annoncée (`<userId>.<deviceId>`), informative : aucune
     /// vérification ne s'y fie (E.4).
     let livekitIdentity: String?
+    /// Historique : l'appel est parti de moi (`isOutgoing` du serveur). Nil : non servi.
+    let isOutgoing: Bool?
+    /// Historique : mon statut de participant (`missed`, `rejected`…), en minuscules.
+    let myStatus: String?
+
+    /// Motif de fin posé par le serveur à la création d'un appel. Seul « busy »
+    /// existe : le correspondant est déjà en appel. Absent dans tous les autres cas.
+    private(set) var endReason: String? = nil
+
+    /// Le correspondant est déjà en appel : aucune salle à rejoindre, aucun appel
+    /// à terminer, le serveur referme l'appel de lui-même. Une autre valeur, ou
+    /// aucune, laisse l'appel suivre son cours.
+    var isBusy: Bool { endReason == "busy" }
 
     /// Un appel chiffré est celui qui porte un descripteur v2.
     var e2eeRequired: Bool { e2eeV2 != nil }
@@ -36,11 +49,24 @@ struct CallSession: Decodable, Identifiable, Equatable {
         return seconds > 0 ? seconds : nil
     }
 
+    /// Issue lue depuis MA place, pour l'historique. « Manqué » ne vaut que pour un appel reçu :
+    /// l'appelant qui raccroche met l'appel en `cancelled` et ses destinataires en `missed`.
+    enum HistoryOutcome: Equatable { case missed, rejected, other }
+
+    var historyOutcome: HistoryOutcome {
+        if myStatus == "rejected" || status == "rejected" { return .rejected }
+        guard isOutgoing != true else { return .other }
+        if myStatus == "missed" || status == "missed" { return .missed }
+        if status == "cancelled" || status == "canceled", answeredAt == nil, isOutgoing == false { return .missed }
+        return .other
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, callId, mode, type, callType, conversationId, createdAt, startedAt, answeredAt, endedAt, participants
         case otherParticipants, caller, callerName, conversation, conversationTitle, isGroup
+        case endReason
         case liveKitToken, token, liveKitUrl, wsUrl, liveKitRoom, roomName, status, pending
-        case e2eeRequired, e2eeV2, livekitIdentity
+        case e2eeRequired, e2eeV2, livekitIdentity, isOutgoing, myStatus
     }
 
     init(
@@ -59,7 +85,9 @@ struct CallSession: Decodable, Identifiable, Equatable {
         isGroup: Bool = false,
         e2eeV2: E2EEV2SignedCallDescriptor? = nil,
         livekitIdentity: String? = nil,
-        answeredAt: Date? = nil
+        answeredAt: Date? = nil,
+        isOutgoing: Bool? = nil,
+        myStatus: String? = nil
     ) {
         self.id = id
         self.mode = mode
@@ -77,6 +105,8 @@ struct CallSession: Decodable, Identifiable, Equatable {
         self.isGroup = isGroup
         self.e2eeV2 = e2eeV2
         self.livekitIdentity = livekitIdentity
+        self.isOutgoing = isOutgoing
+        self.myStatus = myStatus
     }
 
     init(from decoder: Decoder) throws {
@@ -94,7 +124,10 @@ struct CallSession: Decodable, Identifiable, Equatable {
             ?? (try? c.decodeIfPresent(String.self, forKey: .callType))
             ?? (try? c.decodeIfPresent(String.self, forKey: .type))
         mode = rawMode?.lowercased()
-        conversationId = try? c.decodeIfPresent(String.self, forKey: .conversationId)
+        let conversation = try? c.decodeIfPresent(CallConversationSummary.self, forKey: .conversation)
+        // L'historique sert la conversation dans `conversation.id`, sans `conversationId` à plat.
+        conversationId = (try? c.decodeIfPresent(String.self, forKey: .conversationId))
+            ?? conversation?.id
         createdAt = (try? c.decodeIfPresent(Date.self, forKey: .createdAt))
             ?? (try? c.decodeIfPresent(Date.self, forKey: .startedAt))
         answeredAt = try? c.decodeIfPresent(Date.self, forKey: .answeredAt)
@@ -114,9 +147,13 @@ struct CallSession: Decodable, Identifiable, Equatable {
         let callerName = try? c.decodeIfPresent(String.self, forKey: .callerName)
         let conversationTitle = try? c.decodeIfPresent(String.self, forKey: .conversationTitle)
         let caller = try? c.decodeIfPresent(CallDisplayEntity.self, forKey: .caller)
-        let conversation = try? c.decodeIfPresent(CallConversationSummary.self, forKey: .conversation)
+        isOutgoing = try? c.decodeIfPresent(Bool.self, forKey: .isOutgoing)
+        myStatus = (try? c.decodeIfPresent(String.self, forKey: .myStatus))?.lowercased()
+        // Un appel que j'ai passé porte le nom de l'autre personne, pas le mien (l'appelant, c'est moi).
+        let others = isOutgoing == true ? decodedParticipants?.joined(separator: ", ") : nil
         displayName = conversationTitle
             ?? conversation?.title
+            ?? others
             ?? callerName
             ?? MemberIdentity.name(caller?.name, handle: caller?.handle)
             ?? decodedParticipants?.first
@@ -144,6 +181,7 @@ struct CallSession: Decodable, Identifiable, Equatable {
             )
         }
         livekitIdentity = try? c.decodeIfPresent(String.self, forKey: .livekitIdentity)
+        endReason = (try? c.decodeIfPresent(String.self, forKey: .endReason))?.lowercased()
     }
 }
 
@@ -154,6 +192,7 @@ private struct CallDisplayEntity: Decodable {
 }
 
 private struct CallConversationSummary: Decodable {
+    let id: String?
     let title: String?
     let isGroup: Bool?
 }
@@ -274,11 +313,14 @@ struct CachedCallSession: Codable {
     let isPending: Bool?
     let displayName: String?
     let isGroup: Bool
+    let isOutgoing: Bool?
+    let myStatus: String?
 
     init(_ c: CallSession) {
         id = c.id; mode = c.mode; conversationId = c.conversationId
         createdAt = c.createdAt; answeredAt = c.answeredAt; endedAt = c.endedAt; participants = c.participants
         status = c.status; isPending = c.isPending; displayName = c.displayName; isGroup = c.isGroup
+        isOutgoing = c.isOutgoing; myStatus = c.myStatus
     }
 
     var session: CallSession {
@@ -286,7 +328,7 @@ struct CachedCallSession: Codable {
             id: id, mode: mode, conversationId: conversationId, createdAt: createdAt,
             endedAt: endedAt, participants: participants, liveKitToken: nil, liveKitUrl: nil,
             liveKitRoom: nil, status: status, isPending: isPending, displayName: displayName, isGroup: isGroup,
-            answeredAt: answeredAt
+            answeredAt: answeredAt, isOutgoing: isOutgoing, myStatus: myStatus
         )
     }
 }

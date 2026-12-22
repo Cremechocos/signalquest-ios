@@ -274,11 +274,32 @@ final class NotificationRoutingTests: XCTestCase {
             XCTAssertNil(router.openConversationId, type)
             XCTAssertTrue(router.hasPendingContentRoute, type)
 
+            // Le vrai push n'envoie jamais `userId` : la conversation porte la position (NC4-1).
             let anonymous = AppRouter()
             anonymous.handle(type: type, conversationId: "conv-1", postId: nil)
-            XCTAssertEqual(anonymous.selectedTab, .map, type)
+            XCTAssertEqual(anonymous.selectedTab, .messages, type)
+            XCTAssertEqual(anonymous.openConversationId, "conv-1", type)
             XCTAssertNil(anonymous.pendingLiveFriendId, type)
+
+            // Ni ami ni conversation : la carte reste le repli.
+            let bare = AppRouter()
+            bare.handle(type: type, conversationId: nil, postId: nil)
+            XCTAssertEqual(bare.selectedTab, .map, type)
         }
+    }
+
+    /// Une mention ou une réaction mène au message visé, un rappel aussi (MSG-6, MSG-3).
+    func testMentionReactionAndReminderOpenTheTargetMessage() {
+        for type in ["message_mention", "message_reaction", "message_reminder", "mention", "reaction"] {
+            let router = AppRouter()
+            router.handle(type: type, conversationId: "conv-3", postId: nil, messageId: "msg-9")
+            XCTAssertEqual(router.openConversationId, "conv-3", type)
+            XCTAssertEqual(router.openMessageId, "msg-9", type)
+        }
+        let plain = AppRouter()
+        plain.handle(type: "message_new", conversationId: "conv-3", postId: nil, messageId: "msg-9")
+        XCTAssertEqual(plain.openConversationId, "conv-3")
+        XCTAssertNil(plain.openMessageId, "Un nouveau message ouvre le fil à sa place habituelle")
     }
 
     /// La demande de suivi se traite dans la conversation, où se trouve le bouton Accepter.

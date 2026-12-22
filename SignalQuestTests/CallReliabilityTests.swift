@@ -1,3 +1,4 @@
+import CallKit
 import CryptoKit
 import XCTest
 @testable import SignalQuest
@@ -589,6 +590,141 @@ final class CallReliabilityTests: XCTestCase {
         XCTAssertEqual(try CallE2EEV2Wire.decodeAnswered(response(try json(descriptor)), callId: "call_1234567890123456").e2eeV2, descriptor)
         XCTAssertThrowsError(try CallE2EEV2Wire.decodeAnswered(response(nil), callId: "call_1234567890123456"))
     }
+
+    // MARK: Vague 2 de l'audit des appels
+
+    func testBusyReasonIsOnlyReadWhenTheServerSaysBusy() throws {
+        func session(_ extra: String) throws -> CallSession {
+            try decoder.decode(
+                CallSession.self,
+                from: Data(#"{"callId":"call_busy_1","type":"AUDIO","status":"RINGING"\#(extra)}"#.utf8)
+            )
+        }
+        XCTAssertTrue(try session(#","endReason":"busy""#).isBusy)
+        XCTAssertFalse(try session("").isBusy)
+        XCTAssertFalse(try session(#","endReason":"declined""#).isBusy)
+        XCTAssertFalse(try session(#","endReason":null"#).isBusy)
+        XCTAssertFalse(try session(#","endReason":3"#).isBusy)
+    }
+
+    func testBusyEncryptedInitiateStillComparesTheSentDescriptor() throws {
+        let descriptor = try signedDescriptor(epochNumber: 5)
+        func response(_ e2eeV2: String?) -> Data {
+            Data("""
+            {"callId": "call_1234567890123456", "type": "AUDIO", "endReason": "busy"\(e2eeV2.map { ", \"e2eeV2\": \($0)" } ?? "")}
+            """.utf8)
+        }
+        let busy = try CallE2EEV2Wire.decodeInitiated(response(try json(descriptor)), sent: descriptor)
+        XCTAssertTrue(busy.isBusy)
+        XCTAssertThrowsError(try CallE2EEV2Wire.decodeInitiated(response(nil), sent: descriptor))
+        let other = try signedDescriptor(epochNumber: 6)
+        XCTAssertThrowsError(try CallE2EEV2Wire.decodeInitiated(response(try json(other)), sent: descriptor))
+    }
+
+    @MainActor
+    private func ringingCall(callId: String? = "call_ring_1", isOutgoing: Bool = false) -> CallManager.ActiveCall {
+        CallManager.ActiveCall(
+            id: UUID(), callId: callId, conversationId: "conversation_1",
+            handle: "Camille", hasVideo: false, isOutgoing: isOutgoing
+        )
+    }
+
+    @MainActor
+    func testRingingPollNeverClosesACallThatIsBeingAnswered() {
+        var call = ringingCall()
+        XCTAssertTrue(CallLifecyclePolicy.reconciliationMayClose(call))
+        call.isAnswering = true
+        XCTAssertFalse(CallLifecyclePolicy.reconciliationMayClose(call))
+        call.isAnswering = false
+        call.isAnswered = true
+        XCTAssertFalse(CallLifecyclePolicy.reconciliationMayClose(call))
+        call.isAnswered = false
+        call.isEnding = true
+        XCTAssertFalse(CallLifecyclePolicy.reconciliationMayClose(call))
+        XCTAssertFalse(CallLifecyclePolicy.reconciliationMayClose(ringingCall(isOutgoing: true)))
+    }
+
+    @MainActor
+    func testCancellationAnnouncementClosesOnlyTheRingingCallWithThatId() {
+        var call = ringingCall()
+        XCTAssertTrue(CallLifecyclePolicy.closesOnRemoteCancellation(call, callId: "call_ring_1"))
+        XCTAssertFalse(CallLifecyclePolicy.closesOnRemoteCancellation(call, callId: "call_other"))
+        XCTAssertFalse(CallLifecyclePolicy.closesOnRemoteCancellation(nil, callId: "call_ring_1"))
+        XCTAssertFalse(CallLifecyclePolicy.closesOnRemoteCancellation(ringingCall(isOutgoing: true), callId: "call_ring_1"))
+        call.isAnswering = true
+        XCTAssertFalse(CallLifecyclePolicy.closesOnRemoteCancellation(call, callId: "call_ring_1"))
+        call.isAnswering = false
+        call.isAnswered = true
+        XCTAssertFalse(CallLifecyclePolicy.closesOnRemoteCancellation(call, callId: "call_ring_1"))
+    }
+
+    @MainActor
+    func testOutgoingCallHungUpDuringCreationIsNotJoined() {
+        var call = ringingCall(isOutgoing: true)
+        XCTAssertTrue(CallLifecyclePolicy.outgoingCallIsStillWanted(call, uuid: call.id))
+        XCTAssertFalse(CallLifecyclePolicy.outgoingCallIsStillWanted(nil, uuid: call.id), "Écran déjà fermé")
+        XCTAssertFalse(CallLifecyclePolicy.outgoingCallIsStillWanted(call, uuid: UUID()), "Un autre appel a pris la place")
+        call.isEnding = true
+        XCTAssertFalse(CallLifecyclePolicy.outgoingCallIsStillWanted(call, uuid: call.id))
+    }
+
+    func testIncomingCallDoesNotRingWithoutTheRightSession() {
+        let mine = PushOwnerScope.id(for: "user-a")
+        let other = PushOwnerScope.id(for: "user-b")
+        XCTAssertTrue(IncomingCallRecipient.shouldRing(declaredOwnerScope: mine, currentOwnerScopeId: mine, sessionIsReadable: true))
+        XCTAssertTrue(IncomingCallRecipient.shouldRing(declaredOwnerScope: nil, currentOwnerScopeId: mine, sessionIsReadable: true),
+                      "Une annonce sans destinataire garde le comportement d'avant")
+        XCTAssertFalse(IncomingCallRecipient.shouldRing(declaredOwnerScope: other, currentOwnerScopeId: mine, sessionIsReadable: true))
+        XCTAssertFalse(IncomingCallRecipient.shouldRing(declaredOwnerScope: mine, currentOwnerScopeId: nil, sessionIsReadable: true))
+        XCTAssertFalse(IncomingCallRecipient.shouldRing(declaredOwnerScope: nil, currentOwnerScopeId: nil, sessionIsReadable: true))
+        // Avant le premier déverrouillage après un redémarrage, le compte n'est pas lisible.
+        XCTAssertTrue(IncomingCallRecipient.shouldRing(declaredOwnerScope: mine, currentOwnerScopeId: nil, sessionIsReadable: false))
+        XCTAssertFalse(IncomingCallRecipient.shouldRing(declaredOwnerScope: other, currentOwnerScopeId: mine, sessionIsReadable: false))
+    }
+
+    func testOnlyAFocusFilterTurnsAnIncomingCallIntoAMissedOne() {
+        // Valeurs de CXError.h : 3 = FilteredByDoNotDisturb, 4 = FilteredByBlockList.
+        XCTAssertTrue(IncomingCallReportFailure.isFilteredByFocus(
+            NSError(domain: CXErrorDomainIncomingCall, code: 3)
+        ))
+        XCTAssertFalse(IncomingCallReportFailure.isFilteredByFocus(
+            NSError(domain: CXErrorDomainIncomingCall, code: 4)
+        ))
+        XCTAssertFalse(IncomingCallReportFailure.isFilteredByFocus(
+            NSError(domain: CXErrorDomainIncomingCall, code: 2)
+        ))
+        XCTAssertFalse(IncomingCallReportFailure.isFilteredByFocus(
+            NSError(domain: NSCocoaErrorDomain, code: 3)
+        ))
+    }
+
+    func testSpeakerChosenOutsideTheAppIsFollowedNotUndone() {
+        // Le haut-parleur d'iOS : route « override » qui contredit la sortie voulue.
+        XCTAssertEqual(CallAudioRoutePolicy.speakerChoiceMadeOutsideTheApp(
+            isOverrideChange: true, onSpeaker: true, desiredSpeaker: false
+        ), true)
+        XCTAssertEqual(CallAudioRoutePolicy.speakerChoiceMadeOutsideTheApp(
+            isOverrideChange: true, onSpeaker: false, desiredSpeaker: true
+        ), false)
+        // Ce que l'app a elle-même posé, ou un autre motif (casque branché) : aucun choix.
+        XCTAssertNil(CallAudioRoutePolicy.speakerChoiceMadeOutsideTheApp(
+            isOverrideChange: true, onSpeaker: true, desiredSpeaker: true
+        ))
+        XCTAssertNil(CallAudioRoutePolicy.speakerChoiceMadeOutsideTheApp(
+            isOverrideChange: false, onSpeaker: true, desiredSpeaker: false
+        ))
+    }
+
+    #if canImport(LiveKit)
+    func testOnlyANetworkFailureIsReadAsALostConnection() {
+        XCTAssertTrue(LiveKitDisconnectCause.isNetworkLoss(LiveKitError(.network)))
+        XCTAssertTrue(LiveKitDisconnectCause.isNetworkLoss(LiveKitError(.timedOut)))
+        XCTAssertTrue(LiveKitDisconnectCause.isNetworkLoss(LiveKitError(.serverPingTimedOut)))
+        XCTAssertFalse(LiveKitDisconnectCause.isNetworkLoss(LiveKitError(.roomDeleted)))
+        XCTAssertFalse(LiveKitDisconnectCause.isNetworkLoss(LiveKitError(.participantRemoved)))
+        XCTAssertFalse(LiveKitDisconnectCause.isNetworkLoss(nil))
+    }
+    #endif
 
     func testCallsServiceSendsTheSignedV2BodyOnceAndBindsTheResponse() async throws {
         let previousUserId = LocalAccountScope.currentUserId

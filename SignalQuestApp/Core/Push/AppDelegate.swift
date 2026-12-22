@@ -53,6 +53,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Tâches d'arrière-plan : iOS exige leur enregistrement avant la fin du lancement.
         PendingQueueBackgroundTasks.register()
         SpeedtestLiveActivityController.endLeftoversFromPreviousLaunch()
+        // Pièces d'une reprise de messages coupée au lancement précédent (REC-5) : aucune ne tourne
+        // encore, le dossier se vide avant qu'une nouvelle puisse commencer.
+        E2EEAutoHistoryImporter.purgeWorkDirectory()
         guard Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist") != nil else {
             Self.logger.error("GoogleService-Info.plist absent : Firebase désactivé (push et Crashlytics inopérants).")
             return true
@@ -110,8 +113,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// ouverture/déverrouillage (SEC-06).
     func application(_ application: UIApplication,
                      didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        // Appel annulé par l'appelant : la sonnerie CallKit s'arrête tout de suite. Le
+        // serveur ne joint pas de destinataire à cette annonce ; seul l'appel que cet
+        // iPhone fait sonner sous ce même identifiant en est touché (APL-1).
+        if (userInfo["type"] as? String) == "call_cancelled",
+           let callId = (userInfo["callId"] as? String) ?? (userInfo["call_id"] as? String), !callId.isEmpty {
+            await AppDelegate.sharedCallManager?.handleCallCancelled(callId: callId)
+            return .newData
+        }
         guard AppDelegate.sharedPush?.acceptsPush(userInfo) == true else {
             return .noData
+        }
+        // Message reçu app suspendue : la pastille de l'icône se recale sur le serveur (MSG-1).
+        if PushNotificationService.isInboxMessagePush(userInfo) {
+            await PushNotificationService.refreshInboxBadgeAfterMessagePush()
+            if (userInfo["type"] as? String) != "e2ee_v2_envelope" { return .newData }
         }
         // The service extension owns this alert; never post a second local notification.
         if E2EEV2NotificationDeliveryPolicy.usesServiceExtension(userInfo) {

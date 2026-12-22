@@ -55,7 +55,14 @@ final class ConversationMentionsAndMediaTests: XCTestCase {
     /// multipart doivent tenir dessous, d'où 64 Kio de marge.
     func testAttachmentSizeLimitLeavesRoomForTheMultipartEnvelope() {
         let limit = 10 * 1_024 * 1_024 - 64 * 1_024
-        XCTAssertEqual(ShareInbox.maxFileBytes, MessageAttachmentOutboxStore.maximumSourceBytes)
+        // L'extension de partage accepte la plus grande limite ; l'app refuse ensuite selon la conversation.
+        XCTAssertEqual(ShareInbox.maxFileBytes, Int(E2EEAutoContentR17.maxFileBytes))
+        XCTAssertEqual(EncryptedConversationSurfaces.maxFileBytes(usesV2: false), limit)
+        XCTAssertEqual(EncryptedConversationSurfaces.maxFileBytes(usesV2: true), ShareInbox.maxFileBytes)
+        XCTAssertTrue(EncryptedConversationSurfaces.fitsFile(30 * 1_024 * 1_024, usesV2: true), "Une vidéo de 30 Mo part en v2")
+        XCTAssertFalse(EncryptedConversationSurfaces.fitsFile(30 * 1_024 * 1_024, usesV2: false), "…mais pas en clair")
+        XCTAssertFalse(EncryptedConversationSurfaces.fitsFile(ShareInbox.maxFileBytes + 1, usesV2: true))
+        XCTAssertFalse(EncryptedConversationSurfaces.fitsFile(0, usesV2: true))
         XCTAssertTrue(MessageAttachmentOutboxStore.fits(1))
         XCTAssertTrue(MessageAttachmentOutboxStore.fits(limit))
         XCTAssertFalse(MessageAttachmentOutboxStore.fits(limit + 1))

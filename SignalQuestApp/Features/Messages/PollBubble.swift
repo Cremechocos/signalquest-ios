@@ -9,6 +9,9 @@ struct PollBubble: View {
     let mine: Bool
     /// `true` si l'utilisateur courant peut clôturer (auteur du sondage).
     let canClose: Bool
+    /// Le dernier choix peut être retiré : seulement en conversation chiffrée, le serveur
+    /// refusant un vote vide en clair (« Option de vote invalide »).
+    var allowsClearingVote = false
     let onVote: (_ optionIds: [String]) -> Void
     let onClose: () -> Void
 
@@ -106,8 +109,18 @@ struct PollBubble: View {
         let fillColor = mine ? SQColor.onInk.opacity(0.26) : SQColor.accentSoft
         return Button {
             guard !effectivelyClosed else { return }
+            let next = Self.nextSelection(
+                current: poll.votesByMe, tapped: option.id,
+                multiSelect: poll.multiSelect, allowsEmpty: allowsClearingVote
+            )
+            // Rien ne change (dernier choix en clair) : pas d'envoi pour rien.
+            guard next != poll.votesByMe else {
+                Haptics.warning()
+                UIAccessibility.post(notification: .announcement, argument: String(localized: "Ton dernier choix ne peut pas être retiré ici."))
+                return
+            }
             Haptics.selection()
-            onVote(nextSelection(for: option.id))
+            onVote(next)
         } label: {
             ZStack(alignment: .leading) {
                 GeometryReader { geo in
@@ -154,16 +167,33 @@ struct PollBubble: View {
         return parts.joined(separator: ", ")
     }
 
-    /// Calcule la sélection à envoyer au backend après tap : en choix unique on
-    /// remplace, en choix multiple on bascule l'option (sans descendre à zéro).
-    private func nextSelection(for optionId: String) -> [String] {
-        if poll.multiSelect {
-            if poll.votesByMe.contains(optionId) {
-                let next = poll.votesByMe.filter { $0 != optionId }
-                return next.isEmpty ? poll.votesByMe : next
-            }
-            return poll.votesByMe + [optionId]
+    /// Sélection à envoyer après un toucher : en choix unique on remplace, en choix multiple on
+    /// bascule l'option. Retirer le dernier choix ne se peut que si le serveur accepte un vote vide.
+    static func nextSelection(current: [String], tapped optionId: String, multiSelect: Bool, allowsEmpty: Bool) -> [String] {
+        if current.contains(optionId) {
+            let next = multiSelect ? current.filter { $0 != optionId } : []
+            return next.isEmpty && !allowsEmpty ? current : next
         }
-        return [optionId]
+        return multiSelect ? current + [optionId] : [optionId]
+    }
+}
+
+extension MessagePoll {
+    /// Le sondage tel qu'il s'affichera avec mon vote `optionIds`, avant la réponse du serveur.
+    func applyingMyVote(_ optionIds: [String]) -> MessagePoll {
+        let previous = Set(votesByMe)
+        let next = Set(optionIds)
+        return MessagePoll(
+            pollId: pollId, question: question,
+            options: options.map {
+                PollOption(
+                    id: $0.id, text: $0.text,
+                    count: max(0, $0.count + (next.contains($0.id) ? 1 : 0) - (previous.contains($0.id) ? 1 : 0))
+                )
+            },
+            multiSelect: multiSelect, createdById: createdById, closedAt: closedAt, endsAt: endsAt,
+            totalVotes: max(0, totalVotes + (next.isEmpty ? 0 : 1) - (previous.isEmpty ? 0 : 1)),
+            votesByMe: optionIds
+        )
     }
 }

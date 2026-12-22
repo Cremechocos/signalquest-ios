@@ -98,6 +98,8 @@ struct E2EEV2ThreadPresentation: Equatable {
     /// Moment du dernier changement d'appareils de chaque membre cité par un avis
     /// `devicesChanged` : l'avis se place à sa date dans le fil, pas en tête.
     var deviceChangeTimesMs: [String: Int64] = [:]
+    /// Le plafond du magasin local a écarté des messages plus anciens : ils ne se remontent plus.
+    var historyTrimmed: Bool = false
 
     /// Mentions d'un message importé, sous sa bulle.
     struct ImportLabel: Equatable {
@@ -290,7 +292,8 @@ enum E2EEV2ThreadPresenter {
             blobEnvelopes: blobEnvelopes,
             polls: polls,
             cards: cards,
-            deviceChangeTimesMs: deviceChangeTimesMs
+            deviceChangeTimesMs: deviceChangeTimesMs,
+            historyTrimmed: result.snapshot.trimmedThroughSequence != nil
         )
     }
 

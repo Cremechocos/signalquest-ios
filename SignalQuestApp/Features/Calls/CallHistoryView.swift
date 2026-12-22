@@ -6,6 +6,8 @@ final class CallHistoryViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var isLoadingMore = false
     @Published var errorMessage: String?
+    /// La page suivante n'a pas pu être lue : « Réessayer » remplace le spinner.
+    @Published private(set) var loadMoreFailed = false
 
     private let service: CallsServicing
     private let pageSize = 20
@@ -29,6 +31,7 @@ final class CallHistoryViewModel: ObservableObject {
             calls = fresh
             page = 1
             hasMore = fresh.count >= pageSize
+            loadMoreFailed = false
         } catch {
             // Ne montrer l'erreur que si on n'a rien à afficher (sinon on garde le cache).
             if !error.isCancellation && calls.isEmpty { errorMessage = error.userFacingMessage }
@@ -38,6 +41,7 @@ final class CallHistoryViewModel: ObservableObject {
     func loadMore() async {
         guard hasMore, !isLoadingMore, !isLoading else { return }
         isLoadingMore = true
+        loadMoreFailed = false
         defer { isLoadingMore = false }
         do {
             let next = try await service.history(page: page + 1, limit: pageSize)
@@ -47,7 +51,8 @@ final class CallHistoryViewModel: ObservableObject {
             page += 1
             hasMore = next.count >= pageSize
         } catch {
-            // Silencieux : on conserve la liste déjà affichée.
+            // La liste déjà affichée reste ; une ligne « Réessayer » relance la page.
+            if !error.isCancellation { loadMoreFailed = true }
         }
     }
 
@@ -59,6 +64,7 @@ final class CallHistoryViewModel: ObservableObject {
             calls = []
             page = 1
             hasMore = false
+            loadMoreFailed = false
         } catch {
             errorMessage = error.userFacingMessage
         }
@@ -165,7 +171,30 @@ struct CallHistoryView: View {
                         }
                 }
             }
-            if model.isLoadingMore {
+            if model.loadMoreFailed {
+                // Le défilement ne relance rien : la dernière ligne est déjà apparue.
+                VStack(spacing: SQSpace.xs) {
+                    Text("Impossible de charger la suite")
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .sqAnnounce("Impossible de charger la suite")
+                    Button {
+                        Task { await model.loadMore() }
+                    } label: {
+                        Text("Réessayer")
+                            .font(SQType.callout(.semibold))
+                            .foregroundStyle(SQColor.accentInk)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SQPressButtonStyle())
+                    .accessibilityIdentifier("calls.loadMore.retry")
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, SQSpace.md)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            } else if model.isLoadingMore {
                 SQSpinner()
                     .tint(SQColor.brandRed)
                     .frame(maxWidth: .infinity)
@@ -231,7 +260,7 @@ struct CallHistoryView: View {
     private func callRow(_ call: CallSession, isFirst: Bool) -> some View {
         let style = directionStyle(call)
         let name = call.displayName ?? call.participants?.joined(separator: ", ") ?? String(localized: "Conversation")
-        let status = [statusLabel(call.status), durationText(call)].compactMap { $0 }.joined(separator: " · ")
+        let status = [statusLabel(call), durationText(call)].compactMap { $0 }.joined(separator: " · ")
         return VStack(spacing: 0) {
             if !isFirst { Divider().padding(.leading, 52) }
             HStack(spacing: SQSpace.md) {
@@ -253,7 +282,7 @@ struct CallHistoryView: View {
                     // Le mode (audio/vidéo) n'existait que via une icône masquée :
                     // on l'expose à VoiceOver (fusionné dans la ligne, CALL-HIST-C).
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(call.mode == "video" ? "Appel vidéo" : "Appel audio") + Text(verbatim: ", \(status)"))
+                    .accessibilityLabel(Text(call.mode == "video" ? "Appel vidéo" : "Appel audio") + Text(verbatim: ", \(directionLabel(call))\(status)"))
                 }
                 Spacer(minLength: SQSpace.sm)
                 if let date = call.createdAt {
@@ -287,24 +316,39 @@ struct CallHistoryView: View {
         .padding(.trailing, SQSpace.xs)
     }
 
-    /// Icône + couleur selon l'ISSUE de l'appel (pas la direction : aucun champ
-    /// entrant/sortant fiable côté backend — CALL-HIST-07). Manqué/refusé en danger,
-    /// terminé en succès, en cours/sonnerie en brique. La pastille reprend la
-    /// teinte douce assortie (DA Crème).
+    /// Icône + couleur selon l'issue de l'appel et son sens (`isOutgoing` du serveur) :
+    /// manqué (reçu) ou refusé en danger, terminé en succès, en cours/sonnerie en brique.
+    /// Sans sens connu (ancien cache), l'icône reste celle de l'issue. La pastille reprend
+    /// la teinte douce assortie (DA Crème).
     private func directionStyle(_ call: CallSession) -> (icon: String, color: Color, soft: Color, isMissed: Bool) {
-        switch call.status {
-        case "missed", "rejected":
+        switch call.historyOutcome {
+        case .missed:
+            return ("phone.arrow.down.left", SQColor.dangerInk, SQColor.dangerSoft, true)
+        case .rejected:
             return ("phone.down.fill", SQColor.dangerInk, SQColor.dangerSoft, true)
+        case .other:
+            break
+        }
+        let arrow: String? = call.isOutgoing.map { $0 ? "phone.arrow.up.right" : "phone.arrow.down.left" }
+        switch call.status {
         case "ended", "accepted":
+            if let arrow { return (arrow, SQColor.success, SQColor.successSoft, false) }
             return ("phone.fill", SQColor.success, SQColor.successSoft, false)
         default:
-            return ("phone.fill", SQColor.accentInk, SQColor.accentSoft, false)
+            return (arrow ?? "phone.fill", SQColor.accentInk, SQColor.accentSoft, false)
         }
     }
 
+    /// Le sens, dit à VoiceOver (la flèche est masquée) ; vide si le serveur ne l'a pas servi.
+    private func directionLabel(_ call: CallSession) -> String {
+        guard let isOutgoing = call.isOutgoing else { return "" }
+        return (isOutgoing ? String(localized: "Sortant") : String(localized: "Entrant")) + ", "
+    }
+
     /// Libellé FR du statut d'appel (l'app est 100 % francophone — CALL-HIST-06).
-    private func statusLabel(_ status: String?) -> String {
-        switch status {
+    private func statusLabel(_ call: CallSession) -> String {
+        if call.historyOutcome == .missed { return String(localized: "Manqué") }
+        switch call.status {
         case "ended": return String(localized: "Terminé")
         case "missed": return String(localized: "Manqué")
         case "rejected": return String(localized: "Refusé")

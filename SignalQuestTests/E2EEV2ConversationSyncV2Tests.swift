@@ -223,6 +223,39 @@ final class E2EEV2ConversationSyncV2Tests: XCTestCase {
                        served.epochKey, "Le premier message reste lisible")
     }
 
+    /// CHG-5 : après une très longue absence, les dernières époques sautées sont quand même relues
+    /// (au lieu de toutes les écarter) ; seules les plus anciennes, au-delà du plafond, ne le sont plus.
+    func testLongAbsenceStillReadsTheLatestSkippedEpochs() async throws {
+        let fixture = try E2EEV2AccountFixture(); defer { fixture.close() }
+        let creator = remote(alice, device: "device_alice_ios_01J7ABCD2345")
+        let devices = fixture.deviceSet(adding: [creator.device])
+        let served = try serve(fixture, creator: creator, devices: devices)
+        MockURLProtocol.requestHandler = Self.server(served)
+        let first = await sync(fixture, devices: devices)
+        XCTAssertEqual(first, .received(epochNumber: 1))
+
+        let latest = E2EEV2ConversationSyncV2.maxSkippedEpochs + 20
+        let current = try epoch(latest, key: Data(repeating: 0x44, count: 32), fixture, creator: creator, devices: devices, chain: served.chain)
+        let notFound = Data(#"{"error":"Aucune enveloppe pour cet appareil.","code":"E2EE_EPOCH_ENVELOPE_NOT_FOUND"}"#.utf8)
+        let paths = LockedRequests()
+        MockURLProtocol.requestHandler = { request in
+            paths.append(request, body: [:])
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/epochs/current") { return E2EEV2AccountFixture.response(request, current) }
+            if path.contains("/epochs/"), !path.hasSuffix("/manifest"), !path.hasSuffix("/ack") {
+                return E2EEV2AccountFixture.response(request, notFound, status: 404)
+            }
+            return try Self.server(served)(request)
+        }
+        _ = await sync(fixture, devices: devices)
+        let read = paths.all.compactMap { entry -> Int? in
+            let parts = (entry.0.url?.path ?? "").components(separatedBy: "/epochs/")
+            return parts.count == 2 ? Int(parts[1]) : nil
+        }
+        XCTAssertEqual(read.min(), latest - E2EEV2ConversationSyncV2.maxSkippedEpochs, "les époques les plus récentes sont relues")
+        XCTAssertEqual(read.count, E2EEV2ConversationSyncV2.maxSkippedEpochs)
+    }
+
     func testSkippedEpochsAreReadOneByOne() async throws {
         let fixture = try E2EEV2AccountFixture(); defer { fixture.close() }
         let creator = remote(alice, device: "device_alice_ios_01J7ABCD2345")

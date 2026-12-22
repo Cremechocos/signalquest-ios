@@ -415,6 +415,18 @@ struct AppRootView: View {
                             addressStore.applyTone()
                         }
                     }
+                    if case .authenticated = session.state {
+                        // Notifications autorisées depuis les Réglages d'iOS : l'appareil s'enregistre (APL-6).
+                        if hasCompletedOnboarding, !AppEnvironment.usesDemoData {
+                            Task { await services.push.registerAfterForeground() }
+                        }
+                        // Rappels de messages : la file d'iOS (64 places) se recale sur le dépôt local (MSG-3).
+                        Task { await MessageReminderNotifications.resync() }
+                    }
+                    // Les bannières de la conversation ouverte, arrivées pendant l'absence, sont lues (MSG-2).
+                    if let openId = OpenConversationTracker.conversationId {
+                        PushNotificationService.removeDeliveredMessageNotifications(conversationId: openId)
+                    }
                     // CALL-INCOMING-03 / CALL-VOIP-04 : ré-enregistrer le token VoIP
                     // et rattraper un appel entrant que le push VoIP aurait manqué.
                     if case .authenticated = session.state {

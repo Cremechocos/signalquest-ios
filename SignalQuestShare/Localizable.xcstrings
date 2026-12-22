@@ -73,22 +73,6 @@
         }
       }
     },
-    "Ce fichier dépasse 10 Mo. Choisis-en un plus léger." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This file is over 10 MB. Pick a lighter one."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce fichier dépasse 10 Mo. Choisis-en un plus léger."
-          }
-        }
-      }
-    },
     "Ce lien n’est pas un lien web." : {
       "localizations" : {
         "en" : {
@@ -117,22 +101,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ce texte est trop long : 4 000 caractères au plus."
-          }
-        }
-      }
-    },
-    "Cette vidéo dépasse 10 Mo. Choisis-en une plus courte." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This video is over 10 MB. Pick a shorter one."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette vidéo dépasse 10 Mo. Choisis-en une plus courte."
           }
         }
       }
@@ -389,6 +357,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Une image est trop lourde : 20 Mo au plus."
+          }
+        }
+      }
+    },
+    "Ce fichier dépasse 100 Mo. Choisis-en un plus léger." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is over 100 MB. Pick a lighter one."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce fichier dépasse 100 Mo. Choisis-en un plus léger."
+          }
+        }
+      }
+    },
+    "Cette vidéo dépasse 100 Mo. Choisis-en une plus courte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This video is over 100 MB. Pick a shorter one."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette vidéo dépasse 100 Mo. Choisis-en une plus courte."
           }
         }
       }

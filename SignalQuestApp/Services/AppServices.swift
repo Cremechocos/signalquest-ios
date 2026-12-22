@@ -1110,6 +1110,8 @@ final class AppServices: ObservableObject {
         // lancé et CarPlay le gardent écran verrouillé (MES-01). Avant la garde
         // `wantsTracking`, qui doit refléter ce qui reste réellement actif.
         location.setAppActive(false)
+        // « Carte ouverte seulement » s'arrête écran éteint, même si un trajet garde l'app active (APL-11).
+        livePresence.setSceneForeground(false)
         // `isCarPlayConnected` rejoint la même logique que le drive test et
         // l'appel en cours : l'écran du véhicule affiche l'app, donc l'activité
         // de fond est voulue — couper la présence pendant que l'utilisateur
@@ -1129,6 +1131,7 @@ final class AppServices: ObservableObject {
             pendingQueues.flush()
         }
         location.setAppActive(true)
+        livePresence.setSceneForeground(true)
         livePresence.setAppActive(true)
         liveShare.setAppActive(true)
         refreshFavoritesForCurrentAccount()
@@ -1206,6 +1209,8 @@ final class ConversationLiveShareCoordinator: ObservableObject {
             errorMessage = nil
             syncRuntime()
         } catch {
+            // Une lecture remplacée (conversation quittée, compte changé) n'est pas une panne.
+            guard !error.isCancellation, isCurrentAccount(currentUserId, generation: generation) else { return }
             errorMessage = String(localized: "Partage en direct indisponible : \(error.userFacingMessage)")
         }
     }
@@ -1221,6 +1226,8 @@ final class ConversationLiveShareCoordinator: ObservableObject {
             errorMessage = nil
             syncRuntime()
         } catch {
+            // Une lecture remplacée (conversation quittée, compte changé) n'est pas une panne.
+            guard !error.isCancellation, isCurrentAccount(currentUserId, generation: generation) else { return }
             errorMessage = String(localized: "Partage en direct indisponible : \(error.userFacingMessage)")
         }
     }
@@ -1261,6 +1268,7 @@ final class ConversationLiveShareCoordinator: ObservableObject {
             syncRuntime()
             return true
         } catch {
+            guard !error.isCancellation else { return false }
             errorMessage = error.userFacingMessage
             Haptics.error()
             return false
@@ -1296,6 +1304,7 @@ final class ConversationLiveShareCoordinator: ObservableObject {
             Haptics.success()
             syncRuntime()
         } catch {
+            guard !error.isCancellation else { return }
             errorMessage = error.userFacingMessage
             Haptics.error()
         }
@@ -1353,6 +1362,7 @@ final class ConversationLiveShareCoordinator: ObservableObject {
             Haptics.success()
             syncRuntime()
         } catch {
+            guard !error.isCancellation else { return }
             errorMessage = error.userFacingMessage
             Haptics.error()
         }
@@ -1533,9 +1543,9 @@ final class ConversationLiveShareCoordinator: ObservableObject {
     private func publishSnapshot(location observedLocation: CLLocation?) async {
         guard appIsActive else { return }
         var currentLocation = observedLocation
-        // Immobile, le suivi (filtre de 8 m) ne livre plus de relevé : en v2, où une
-        // position est exigée, en redemander une fraîche plutôt que ne rien envoyer.
-        if publishableSessions.contains(where: { $0.e2eeV2Required == true }),
+        // Immobile, le suivi (filtre de 8 m) ne livre plus de relevé : en redemander un frais
+        // plutôt que de ne rien envoyer, ou de laisser croire à un GPS indisponible.
+        if !publishableSessions.isEmpty,
            currentLocation.map({ !location.isUsable($0, maxAge: 30) }) ?? true,
            let fresh = await location.currentLocation(timeoutSeconds: 8, maxAge: 30) {
             lastObservedLocation = fresh
@@ -1613,6 +1623,7 @@ final class ConversationLiveShareCoordinator: ObservableObject {
                 sawSuccess = true
                 lastSentLocation = admissibleLocation
             } catch {
+                guard !error.isCancellation else { continue }
                 errorMessage = String(localized: "Partage en direct interrompu : \(error.userFacingMessage)")
                 if Self.isTerminalPublishFailure(error) {
                     terminalPublishFailures.insert(session.id)

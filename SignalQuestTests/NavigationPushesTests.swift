@@ -57,6 +57,7 @@ final class NavigationPushesTests: XCTestCase {
         let first = SQPush.open(pushes(flags)).first
         flags.conversation = "b"
         XCTAssertNotEqual(SQPush.open(pushes(flags)).first, first)
+        XCTAssertNotEqual(SQPush.open(pushes(flags)).first?.id, first?.id, "En feuille aussi (iPad)")
     }
 
     /// Deux `navigationDestination` à la suite sur une même vue figent l'app à l'ouverture d'une page

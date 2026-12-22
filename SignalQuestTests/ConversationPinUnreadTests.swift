@@ -409,6 +409,36 @@ final class ConversationPinUnreadTests: XCTestCase {
         XCTAssertEqual(model.conversations.map(\.id), ["a"])
     }
 
+    /// La route d'une seule conversation ne dit pas qu'elle est archivée : ouverte depuis une
+    /// notification, elle ne revient pas pour autant dans la liste principale (MSB-16).
+    @MainActor
+    func testAnArchivedConversationOpenedFromANotificationStaysArchived() async throws {
+        MockURLProtocol.requestHandler = { request in
+            let json: String
+            if request.url?.path.hasSuffix("/conversations/old") == true {
+                json = #"{"conversation":{"id":"old","isGroup":false,"participants":[]}}"#
+            } else if request.url?.query?.contains("shelved") == true {
+                json = #"{"conversations":[{"id":"old","isGroup":false,"participants":[],"shelved":true}],"hasMore":false}"#
+            } else {
+                json = #"{"conversations":[{"id":"a","isGroup":false,"participants":[]}],"hasMore":false}"#
+            }
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "application/json"])!
+            return (response, Data(json.utf8))
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let credentials = CredentialStore(tokenStore: InMemoryTokenStore())
+        try credentials.setAccessToken("archived-conversation-access-token")
+        let api = APIClient(config: .test, credentials: credentials, session: URLSession(configuration: configuration))
+        let model = MessagesViewModel(service: MessagesService(api: api))
+
+        await model.load()
+        await model.ensureLoaded(id: "old")
+        XCTAssertNotNil(model.openableConversation(id: "old"))
+        XCTAssertEqual(model.conversations.map(\.id), ["a"], "L'archivée s'ouvre sans revenir dans la liste")
+    }
+
     /// Audit perf, E1 : le sondage relit la page 1 seule. Les pages déjà défilées restent,
     /// curseur compris ; une conversation qui remonte arrive par la page 1 ; une page 1
     /// sans suite remplace toute la liste ; une relecture complète repasse par chaque page.

@@ -106,6 +106,33 @@ struct MessageSyncEngine: Sendable {
         sinceLastRefresh >= (sseConnected ? max(interval, connectedSafetyInterval) : interval)
     }
 
+    /// Fenêtre où un même déclencheur n'en fait qu'un.
+    static let coalescingWindow: Duration = .milliseconds(500)
+
+    enum Coalescing: Equatable {
+        /// Transmis tout de suite.
+        case deliver
+        /// Écarté, mais un nouveau message peut être arrivé entre-temps : un seul
+        /// rattrapage est rejoué à la fin de la fenêtre.
+        case replay(after: Duration)
+        /// Écarté (typing, accusés…) : rien à rattraper.
+        case drop
+    }
+
+    /// Le serveur double certains événements : un même déclencheur reçu dans la
+    /// fenêtre n'est pas transmis deux fois, mais un message ou un état n'est jamais perdu.
+    static func coalescing(
+        _ trigger: SyncTrigger,
+        previous: (trigger: SyncTrigger, at: ContinuousClock.Instant)?,
+        now: ContinuousClock.Instant
+    ) -> Coalescing {
+        guard let previous, previous.trigger == trigger, now - previous.at < coalescingWindow else { return .deliver }
+        switch trigger {
+        case .serverEvent, .stateEvent: return .replay(after: coalescingWindow - (now - previous.at))
+        default: return .drop
+        }
+    }
+
     /// Fusionne le flux SSE de la conversation et un ticker de polling de repli.
     /// Se termine à l'annulation de la Task consommatrice.
     func refreshEvents(conversationId: String) -> AsyncStream<SyncTrigger> {
@@ -120,6 +147,7 @@ struct MessageSyncEngine: Sendable {
                 // Le serveur double certains événements (`poll_voted` puis `update`) :
                 // un même déclencheur reçu à moins d'une demi-seconde n'en fait qu'un.
                 var lastYield: (trigger: SyncTrigger, at: ContinuousClock.Instant)?
+                let replayScheduled = OSAllocatedUnfairLock(initialState: false)
                 let frames = sse.dataStream(
                     path: "/api/messages/conversations/\(conversationId)/events",
                     keep: SyncTrigger.relayedEvents,
@@ -140,11 +168,27 @@ struct MessageSyncEngine: Sendable {
                         lastRefresh.withLock { $0 = clock.now }
                     }
                     let now = clock.now
-                    if let lastYield, lastYield.trigger == trigger, now - lastYield.at < .milliseconds(500) {
+                    switch Self.coalescing(trigger, previous: lastYield, now: now) {
+                    case .drop:
                         continue
+                    case .replay(let delay):
+                        // Un seul rattrapage en attente : celui-ci couvre aussi les suivants de la fenêtre.
+                        let alreadyScheduled = replayScheduled.withLock { (scheduled: inout Bool) -> Bool in
+                            let was = scheduled
+                            scheduled = true
+                            return was
+                        }
+                        guard !alreadyScheduled else { continue }
+                        Task {
+                            try? await Task.sleep(for: delay)
+                            replayScheduled.withLock { $0 = false }
+                            continuation.yield(trigger)
+                        }
+                        continue
+                    case .deliver:
+                        lastYield = (trigger, now)
+                        continuation.yield(trigger)
                     }
-                    lastYield = (trigger, now)
-                    continuation.yield(trigger)
                 }
                 // Refus définitif (403/404) : le flux s'arrête, le repli reprend seul.
                 sseConnected.withLock { $0 = false }

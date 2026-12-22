@@ -504,7 +504,8 @@ struct NotificationsCenterView: View {
             month: metaString(meta, "month")
                 ?? item.link.flatMap { URL(string: $0)?.path ?? $0 }.flatMap(MonthlyRecapLink.month(fromPath:)),
             decisionId: metaString(meta, "decisionId", "decision_id"),
-            outagePosition: Self.outagePosition(meta, link: item.link)
+            outagePosition: Self.outagePosition(meta, link: item.link),
+            messageId: metaString(meta, "messageId", "message_id")
         )
     }
 

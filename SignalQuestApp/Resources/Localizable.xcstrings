@@ -52345,34 +52345,6 @@
         }
       }
     },
-    "Aucun message déjà ouvert ne contient « %@ ». La recherche se fait sur ton téléphone : le mot cherché n’est jamais envoyé." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No message already opened contains “%@”. The search runs on your phone: the searched word is never sent."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun message déjà ouvert ne contient « %@ ». La recherche se fait sur ton téléphone : le mot cherché n’est jamais envoyé."
-          }
-        }
-      }
-    },
-    "SQFormal|Aucun message déjà ouvert ne contient « %@ ». La recherche se fait sur ton téléphone : le mot cherché n’est jamais envoyé." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun message déjà ouvert ne contient « %@ ». La recherche se fait sur votre téléphone : le mot cherché n’est jamais envoyé."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "Aucun message enregistré" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -103710,16 +103682,6 @@
         }
       }
     },
-    "Bannière dans l’app" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In-app banner"
-          }
-        }
-      }
-    },
     "Commentaires compris" : {
       "localizations" : {
         "en" : {
@@ -103806,16 +103768,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Replies to my reports"
-          }
-        }
-      }
-    },
-    "Une bannière s’affiche quand un message arrive pendant que l’app est ouverte." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A banner appears when a message arrives while the app is open."
           }
         }
       }
@@ -132715,6 +132667,399 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "Occupé : cette personne est déjà en appel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busy: this person is already on a call"
+          }
+        }
+      }
+    },
+    "Connexion perdue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection lost"
+          }
+        }
+      }
+    },
+    "Ton réseau s’est coupé pendant l’appel. Rappelle dès que tu as de nouveau du réseau." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your network dropped during the call. Call back as soon as you have a connection again."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton réseau s’est coupé pendant l’appel. Rappelle dès que tu as de nouveau du réseau." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre réseau s’est coupé pendant l’appel. Rappelez dès que vous avez de nouveau du réseau."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Entrant" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incoming"
+          }
+        }
+      }
+    },
+    "Sortant" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outgoing"
+          }
+        }
+      }
+    },
+    "Messages dans la cloche" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages in your notifications"
+          }
+        }
+      }
+    },
+    "Chaque message reçu ajoute une ligne dans tes notifications." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each message you receive adds a line to your notifications."
+          }
+        }
+      }
+    },
+    "SQFormal|Chaque message reçu ajoute une ligne dans tes notifications." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque message reçu ajoute une ligne dans vos notifications."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Rappel : un message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder: a message"
+          }
+        }
+      }
+    },
+    "Rappel : un message de %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder: a message from %@"
+          }
+        }
+      }
+    },
+    "Un message de %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A message from %@"
+          }
+        }
+      }
+    },
+    "Rappel : %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder: %@"
+          }
+        }
+      }
+    },
+    "Rappel enregistré, mais les notifications sont coupées : il ne sonnera pas." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder saved, but notifications are off: it won’t ring."
+          }
+        }
+      }
+    },
+    "Les notifications sont coupées pour SignalQuest : ce rappel ne sonnera pas." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications are off for SignalQuest: this reminder won’t ring."
+          }
+        }
+      }
+    },
+    "Conversation avec un ancien membre" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversation with a former member"
+          }
+        }
+      }
+    },
+    "Aucun message gardé sur cet appareil ne contient « %@ ». La recherche se fait sur ton téléphone : le mot cherché n’est jamais envoyé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No message kept on this device contains “%@”. The search runs on your phone: the word you search for is never sent."
+          }
+        }
+      }
+    },
+    "SQFormal|Aucun message gardé sur cet appareil ne contient « %@ ». La recherche se fait sur ton téléphone : le mot cherché n’est jamais envoyé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun message gardé sur cet appareil ne contient « %@ ». La recherche se fait sur votre téléphone : le mot cherché n’est jamais envoyé."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce message n’est pas parti : il ne peut plus être modifié. Retire-le avec la croix." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This message was not sent: it can no longer be edited. Remove it with the cross."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce message n’est pas parti : il ne peut plus être modifié. Retire-le avec la croix." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce message n’est pas parti : il ne peut plus être modifié. Retirez-le avec la croix."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce message chiffré ne s’ouvre pas sur cet appareil pour l’instant : tu ne peux pas le modifier." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This encrypted message can’t be opened on this device for now: you can’t edit it."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce message chiffré ne s’ouvre pas sur cet appareil pour l’instant : tu ne peux pas le modifier." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce message chiffré ne s’ouvre pas sur cet appareil pour l’instant : vous ne pouvez pas le modifier."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce message est en cours d’envoi : il ne peut plus être modifié." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This message is being sent: it can no longer be edited."
+          }
+        }
+      }
+    },
+    "Les messages plus anciens ne sont plus gardés sur cet appareil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Older messages are no longer kept on this device."
+          }
+        }
+      }
+    },
+    "Une pièce jointe en attente ne peut pas être programmée. Retire-la pour programmer le texte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A pending attachment can’t be scheduled. Remove it to schedule the text."
+          }
+        }
+      }
+    },
+    "SQFormal|Une pièce jointe en attente ne peut pas être programmée. Retire-la pour programmer le texte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une pièce jointe en attente ne peut pas être programmée. Retirez-la pour programmer le texte."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Message enregistré" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message saved"
+          }
+        }
+      }
+    },
+    "Retirer des enregistrés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from saved"
+          }
+        }
+      }
+    },
+    "Retiré des enregistrés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed from saved"
+          }
+        }
+      }
+    },
+    "Les pièces en attente dépassent 100 Mo en tout. Envoie d’abord celles qui attendent." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The pending items are over 100 MB in total. Send the pending ones first."
+          }
+        }
+      }
+    },
+    "SQFormal|Les pièces en attente dépassent 100 Mo en tout. Envoie d’abord celles qui attendent." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les pièces en attente dépassent 100 Mo en tout. Envoyez d’abord celles qui attendent."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Au-delà de 10 Mo, une vidéo ou un fichier ne part que dans une conversation chiffrée." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Over 10 MB, a video or file can only be sent in an encrypted conversation."
+          }
+        }
+      }
+    },
+    "Ton dernier choix ne peut pas être retiré ici." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your last choice can’t be removed here."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton dernier choix ne peut pas être retiré ici." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre dernier choix ne peut pas être retiré ici."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce rappel reste sur cet appareil. La notification ne montre pas le message." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This reminder stays on this device. The notification doesn’t show the message."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

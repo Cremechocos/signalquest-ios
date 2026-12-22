@@ -168,6 +168,8 @@ struct NotificationSettingsView: View {
                         if E2EEV2NotificationPrivacyStore.set(value) {
                             e2eeNotificationPrivacy = value
                             Haptics.selection()
+                            // Les rappels déjà programmés suivent le nouveau réglage.
+                            Task { await MessageReminderNotifications.resync() }
                         } else {
                             model.errorMessage = String(localized: "Impossible de modifier les aperçus. Réessaie ou désactive les notifications dans les Réglages iOS.")
                         }
@@ -178,8 +180,8 @@ struct NotificationSettingsView: View {
                     Text("Tout masquer").tag(E2EEV2NotificationPrivacy.hidden)
                 }
                 E2EEV2NotificationPreviewNotice(showReminder: true) { e2eeNotificationPrivacy = $0 }
-                preferenceToggle("Bannière dans l’app", systemImage: "app.badge", \.notifyMessagesInApp,
-                                 hint: "Une bannière s’affiche quand un message arrive pendant que l’app est ouverte.")
+                preferenceToggle("Messages dans la cloche", systemImage: "app.badge", \.notifyMessagesInApp,
+                                 subtitle: String(localized: "Chaque message reçu ajoute une ligne dans tes notifications."))
                 preferenceToggle("Appels : ne pas déranger", systemImage: "phone", \.callsDoNotDisturb)
             } header: {
                 Text("Messages et appels").sqKicker()
@@ -284,7 +286,13 @@ struct NotificationSettingsView: View {
         // Retour des Réglages iOS : l'autorisation a pu changer.
         .onChangeCompat(of: scenePhase) { _, phase in
             guard phase == .active else { return }
-            Task { await refreshAuthorization() }
+            Task {
+                let wasDenied = authorization == .denied
+                // Autorisées depuis les Réglages d'iOS : l'appareil s'enregistre et « Messages privés » s'allume (APL-6).
+                await services.push.registerAfterForeground()
+                await refreshAuthorization()
+                if wasDenied, authorization != .denied { await model.load() }
+            }
         }
     }
 

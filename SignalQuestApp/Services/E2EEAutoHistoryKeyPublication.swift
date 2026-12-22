@@ -150,7 +150,7 @@ actor E2EEAutoHistoryKeyPublication {
             }
             guard signer.status == .active else { return signer.status == .pending ? .notActive : .failed("e2ee-auto-device-revoked") }
             let current = account.historyKeyPubB64
-            settlePendingKey(current: current)
+            settlePendingKey(account, current: current)
             if let current {
                 let held = dependencies.holds(current)
                 switch mode {
@@ -271,9 +271,13 @@ actor E2EEAutoHistoryKeyPublication {
         }
     }
 
-    private func settlePendingKey(current: String?) {
+    private func settlePendingKey(_ account: E2EEAutoLog.AccountState, current: String?) {
         guard let pending = dependencies.pendingKey(), let current else { return }
-        if pending != current { try? dependencies.discard(pending) }
+        // Une HK déjà au journal vérifié (publiée ici, puis dépassée par une rotation) reste
+        // au trousseau : la suppression y est synchronisée et l'ancien historique en dépend.
+        if pending != current, !account.historyKeys.contains(where: { $0.hkPubB64 == pending }) {
+            try? dependencies.discard(pending)
+        }
         dependencies.recordPendingKey(nil)
     }
 

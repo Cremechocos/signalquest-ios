@@ -689,7 +689,7 @@ final class ModelDecodeTests: XCTestCase {
 
     func testShareInboxEnforcesItsLimits() throws {
         let inbox = try makeInbox()
-        let tenMiB = ShareInbox.maxFileBytes
+        let limit = ShareInbox.maxFileBytes
         // Dix images passent, onze non.
         let ten = try (0..<10).map { try makeSource(.image, name: "i\($0).jpg") }
         XCTAssertNoThrow(try inbox.write(text: nil, url: nil, sources: ten))
@@ -698,12 +698,12 @@ final class ModelDecodeTests: XCTestCase {
             XCTAssertEqual($0 as? ShareInbox.Failure, .tooManyImages)
         }
         // Vidéo ou fichier : la limite exacte passe, un octet de plus non.
-        XCTAssertNoThrow(try inbox.write(text: nil, url: nil, sources: [try makeSource(.file, name: "ok.pdf", bytes: tenMiB)]))
-        XCTAssertThrowsError(try inbox.write(text: nil, url: nil, sources: [try makeSource(.video, name: "gros.mp4", bytes: tenMiB + 1)])) {
+        XCTAssertNoThrow(try inbox.write(text: nil, url: nil, sources: [try makeSource(.file, name: "ok.pdf", bytes: limit)]))
+        XCTAssertThrowsError(try inbox.write(text: nil, url: nil, sources: [try makeSource(.video, name: "gros.mp4", bytes: limit + 1)])) {
             XCTAssertEqual($0 as? ShareInbox.Failure, .fileTooLarge("gros.mp4"))
         }
-        // Une image a sa propre borne, plus large.
-        XCTAssertNoThrow(try inbox.write(text: nil, url: nil, sources: [try makeSource(.image, name: "photo.heic", bytes: tenMiB + 1)]))
+        // Une image a sa propre borne, plus basse.
+        XCTAssertNoThrow(try inbox.write(text: nil, url: nil, sources: [try makeSource(.image, name: "photo.heic", bytes: ShareInbox.maxImageBytes)]))
         XCTAssertThrowsError(try inbox.write(text: nil, url: nil, sources: [try makeSource(.image, name: "enorme.heic", bytes: ShareInbox.maxImageBytes + 1)])) {
             XCTAssertEqual($0 as? ShareInbox.Failure, .fileTooLarge("enorme.heic"))
         }

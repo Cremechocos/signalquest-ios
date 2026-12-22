@@ -264,8 +264,12 @@ actor E2EEAutoHistoryRequests {
                     }
                     guard context.account.devices[context.device.deviceId]?.status == .active else { return .retryLater(afterSeconds: nil) }
                 }
-                dependencies.recordOpenRequest(nil)
-                guard let wrap else { return open.activate == true ? .activated : .closed }
+                guard let wrap else {
+                    dependencies.recordOpenRequest(nil)
+                    return open.activate == true ? .activated : .closed
+                }
+                // La demande n'est oubliée qu'une fois l'enveloppe lue ou refusée : un échec de
+                // lecture du trousseau (appareil verrouillé) laisse la relecture possible.
                 return await receive(wrap, open: open, context: context)
             }
         case .failure(let failure):
@@ -310,15 +314,22 @@ actor E2EEAutoHistoryRequests {
         )
         if let refusal = E2EEAutoHistory.check(userId: dependencies.userId, wrap: wrap, account: context.account, reader: reader) {
             // §5.4 : sinon, la demande est servie à nouveau — par une nouvelle demande.
+            dependencies.recordOpenRequest(nil)
             return .failed("e2ee-auto-history-wrap-\(refusal.rawValue.lowercased())")
         }
-        let hkPubB64: String
+        let scalar: Data
         do {
-            let scalar = try dependencies.openWrap(wrap)
-            hkPubB64 = try dependencies.keep(scalar)
+            scalar = try dependencies.openWrap(wrap)
         } catch {
+            // Trousseau verrouillé : la demande reste, elle se relira. Sinon l'enveloppe ne
+            // s'ouvrira jamais ici : la demande tombe, le membre peut en refaire une.
+            if (try? dependencies.heldKeyVersions()) != nil { dependencies.recordOpenRequest(nil) }
             return .failed("e2ee-auto-history-wrap-open")
         }
+        guard let hkPubB64 = try? dependencies.keep(scalar) else {
+            return .failed("e2ee-auto-history-wrap-open")
+        }
+        dependencies.recordOpenRequest(nil)
         guard hkPubB64 == wrap.hkPubB64 else { return .failed("e2ee-auto-history-wrap-open") }
         // §5.5 « Quand créer » : HK venue par « C'est moi », la passkey de cet appareil est proposée.
         dependencies.receivedFromAnotherDevice()

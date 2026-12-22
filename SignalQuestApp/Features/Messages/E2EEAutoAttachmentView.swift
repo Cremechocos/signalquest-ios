@@ -204,6 +204,9 @@ struct E2EEAutoAttachmentView: View {
             ZStack {
                 if let shown = shownImage {
                     Image(uiImage: shown).resizable().scaledToFill()
+                } else if presentation == .video, media?.thumbnail == nil, phase != .loading {
+                    // Vidéo sans image d'aperçu : fond fixe avec le bouton lecture, sans clignoter.
+                    Rectangle().fill(SQColor.surfaceMuted)
                 } else {
                     Rectangle().fill(SQColor.surfaceMuted).sqShimmer()
                 }
@@ -330,6 +333,8 @@ struct E2EEAutoAttachmentView: View {
         case .file(let url):
             phase = .ready(url)
             if presentation == .image { image = await Self.decode(url); Self.remember(image, for: attachment.id) }
+            // Sans miniature fournie, l'image de la vidéo se tire du fichier une fois téléchargé.
+            if presentation == .video, thumbnail == nil { thumbnail = await Self.videoFrame(url) }
             return url
         case .deleted:
             phase = .deleted

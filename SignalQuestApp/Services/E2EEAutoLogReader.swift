@@ -644,7 +644,13 @@ actor E2EEAutoLogReader {
 
         var pageSalt: String??
         for _ in 0..<Self.maxAccountPages {
-            guard let data = try await throttled({ try await fetchAccount(userId, after, chain.seq) }) else { return nil }
+            guard let data = try await throttled({ try await fetchAccount(userId, after, chain.seq) }) else {
+                // §3.5 : le `404` de son propre compte (bien formé) lève l'alerte ; chez un contact, il rend le compte illisible.
+                if ownerScopeId == "user:\(userId)", E2EEV2Canonical.isOpaque(userId) {
+                    try raiseAccount(.init(error: .accountWithheld, seq: nil), userId: userId)
+                }
+                return nil
+            }
             guard let page = E2EEAutoLogPages.parseAccount(data, userId: userId) else { throw Failure.malformed }
             // Pages strictes : même sel sur toutes les pages (révision 6).
             if let pageSalt, pageSalt != page.accountSaltB64 { throw Failure.malformed }

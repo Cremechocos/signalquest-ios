@@ -288,6 +288,30 @@ final class E2EEV2MessageStoreV2Tests: XCTestCase {
         XCTAssertTrue(try store.snapshot(conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs + 2_000).reactions.isEmpty)
     }
 
+    /// CHF-3 : les réactions ne mangent pas la place des messages, et ce que le plafond écarte est noté
+    /// (l'écran peut le dire) au lieu de disparaître sans trace.
+    func testCapCountsDisplayedMessagesOnlyAndRemembersWhatItDropped() throws {
+        let store = makeStore()
+        let extra = 3
+        let total = E2EEV2MessageStoreV2.maxMessages + extra
+        var batch = try (1...total).map { try message($0, from: bruno, .text("m\($0)")) }
+        let target = batch[total - 1].messageRef
+        // Des réactions plus récentes que tous les messages : elles ne doivent écarter aucun message.
+        batch += try (1...50).map {
+            try message(total + $0, from: carol, .reaction(targetRef: target, emoji: heart, action: .add))
+        }
+        try store.apply(batch, equivocal: [], cursor: Int64(total + 50), conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs)
+        let snapshot = try store.snapshot(conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs)
+        XCTAssertEqual(snapshot.messages.count, E2EEV2MessageStoreV2.maxMessages)
+        XCTAssertEqual(snapshot.messages.first?.sequence, Int64(extra + 1), "seuls les plus anciens tombent")
+        XCTAssertEqual(snapshot.trimmedThroughSequence, Int64(extra), "l'écart est connu")
+        XCTAssertFalse(snapshot.reactions[target, default: []].isEmpty)
+
+        let small = makeStore()
+        try small.apply([try message(1, from: bruno, .text("a"))], equivocal: [], cursor: 1, conversationId: "conversation_01J7OTHER23456789", ownerScopeId: owner, nowMs: nowMs)
+        XCTAssertNil(try small.snapshot(conversationId: "conversation_01J7OTHER23456789", ownerScopeId: owner, nowMs: nowMs).trimmedThroughSequence)
+    }
+
     private var heart: String { String(String.UnicodeScalarView([Unicode.Scalar(0x2764)!, Unicode.Scalar(0xFE0F)!])) }
 
     // MARK: Aides
@@ -309,7 +333,7 @@ final class E2EEV2MessageStoreV2Tests: XCTestCase {
             sentAtMs: sentAtMs ?? nowMs, counter: Int64(sequence), replyToRef: nil, mentions: [], body: body
         )
         let bytes = try payload.encoded()
-        let fk = Data(repeating: UInt8(sequence), count: 32)
+        let fk = Data(repeating: UInt8(sequence % 256), count: 32)
         return E2EEV2ReceivedMessageV2(
             envelopeId: "envelope_store_000000000\(sequence)", sequence: Int64(sequence),
             messageRef: E2EEV2MessageRef.make(conversationId: conversationId, senderDeviceId: device, clientRequestId: clientRequestId),

@@ -224,6 +224,32 @@ final class E2EEAutoHistoryKeyPublicationTests: XCTestCase {
         XCTAssertEqual(fake.readCount, 2)
     }
 
+    /// CHG-2 : une HK déjà au journal vérifié ne quitte jamais le trousseau (la suppression y est synchronisée).
+    func testPendingKeyAlreadyInTheJournalIsNotDiscardedWhenAnotherKeyTakesOver() async {
+        let published = Self.newKey(), current = Self.newKey()
+        func record(_ hk: String, _ seq: Int64) -> E2EEAutoLog.HistoryKeyRecord {
+            .init(seq: seq, entryHash: E2EEAutoLog.digest("e\(seq)"), hkPubB64: hk, previousHkPubB64: nil, signerDeviceId: ownId,
+                  signerAddedAtMs: 1, createdAtMs: 1, afterRevokeSeq: nil)
+        }
+        var state = account(hk: current)
+        state.historyKeys = [record(published, 10), record(current, 20)]
+        let fake = Fake(reads: [.verified(state)])
+        fake.pending = published
+        fake.held = [published]
+        _ = await publication(fake).run()
+        XCTAssertTrue(fake.discarded.isEmpty, "la HK publiée reste au trousseau")
+        XCTAssertNil(fake.pending)
+
+        // Une clé tirée mais jamais publiée, elle, quitte toujours le trousseau.
+        let orphan = Self.newKey()
+        let other = Fake(reads: [.verified(account(hk: current))])
+        other.pending = orphan
+        other.held = [orphan]
+        _ = await publication(other).run()
+        XCTAssertEqual(other.discarded, [orphan])
+        XCTAssertNil(other.pending)
+    }
+
     func testLostResponseRepublishesTheSamePendingKey() async {
         let fake = Fake(reads: [.verified(account())])
         let first = await publication(fake).run()

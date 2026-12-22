@@ -133,9 +133,29 @@ struct CloseFriend: Decodable, Identifiable, Equatable {
     let avatarUrl: URL?
 
     var displayName: String { MemberIdentity.displayName(name, handle: handle) }
+
+    enum CodingKeys: String, CodingKey { case id, name, handle, avatarUrl }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = c.decodeFlexibleString(forKey: .name)
+        handle = c.decodeFlexibleString(forKey: .handle)
+        avatarUrl = c.decodeLossyURL(forKey: .avatarUrl)
+    }
 }
 
-private struct CloseFriendsResponse: Decodable { let closeFriends: [CloseFriend] }
+struct CloseFriendsResponse: Decodable {
+    let closeFriends: [CloseFriend]
+
+    enum CodingKeys: String, CodingKey { case closeFriends }
+
+    /// Élément par élément : un ami mal formé ne vide plus toute la liste.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        closeFriends = c.decodeLossyArray([CloseFriend].self, forKey: .closeFriends)
+    }
+}
 /// `PUT /api/social/close-friends` renvoie les ids finalement retenus.
 private struct SetCloseFriendsResponse: Decodable { let closeFriends: [String] }
 
@@ -146,14 +166,15 @@ struct StoryViewerEntry: Decodable, Identifiable, Equatable {
     var id: String { user.id }
 }
 
-private struct StoryViewsResponse: Decodable {
+struct StoryViewsResponse: Decodable {
     let viewers: [StoryViewerEntry]
     enum CodingKeys: String, CodingKey { case viewers, items }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        viewers = (try? c.decode([StoryViewerEntry].self, forKey: .viewers))
-            ?? (try? c.decode([StoryViewerEntry].self, forKey: .items))
-            ?? []
+        // Élément par élément : un spectateur mal formé ne vide plus « Vu par ».
+        viewers = c.contains(.viewers)
+            ? c.decodeLossyArray([StoryViewerEntry].self, forKey: .viewers)
+            : c.decodeLossyArray([StoryViewerEntry].self, forKey: .items)
     }
 }
 

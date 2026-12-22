@@ -123,6 +123,8 @@ struct ScheduledMessagesView: View {
             }
             // Regroupe date + contenu + statut en un seul élément VoiceOver (A11Y-1).
             .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(canEdit(item) ? .isButton : [])
+            .accessibilityAction { openEditor(item) }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 deletionTarget = item
@@ -140,15 +142,33 @@ struct ScheduledMessagesView: View {
         }
         // Modifier l'heure (et le texte hors conversation chiffrée), sur la ligne entière.
         .contentShape(Rectangle())
-        .onTapGesture {
-            if canEdit(item) { editTarget = item }
-        }
-        .accessibilityAction(named: Text("Modifier")) {
-            if canEdit(item) { editTarget = item }
-        }
+        .onTapGesture { openEditor(item) }
+        .accessibilityAction(named: Text("Modifier")) { openEditor(item) }
         .padding(.leading, SQSpace.md)
         .padding(.trailing, SQSpace.xs)
         .padding(.vertical, SQSpace.sm2)
+    }
+
+    /// Ouvre la modification ; sur un envoi qui ne se modifie pas, dit pourquoi.
+    private func openEditor(_ item: ScheduledMessage) {
+        if canEdit(item) {
+            editTarget = item
+            return
+        }
+        Haptics.error()
+        if Self.isFailed(item) {
+            errorMessage = String(localized: "Ce message n’est pas parti : il ne peut plus être modifié. Retire-le avec la croix.")
+        } else if item.isEncrypted || item.v3 != nil {
+            errorMessage = String(localized: "Ce message chiffré ne s’ouvre pas sur cet appareil pour l’instant : tu ne peux pas le modifier.")
+        } else {
+            errorMessage = String(localized: "Ce message est en cours d’envoi : il ne peut plus être modifié.")
+        }
+        // La barre de bas de liste se retire seule.
+        let shown = errorMessage
+        Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if errorMessage == shown { errorMessage = nil }
+        }
     }
 
     private func content(for item: ScheduledMessage) -> String {

@@ -1,0 +1,197 @@
+import XCTest
+@testable import SignalQuest
+
+/// Audit du 21/12, vague 2, lot messages : liste, rattrapage, recherche locale, histoires.
+final class MessagesWave2Tests: XCTestCase {
+    override func tearDown() {
+        MockURLProtocol.requestHandler = nil
+        super.tearDown()
+    }
+
+    // MARK: DEC-1 : le résumé de la liste ne sert que `sender.id`
+
+    func testListSummaryReadsTheAuthorFromTheSenderObject() throws {
+        let json = """
+        {"id":"c1","isGroup":false,"participants":[],
+         "lastMessageAt":"2026-12-20T10:00:00.000Z","lastReadAt":"2026-12-20T09:00:00.000Z",
+         "lastMessage":{"id":"m1","kind":"TEXT","content":"ok","createdAt":"2026-12-20T10:00:00.000Z",
+                        "sender":{"id":"me","name":"Moi","email":"moi@example.com"}}}
+        """
+        let conversation = try JSONDecoder.signalQuest.decode(MessageConversation.self, from: Data(json.utf8))
+        XCTAssertEqual(conversation.lastMessage?.senderId, "me")
+        XCTAssertFalse(conversation.isUnread(currentUserId: "me"), "Son propre dernier message ne rend pas la conversation non lue")
+        XCTAssertFalse(conversation.canMarkUnread(currentUserId: "me"))
+        XCTAssertTrue(conversation.isUnread(currentUserId: "other"))
+    }
+
+    func testFlatSenderIdStillWins() throws {
+        let json = #"{"id":"m1","senderId":"flat","sender":{"id":"nested","email":""}}"#
+        let item = try JSONDecoder.signalQuest.decode(MessageItem.self, from: Data(json.utf8))
+        XCTAssertEqual(item.senderId, "flat")
+    }
+
+    // MARK: MSB-1 : l'autre a supprimé la conversation
+
+    func testDirectConversationWithoutPeerNeverShowsTheMemberOwnIdentity() {
+        let me = ConversationParticipant(
+            userId: "me", role: nil, joinedAt: nil, lastReadAt: nil,
+            user: MessageUser(id: "me", name: "Alexandre Test", email: "", avatarUrl: URL(string: "https://example.com/moi.jpg")),
+            presence: nil
+        )
+        let conversation = MessageConversation(
+            id: "c1", title: nil, isGroup: false, e2eeEnabled: false, groupPhotoUrl: nil, createdAt: nil,
+            updatedAt: nil, lastMessageAt: nil, lastReadAt: nil, pinnedAt: nil, participants: [me], lastMessage: nil,
+            directPeerUserId: "peer"
+        )
+        let title = conversation.displayTitle(excluding: "me")
+        XCTAssertFalse(title.isEmpty)
+        XCTAssertFalse(title.contains("Alexandre Test"))
+        XCTAssertNil(conversation.displayAvatarURL(excluding: "me"))
+        // Sans compte courant connu, l'ancien repli reste : rien n'est exclu.
+        XCTAssertEqual(conversation.displayTitle(excluding: nil), "Alexandre Test")
+    }
+
+    // MARK: MSB-14 : le rattrapage lit tous les lots
+
+    func testDeltaFollowsHasMoreAndMovesSinceForward() async throws {
+        func message(_ id: String, _ createdAt: String) -> String {
+            #"{"id":"\#(id)","conversationId":"c1","senderId":"u1","kind":"TEXT","content":"x","createdAt":"\#(createdAt)"}"#
+        }
+        var sinceValues: [String] = []
+        MockURLProtocol.requestHandler = { request in
+            let since = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "since" }?.value ?? ""
+            sinceValues.append(since)
+            let body = sinceValues.count == 1
+                ? #"{"hasMore":true,"messages":[\#(message("m1", "2026-12-20T10:00:01.000Z")),\#(message("m2", "2026-12-20T10:00:05.500Z"))]}"#
+                : #"{"hasMore":false,"messages":[\#(message("m2", "2026-12-20T10:00:05.500Z")),\#(message("m3", "2026-12-20T10:00:09.000Z"))]}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                    headerFields: ["Content-Type": "application/json"])!, Data(body.utf8))
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let credentials = CredentialStore(tokenStore: InMemoryTokenStore())
+        try credentials.setAccessToken("delta-access-token")
+        let service = MessagesService(api: APIClient(config: .test, credentials: credentials, session: URLSession(configuration: configuration)))
+
+        let start = Date(timeIntervalSince1970: 1_766_000_000)
+        let items = try await service.messagesDelta(conversationId: "c1", since: start)
+
+        XCTAssertEqual(items.map(\.id), ["m1", "m2", "m3"], "Le doublon de recouvrement n'apparaît qu'une fois")
+        XCTAssertEqual(sinceValues.count, 2)
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let second = try XCTUnwrap(formatter.date(from: sinceValues[1]))
+        let lastCreatedAt = try XCTUnwrap(items[1].createdAt)
+        XCTAssertLessThan(second, lastCreatedAt, "La reprise recouvre la dernière création lue")
+        XCTAssertGreaterThan(second, lastCreatedAt.addingTimeInterval(-0.01))
+    }
+
+    // MARK: BUG-2 : un second événement n'est jamais perdu
+
+    func testSecondServerEventInTheWindowIsReplayedNotLost() {
+        let clock = ContinuousClock()
+        let t0 = clock.now
+        let previous = (trigger: SyncTrigger.serverEvent, at: t0)
+
+        XCTAssertEqual(MessageSyncEngine.coalescing(.serverEvent, previous: nil, now: t0), .deliver)
+        XCTAssertEqual(
+            MessageSyncEngine.coalescing(.serverEvent, previous: previous, now: t0.advanced(by: .milliseconds(100))),
+            .replay(after: MessageSyncEngine.coalescingWindow - .milliseconds(100))
+        )
+        XCTAssertEqual(
+            MessageSyncEngine.coalescing(.serverEvent, previous: previous, now: t0.advanced(by: MessageSyncEngine.coalescingWindow)),
+            .deliver
+        )
+        // Un autre déclencheur passe tout de suite ; la frappe répétée n'a rien à rattraper.
+        XCTAssertEqual(MessageSyncEngine.coalescing(.stateEvent, previous: previous, now: t0.advanced(by: .milliseconds(10))), .deliver)
+        let typing = (trigger: SyncTrigger.typingEvent(userIds: ["u"]), at: t0)
+        XCTAssertEqual(MessageSyncEngine.coalescing(.typingEvent(userIds: ["u"]), previous: typing, now: t0.advanced(by: .milliseconds(10))), .drop)
+    }
+
+    // MARK: BUG-3 : un élément mal formé ne vide plus la liste
+
+    func testOneMalformedViewerKeepsTheOthers() throws {
+        let json = """
+        {"viewers":[
+            {"user":{"id":"u1","name":"Un"},"viewedAt":"2026-12-20T10:00:00.000Z"},
+            {"user":{"id":"u2","isFriend":"oui"},"viewedAt":null},
+            {"user":{"id":"u3","name":"Trois"},"viewedAt":null}
+        ]}
+        """
+        let response = try JSONDecoder.signalQuest.decode(StoryViewsResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(response.viewers.map(\.id), ["u1", "u3"])
+    }
+
+    func testOneMalformedCloseFriendKeepsTheOthers() throws {
+        let json = #"{"closeFriends":[{"id":"a","avatarUrl":{"url":"x"}},{"name":"sans identifiant"},{"id":"b","name":"B"}]}"#
+        let response = try JSONDecoder.signalQuest.decode(CloseFriendsResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(response.closeFriends.map(\.id), ["a", "b"])
+        XCTAssertNil(response.closeFriends.first?.avatarUrl)
+    }
+
+    // MARK: BUL-5 : seule une réponse négative du serveur est définitive
+
+    func testOnlyAnAnswerFromTheServerEndsTheRetries() {
+        func http(_ status: Int) -> APIError {
+            .http(status: status, code: nil, message: "", requestId: nil, retryAfter: nil)
+        }
+        XCTAssertTrue(SharedPostStore.isDefinitiveFailure(http(404)))
+        XCTAssertTrue(SharedPostStore.isDefinitiveFailure(http(403)))
+        XCTAssertFalse(SharedPostStore.isDefinitiveFailure(http(503)))
+        XCTAssertFalse(SharedPostStore.isDefinitiveFailure(APIError.transport("offline")))
+        XCTAssertFalse(SharedPostStore.isDefinitiveFailure(URLError(.notConnectedToInternet)))
+    }
+
+    // MARK: APL-11 : une carte restée affichée sous une app en arrière-plan n'est pas ouverte
+
+    func testMapOpenOnlyStopsWhenTheSceneLeavesTheForeground() {
+        XCTAssertTrue(LivePresenceService.publishesLocation(shareLocation: true, mode: .mapOpenOnly, mapVisible: true, sceneIsForeground: true))
+        XCTAssertFalse(LivePresenceService.publishesLocation(shareLocation: true, mode: .mapOpenOnly, mapVisible: true, sceneIsForeground: false))
+        XCTAssertFalse(LivePresenceService.publishesLocation(shareLocation: true, mode: .mapOpenOnly, mapVisible: false, sceneIsForeground: true))
+        XCTAssertTrue(LivePresenceService.publishesLocation(shareLocation: true, mode: .foregroundLive, mapVisible: false, sceneIsForeground: false))
+        XCTAssertFalse(LivePresenceService.publishesLocation(shareLocation: false, mode: .foregroundLive, mapVisible: true, sceneIsForeground: true))
+    }
+
+    // MARK: MSB-6 : la recherche lit le magasin local, pas seulement le fil affiché
+
+    private func stored(_ ref: String, sequence: Int64, text: String?, deleted: Bool = false, kind: String = "TEXT") -> E2EEV2MessageStoreV2.Stored {
+        E2EEV2MessageStoreV2.Stored(
+            messageRef: ref, envelopeId: "envelope_\(sequence)", sequence: sequence, senderUserId: "u1",
+            senderDeviceId: "device_u1", clientRequestId: "message_\(sequence)", epochNumber: 1,
+            serverTimeMs: 1_790_000_000_000 + sequence * 1_000, serverTagB64: "", keyId: "key", frankTagB64: "",
+            kind: kind, targetRef: nil, replyToRef: nil, sentAtMs: 0, expiresAtMs: nil, payloadB64: nil, fkB64: nil,
+            text: text, editedAtMs: nil, deleted: deleted
+        )
+    }
+
+    func testStoredCorpusKeepsReadableMessagesOnly() {
+        let snapshot = E2EEV2MessageStoreV2.Snapshot(
+            cursor: 4,
+            messages: [
+                stored("ref_1", sequence: 1, text: "il y a trois semaines"),
+                stored("ref_2", sequence: 2, text: "supprimé", deleted: true),
+                stored("ref_3", sequence: 3, text: nil),
+                stored("ref_4", sequence: 4, text: "récent")
+            ],
+            equivocalRefs: []
+        )
+        let corpus = MessageSearchView.corpus(of: snapshot, conversationId: "c1", members: [:])
+        XCTAssertEqual(corpus.map(\.message.id), ["ref_1", "ref_4"])
+        XCTAssertEqual(corpus.map(\.text), ["il y a trois semaines", "récent"])
+    }
+
+    func testMergedCorpusPrefersTheScreenAndStaysChronological() {
+        let snapshot = E2EEV2MessageStoreV2.Snapshot(
+            cursor: 3,
+            messages: [stored("ref_1", sequence: 1, text: "ancien"), stored("ref_2", sequence: 2, text: "milieu"),
+                       stored("ref_3", sequence: 3, text: "stocké")],
+            equivocalRefs: []
+        )
+        let all = MessageSearchView.corpus(of: snapshot, conversationId: "c1", members: [:])
+        let screen = [all[2]].map { (message: $0.message, text: "affiché") }
+        let merged = MessageSearchView.mergedCorpus(screen: screen, stored: all)
+        XCTAssertEqual(merged.map(\.message.id), ["ref_1", "ref_2", "ref_3"])
+        XCTAssertEqual(merged.last?.text, "affiché")
+    }
+}

@@ -402,6 +402,11 @@ struct MessageConversation: Decodable, Identifiable, Equatable {
             .filter { currentUserId == nil || $0.userId != currentUserId }
             .map(\.user.displayName)
             .filter { !$0.isEmpty }
+        // Tête-à-tête dont l'autre a supprimé la conversation : il n'est plus dans
+        // `participants`, le repli sur les noms rendrait le nom du membre lui-même.
+        if others.isEmpty, !isGroup, currentUserId != nil, !participants.isEmpty {
+            return String(localized: "Conversation avec un ancien membre")
+        }
         let names = others.isEmpty
             ? participants.map(\.user.displayName).filter { !$0.isEmpty }
             : others
@@ -413,7 +418,8 @@ struct MessageConversation: Decodable, Identifiable, Equatable {
     func displayAvatarURL(excluding currentUserId: String?) -> URL? {
         if let groupPhotoUrl { return groupPhotoUrl }
         let other = participants.first { currentUserId == nil || $0.userId != currentUserId }
-        return (other ?? participants.first)?.user.avatarUrl
+        // Jamais sa propre photo quand l'autre membre n'est plus listé.
+        return (other ?? (currentUserId == nil ? participants.first : nil))?.user.avatarUrl
     }
 
     /// Badges de l'INTERLOCUTEUR, en tête-à-tête seulement.
@@ -1183,7 +1189,7 @@ struct MessageItem: Decodable, Identifiable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
         conversationId = c.decodeFlexibleString(forKey: .conversationId)
-        senderId = c.decodeFlexibleString(forKey: .senderId)
+        let flatSenderId = c.decodeFlexibleString(forKey: .senderId)
         kind = c.decodeFlexibleString(forKey: .kind) ?? "TEXT"
         content = c.decodeFlexibleString(forKey: .content)
         e2eeVersion = try c.decodeIfPresent(Int.self, forKey: .e2eeVersion)
@@ -1210,6 +1216,8 @@ struct MessageItem: Decodable, Identifiable, Equatable {
         replyToId = c.decodeFlexibleString(forKey: .replyToId)
         threadReplyCount = try c.decodeIfPresent(Int.self, forKey: .threadReplyCount)
         sender = try c.decodeIfPresent(MessageUser.self, forKey: .sender)
+        // Le résumé du dernier message de la liste ne sert que `sender.id`.
+        senderId = flatSenderId ?? sender?.id
         attachments = c.decodeLossyArray([MessageAttachment].self, forKey: .attachments)
         reactions = c.decodeLossyArray([MessageReaction].self, forKey: .reactions)
     }
@@ -1503,6 +1511,17 @@ struct MessageReminder: Decodable, Identifiable, Equatable {
         remindAt = try c.decodeIfPresent(Date.self, forKey: .remindAt)
         status = c.decodeFlexibleString(forKey: .status)
         message = try c.decodeIfPresent(MessageItem.self, forKey: .message)
+    }
+
+    /// Rappel gardé sur cet appareil (conversation chiffrée).
+    init(_ entry: MessageReminderNotifications.Entry) {
+        id = entry.reminderId
+        conversationId = entry.conversationId
+        messageId = entry.messageId
+        reason = nil
+        remindAt = entry.fireDate
+        status = nil
+        message = nil
     }
 }
 

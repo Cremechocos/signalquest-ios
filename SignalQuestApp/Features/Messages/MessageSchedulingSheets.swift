@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 /// Feuille de programmation d'un envoi : saisie du texte (pré-rempli avec le
 /// brouillon) + date future. En conversation chiffrée automatiquement, le texte
@@ -7,6 +8,8 @@ struct ScheduleMessageSheet: View {
     let conversation: MessageConversation
     let service: MessagesServicing
     let initialText: String
+    /// Message auquel on répondait : l'envoi programmé garde la citation.
+    let replyToId: String?
     /// « À Léa Martin » sous le titre.
     let subtitle: String?
     let onScheduled: () -> Void
@@ -25,6 +28,7 @@ struct ScheduleMessageSheet: View {
         conversation: MessageConversation,
         service: MessagesServicing,
         initialText: String,
+        replyToId: String? = nil,
         subtitle: String? = nil,
         usesV2: Bool = false,
         onScheduled: @escaping () -> Void
@@ -33,6 +37,7 @@ struct ScheduleMessageSheet: View {
         self.conversation = conversation
         self.service = service
         self.initialText = initialText
+        self.replyToId = replyToId
         self.subtitle = subtitle
         self.onScheduled = onScheduled
         _text = State(initialValue: initialText)
@@ -86,7 +91,7 @@ struct ScheduleMessageSheet: View {
         defer { isBusy = false }
         if usesV2 {
             let result = await services.e2eeV2Messaging.schedule(
-                .init(body: .text(text.trimmingCharacters(in: .whitespacesAndNewlines)), replyToRef: nil, mentions: [], ttlSeconds: 0),
+                .init(body: .text(text.trimmingCharacters(in: .whitespacesAndNewlines)), replyToRef: replyToId, mentions: [], ttlSeconds: 0),
                 sendAt: sendAt, conversationId: conversation.id, isGroup: conversation.isGroup,
                 participantIds: conversation.participants.map(\.userId)
             )
@@ -105,7 +110,7 @@ struct ScheduleMessageSheet: View {
                 sendAt: sendAt,
                 text: text.trimmingCharacters(in: .whitespacesAndNewlines),
                 in: conversation,
-                replyToId: nil
+                replyToId: replyToId
             )
             Haptics.success()
             onScheduled()
@@ -124,16 +129,24 @@ struct AddReminderSheet: View {
     let service: MessagesServicing
     /// « Dans Équipe terrain » sous le titre.
     var subtitle: String? = nil
+    /// Conversation chiffrée v2 : le rappel reste sur cet appareil, sans passer par le serveur.
+    var staysOnDevice = false
     let onAdded: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     @State private var reason = ""
     @State private var remindAt = Date().addingTimeInterval(3600)
     @State private var isBusy = false
     @State private var errorMessage: String?
+    /// Autorisation d'iOS à notifier : sans elle, le rappel est enregistré mais ne sonne pas.
+    @State private var authorization: UNAuthorizationStatus?
+    /// Rappel posé sans notifications : la feuille reste le temps de le dire.
+    @State private var isAddedSilently = false
 
     private var canAdd: Bool { remindAt > Date() }
+    private var notificationsAreOff: Bool { authorization == .denied }
 
     var body: some View {
         ScrollView {
@@ -146,7 +159,12 @@ struct AddReminderSheet: View {
 
                 // Le motif partirait en clair : pas de champ en conversation
                 // chiffrée (E2E-05).
-                if conversation.e2eeEnabled == true {
+                if staysOnDevice {
+                    Label("Ce rappel reste sur cet appareil. La notification ne montre pas le message.", systemImage: "lock.fill")
+                        .font(SQType.caption)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if conversation.e2eeEnabled == true {
                     Label("En conversation chiffrée, un rappel n’a pas de motif : il serait stocké en clair sur nos serveurs.", systemImage: "lock.fill")
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
@@ -164,21 +182,48 @@ struct AddReminderSheet: View {
 
                 SendTimePicker(label: "Me rappeler le", date: $remindAt)
 
+                if notificationsAreOff {
+                    VStack(alignment: .leading, spacing: SQSpace.sm) {
+                        Label {
+                            Text(isAddedSilently
+                                ? LocalizedStringKey("Rappel enregistré, mais les notifications sont coupées : il ne sonnera pas.")
+                                : LocalizedStringKey("Les notifications sont coupées pour SignalQuest : ce rappel ne sonnera pas."))
+                        } icon: {
+                            Image(systemName: "bell.slash")
+                        }
+                        .font(SQType.caption)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Button("Ouvrir les réglages de l’iPhone") {
+                            if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                        }
+                        .font(SQType.callout(.semibold))
+                        .foregroundStyle(SQColor.accentInk)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("reminder.openSettings")
+                    }
+                }
+
                 if let errorMessage {
                     Text(errorMessage)
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.dangerInk)
                 }
 
-                GradientButton("Ajouter le rappel", systemImage: "bell", isBusy: isBusy) {
-                    Task { await add() }
+                if isAddedSilently {
+                    GradientButton("Terminé", systemImage: "checkmark") { dismiss() }
+                } else {
+                    GradientButton("Ajouter le rappel", systemImage: "bell", isBusy: isBusy) {
+                        Task { await add() }
+                    }
+                    .disabled(!canAdd || isBusy)
                 }
-                .disabled(!canAdd || isBusy)
             }
             .padding(SQSpace.lg)
         }
+        .task { authorization = await MessageReminderNotifications.authorizationStatus() }
         .scrollDismissesKeyboard(.interactively)
-        .sqSheetBar("Nouveau rappel", closeIdentifier: "reminder.cancel", closeLabel: "Annuler")
+        .sqSheetBar("Nouveau rappel", closeIdentifier: "reminder.cancel", closeLabel: isAddedSilently ? "Fermer" : "Annuler")
         .sqSheet(background: SQColor.bg)
     }
 
@@ -188,19 +233,60 @@ struct AddReminderSheet: View {
         defer { isBusy = false }
         let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            _ = try await service.createReminder(
-                conversationId: conversation.id,
-                messageId: message.id,
-                reason: conversation.e2eeEnabled == true || trimmed.isEmpty ? nil : trimmed,
-                remindAt: remindAt
-            )
+            let reminderId: String
+            var fireDate = remindAt
+            if staysOnDevice {
+                reminderId = MessageReminderNotifications.makeDeviceOnlyId()
+            } else {
+                let reminder = try await service.createReminder(
+                    conversationId: conversation.id,
+                    messageId: message.id,
+                    reason: conversation.e2eeEnabled == true || trimmed.isEmpty ? nil : trimmed,
+                    remindAt: remindAt
+                )
+                reminderId = reminder.id
+                fireDate = reminder.remindAt ?? remindAt
+            }
+            // La notification locale : posée même hors ligne, retirée avec le rappel (MSG-3).
+            let status = await MessageReminderNotifications.requestAuthorizationIfNeeded()
+            authorization = status
+            await scheduleNotification(reminderId: reminderId, fireDate: fireDate, reason: trimmed)
             Haptics.success()
             onAdded()
-            dismiss()
+            if MessageReminderNotifications.isAllowed(status) {
+                dismiss()
+            } else {
+                isAddedSilently = true
+            }
         } catch {
             errorMessage = error.userFacingMessage
             Haptics.error()
         }
+    }
+}
+
+extension AddReminderSheet {
+    /// Programme la notification locale du rappel qui vient d'être créé.
+    fileprivate func scheduleNotification(reminderId: String, fireDate: Date, reason: String) async {
+        guard let owner = PushOwnerScope.current else { return }
+        let hidesContent = staysOnDevice || conversation.e2eeEnabled == true || conversation.e2eeV2 != nil
+            || message.isEncrypted || ProtectedConversationList.contains(conversation.id)
+        let title = conversation.displayTitle(excluding: LocalAccountScope.currentUserId)
+        let isOwn = message.senderId != nil && message.senderId == LocalAccountScope.currentUserId
+        let name = (isOwn ? nil : message.sender?.knownName) ?? (title.isEmpty ? MemberIdentity.someone : title)
+        await MessageReminderNotifications.schedule(
+            MessageReminderNotifications.Entry(
+                reminderId: reminderId,
+                ownerScopeId: owner,
+                conversationId: conversation.id,
+                messageId: message.id,
+                fireDate: fireDate,
+                name: name,
+                reason: hidesContent ? nil : MessageReminderNotifications.preview(reason),
+                messageText: hidesContent ? nil : MessageReminderNotifications.preview(message.content),
+                hidesContent: hidesContent
+            )
+        )
     }
 }
 

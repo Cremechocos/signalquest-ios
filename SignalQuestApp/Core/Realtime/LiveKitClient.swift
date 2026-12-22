@@ -23,6 +23,19 @@ enum CallAudioRoutePolicy {
         if let userOverride { return userOverride }
         return video && !hasExternalRoute
     }
+
+    /// Sortie choisie ailleurs que dans l'app (haut-parleur de l'écran d'appel d'iOS) :
+    /// iOS la signale par un changement de route « override » que l'app n'a pas
+    /// demandé, et qui contredit ce qu'elle voulait. Elle devient alors le choix de
+    /// la personne, au lieu d'être annulée aussitôt (APL-8).
+    static func speakerChoiceMadeOutsideTheApp(
+        isOverrideChange: Bool,
+        onSpeaker: Bool,
+        desiredSpeaker: Bool
+    ) -> Bool? {
+        guard isOverrideChange, onSpeaker != desiredSpeaker else { return nil }
+        return onSpeaker
+    }
 }
 
 enum CallBackgroundMediaPolicy {
@@ -129,7 +142,9 @@ final class LiveKitClient: ObservableObject {
     /// CALL-RTC-01 : appelé sur le MainActor quand la room se déconnecte en cours
     /// d'appel (l'autre participant part, room fermée, ou réseau tombé). Câblé par
     /// CallManager pour clôturer l'appel CallKit.
-    var onRemoteDisconnect: (@MainActor () -> Void)?
+    /// `networkLost` : la room s'est fermée faute de réseau, pas parce que l'autre
+    /// a raccroché (APL-3).
+    var onRemoteDisconnect: (@MainActor (_ networkLost: Bool) -> Void)?
     /// A verified E2EE call encountered a terminal cryptor/revocation failure.
     /// CallManager closes CallKit and queues the participant leave fail-closed.
     var onE2EETrustLost: (@MainActor (E2EEV2CallTrustLoss) -> Void)?
@@ -327,7 +342,7 @@ final class LiveKitClient: ObservableObject {
             logger.info("Connecting to LiveKit (video=\(video, privacy: .public))")
 #if canImport(LiveKit)
             let observer = RoomConnectionObserver(
-                onDisconnect: { [weak self] in
+                onDisconnect: { [weak self] networkLost in
                     Task { @MainActor in
                         guard let self, !self.isTearingDown else { return }
                         // CALL-RTC-B : la room est tombée pendant la fenêtre
@@ -344,7 +359,7 @@ final class LiveKitClient: ObservableObject {
                         // départ d'un participant d'un groupe ne termine pas l'appel.
                         self.isReconnecting = false
                         self.state = .ended
-                        self.onRemoteDisconnect?()
+                        self.onRemoteDisconnect?(networkLost)
                     }
                 },
                 onReconnectingChanged: { [weak self] reconnecting in
@@ -1043,8 +1058,10 @@ final class LiveKitClient: ObservableObject {
                 forName: AVAudioSession.routeChangeNotification,
                 object: session,
                 queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor in self?.applySpeakerOutput() }
+            ) { [weak self] note in
+                // Valeur Sendable extraite avant de franchir l'isolation MainActor.
+                let reasonRaw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                Task { @MainActor in self?.handleRouteChange(reasonRaw: reasonRaw) }
             }
         }
     }
@@ -1260,6 +1277,24 @@ final class LiveKitClient: ObservableObject {
     }
 #endif
 
+    /// Un changement de route venu du système (écran d'appel d'iOS) qui contredit la
+    /// sortie voulue est un choix de la personne : on le suit au lieu de l'annuler.
+    private func handleRouteChange(reasonRaw: UInt?) {
+        let isOverride = reasonRaw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:)) == .override
+        let onSpeaker = session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+        let desired = CallAudioRoutePolicy.wantsSpeaker(
+            video: callHasVideo,
+            userOverride: userSpeakerOverride,
+            hasExternalRoute: hasExternalAudioRoute
+        )
+        if let choice = CallAudioRoutePolicy.speakerChoiceMadeOutsideTheApp(
+            isOverrideChange: isOverride, onSpeaker: onSpeaker, desiredSpeaker: desired
+        ) {
+            userSpeakerOverride = choice
+        }
+        applySpeakerOutput()
+    }
+
     private func setSpeakerOutput(_ enabled: Bool) {
         userSpeakerOverride = enabled
         applySpeakerOutput()
@@ -1402,7 +1437,7 @@ final class LiveKitClient: ObservableObject {
             // sont partis sans que le backend ait fermé la room : terminer le
             // participant local évite un appel fantôme indéfini.
             self.state = .ended
-            self.onRemoteDisconnect?()
+            self.onRemoteDisconnect?(false)
         }
     }
 
@@ -1416,11 +1451,23 @@ final class LiveKitClient: ObservableObject {
 }
 
 #if canImport(LiveKit)
+/// Pourquoi une room s'est fermée. Une coupure du réseau n'est pas une fin décidée
+/// par l'autre : l'écran ne dit pas « Pas de réponse » (APL-3).
+enum LiveKitDisconnectCause {
+    static func isNetworkLoss(_ error: LiveKitError?) -> Bool {
+        guard let error else { return false }
+        switch error.type {
+        case .network, .timedOut, .serverPingTimedOut: return true
+        default: return false
+        }
+    }
+}
+
 /// Forwarder RoomDelegate : le SDK LiveKit livre ces callbacks hors du MainActor.
 /// On ne retient QUE la déconnexion (raccrochage distant / chute réseau) et on
 /// notifie LiveKitClient via le closure (qui hop sur le MainActor). CALL-RTC-01.
 private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked Sendable {
-    private let onDisconnect: @Sendable () -> Void
+    private let onDisconnect: @Sendable (Bool) -> Void
     private let onReconnectingChanged: @Sendable (Bool) -> Void
     private let onFullReconnectStarted: @Sendable () -> Void
     private let onRemoteTrackPublished: @Sendable (String?, EncryptionType) -> Void
@@ -1435,7 +1482,7 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
     private let onDataReceived: @Sendable (String?, Data, String, EncryptionType) -> Void
 
     init(
-        onDisconnect: @escaping @Sendable () -> Void,
+        onDisconnect: @escaping @Sendable (Bool) -> Void,
         onReconnectingChanged: @escaping @Sendable (Bool) -> Void,
         onFullReconnectStarted: @escaping @Sendable () -> Void,
         onRemoteTrackPublished: @escaping @Sendable (String?, EncryptionType) -> Void,
@@ -1464,7 +1511,9 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
         self.onDataReceived = onDataReceived
         super.init()
     }
-    func room(_ room: Room, didDisconnectWithError error: LiveKitError?) { onDisconnect() }
+    func room(_ room: Room, didDisconnectWithError error: LiveKitError?) {
+        onDisconnect(LiveKitDisconnectCause.isNetworkLoss(error))
+    }
     // CALL-RTC-C : état de connexion de la room. `.reconnecting`/`.connected`
     // pilotent l'indicateur de reconnexion ; `.disconnected` est déjà traité par
     // didDisconnectWithError. `ConnectionState` est Sendable, on n'en dérive qu'un

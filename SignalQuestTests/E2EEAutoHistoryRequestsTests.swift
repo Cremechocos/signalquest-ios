@@ -77,6 +77,9 @@ final class E2EEAutoHistoryRequestsTests: XCTestCase {
         var echoes: [String: (Data) -> E2EEV2TransportResult<Data>] = [:]
         var held: [String: Data] = [:]
         var open: E2EEAutoHistoryRequests.OpenRequest?
+        /// Le rangement de HK échoue (Trousseau verrouillé).
+        var keepFails = false
+        private struct KeepFailure: Error {}
         private(set) var calls: [String] = []
         private(set) var bodies: [String: [String: Any]] = [:]
         private(set) var kept: [Data] = []
@@ -115,6 +118,7 @@ final class E2EEAutoHistoryRequestsTests: XCTestCase {
                 },
                 scalar: { [self] in held[$0] },
                 keep: { [self] scalar in
+                    if keepFails { throw KeepFailure() }
                     kept.append(scalar)
                     let key = E2EEAutoHistoryKey.publicKeyB64(scalar: scalar)!
                     held[key] = scalar
@@ -170,6 +174,22 @@ final class E2EEAutoHistoryRequestsTests: XCTestCase {
         XCTAssertEqual(fake.receivedFromAnotherDevice, 1, "« C'est moi » : la passkey locale sera proposée")
         XCTAssertNil(fake.open, "la demande servie n'est plus attendue")
         XCTAssertEqual(fake.bodies["PUT \(E2EEAutoHistoryKeyContract.historyStatusPath(deviceId: requester.id))"]?["historyKey"] as? String, "present")
+    }
+
+    /// CHG-4 : si le rangement de HK échoue, la demande reste pour une relecture ; elle tombe une fois HK rangée.
+    func testRequestIsKeptWhenStoringTheKeyFails() async throws {
+        let wrap = try await servedWrap(account: account())
+        let fake = requesterFake(account: account(), wrap: wrap)
+        fake.routes["GET \(requestPath)"] = Array(repeating: fake.routes["GET \(requestPath)"]![0], count: 2)
+        fake.keepFails = true
+        let failed = await E2EEAutoHistoryRequests(fake.dependencies(requester)).check()
+        XCTAssertEqual(failed, .failed("e2ee-auto-history-wrap-open"))
+        XCTAssertNotNil(fake.open, "la demande reste retrouvable")
+
+        fake.keepFails = false
+        let retried = await E2EEAutoHistoryRequests(fake.dependencies(requester)).check()
+        XCTAssertEqual(retried, .present(hkPubB64: hkPubB64))
+        XCTAssertNil(fake.open)
     }
 
     /// §5.4 : l'émetteur doit être `ACTIVE` au journal vérifié ; révoqué, rien n'est rangé.

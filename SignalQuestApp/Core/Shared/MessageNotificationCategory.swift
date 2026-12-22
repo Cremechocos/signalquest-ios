@@ -57,6 +57,10 @@ enum MessageNotificationCategory {
         let hidden = category == plain && conversationId(in: content.userInfo).map(isProtected) == true
         if hidden { category = encrypted }
         mutable.categoryIdentifier = category
+        // Regroupées par conversation dans le centre de notifications, comme celles de l'app (MSG-2).
+        if mutable.threadIdentifier.isEmpty, let id = conversationId(in: content.userInfo) {
+            mutable.threadIdentifier = id
+        }
         if category == encrypted {
             mutable.title = "SignalQuest"
             mutable.subtitle = ""

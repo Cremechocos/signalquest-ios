@@ -8,6 +8,9 @@ struct RemindersView: View {
     let e2ee: E2EEServicing?
     /// Nom de la conversation, sous le titre.
     var subtitle: String? = nil
+    /// Conversation chiffrée v2 : les rappels sont ceux de cet appareil, et leur texte vient du
+    /// fil déjà ouvert.
+    var deviceText: ((String) -> String?)? = nil
 
     @State private var items: [MessageReminder] = []
     @State private var isLoading = true
@@ -123,6 +126,9 @@ struct RemindersView: View {
     }
 
     private func content(for item: MessageReminder) -> String {
+        if let deviceText {
+            return item.messageId.flatMap(deviceText) ?? String(localized: "🔒 Message chiffré")
+        }
         guard let message = item.message else { return String(localized: "Message") }
         if message.deletedAt != nil { return String(localized: "Message supprimé") }
         if message.isEncrypted { return decrypted[message.id] ?? String(localized: "🔒 Message chiffré") }
@@ -133,9 +139,19 @@ struct RemindersView: View {
     private func load() async {
         isLoading = true
         defer { isLoading = false }
+        if deviceText != nil {
+            items = PushOwnerScope.current.map {
+                MessageReminderNotifications.upcoming(conversationId: conversation.id, owner: $0).map(MessageReminder.init)
+            } ?? []
+            return
+        }
         do {
             items = try await service.reminders(conversationId: conversation.id)
             errorMessage = nil
+            // Un rappel supprimé ailleurs ne doit plus sonner ici (MSG-3).
+            await MessageReminderNotifications.cancelMissing(
+                conversationId: conversation.id, keeping: Set(activeItems.map(\.id))
+            )
             await decryptAll()
         } catch {
             errorMessage = error.userFacingMessage
@@ -153,8 +169,16 @@ struct RemindersView: View {
     private func delete(_ target: MessageReminder) async {
         errorMessage = nil
         do {
-            try await service.deleteReminder(conversationId: conversation.id, reminderId: target.id)
+            if deviceText != nil {
+                // Posé avant le passage au chiffrement : le serveur le connaît peut-être encore.
+                if !MessageReminderNotifications.isDeviceOnly(target.id) {
+                    try? await service.deleteReminder(conversationId: conversation.id, reminderId: target.id)
+                }
+            } else {
+                try await service.deleteReminder(conversationId: conversation.id, reminderId: target.id)
+            }
             items.removeAll { $0.id == target.id }
+            await MessageReminderNotifications.cancel(reminderId: target.id)
             Haptics.success()
         } catch {
             errorMessage = error.userFacingMessage
