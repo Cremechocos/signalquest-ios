@@ -183,6 +183,8 @@ protocol AuthServicing: Sendable {
     func changePassword(currentPassword: String, newPassword: String) async throws
     func refresh() async throws
     func logout() async throws
+    /// Hors ligne (`serverReachable` faux) : pas de requête, la session locale se ferme seule.
+    func logout(serverReachable: Bool) async throws
     func me() async throws -> AuthUser
     func hasStoredCredentials() -> Bool
     /// Le jeton existe peut-être mais le Keychain ne l'a pas rendu (appareil pas
@@ -212,6 +214,7 @@ protocol AuthServicing: Sendable {
 }
 
 extension AuthServicing {
+    func logout(serverReachable: Bool) async throws { try await logout() }
     func credentialSessionID() -> UUID? { nil }
     func installAuthTokenForDebugQA(_ token: String) {}
     func clearLocalSessionForDebugQA() async {}
@@ -387,10 +390,13 @@ final class AuthService: AuthServicing {
         )
     }
 
-    func logout() async throws {
+    func logout() async throws { try await logout(serverReachable: true) }
+
+    func logout(serverReachable: Bool) async throws {
         let closing = LocalAccountScope.sessionSnapshot()
         let token = api.credentials.accessToken()
-        if let closing, let token {
+        // Hors ligne, la requête n'aboutirait pas : le jeton est effacé plus bas, sans l'attendre.
+        if serverReachable, let closing, let token {
             _ = try? await api.performSingleAttempt(
                 APIEndpoint(path: "/api/auth/logout", method: .post, responseDeadline: Self.logoutDeadline),
                 fixedAuthToken: token, expectedSession: closing)
@@ -480,6 +486,7 @@ final class AuthService: AuthServicing {
         // Verrouillage local, sans appel réseau : l'expiration ne détruit pas l'identité v2 approuvée.
         let closing = LocalAccountScope.sessionSnapshot()
         let token = api.credentials.accessToken()
+        ProfileSnapshotCache.shared.clear()
         await e2ee?.lockLocalKeys(expectedSession: closing)
         guard LocalAccountScope.currentSessionId == nil || LocalAccountScope.sessionSnapshot() == closing else { return }
         guard LocalAccountScope.currentOwnerScopeId == (closing?.ownerScopeId ?? "guest"),
@@ -636,6 +643,8 @@ final class AuthSessionViewModel: ObservableObject {
     @Published private(set) var serverProfileUserID: String?
 
     private let service: AuthServicing
+    /// Vrai quand le système dit qu'aucun réseau n'est exploitable ; posé par la racine.
+    var isOffline: @MainActor () -> Bool = { false }
     /// Déconnexion voulue en cours : un 401 qui la croise n'est pas une session expirée.
     private var isSigningOutOnPurpose = false
     private var stateID = UUID()
@@ -1177,11 +1186,16 @@ final class AuthSessionViewModel: ObservableObject {
         // pushes de l'ancien utilisateur. Au mieux et plafonné : hors ligne ou
         // serveur lent, la déconnexion locale ne les attend pas (la révocation
         // push reste rejouable).
-        let push = Task<Void, Never> { _ = await AppDelegate.sharedPush?.unregister() }
+        let offline = isOffline()
+        let push = Task<Void, Never> { _ = await AppDelegate.sharedPush?.unregister(serverReachable: !offline) }
         let voip = Task<Void, Never> { _ = await AppDelegate.sharedCallManager?.unregisterVoIPToken() }
-        await Self.wait(for: [push, voip], atMost: Self.revocationBudget)
+        // Hors ligne, rien ne partira : on laisse seulement la révocation push entrer dans sa file
+        // rejouable, qui a besoin du compte encore ouvert.
+        await Self.wait(for: offline ? [push] : [push, voip], atMost: offline ? Self.offlineBudget : Self.revocationBudget)
         guard LocalAccountScope.sessionSnapshot() == closing else { return }
-        try? await service.logout()
+        try? await service.logout(serverReachable: !offline)
+        // Valeurs du compte gardées en mémoire pour l'affichage : elles partent avec la session.
+        ProfileSnapshotCache.shared.clear()
         guard LocalAccountScope.currentUserId == nil else { return }
         state = .loggedOut
         if deviceDisconnected { infoMessage = String(localized: "Cet appareil est déconnecté.") }
@@ -1189,6 +1203,8 @@ final class AuthSessionViewModel: ObservableObject {
 
     /// Plafond d'attente des révocations serveur d'une déconnexion (secondes).
     private static let revocationBudget = 6.0
+    /// Hors ligne : le temps de l'écriture locale, pas d'un appel.
+    private static let offlineBudget = 1.0
 
     /// Attend `tasks` au plus `seconds` ; passé ce délai, elles se poursuivent
     /// en arrière-plan et l'appelant reprend la main.

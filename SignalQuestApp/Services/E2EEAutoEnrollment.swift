@@ -264,6 +264,10 @@ actor E2EEAutoEnrollment {
                 }
             }
             return .retryLater
+        } catch where E2EEV2DeviceIdentityStore.isLocked(error) {
+            // Trousseau verrouillé (réveil en arrière-plan, appareil verrouillé) : la clé existe,
+            // le prochain passage au premier plan réessaie. Ce n'est pas un échec de chiffrement.
+            return .retryLater
         } catch {
             return .failed("e2ee-auto-device-identity-unavailable")
         }

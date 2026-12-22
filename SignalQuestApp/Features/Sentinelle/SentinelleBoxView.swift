@@ -262,7 +262,11 @@ struct SentinelleBoxView: View {
     }
 
     private var comparisonKey: String {
-        "\(window.rawValue)-\(model.lastRefresh?.timeIntervalSince1970 ?? 0)"
+        let refreshed = model.lastRefresh?.timeIntervalSince1970 ?? 0
+        // Les fenêtres longues (7 j et plus) pèsent des milliers de points : relues au plus toutes
+        // les 5 minutes. La dernière heure reste lue à chaque cycle (TRB-4).
+        let stamp = window == .h1 ? refreshed : (refreshed / SentinelleSeriesPlanner.fullReadInterval).rounded(.down)
+        return "\(window.rawValue)-\(stamp)"
     }
 
     private func loadComparison() async {

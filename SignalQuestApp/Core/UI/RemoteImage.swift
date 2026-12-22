@@ -1,6 +1,7 @@
 import SwiftUI
 import CryptoKit
 import ImageIO
+import os
 import UIKit
 
 enum ImagePipelineError: Error {
@@ -72,31 +73,66 @@ enum PrivateImageDiskCache {
         values.isExcludedFromBackup = true
         try? folder.setResourceValues(values)
         let file = directory.appendingPathComponent(fileName(for: url))
+        let replaced = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         guard (try? data.write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])) != nil else { return }
-        trim(directory: directory, keeping: file, limit: limit)
+        // Le total du dossier se tient en mémoire : il n'est compté qu'une fois par lancement,
+        // puis le dossier n'est balayé que lorsque ce total dépasse le plafond.
+        let key = directory.path
+        let delta = data.count - replaced
+        let known = totals.withLock { totals -> Int? in
+            guard let total = totals[key] else { return nil }
+            totals[key] = total + delta
+            return total + delta
+        }
+        let total = known ?? directoryBytes(directory)
+        if total > limit {
+            // Un peu sous le plafond : sinon un cache plein serait balayé à chaque photo.
+            let remaining = trim(directory: directory, keeping: file, limit: limit, downTo: limit - limit / 10)
+            totals.withLock { $0[key] = remaining }
+        } else if known == nil {
+            totals.withLock { $0[key] = total }
+        }
     }
 
-    /// Éviction par ancienneté jusqu'à repasser sous le plafond.
-    static func trim(directory: URL, keeping: URL?, limit: Int) {
+    /// Total des octets gardés par dossier, depuis le début du lancement.
+    private static let totals = OSAllocatedUnfairLock<[String: Int]>(initialState: [:])
+    private static let scans = OSAllocatedUnfairLock<Int>(initialState: 0)
+
+    /// Nombre de balayages de dossier faits depuis le lancement (tests).
+    static var directoryScanCount: Int { scans.withLock { $0 } }
+
+    private static func directoryBytes(_ directory: URL) -> Int {
+        scans.withLock { $0 += 1 }
+        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return urls.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+    }
+
+    /// Éviction par ancienneté, une fois le plafond dépassé, jusqu'à `downTo` (le plafond par
+    /// défaut) ; rend le total restant.
+    @discardableResult
+    static func trim(directory: URL, keeping: URL?, limit: Int, downTo target: Int? = nil) -> Int {
+        scans.withLock { $0 += 1 }
         let fileManager = FileManager.default
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
-        guard let urls = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys) else { return }
+        guard let urls = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys) else { return 0 }
         var entries: [(url: URL, size: Int, date: Date)] = urls.compactMap { url in
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
             return (url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
         }
         var total = entries.reduce(0) { $0 + $1.size }
-        guard total > limit else { return }
+        guard total > limit else { return total }
         entries.sort { $0.date < $1.date }
-        for entry in entries where total > limit && entry.url != keeping {
+        for entry in entries where total > (target ?? limit) && entry.url != keeping {
             if (try? fileManager.removeItem(at: entry.url)) != nil { total -= entry.size }
         }
+        return total
     }
 
     /// Déconnexion ou changement de compte : tout le dossier du compte disparaît.
     static func purge(ownerScopeId: String) {
         let namespace = LocalAccountScope.storageNamespace(for: ownerScopeId)
         if let directory = directory(ownerNamespace: namespace) {
+            totals.withLock { $0[directory.path] = nil }
             try? FileManager.default.removeItem(at: directory)
         }
     }

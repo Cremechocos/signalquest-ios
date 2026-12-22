@@ -605,7 +605,7 @@ struct SettingsView: View {
             Text(model.errorMessage ?? "")
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            canAuthenticateDeviceOwner = BiometricAuth.canAuthenticateDeviceOwner
+            Task { canAuthenticateDeviceOwner = await BiometricAuth.reloadCapability().canAuthenticateDeviceOwner }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             appLockSetup.cancel()

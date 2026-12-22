@@ -289,17 +289,31 @@ final class E2EEAutoBlobClient: @unchecked Sendable {
     /// Lit un blob entier par plages de 8 Mio au plus, vérifie taille et
     /// condensat chiffrés, puis le déchiffre bloc par bloc vers `destination`,
     /// condensat clair vérifié. Rien n'est laissé à `destination` en cas d'échec.
-    func download(_ manifest: E2EEAutoContentR17.Manifest, to destination: URL) async -> DownloadOutcome {
+    /// Un téléchargement coupé (réseau, serveur) garde ses octets chiffrés déjà
+    /// reçus : le suivant reprend à cet endroit, le condensat final restant vérifié.
+    func download(_ manifest: E2EEAutoContentR17.Manifest, to destination: URL, resuming: Bool = true) async -> DownloadOutcome {
         let path = "\(E2EEAutoBlobTransport.basePath)/\(manifest.blobId)/download"
-        let ciphertextURL = workDirectory.appendingPathComponent(".\(UUID().uuidString).blob")
-        defer { try? fileManager.removeItem(at: ciphertextURL) }
+        let ciphertextURL = workDirectory.appendingPathComponent(".resume-\(E2EEAutoBlobTransport.sha256Hex(Data(manifest.blobId.utf8))).blob")
+        var keepPartial = false
+        var resumedFrom: Int64 = 0
+        var retryFresh = false
+        defer { if !keepPartial { try? fileManager.removeItem(at: ciphertextURL) } }
         do {
             try fileManager.createDirectory(at: workDirectory, withIntermediateDirectories: true)
-            fileManager.createFile(atPath: ciphertextURL.path, contents: nil)
-            let handle = try FileHandle(forWritingTo: ciphertextURL)
-            defer { try? handle.close() }
             var hasher = SHA256()
             var offset: Int64 = 0
+            if resuming, fileManager.fileExists(atPath: ciphertextURL.path) {
+                let kept = Self.keptBytes(ciphertextURL, limit: manifest.ciphertextSize, hasher: &hasher)
+                offset = kept
+                resumedFrom = kept
+            }
+            if offset == 0 {
+                hasher = SHA256()
+                fileManager.createFile(atPath: ciphertextURL.path, contents: nil)
+            }
+            let handle = try FileHandle(forWritingTo: ciphertextURL)
+            defer { try? handle.close() }
+            try handle.seek(toOffset: UInt64(offset))
             while offset < manifest.ciphertextSize {
                 let length = Int(min(E2EEAutoBlobTransport.maxRangeBytes, manifest.ciphertextSize - offset))
                 switch await requests.getRange(path, offset, length, manifest.ciphertextSize) {
@@ -315,13 +329,22 @@ final class E2EEAutoBlobClient: @unchecked Sendable {
                 case .failure(let failure) where failure.message == "invalid-e2ee-blob-range-response":
                     return .invalid
                 case .failure(let failure):
+                    keepPartial = true
                     return .failure(failure)
                 }
             }
             let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-            guard digest == manifest.ciphertextSha256 else { return .invalid }
+            if digest != manifest.ciphertextSha256 {
+                guard resumedFrom > 0 else { return .invalid }
+                retryFresh = true
+            }
         } catch {
             return .failure(Self.local("e2ee-blob-download-unwritable"))
+        }
+        // Une reprise qui ne tombe pas juste repart de zéro, une seule fois.
+        if retryFresh {
+            try? fileManager.removeItem(at: ciphertextURL)
+            return await download(manifest, to: destination, resuming: false)
         }
         do {
             try E2EEAutoBlobFileDecryptor.decrypt(ciphertextURL: ciphertextURL, manifest: manifest, to: destination)
@@ -329,6 +352,23 @@ final class E2EEAutoBlobClient: @unchecked Sendable {
         } catch {
             return .invalid
         }
+    }
+
+    /// Octets chiffrés déjà gardés d'un téléchargement coupé, ajoutés au condensat ;
+    /// 0 (fichier à refaire) s'il dépasse la taille attendue ou ne se relit pas.
+    private static func keptBytes(_ url: URL, limit: Int64, hasher: inout SHA256) -> Int64 {
+        var total: Int64 = 0
+        var fresh = SHA256()
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return 0 }
+        defer { try? handle.close() }
+        while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            total += Int64(chunk.count)
+            if total > limit { return 0 }
+            fresh.update(data: chunk)
+        }
+        // Une taille qui n'est pas celle d'un nombre entier de plages se reprend tout de même : le serveur lit à tout décalage.
+        hasher = fresh
+        return total
     }
 
     /// Purge des blobs d'un message de ce compte, après son `DELETE` accepté (§7.4, point 6).

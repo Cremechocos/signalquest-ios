@@ -491,10 +491,29 @@ struct SignalQuestHomeView: View {
                               excludingMeasureIDs: visibleMeasures(source))
     }
 
-    private func communityPosts(_ source: HomeLayout) -> [UnifiedSocialFeedItem] {
+    /// Nouveautés et fil d'une même mise à jour de la page : calculés au premier besoin, une seule
+    /// fois, au lieu de l'être par chaque module qui les lit (FIN-3).
+    @MainActor
+    private final class DerivedContent {
+        private let makeNews: @MainActor () -> [HomeNetworkNews]
+        private let makePosts: @MainActor (DerivedContent) -> [UnifiedSocialFeedItem]
+        init(news: @escaping @MainActor () -> [HomeNetworkNews],
+             posts: @escaping @MainActor (DerivedContent) -> [UnifiedSocialFeedItem]) {
+            makeNews = news
+            makePosts = posts
+        }
+        private(set) lazy var news: [HomeNetworkNews] = makeNews()
+        private(set) lazy var posts: [UnifiedSocialFeedItem] = makePosts(self)
+    }
+
+    private func derivedContent(_ source: HomeLayout) -> DerivedContent {
+        DerivedContent(news: { news(source) }, posts: { communityPosts(source, derived: $0) })
+    }
+
+    private func communityPosts(_ source: HomeLayout, derived: DerivedContent) -> [UnifiedSocialFeedItem] {
         let measures = visibleMeasures(source)
         let updates = source.entries.contains { $0.module == .evolutions }
-            ? Set(news(source).filter(\.isMeasure).map(\.id)) : []
+            ? Set(derived.news.filter(\.isMeasure).map(\.id)) : []
         return feedPreview.filter { item in
             guard item.cardKind == "speedtest", let id = item.sourceId else { return true }
             return !measures.contains(id) && !updates.contains("measure-" + id)
@@ -503,7 +522,7 @@ struct SignalQuestHomeView: View {
 
     /// Une absence confirmée peut être masquée. Les erreurs, les chargements et le
     /// bilan « aucune panne » restent explicites. Le brouillon contient tous les modules.
-    private func empty(_ module: HomeModule, in source: HomeLayout) -> Bool {
+    private func empty(_ module: HomeModule, in source: HomeLayout, derived: DerivedContent) -> Bool {
         guard source.hideEmpty else { return false }
         if module.isAreaModule && (areaUnavailable != nil || locationFixFailed) { return false }
         switch module {
@@ -511,20 +530,20 @@ struct SignalQuestHomeView: View {
             return !friendsFailed && liveFriends?.contains(where: { $0.location != nil }) == false
         case .nearbyMeasures: return !measuresFailed && nearbyMeasures?.isEmpty == true
         case .operators: return !rankingFailed && operatorStats?.isEmpty == true
-        case .evolutions: return areaLoaded && !evolutionsFailed && !measuresFailed && news(source).isEmpty
+        case .evolutions: return areaLoaded && !evolutionsFailed && !measuresFailed && derived.news.isEmpty
         case .community:
             let profilesEmpty = !source.showsDetails(.community) || storyAuthors.isEmpty
-            return !communityFailed && profilesEmpty && trending.isEmpty && communityPosts(source).isEmpty
+            return !communityFailed && profilesEmpty && trending.isEmpty && derived.posts.isEmpty
         default: return false
         }
     }
 
     /// Une seule explication remplace les blocs locaux indisponibles. L’ordre mémorisé ne change pas.
-    private func visibleLayout(_ source: HomeLayout) -> HomeLayout {
+    private func visibleLayout(_ source: HomeLayout, derived: DerivedContent) -> HomeLayout {
         var visible = source
         var explained = false
         visible.entries = source.entries.compactMap { entry in
-            if empty(entry.module, in: source) {
+            if empty(entry.module, in: source, derived: derived) {
                 return nil
             }
             guard entry.module.isAreaModule, areaUnavailable != nil || locationFixFailed else { return entry }
@@ -537,7 +556,8 @@ struct SignalQuestHomeView: View {
 
     @ViewBuilder
     private func modulesContent(_ source: HomeLayout, preview: Bool = false) -> some View {
-        let visible = visibleLayout(source)
+        let derived = derivedContent(source)
+        let visible = visibleLayout(source, derived: derived)
         let rows = visible.displayRows(pairingSmall: dynamicTypeSize < .xxLarge)
         if rows.isEmpty {
             moduleCard {
@@ -551,7 +571,7 @@ struct SignalQuestHomeView: View {
         let full = join ? 2 : (wideDashboard && rows.first?.first?.size == .large ? 1 : 0)
         if join {
             VStack(spacing: 0) {
-                mapContent(size: .large, layers: source.mapLayers)
+                mapContent(size: .large, layers: source.mapLayers, news: source == layout ? derived.news : news(layout))
                     .simultaneousGesture(editGesture(.localMap))
                 outageContent(size: .medium, showDetails: source.showsDetails(.outages))
                     .padding(.horizontal, SQSpace.cardPadding)
@@ -563,17 +583,17 @@ struct SignalQuestHomeView: View {
             .clipShape(RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
             .sqCardBackground()
         } else if full == 1, let first = rows.first {
-            homeRow(first, source: source, preview: preview)
+            homeRow(first, source: source, preview: preview, derived: derived)
         }
         let rest = Array(rows.dropFirst(full))
         if wideDashboard {
             Grid(alignment: .topLeading, horizontalSpacing: SQSpace.md, verticalSpacing: SQSpace.md) {
                 ForEach(HomeDashboardRow.columns(rest), id: \.id) { group in
                     GridRow(alignment: .top) {
-                        homeRow(group.first, source: source, preview: preview)
+                        homeRow(group.first, source: source, preview: preview, derived: derived)
                             .gridCellColumns(group.fullWidth ? 2 : 1)
                         if let second = group.second {
-                            homeRow(second, source: source, preview: preview)
+                            homeRow(second, source: source, preview: preview, derived: derived)
                         } else if !group.fullWidth {
                             Color.clear.frame(height: 1)
                         }
@@ -582,30 +602,33 @@ struct SignalQuestHomeView: View {
             }
         } else {
             ForEach(rest, id: \.first?.id) { row in
-                homeRow(row, source: source, preview: preview)
+                homeRow(row, source: source, preview: preview, derived: derived)
             }
         }
         if !preview { editButton }
     }
 
     @ViewBuilder
-    private func homeRow(_ row: [HomeModuleEntry], source: HomeLayout, preview: Bool) -> some View {
+    private func homeRow(_ row: [HomeModuleEntry], source: HomeLayout, preview: Bool,
+                         derived: DerivedContent) -> some View {
         if row.count == 2 {
             HStack(alignment: .top, spacing: SQSpace.md) {
                 ForEach(row) { entry in
-                    module(entry, source: source, preview: preview)
+                    module(entry, source: source, preview: preview, derived: derived)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
         } else if let entry = row.first {
-            module(entry, source: source, preview: preview)
+            module(entry, source: source, preview: preview, derived: derived)
         }
     }
 
     @ViewBuilder
-    private func module(_ entry: HomeModuleEntry, source: HomeLayout, preview: Bool) -> some View {
+    private func module(_ entry: HomeModuleEntry, source: HomeLayout, preview: Bool,
+                        derived: DerivedContent? = nil) -> some View {
         let details = source.showsDetails(entry.module)
+        let content = derived ?? derivedContent(source)
         Group {
             if entry.module.isAreaModule && (areaUnavailable != nil || locationFixFailed) {
                 areaNotice
@@ -618,7 +641,8 @@ struct SignalQuestHomeView: View {
             } else {
                 switch entry.module {
                 case .localMap:
-                    mapContent(size: entry.size, layers: source.mapLayers)
+                    mapContent(size: entry.size, layers: source.mapLayers,
+                               news: source == layout ? content.news : news(layout))
                         .clipShape(RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
                         .sqCardBackground()
                 case .network: networkModule(size: entry.size, showDetails: details)
@@ -636,10 +660,10 @@ struct SignalQuestHomeView: View {
                 case .week:
                     HomeWeek(size: entry.size, showDetails: details, week: week, onOpen: { showLeaderboards = true })
                 case .evolutions:
-                    HomeNetworkNewsView(size: entry.size, showDetails: details, items: news(source), loading: !areaLoaded,
+                    HomeNetworkNewsView(size: entry.size, showDetails: details, items: content.news, loading: !areaLoaded,
                                         failed: evolutionsFailed || measuresFailed, unavailable: areaUnavailable,
                                         retry: { Task { await refreshNearby(forceFresh: true) } })
-                case .community: communityModule(size: entry.size, posts: communityPosts(source), showDetails: details)
+                case .community: communityModule(size: entry.size, posts: content.posts, showDetails: details)
                 case .followedSites:
                     HomeFollowedSitesModule(favorites: services.favoriteAntennas, registry: marketEntry,
                                             size: entry.size, preview: preview, hideEmpty: source.hideEmpty && !showEditor,
@@ -680,11 +704,12 @@ struct SignalQuestHomeView: View {
     }
 
     @ViewBuilder
-    private func mapContent(size: HomeModuleSize, layers: Set<HomeMapLayer>) -> some View {
+    private func mapContent(size: HomeModuleSize, layers: Set<HomeMapLayer>,
+                            news: @autoclosure () -> [HomeNetworkNews]) -> some View {
         if let userLocation {
             HomeLocalMap(center: userLocation.coordinate, isManual: selectedPlace != nil,
                          size: size, layers: layers, outages: nearbyOutages ?? [],
-                         news: news(layout), measures: nearbyMeasures ?? [])
+                         news: news(), measures: nearbyMeasures ?? [])
                 .accessibilityIdentifier("home.module.localMap")
         } else {
             moduleCard { loadingRows(size == .small ? 1 : 2) }

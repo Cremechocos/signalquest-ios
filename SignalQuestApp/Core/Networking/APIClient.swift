@@ -131,6 +131,16 @@ final class APIClient: APIClientProtocol, @unchecked Sendable {
         let context: CredentialStore.Snapshot
     }
 
+    /// Réponses écrites par les versions d'avant : vidées une fois, hors du fil principal.
+    private static let purgeLegacyResponses: Void = {
+        let key = "SignalQuest.LegacyURLCachePurged.v1"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        DispatchQueue.global(qos: .utility).async {
+            URLCache.shared.removeAllCachedResponses()
+            UserDefaults.standard.set(true, forKey: key)
+        }
+    }()
+
     /// Session propriétaire du client.
     ///
     /// `URLSession.shared` partageait `HTTPCookieStorage.shared` avec tout le
@@ -139,12 +149,17 @@ final class APIClient: APIClientProtocol, @unchecked Sendable {
     /// difficile à raisonner (un appel marqué non authentifié partait quand même
     /// avec le cookie) et laissait un cookie survivre à un `clearAll()`.
     ///
-    /// `httpCookieStorage = nil` supprime structurellement ce risque. La
-    /// politique de cache reste `.useProtocolCachePolicy` : le backend renvoie
-    /// un `Cache-Control` utile sur les lectures publiques (photos, tuiles), le
-    /// désactiver globalement dégraderait la carte et la galerie.
+    /// `httpCookieStorage = nil` supprime structurellement ce risque.
+    ///
+    /// Aucun `URLCache` : chaque requête du client ignore le cache à la lecture
+    /// (`makeURLRequest`), il ne faisait qu'écrire des réponses privées sur le
+    /// disque (SEC-6). Les photos et les tuiles ont leur propre session et leur
+    /// cache ; la revalidation par `ETag` passe par l'en-tête posé à la main
+    /// (`requestDataWithETag`), pas par ce cache.
     static func makeSession() -> URLSession {
+        _ = purgeLegacyResponses
         let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.httpMaximumConnectionsPerHost = 6

@@ -587,6 +587,12 @@ actor E2EEAutoMediaOutbox {
 /// caches (jamais sauvegardés), protégées tant que l'appareil est verrouillé,
 /// effacées avec la session. Une pièce n'est téléchargée qu'une fois à la fois.
 actor E2EEAutoMediaCache {
+    /// Plafond des pièces déchiffrées gardées par compte : au-delà, les moins récemment ouvertes
+    /// partent (elles se retéléchargent à la demande), comme pour les notes vocales.
+    static let maxOwnerBytes = 500 * 1024 * 1024
+    /// Une pièce ouverte depuis moins longtemps n'est jamais retirée : elle peut être en cours de lecture.
+    static let recentlyOpenedSeconds: TimeInterval = 600
+
     enum Result: Equatable, Sendable {
         case file(URL)
         /// « Pièce jointe supprimée » (§7.4, `410 E2EE_BLOB_DELETED`).
@@ -615,7 +621,10 @@ actor E2EEAutoMediaCache {
     /// Le fichier déchiffré, téléchargé au besoin et vérifié contre son manifeste.
     func file(for manifest: E2EEAutoContentR17.Manifest, ownerScopeId: String, client: E2EEAutoBlobClient) async -> Result {
         let destination = url(blobId: manifest.blobId, fileName: manifest.fileName, ownerScopeId: ownerScopeId)
-        if fileManager.fileExists(atPath: destination.path) { return .file(destination) }
+        if fileManager.fileExists(atPath: destination.path) {
+            touch(destination)
+            return .file(destination)
+        }
         if deleted.contains(manifest.blobId) { return .deleted }
         if let task = inFlight[manifest.blobId] { return await task.value }
         let task = Task<Result, Never> {
@@ -629,13 +638,16 @@ actor E2EEAutoMediaCache {
         let result = await task.value
         inFlight[manifest.blobId] = nil
         if result == .deleted { deleted.insert(manifest.blobId) }
+        if case .file = result { trim(ownerScopeId: ownerScopeId, keeping: destination) }
         return result
     }
 
     /// Ce qui est déjà déchiffré, sans réseau.
     func cached(blobId: String, fileName: String, ownerScopeId: String) -> URL? {
         let destination = url(blobId: blobId, fileName: fileName, ownerScopeId: ownerScopeId)
-        return fileManager.fileExists(atPath: destination.path) ? destination : nil
+        guard fileManager.fileExists(atPath: destination.path) else { return nil }
+        touch(destination)
+        return destination
     }
 
     /// La source d'une pièce que cet appareil vient d'envoyer.
@@ -645,6 +657,57 @@ actor E2EEAutoMediaCache {
         try? fileManager.removeItem(at: destination)
         try? fileManager.copyItem(at: source, to: destination)
         try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
+        trim(ownerScopeId: ownerScopeId, keeping: destination)
+    }
+
+    /// La date de modification dit quand la pièce a été ouverte pour la dernière fois.
+    private func touch(_ file: URL) {
+        try? fileManager.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+    }
+
+    private func trim(ownerScopeId: String, keeping: URL) {
+        Self.trim(
+            ownerDirectory: rootURL.appendingPathComponent(Self.digest(ownerScopeId), isDirectory: true),
+            keeping: keeping.deletingLastPathComponent(),
+            downloading: Set(inFlight.keys.map(Self.digest))
+        )
+    }
+
+    /// Éviction, par dossier de pièce, de la moins récemment ouverte jusqu'à repasser sous `limit`.
+    /// Jamais la pièce gardée, ni une pièce en cours de téléchargement, ni une ouverte depuis moins de `recent`.
+    nonisolated static func trim(
+        ownerDirectory: URL, keeping: URL, downloading: Set<String> = [], limit: Int = maxOwnerBytes,
+        recent: TimeInterval = recentlyOpenedSeconds, now: Date = Date()
+    ) {
+        let fileManager = FileManager.default
+        guard let folders = try? fileManager.contentsOfDirectory(at: ownerDirectory, includingPropertiesForKeys: nil) else { return }
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        var entries: [(url: URL, size: Int, date: Date)] = folders.map { folder in
+            var size = 0
+            var date = Date.distantPast
+            for file in (try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? [] {
+                guard let values = try? file.resourceValues(forKeys: keys) else { continue }
+                size += values.fileSize ?? 0
+                date = max(date, values.contentModificationDate ?? .distantPast)
+            }
+            return (folder, size, date)
+        }
+        var total = entries.reduce(0) { $0 + $1.size }
+        guard total > limit else { return }
+        entries.sort { $0.date < $1.date }
+        for entry in entries where total > limit {
+            guard entry.url.lastPathComponent != keeping.lastPathComponent,
+                  !downloading.contains(entry.url.lastPathComponent),
+                  now.timeIntervalSince(entry.date) >= recent else { continue }
+            if (try? fileManager.removeItem(at: entry.url)) != nil { total -= entry.size }
+        }
+    }
+
+    /// Dossier de travail des téléchargements et envois de ce compte (octets chiffrés seulement).
+    nonisolated static func workDirectory(ownerScopeId: String) -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("e2ee-blobs", isDirectory: true)
+            .appendingPathComponent(digest(ownerScopeId), isDirectory: true)
     }
 
     private func url(blobId: String, fileName: String, ownerScopeId: String) -> URL {
@@ -655,6 +718,7 @@ actor E2EEAutoMediaCache {
 
     nonisolated static func purge(ownerScopeId: String) {
         try? FileManager.default.removeItem(at: defaultRoot.appendingPathComponent(digest(ownerScopeId), isDirectory: true))
+        try? FileManager.default.removeItem(at: workDirectory(ownerScopeId: ownerScopeId))
     }
 
     private static func digest(_ value: String) -> String {

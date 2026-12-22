@@ -893,6 +893,12 @@ private struct SignalTraceMap: UIViewRepresentable {
     }
 
     func updateUIView(_ map: MKMapView, context: Context) {
+        // La feuille se met à jour souvent (commentaires, détail du speedtest) : le tracé,
+        // lui, ne se redessine et la carte ne se recadre que s'il a changé (FIN-9).
+        let key = SignalTraceKey(coordinates: coordinates, states: states,
+                                 color: color.resolvedColor(with: map.traitCollection), size: map.bounds.size)
+        guard context.coordinator.drawnKey != key else { return }
+        context.coordinator.drawnKey = key
         context.coordinator.color = color
         map.removeOverlays(map.overlays)
         let line = MKPolyline(coordinates: coordinates, count: coordinates.count)
@@ -912,6 +918,7 @@ private struct SignalTraceMap: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var color: UIColor
+        var drawnKey: SignalTraceKey?
         init(color: UIColor) { self.color = color }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
@@ -928,6 +935,24 @@ private struct SignalTraceMap: UIViewRepresentable {
             renderer.lineJoin = .round
             return renderer
         }
+    }
+}
+
+/// Ce qui fait le dessin du tracé : deux clés égales donnent le même rendu.
+struct SignalTraceKey: Equatable {
+    let latitudes: [Double]
+    let longitudes: [Double]
+    let states: [SQQualityScale.Signal]?
+    let color: UIColor
+    /// Une carte pas encore mise en page, ou pivotée, se recadre.
+    let size: CGSize
+
+    init(coordinates: [CLLocationCoordinate2D], states: [SQQualityScale.Signal]?, color: UIColor, size: CGSize = .zero) {
+        latitudes = coordinates.map(\.latitude)
+        longitudes = coordinates.map(\.longitude)
+        self.states = states
+        self.color = color
+        self.size = size
     }
 }
 

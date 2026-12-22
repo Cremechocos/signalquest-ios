@@ -150,6 +150,17 @@ final class SessionDetailViewModel: ObservableObject {
         return (ids, points, km)
     }
 
+    private var doubtCache: (version: UUID, doubts: [String: SessionTADoubt])?
+
+    /// TA écartés du trajet (`SessionTADoubt`), recalculés à chaque lot de points seulement
+    /// et non à chaque toucher (EXP-13).
+    var taDoubts: [String: SessionTADoubt] {
+        if let cache = doubtCache, cache.version == renderVersion { return cache.doubts }
+        let doubts = SessionTADoubt.reasons(in: detail?.points ?? [])
+        doubtCache = (renderVersion, doubts)
+        return doubts
+    }
+
     /// Mesure de signal placée le long du trajet (temps écoulé et kilomètre).
     struct SignalSample: Identifiable {
         let id: Int
@@ -1665,8 +1676,8 @@ private struct SessionTraceFullScreen: View {
         let selectedGroup = selectedSiteID.flatMap { id in groups.first { $0.id == id } }
         // Calculé une fois par rendu : il parcourt tous les points du trajet.
         let highlight: SessionTraceHighlight? = {
-            if let selected { return SessionTraceHighlight.forPoint(selected, in: points, groups: groups) }
-            if let selectedGroup { return SessionTraceHighlight.forGroup(selectedGroup, in: points) }
+            if let selected { return SessionTraceHighlight.forPoint(selected, in: points, groups: groups, doubts: model.taDoubts) }
+            if let selectedGroup { return SessionTraceHighlight.forGroup(selectedGroup, in: points, doubts: model.taDoubts) }
             return nil
         }()
         let request = Self.candidateRequest(point: selected, group: selectedGroup, groups: groups,
@@ -1873,7 +1884,7 @@ private struct SessionTraceFullScreen: View {
         if let band = point.primaryBand { radio.append(SQUnits.band(band, isNR: point.primaryBandIsNR)) }
         if let ta = point.timingAdvance, let meters = point.taDistanceMeters {
             radio.append(String(localized: "TA \(ta) ≈ \(SQUnits.distance(meters: meters))"))
-            if let doubt = SessionTADoubt.reasons(in: model.detail?.points ?? [])[point.id] {
+            if let doubt = model.taDoubts[point.id] {
                 radio.append(doubt.label)
             }
         }
@@ -1957,7 +1968,7 @@ private struct SessionTraceFullScreen: View {
                             .frame(width: 10, height: 10)
                             .accessibilityHidden(true)
                         Text(verbatim: Self.servedByText(antenna, site: group.coordinate, point: point,
-                                                         doubt: SessionTADoubt.reasons(in: model.detail?.points ?? [])[point.id]))
+                                                         doubt: model.taDoubts[point.id]))
                             .font(SQType.caption)
                             .foregroundStyle(SQColor.label)
                             .multilineTextAlignment(.leading)
@@ -2028,12 +2039,12 @@ private struct SessionTraceFullScreen: View {
         let keys = group.nodeKeys
         let served = points.filter { $0.nodeKey.map(keys.contains) == true }
         let withTA = served.filter { $0.taDistanceMeters != nil }.count
-        let doubts = SessionTADoubt.reasons(in: points)
+        let doubts = model.taDoubts
         let discardedTA = served.filter { doubts[$0.id] != nil }.count
         // Le site servant lui-même face aux anneaux de ses points : la liste des
         // autres sites l'exclut, sans quoi « compatibles : 0 » ne disait rien de lui.
         let ownFit = SessionTraceHighlight.ringFit(
-            of: group.coordinate, rings: SessionTraceHighlight.taRings(nodeKeys: keys, in: points, emphasizing: nil))
+            of: group.coordinate, rings: SessionTraceHighlight.taRings(nodeKeys: keys, in: points, emphasizing: nil, doubts: doubts))
         let canValidate = antenna.isUnconfirmed && (antenna.siteId != nil || antenna.enb != nil || antenna.gnb != nil)
         let conflict = group.antennas.lazy.compactMap(\.identificationConflict).first
         // LOOKUP-CONFLICT (a) : support confirmé, cellule du point pas encore validée.

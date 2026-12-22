@@ -122,6 +122,9 @@ struct AppRootView: View {
     @Environment(\.locale) private var locale
     @State private var passwordResetRoute: PasswordResetRoute?
     @State private var pendingEmailVerificationRefresh = false
+    /// Lancement en arrière-plan (réveil, push silencieuse) : les relectures du compte
+    /// attendent que l'app soit visible, puis partent toutes (PRF-A1).
+    @State private var launchRefreshesDeferred = false
     @AppStorage(OnboardingEntryState.completionKey) private var hasCompletedOnboarding = false
     /// Miroir observable de l'unité de distance. Détenu ICI, là où se fait
     /// l'injection : les vues s'y abonnent pour se rafraîchir au changement,
@@ -217,6 +220,9 @@ struct AppRootView: View {
                 // Référence faible prise ici, pas sur `self.session` déjà capturé fort (IOS-009).
                 let currentSession = session
                 appLock.signOut = { [weak currentSession] in await currentSession?.logout() }
+                // Déconnexion sans réseau : le système dit « hors ligne », on n'attend pas les serveurs.
+                let path = services.networkPath
+                currentSession.isOffline = { !path.isOnline }
                 if AppEnvironment.showsPasswordResetQA, passwordResetRoute == nil {
                     passwordResetRoute = PasswordResetRoute(request: PasswordResetRequest(token: "qa-layout-only"))
                 }
@@ -248,9 +254,14 @@ struct AppRootView: View {
                 // Best-effort et NON bloquant : lancé en parallèle du
                 // bootstrap pour ne pas rallonger le démarrage. Un échec
                 // laisse l'état à `.unknown`, donc l'app fonctionne.
-                Task { await services.versionPolicy.refresh() }
+                //
+                // Lancée en arrière-plan sans fenêtre visible, l'app ne fait que le
+                // nécessaire (session, push, appels, verrou, files en attente) ;
+                // les relectures pour l'affichage partent à la première visibilité.
+                let launchedInBackground = UIApplication.shared.applicationState == .background
+                if !launchedInBackground { Task { await services.versionPolicy.refresh() } }
                 await services.bootstrapIfNeeded(session: session)
-                refreshEmailVerificationIfPossible()
+                if !launchedInBackground { refreshEmailVerificationIfPossible() }
                 await registerPushIfAuthenticated(session.state)
                 // Verrouillage biométrique à l'ouverture (si activé + authentifié). Si
                 // iOS avait fermé l'app et que le délai de déconnexion est écoulé,
@@ -262,23 +273,12 @@ struct AppRootView: View {
                         appLock.lockOnActivationIfNeeded()
                     }
                 }
-                if case .authenticated = session.state {
-                    if LaunchRefreshGate.shouldRun("preferences"),
-                       let preferences = await addressStore.refresh(using: services.privacy) {
-                        unitsStore.apply(preferences.unitsSystem)
-                        MapMarketStore.saveAccountDefault(preferences.defaultMarket)
-                    }
-                    addressStore.applyTone()
-                    await AccountLocaleSync.sync(api: services.api, force: false)
-                }
-                // La présence est indépendante des coordonnées : le mode local
-                // pilote seulement l'ajout de la position au heartbeat.
-                if case .authenticated = session.state, LaunchRefreshGate.shouldRun("presence-settings") {
-                    await services.livePresence.refreshSharingSettings()
-                }
-                // §14.2 : les conversations chiffrées prêtes passent en v2 sans attendre leur ouverture.
-                if case .authenticated = session.state, LaunchRefreshGate.shouldRun("migrate-ready") {
-                    await services.migrateReadyConversations()
+                if launchedInBackground {
+                    launchRefreshesDeferred = true
+                    // Devenue visible pendant l'amorçage : rien ne les relancerait.
+                    if UIApplication.shared.applicationState != .background { await runDeferredLaunchRefreshes() }
+                } else {
+                    await runLaunchRefreshes()
                 }
             }
             .onChangeCompat(of: session.state) { oldState, newState in
@@ -302,32 +302,38 @@ struct AppRootView: View {
                     }
                 }
                 if case .authenticated = newState {
+                    // Session rétablie par un lancement en arrière-plan : les relectures
+                    // d'affichage attendent la première visibilité (PRF-A1).
+                    let inBackground = UIApplication.shared.applicationState == .background
+                    if inBackground { launchRefreshesDeferred = true }
                     // E2EE-AUTO §4.1 : l'appareil s'inscrit seul à la connexion.
-                    if LaunchRefreshGate.shouldRun("e2ee-enroll") {
+                    if !inBackground, LaunchRefreshGate.shouldRun("e2ee-enroll") {
                         Task { await services.enrollE2EEAutoDevice() }
                     }
-                    refreshEmailVerificationIfPossible()
+                    if !inBackground { refreshEmailVerificationIfPossible() }
                     services.epochRotations.resume()
                     appLock.lockOnActivationIfNeeded()
-                    Task {
-                        if LaunchRefreshGate.shouldRun("preferences"),
-                           let preferences = await addressStore.refresh(using: services.privacy) {
-                            unitsStore.apply(preferences.unitsSystem)
-                            MapMarketStore.saveAccountDefault(preferences.defaultMarket)
+                    if !inBackground {
+                        Task {
+                            if LaunchRefreshGate.shouldRun("preferences"),
+                               let preferences = await addressStore.refresh(using: services.privacy) {
+                                unitsStore.apply(preferences.unitsSystem)
+                                MapMarketStore.saveAccountDefault(preferences.defaultMarket)
+                            }
+                            addressStore.applyTone()
                         }
-                        addressStore.applyTone()
+                        // Langue du compte : envoyée à chaque connexion (le compte a pu en
+                        // changer sur le site), sinon seulement quand celle de l'app change.
+                        let signedIn: Bool = {
+                            switch oldState {
+                            case .loggedOut, .requires2FA: return true
+                            default: return false
+                            }
+                        }()
+                        Task { await AccountLocaleSync.sync(api: services.api, force: signedIn) }
                     }
-                    // Langue du compte : envoyée à chaque connexion (le compte a pu en
-                    // changer sur le site), sinon seulement quand celle de l'app change.
-                    let signedIn: Bool = {
-                        switch oldState {
-                        case .loggedOut, .requires2FA: return true
-                        default: return false
-                        }
-                    }()
-                    Task { await AccountLocaleSync.sync(api: services.api, force: signedIn) }
                     Task {
-                        if LaunchRefreshGate.shouldRun("presence-settings") {
+                        if !inBackground, LaunchRefreshGate.shouldRun("presence-settings") {
                             await services.livePresence.refreshSharingSettings()
                         }
                         if case .authenticated(let user) = newState {
@@ -387,6 +393,11 @@ struct AppRootView: View {
                 if phase != .active { onboardingEntry.releaseGuestScene(onboardingScene.id) }
                 switch phase {
                 case .active:
+                    // Lancement fait en arrière-plan : les relectures reportées partent maintenant (PRF-A1).
+                    let deferredRefreshes = launchRefreshesDeferred
+                    if deferredRefreshes { Task { await runDeferredLaunchRefreshes() } }
+                    // Capacité Face ID / code relue hors du fil principal, pour les écrans qui la lisent.
+                    Task { await BiometricAuth.reloadCapability() }
                     // Les routes venues de l'extérieur vont à cette fenêtre.
                     services.routing.activate(windowRouter)
                     // Badge de l'icône : le nombre de conversations non lues connu, et non 0 (M16).
@@ -409,7 +420,8 @@ struct AppRootView: View {
                             Task { await services.enrollE2EEAutoDevice() }
                         }
                         Task {
-                            if LaunchRefreshGate.shouldRun("preferences") {
+                            // Reportée : la relecture complète (unités, pays) part avec les autres.
+                            if !deferredRefreshes, LaunchRefreshGate.shouldRun("preferences") {
                                 await addressStore.refresh(using: services.privacy)
                             }
                             addressStore.applyTone()
@@ -473,6 +485,54 @@ struct AppRootView: View {
                 }
             }
     }
+
+    /// Relectures du compte au lancement : indépendantes, elles partent ensemble
+    /// (PRF-5). Le ton reste appliqué après la lecture des préférences.
+    private func runLaunchRefreshes() async {
+        guard case .authenticated = session.state else { return }
+        // Des `Task` qui héritent de l'acteur principal, comme partout ici : elles se croisent aux `await`.
+        let account = Task { await refreshAccountPreferencesAtLaunch() }
+        let locale = Task { await AccountLocaleSync.sync(api: services.api, force: false) }
+        let presence = Task { await refreshPresenceAtLaunch() }
+        let migration = Task { await migrateReadyConversationsAtLaunch() }
+        await account.value
+        await locale.value
+        await presence.value
+        await migration.value
+    }
+
+    private func refreshAccountPreferencesAtLaunch() async {
+        if LaunchRefreshGate.shouldRun("preferences"),
+           let preferences = await addressStore.refresh(using: services.privacy) {
+            unitsStore.apply(preferences.unitsSystem)
+            MapMarketStore.saveAccountDefault(preferences.defaultMarket)
+        }
+        addressStore.applyTone()
+    }
+
+    private func refreshPresenceAtLaunch() async {
+        // La présence est indépendante des coordonnées : le mode local
+        // pilote seulement l'ajout de la position au heartbeat.
+        if LaunchRefreshGate.shouldRun("presence-settings") {
+            await services.livePresence.refreshSharingSettings()
+        }
+    }
+
+    private func migrateReadyConversationsAtLaunch() async {
+        // §14.2 : les conversations chiffrées prêtes passent en v2 sans attendre leur ouverture.
+        if LaunchRefreshGate.shouldRun("migrate-ready") {
+            await services.migrateReadyConversations()
+        }
+    }
+
+    /// Premier affichage après un lancement en arrière-plan : tout ce qui a été reporté part maintenant.
+    private func runDeferredLaunchRefreshes() async {
+        guard launchRefreshesDeferred else { return }
+        launchRefreshesDeferred = false
+        refreshEmailVerificationIfPossible()
+        await runLaunchRefreshes()
+    }
+
     private var windowRouter: AppRouter {
         windowRouterStore.router(claimingFrom: services.routing)
     }

@@ -54,10 +54,7 @@ struct DriveShareTrace: Equatable {
         // Une mesure suit le point du trajet le plus proche : retirée avec lui,
         // elle ne trahit pas le départ qu'on vient de masquer.
         let visible = measures.filter { measure in
-            let nearest = route.indices.min {
-                Self.distance(route[$0], measure.coordinate) < Self.distance(route[$1], measure.coordinate)
-            }
-            return nearest.map(kept.contains) ?? false
+            Self.nearestIndex(to: measure.coordinate, in: route).map(kept.contains) ?? false
         }
         return DriveShareTrace(route: kept.sorted().map { route[$0] }, measures: visible)
     }
@@ -86,6 +83,33 @@ struct DriveShareTrace: Equatable {
                     y: 1 - (c.latitude - minY + offsetY) / span)
         }
         return (route.map(project), measures.map { (project($0.coordinate), $0.qualityRatio) })
+    }
+
+    /// Indice du point de `route` le plus proche de `target`, au premier rang en cas d'égalité :
+    /// le même que `route.indices.min` sur `CLLocation.distance`, sans deux `CLLocation` par
+    /// comparaison (EXP-5). Un calcul plan trie d'abord ; seuls les points à moins de 2 % de la
+    /// meilleure distance², soit bien plus que l'écart plan / ellipsoïde, sont départagés
+    /// avec la vraie distance.
+    static func nearestIndex(to target: CLLocationCoordinate2D, in route: [CLLocationCoordinate2D]) -> Int? {
+        guard !route.isEmpty else { return nil }
+        let metersPerDegree = 111_320.0
+        let cosLat = cos(target.latitude * .pi / 180)
+        let approximate = route.map { point -> Double in
+            var dLon = point.longitude - target.longitude
+            if dLon > 180 { dLon -= 360 } else if dLon < -180 { dLon += 360 }
+            let dx = dLon * cosLat * metersPerDegree
+            let dy = (point.latitude - target.latitude) * metersPerDegree
+            return dx * dx + dy * dy
+        }
+        let limit = (approximate.min() ?? 0) * 1.02 + 1
+        let origin = CLLocation(latitude: target.latitude, longitude: target.longitude)
+        var best: (index: Int, distance: CLLocationDistance)?
+        for index in route.indices where approximate[index] <= limit {
+            let point = route[index]
+            let d = origin.distance(from: CLLocation(latitude: point.latitude, longitude: point.longitude))
+            if best == nil || d < best!.distance { best = (index, d) }
+        }
+        return best?.index
     }
 
     private static func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationDistance {

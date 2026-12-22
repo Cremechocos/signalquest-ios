@@ -641,6 +641,9 @@ final class DriveTestViewModel: ObservableObject {
 
     private func appendTrace(_ coordinate: CLLocationCoordinate2D) {
         guard isRunning else { return }
+        // À l'arrêt, le GPS détendu dérive de plusieurs dizaines de mètres : rien ne s'ajoute au
+        // tracé. `receiveTripFix`, appelé juste avant, lève la pause dès que l'appareil repart.
+        if isPausedStationary { return }
         if let last = trace.last {
             let moved = CLLocation(latitude: last.latitude, longitude: last.longitude)
                 .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
@@ -1041,8 +1044,9 @@ final class DriveTestViewModel: ObservableObject {
             case .pausedStationary:
                 setStationaryPause(true)
             }
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            secondsWaited += 1
+            let poll = DriveTestCadence.pollSeconds(after: decision)
+            try? await Task.sleep(nanoseconds: UInt64(poll) * 1_000_000_000)
+            secondsWaited += poll
         }
         return false
     }
@@ -1051,13 +1055,18 @@ final class DriveTestViewModel: ObservableObject {
     private func receiveTripFix(_ location: CLLocation) {
         guard isRunning else { return }
         latestTripFix = location
-        stationaryAnchor.update(with: location)
+        let anchorBefore = stationaryAnchor.location
+        stationaryAnchor.update(with: location, paused: isPausedStationary)
+        // Dès que l'appareil repart, le trajet et la précision du GPS reprennent sans attendre la boucle.
+        if isPausedStationary, stationaryAnchor.location !== anchorBefore { setStationaryPause(false) }
     }
 
     /// Entrée et sortie de la pause « à l'arrêt », visibles aussi écran verrouillé.
     private func setStationaryPause(_ paused: Bool) {
         guard paused != isPausedStationary else { return }
         isPausedStationary = paused
+        // À l'arrêt, le GPS se détend ; il ne s'éteint pas, et le départ reste lu.
+        services.location.setStationaryPowerSaving(paused)
         guard paused else { return }
         statusLabel = String(localized: "En pause — à l’arrêt")
         liveActivity.update(

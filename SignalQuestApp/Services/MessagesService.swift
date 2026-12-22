@@ -1135,9 +1135,7 @@ final class MessagesService: MessagesServicing {
     }
 
     private static func parseLiveShareInstant(_ value: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+        SQDateParsing.parseInternetDate(value)
     }
 
     func liveShareEvents(sessionId: String) -> AsyncStream<LiveShareStreamEvent> {

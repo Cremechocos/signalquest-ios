@@ -12,17 +12,29 @@ final class SQMapKitDotsOverlay: NSObject, MKOverlay {
         /// « Sans réseau constaté » : anneau et hachures plutôt qu'un disque plein.
         var hatched = false
     }
-    let dots: [Dot]
-    let boundingMapRect: MKMapRect
-    let coordinate: CLLocationCoordinate2D
+    private let lock = NSLock()
+    private var storedDots: [Dot]
+    /// Lu par le rendu (fil de dessin) pendant que `replace(dots:)` s'exécute sur le principal.
+    var dots: [Dot] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedDots
+    }
+    /// Le monde entier : les points changent sans que l'overlay soit retiré, donc l'emprise
+    /// ne peut pas suivre les premiers (le rendu coupe lui-même ce qui est hors tuile).
+    let boundingMapRect = MKMapRect.world
+    let coordinate = CLLocationCoordinate2D(latitude: 0, longitude: 0)
 
     init(dots: [Dot]) {
-        self.dots = dots
-        var rect = MKMapRect.null
-        for d in dots { rect = rect.union(MKMapRect(origin: d.point, size: MKMapSize(width: 0.5, height: 0.5))) }
-        let bounding = rect.isNull ? MKMapRect.world : rect.insetBy(dx: -rect.size.width * 0.1 - 50, dy: -rect.size.height * 0.1 - 50)
-        boundingMapRect = bounding
-        coordinate = MKMapPoint(x: bounding.midX, y: bounding.midY).coordinate
+        storedDots = dots
+    }
+
+    /// Remplace les points de l'overlay déjà posé : le dessin en place évite de retirer
+    /// puis de reposer la couche (MPA-7). L'appelant redemande le rendu.
+    func replace(dots: [Dot]) {
+        lock.lock()
+        storedDots = dots
+        lock.unlock()
     }
 }
 

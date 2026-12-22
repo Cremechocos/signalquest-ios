@@ -260,11 +260,7 @@ struct OutageCardView: View {
     }
 
     private static func parseDate(_ raw: String) -> Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: raw) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: raw)
+        SQDateParsing.parseInternetDate(raw)
     }
 
     /// Jetons de génération de la metadata (« 4G,5G ») pour la ligne réseau.

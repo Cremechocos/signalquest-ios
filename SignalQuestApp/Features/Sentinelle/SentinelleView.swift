@@ -52,6 +52,8 @@ final class SentinelleViewModel: ObservableObject {
     @Published var actionError: String?
 
     private var loadGeneration = UUID()
+    /// Fenêtre relue pour chaque box à chaque cycle (TRB-4).
+    private var seriesPlanner = SentinelleSeriesPlanner()
 
     let service: SentinelleServicing
 
@@ -117,34 +119,46 @@ final class SentinelleViewModel: ObservableObject {
             // autres : rien ne justifiait de les attendre l'un après l'autre.
             var collectedIncidents: [String: [SentinelleIncident]] = [:]
             var collectedPoints: [String: [SentinelleSeriesPoint]] = [:]
+            // Lecture au vol (non silencieuse) : toujours les 24 h entières.
+            let requestedAt = Date()
+            var nextPlanner = seriesPlanner
 
-            await withTaskGroup(of: (String, [SentinelleIncident]?, [SentinelleSeriesPoint]?).self) { group in
+            await withTaskGroup(of: (String, [SentinelleIncident]?, [SentinelleSeriesPoint]?, SentinelleWindow).self) { group in
                 for target in response.targets {
+                    let window = nextPlanner.window(
+                        for: target.id, now: requestedAt, forceFull: !silently || points[target.id] == nil
+                    )
                     group.addTask { [service] in
                         // Les deux requêtes d'une même box partent elles aussi
                         // ensemble : la série ne dépend pas du détail.
                         async let detail = try? await service.detail(targetId: target.id)
                         async let series = try? await service.series(
-                            targetId: target.id, window: .h24, family: nil
+                            targetId: target.id, window: window, family: nil
                         )
-                        return (target.id, await detail?.incidents, await series?.points)
+                        return (target.id, await detail?.incidents, await series?.points, window)
                     }
                 }
-                for await (id, incidents, points) in group {
+                for await (id, incidents, points, window) in group {
                     // Une requête en échec laisse la clé ABSENTE, et l'écran se
                     // tait. Retomber sur un tableau vide ferait dire « aucune
                     // coupure enregistrée » à une simple perte de réseau — une
                     // affirmation que la donnée ne soutient pas.
                     if let incidents { collectedIncidents[id] = incidents }
                     else if let previous = self.incidents[id] { collectedIncidents[id] = previous }
-                    if let points { collectedPoints[id] = points }
-                    else if let previous = self.points[id] { collectedPoints[id] = previous }
+                    if let points {
+                        // La dernière heure se fond dans ce qu'on a déjà ; les 24 h le remplacent.
+                        collectedPoints[id] = window == .h24
+                            ? points : SentinelleSeriesPlanner.merged(previous: self.points[id] ?? [], recent: points)
+                        nextPlanner.recordRead(targetId: id, window: window, at: requestedAt)
+                    } else if let previous = self.points[id] { collectedPoints[id] = previous }
                 }
             }
 
             guard loadGeneration == generation, !Task.isCancelled else { return }
             incidents = collectedIncidents
             points = collectedPoints
+            nextPlanner.retain(Set(response.targets.map(\.id)))
+            seriesPlanner = nextPlanner
             errorMessage = nil
             // Écrit UNIQUEMENT en cas de succès, pour deux raisons.
             //
@@ -303,6 +317,8 @@ struct SentinelleView: View {
     // lecture du moment, pas une propriété de la connexion.
     @State private var sort: SentinelleListOrder.Sort = .state
     @State private var group: SentinelleListOrder.Group = .operatorKey
+    /// Jeton du lien d'arrivée : rendu une seule fois (AG5-3).
+    @State private var shareLinkOnce = SentinelleOneShot()
 
     /// Box à ouvrir d'emblée, quand on arrive depuis une notification de coupure.
     private let initialTargetId: String?
@@ -320,7 +336,7 @@ struct SentinelleView: View {
     /// (60/30/10 s) et descend à 5 s pendant une coupure. À 60 s, le ping
     /// affiché retardait sur la mesure réelle, et une adresse ajoutée depuis
     /// le web ou Android mettait jusqu'à une minute à apparaître ici.
-    private static let refreshInterval: Duration = .seconds(20)
+    private static let refreshSeconds: TimeInterval = 20
 
     var body: some View {
         Group {
@@ -395,12 +411,23 @@ struct SentinelleView: View {
         // relance la tâche à chaque bascule, ce qui arrête vraiment la boucle.
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            model.pendingShareSlug = initialShareSlug
-            await model.load()
+            // Le lien d'arrivée ne se consulte qu'une fois par ouverture de la page, pas à chaque
+            // retour au premier plan (AG5-3).
+            if let slug = shareLinkOnce.take(initialShareSlug) { model.pendingShareSlug = slug }
+            // Un passage par le Centre de contrôle ne recharge rien si les données sont fraîches.
+            var wait = SentinelleRefreshPolicy.delayBeforeNextLoad(lastRefresh: model.lastRefresh, now: Date(),
+                                                                    interval: Self.refreshSeconds)
+            // Un lien qui attend d'être consulté ne patiente pas.
+            if model.pendingShareSlug != nil { wait = 0 }
+            if wait == 0 {
+                await model.load()
+                wait = Self.refreshSeconds
+            }
             while !Task.isCancelled {
-                try? await Task.sleep(for: Self.refreshInterval)
+                try? await Task.sleep(for: .seconds(wait))
                 guard !Task.isCancelled else { break }
                 await model.load(silently: true)
+                wait = Self.refreshSeconds
             }
         }
         .sqPresent(isPresented: $showSettings) {

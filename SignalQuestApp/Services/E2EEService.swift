@@ -2908,6 +2908,14 @@ final class E2EEV2RotationBacklog: @unchecked Sendable {
         try change(session) { $0.phase = value }
     }
 
+    /// Un passage qui a retiré des conversations de la file, sans l'avoir vidée : ce n'est pas un échec,
+    /// la suite repart tout de suite, sans pause ni tentative comptée.
+    func advanced(_ session: LocalAccountSession) throws {
+        try change(session) { state in
+            state.attempts = 0; state.notBeforeMs = 0; state.phase = .retryPending
+        }
+    }
+
     func complete(_ session: LocalAccountSession) throws {
         try change(session) { state in
             guard !state.hasWork else { return }
@@ -3031,7 +3039,14 @@ actor E2EEV2RotationDrain {
         }
         guard d.isCurrent(), !Task.isCancelled else { throw CancellationError() }
         if let failure { return try backlog.failed(session, kind: failure) }
-        if try backlog.snapshot(session).hasWork { return try backlog.failed(session, kind: .retryable) }
+        let remaining = try backlog.snapshot(session)
+        if remaining.hasWork {
+            if remaining.pending.count < queued.pending.count {
+                try backlog.advanced(session)
+                return true
+            }
+            return try backlog.failed(session, kind: .retryable)
+        }
         try backlog.complete(session)
         return false
     }

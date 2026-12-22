@@ -72,6 +72,9 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     /// un drive test qui se termine éteindrait le suivi dont CarPlay a encore
     /// besoin, et inversement.
     private var explicitTrackingRequested = false
+    /// Trajet à l'arrêt (Drive Test en pause) : précision et filtre de distance réduits,
+    /// sans couper le suivi. Retombe à `false` dès que ça bouge ou que le suivi s'arrête.
+    private var stationaryPowerSaving = false
 
     /// S'abonner suffit à obtenir des positions.
     ///
@@ -247,8 +250,20 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
         let processInfo = ProcessInfo.processInfo
         let constrained = processInfo.isLowPowerModeEnabled
             || processInfo.thermalState == .serious || processInfo.thermalState == .critical
-        manager.desiredAccuracy = constrained ? kCLLocationAccuracyHundredMeters : kCLLocationAccuracyNearestTenMeters
-        manager.distanceFilter = constrained ? 25 : 8
+        // Un guidage CarPlay a besoin de la précision normale, même si le Drive Test attend à l'arrêt.
+        let relaxed = constrained
+            || (stationaryPowerSaving && !locationObservers.values.contains { $0.scope == .session })
+        manager.desiredAccuracy = relaxed ? kCLLocationAccuracyHundredMeters : kCLLocationAccuracyNearestTenMeters
+        manager.distanceFilter = relaxed ? 25 : 8
+    }
+
+    /// Drive Test en pause « à l'arrêt » : GPS moins précis et moins bavard, le temps de l'arrêt.
+    /// `false` rend aussitôt la précision normale (le premier mouvement est lu à 100 m puis
+    /// repris à 10 m, sans que le suivi ne s'arrête).
+    func setStationaryPowerSaving(_ saving: Bool) {
+        guard stationaryPowerSaving != saving else { return }
+        stationaryPowerSaving = saving
+        applyTrackingProfileIfActive()
     }
 
     /// Relâche la demande explicite de suivi continu.
@@ -259,6 +274,7 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     /// serait une panne silencieuse.
     func stopTracking() {
         explicitTrackingRequested = false
+        stationaryPowerSaving = false
         syncTracking()
     }
 

@@ -1763,12 +1763,27 @@ struct PollMetadata: Equatable {
 
     private static func parseDate(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFraction.date(from: raw) { return d }
-        let noFraction = ISO8601DateFormatter()
-        noFraction.formatOptions = [.withInternetDateTime]
-        return noFraction.date(from: raw)
+        return SQDateParsing.parseInternetDate(raw)
+    }
+}
+
+extension SQDateParsing {
+    nonisolated(unsafe) private static let internetWithFraction: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    nonisolated(unsafe) private static let internetNoFraction: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    /// Date ISO 8601 qui porte son fuseau, avec puis sans fraction de seconde ; rien d'autre
+    /// (ni date sans fuseau, ni jour seul, que `parse` accepte en plus). Formatters créés une fois.
+    static func parseInternetDate(_ value: String) -> Date? {
+        internetWithFraction.date(from: value) ?? internetNoFraction.date(from: value)
     }
 }
 

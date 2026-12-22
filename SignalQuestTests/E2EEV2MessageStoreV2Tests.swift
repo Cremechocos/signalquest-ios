@@ -55,6 +55,53 @@ final class E2EEV2MessageStoreV2Tests: XCTestCase {
         XCTAssertTrue(try FileManager.default.subpathsOfDirectory(atPath: root.path).filter { $0.hasSuffix(".sealed") }.isEmpty)
     }
 
+    /// Perf (CHF-1) : l'aperçu de la liste ne relit le fichier scellé qu'après une écriture ou un effacement.
+    func testPreviewIsKeptInMemoryUntilTheFileChanges() throws {
+        let store = makeStore()
+        var made = 0
+        func preview(owner: String? = nil) throws -> String? {
+            try store.latestPreview(conversationId: conversationId, ownerScopeId: owner ?? self.owner, nowMs: nowMs) { messages in
+                made += 1
+                return messages.last?.text.map { (envelopeId: "e", text: $0) }
+            }?.text
+        }
+        try store.apply([try message(1, from: bruno, .text("Salut"))], equivocal: [], cursor: 1, conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs)
+        XCTAssertEqual(try preview(), "Salut")
+        XCTAssertEqual(try preview(), "Salut")
+        XCTAssertEqual(made, 1, "La deuxième lecture vient de la mémoire")
+        try store.apply([try message(2, from: bruno, .text("Bonjour"))], equivocal: [], cursor: 2, conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs)
+        XCTAssertEqual(try preview(), "Bonjour")
+        XCTAssertEqual(made, 2, "Une écriture invalide l'aperçu")
+        XCTAssertNil(try preview(owner: "user:" + String(repeating: "b", count: 64)), "Jamais l'aperçu d'un autre compte")
+        XCTAssertEqual(made, 3)
+        try store.remove(conversationId: conversationId, ownerScopeId: owner)
+        XCTAssertNil(try preview())
+        XCTAssertEqual(made, 4, "Un effacement invalide l'aperçu")
+    }
+
+    /// Un éphémère expiré quitte le disque au passage suivant de la liste, même s'il n'est pas le dernier.
+    func testPreviewIsReadAgainWhenAnyEphemeralMessageExpires() throws {
+        let store = makeStore()
+        var made = 0
+        func preview(at now: Int64) throws {
+            _ = try store.latestPreview(conversationId: conversationId, ownerScopeId: owner, nowMs: now) { _ in
+                made += 1
+                return nil
+            }
+        }
+        try store.apply(
+            [try message(1, from: bruno, .text("Éphémère"), expiresAtMs: nowMs + 60_000), try message(2, from: bruno, .text("Salut"))],
+            equivocal: [], cursor: 2, conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs
+        )
+        try preview(at: nowMs)
+        try preview(at: nowMs + 59_000)
+        XCTAssertEqual(made, 1)
+        try preview(at: nowMs + 61_000)
+        XCTAssertEqual(made, 2, "L'échéance d'un message plus ancien relit le fichier")
+        try preview(at: nowMs + 62_000)
+        XCTAssertEqual(made, 2, "Plus rien n'expire : l'aperçu reste en mémoire")
+    }
+
     func testOnlyTheAuthorEditsOrDeletesInAnyArrivalOrder() throws {
         let store = makeStore()
         let original = try message(1, from: bruno, .text("Rendez-vous à 8 h"))

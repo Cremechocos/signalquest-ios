@@ -86,10 +86,11 @@ struct SessionTraceHighlight {
     /// Point touché : un trait vers son antenne, les anneaux TA de tous les points
     /// du même nœud (le sien en fort) et le secteur supposé de l'antenne.
     static func forPoint(_ point: CoverageSessionPoint, in points: [CoverageSessionPoint],
-                         groups: [ServingSiteGroup]) -> SessionTraceHighlight {
+                         groups: [ServingSiteGroup],
+                         doubts: [String: SessionTADoubt]? = nil) -> SessionTraceHighlight {
         var highlight = SessionTraceHighlight(id: "point|\(point.id)")
         guard let key = point.nodeKey else { return highlight }
-        highlight.rings = taRings(nodeKeys: [key], in: points, emphasizing: point.id)
+        highlight.rings = taRings(nodeKeys: [key], in: points, emphasizing: point.id, doubts: doubts)
         if let group = groups.first(where: { $0.nodeKeys.contains(key) }) {
             highlight.links = [(point.coordinate, group.coordinate)]
             highlight.add(group: group, served: points.filter { $0.nodeKey == key })
@@ -99,12 +100,13 @@ struct SessionTraceHighlight {
 
     /// Antenne touchée : des traits vers les points qu'elle sert, les anneaux TA
     /// de ces points, son secteur supposé et sa position estimée.
-    static func forGroup(_ group: ServingSiteGroup, in points: [CoverageSessionPoint]) -> SessionTraceHighlight {
+    static func forGroup(_ group: ServingSiteGroup, in points: [CoverageSessionPoint],
+                         doubts: [String: SessionTADoubt]? = nil) -> SessionTraceHighlight {
         var highlight = SessionTraceHighlight(id: "site|\(group.id)")
         let keys = group.nodeKeys
         let served = points.filter { $0.hasValidCoordinate && $0.nodeKey.map(keys.contains) == true }
         highlight.links = thinned(served, cell: 0.0015, limit: linkLimit).map { (group.coordinate, $0.coordinate) }
-        highlight.rings = taRings(nodeKeys: keys, in: points, emphasizing: nil)
+        highlight.rings = taRings(nodeKeys: keys, in: points, emphasizing: nil, doubts: doubts)
         highlight.add(group: group, served: served)
         return highlight
     }
@@ -127,13 +129,15 @@ struct SessionTraceHighlight {
     /// Anneaux TA des points de ces nœuds. Un seul anneau par valeur de TA et par
     /// case d'environ 100 m : des points voisins au même TA tracent le même cercle.
     /// Les TA douteux (`SessionTADoubt`) ne tracent rien, pas même celui du point
-    /// touché : sa fiche dit pourquoi.
+    /// touché : sa fiche dit pourquoi. `doubts` évite de refaire la passe `SessionTADoubt.reasons`
+    /// quand l'appelant l'a déjà (EXP-13) ; absent, elle est calculée ici.
     static func taRings(nodeKeys: Set<String>, in points: [CoverageSessionPoint],
-                        emphasizing emphasizedId: String?) -> [Ring] {
+                        emphasizing emphasizedId: String?,
+                        doubts knownDoubts: [String: SessionTADoubt]? = nil) -> [Ring] {
         var seen = Set<String>()
         var candidates: [CoverageSessionPoint] = []
         var emphasized: CoverageSessionPoint?
-        let doubts = SessionTADoubt.reasons(in: points)
+        let doubts = knownDoubts ?? SessionTADoubt.reasons(in: points)
         for point in points where point.hasValidCoordinate {
             guard let key = point.nodeKey, nodeKeys.contains(key), point.taDistanceMeters != nil,
                   doubts[point.id] == nil else { continue }

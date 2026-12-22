@@ -409,6 +409,21 @@ final class AppServices: ObservableObject {
         })
         callManager = CallManager(callsService: callsService, api: api, callRuntime: E2EEV2CallRuntime(messaging: e2eeV2Messaging))
         callManager.networkSources = (networkPath, networkOperatorService)
+        // Réveil en arrière-plan seulement si un envoi attend. Un trajet encore ouvert compte :
+        // coupé en route, il part au réveil suivant.
+        PendingQueueBackgroundTasks.pendingWorkProbe = { [weak self] in
+            guard let self else { return true }
+            guard LocalAccountScope.sessionSnapshot() != nil else {
+                // Session pas encore rétablie (réveil, trousseau verrouillé) : dans le doute, le réveil reste.
+                if self.api.credentials.accessToken() != nil || self.api.credentials.isUnreadable { return true }
+                // Visiteur sans compte : ses speedtests attendent aussi.
+                return await !self.speedtest.pendingClientIds().isEmpty
+            }
+            let items = await self.unsentItems()
+            if items.canSendFirst || items.trips > 0 { return true }
+            if await self.experienceTests.hasPending() { return true }
+            return PendingPostDeletions.shared.hasEntries(ownerScopeId: LocalAccountScope.currentOwnerScopeId)
+        }
     }
 
     /// Recalcule le nombre de conversations non lues (dernier message postérieur à
@@ -633,6 +648,7 @@ final class AppServices: ObservableObject {
         case .transient:
             // QA-066 : il repartira seul, 15 s plus tard puis à délai croissant.
             v2SendRetry.scheduleRetry()
+            PendingQueueBackgroundTasks.queueDidFill()
         case .awaitingUpdate:
             // Bulle « Non envoyé » dans la conversation, avec Renvoyer une fois la mise à jour faite.
             await store.markV2SendFailed(
@@ -1030,10 +1046,11 @@ final class AppServices: ObservableObject {
                 refreshFavoritesForCurrentAccount()
                 // Le namespace du compte est actif : les files ne peuvent plus être
                 // rejouées avec l'identité d'un autre utilisateur.
-                await speedtest.retryPendingSaves()
+                let saves = Task { await speedtest.retryPendingSaves() }
                 if LaunchRefreshGate.shouldRun("live-share") {
                     await liveShare.bootstrap(currentUserId: user.id)
                 }
+                await saves.value
             }
         }
         bootstrapTask = task

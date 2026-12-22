@@ -365,6 +365,14 @@ final class ExperienceTestsService {
         retrying = nil
     }
 
+    /// Vrai si un test attend encore son envoi : l'app demande alors un réveil en arrière-plan.
+    func hasPending() async -> Bool {
+        guard uploadEnabled else { return false }
+        let owner = ownerScopeId()
+        guard owner.hasPrefix("user:"), let records = try? await store.records(ownerScopeId: owner) else { return false }
+        return records.contains { $0.delivery == .pending }
+    }
+
     private func flush() async {
         let owner = ownerScopeId()
         guard owner.hasPrefix("user:"), let records = try? await store.records(ownerScopeId: owner) else { return }

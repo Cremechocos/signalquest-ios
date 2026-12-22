@@ -538,16 +538,35 @@ struct MapKitMapView: UIViewRepresentable {
         func setCoverage(_ features: [CoverageHeatFeature], on map: MKMapView) {
             guard features != latestCoverageFeatures else { return }
             latestCoverageFeatures = features
-            if let old = coverageOverlay { map.removeOverlay(old); coverageOverlay = nil }
-            guard !features.isEmpty else { return }
-            let dots = features.map { f -> SQMapKitDotsOverlay.Dot in
-                let alpha: CGFloat = f.dimmed ? 0.32 : 0.78
-                return .init(point: MKMapPoint(f.coordinate), color: Self.uiColor(hex: f.colorHex).withAlphaComponent(alpha).cgColor,
-                             hatched: f.hatched)
+            guard !features.isEmpty else {
+                if let old = coverageOverlay { map.removeOverlay(old); coverageOverlay = nil }
+                return
             }
-            let overlay = SQMapKitDotsOverlay(dots: dots)
-            coverageOverlay = overlay
-            map.addOverlay(overlay, level: .aboveLabels)
+            // Une couleur par teinte et non par point : des milliers de points en partagent quelques-unes.
+            var colors: [UInt64: CGColor] = [:]
+            let dots = features.map { f -> SQMapKitDotsOverlay.Dot in
+                let key = UInt64(f.colorHex) << 1 | (f.dimmed ? 1 : 0)
+                let color = colors[key] ?? {
+                    let alpha: CGFloat = f.dimmed ? 0.32 : 0.78
+                    let made = Self.uiColor(hex: f.colorHex).withAlphaComponent(alpha).cgColor
+                    colors[key] = made
+                    return made
+                }()
+                return .init(point: MKMapPoint(f.coordinate), color: color, hatched: f.hatched)
+            }
+            replaceDots(of: &coverageOverlay, with: dots, on: map)
+        }
+
+        /// Met les points à jour dans l'overlay posé et le redessine en place ; sans overlay, le crée.
+        private func replaceDots(of overlay: inout SQMapKitDotsOverlay?, with dots: [SQMapKitDotsOverlay.Dot], on map: MKMapView) {
+            if let overlay {
+                overlay.replace(dots: dots)
+                map.renderer(for: overlay)?.setNeedsDisplay()
+                return
+            }
+            let created = SQMapKitDotsOverlay(dots: dots)
+            overlay = created
+            map.addOverlay(created, level: .aboveLabels)
         }
 
         var speedtestMetric: SpeedtestMapMetric = .download
@@ -555,22 +574,50 @@ struct MapKitMapView: UIViewRepresentable {
         func setSpeedtest(_ features: [SpeedtestFeature], on map: MKMapView, force: Bool = false) {
             guard force || features != latestSpeedtestFeatures else { return }
             latestSpeedtestFeatures = features
-            if let old = speedtestOverlay { map.removeOverlay(old); speedtestOverlay = nil }
             guard !features.isEmpty else {
+                if let old = speedtestOverlay { map.removeOverlay(old); speedtestOverlay = nil }
                 updateSpeedtestAccessibility(on: map)
                 return
             }
+            var colors: [UInt32: CGColor] = [:]
             let dots = features.map { f -> SQMapKitDotsOverlay.Dot in
-                .init(point: MKMapPoint(f.coordinate),
-                      color: UIColor(hex: speedtestMetric.hex(for: f)).withAlphaComponent(0.9).cgColor)
+                let hex = speedtestMetric.hex(for: f)
+                let color = colors[hex] ?? {
+                    let made = UIColor(hex: hex).withAlphaComponent(0.9).cgColor
+                    colors[hex] = made
+                    return made
+                }()
+                return .init(point: MKMapPoint(f.coordinate), color: color)
             }
-            let overlay = SQMapKitDotsOverlay(dots: dots)
-            speedtestOverlay = overlay
-            map.addOverlay(overlay, level: .aboveLabels)
+            replaceDots(of: &speedtestOverlay, with: dots, on: map)
+            updateSpeedtestAccessibility(on: map)
+        }
+
+        /// VoiceOver ou Contrôle de commutateur. Les builds Debug (tests unitaires et
+        /// d'interface) calculent toujours : leur lecteur n'est pas détectable.
+        static var assistiveTechnologyReadsMap: Bool {
+            #if DEBUG
+            return true
+            #else
+            return UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
+            #endif
+        }
+
+        private weak var accessibilityMap: MKMapView?
+
+        @objc private func assistiveTechnologyStatusChanged() {
+            guard let map = accessibilityMap else { return }
             updateSpeedtestAccessibility(on: map)
         }
 
         func installSpeedtestAccessibility(on map: MKMapView, in host: UIView) {
+            accessibilityMap = map
+            // Activer VoiceOver après l'ouverture de la carte remplit la liste sans attendre un geste.
+            for name in [UIAccessibility.voiceOverStatusDidChangeNotification,
+                         UIAccessibility.switchControlStatusDidChangeNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(assistiveTechnologyStatusChanged),
+                                                       name: name, object: nil)
+            }
             let container = UIView(frame: host.bounds)
             container.backgroundColor = .clear
             container.isUserInteractionEnabled = false
@@ -591,6 +638,11 @@ struct MapKitMapView: UIViewRepresentable {
         /// ajouter de marqueur visuel ni modifier le hit-test tactile existant.
         func updateSpeedtestAccessibility(on map: MKMapView) {
             guard let container = speedtestAccessibilityContainer else { return }
+            // Hors technologie d'assistance, ces conversions écran ne servent à personne (MPA-4).
+            guard Self.assistiveTechnologyReadsMap else {
+                if container.accessibilityElements != nil { container.accessibilityElements = nil }
+                return
+            }
             let centerPoint = MKMapPoint(map.centerCoordinate)
             let visible = latestSpeedtestFeatures
                 .filter { map.bounds.contains(map.convert($0.coordinate, toPointTo: map)) }

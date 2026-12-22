@@ -5,9 +5,8 @@ import UIKit
 ///
 /// La carte doit être IDENTIQUE sur les deux plateformes. Android la compose en
 /// **Sora** (masthead et chiffres de débit) et **JetBrains Mono** (kickers, bande
-/// basse, pied technique) ; iOS n'embarquait ni l'une ni l'autre. Les deux fichiers
-/// ont donc rejoint le bundle, réservés à cette image — l'interface continue
-/// d'utiliser Figtree et Bricolage Grotesque.
+/// basse, pied technique). Sora sert aussi à toute l'interface (`SQFont`) ; JetBrains
+/// Mono reste réservée à cette image.
 ///
 /// ## Pourquoi ce n'est pas un simple `UIFont(name:size:)`
 ///

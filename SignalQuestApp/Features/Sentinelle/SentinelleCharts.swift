@@ -252,6 +252,31 @@ struct SentinelleLatencyChart: View {
 
 // MARK: - Graphe comparé des deux familles
 
+/// Séries des deux familles d'un jeu de points. Les points bruts ne sont jamais corrigés après
+/// coup : leur nombre, leurs bornes et la dernière mesure disent s'ils ont changé.
+final class SentinelleFamilySeriesCache {
+    private struct Key: Equatable {
+        let count: Int
+        let first: Date?
+        let last: Date?
+        let lastRtt: Double?
+        let lastLoss: Double?
+    }
+    private var key: Key?
+    private var value: [(SentinelleFamily, SentinelleLatencySeries)] = []
+    private(set) var computations = 0
+
+    func series(for points: [SentinelleSeriesPoint]) -> [(SentinelleFamily, SentinelleLatencySeries)] {
+        let current = Key(count: points.count, first: points.first?.at, last: points.last?.at,
+                          lastRtt: points.last?.rttMs, lastLoss: points.last?.lossPct)
+        if key == current { return value }
+        value = SentinelleFamily.allCases.map { ($0, SentinelleLatencySeries(points: points, family: $0)) }
+        key = current
+        computations += 1
+        return value
+    }
+}
+
 /// IPv4 et IPv6 superposées, quand les deux sont suivies.
 ///
 /// C'est le seul endroit où les deux piles se lisent ensemble — et l'intérêt est
@@ -273,6 +298,9 @@ struct SentinelleFamilyChart: View {
     /// l'intérêt de ce graphe est justement de les comparer au même moment,
     /// donc un curseur par courbe irait contre son propos.
     @State private var readAt: Date?
+    /// Tri et médiane des deux familles : refaits quand les points changent, pas à chaque image
+    /// du glissé du doigt (TRB-4).
+    @State private var seriesCache = SentinelleFamilySeriesCache()
 
     /// Les deux couleurs primaires de la DA, et pas une teinte de plus : brique
     /// pour l'IPv4, encre pour l'IPv6. Une troisième couleur (bleu, ambre…)
@@ -280,7 +308,7 @@ struct SentinelleFamilyChart: View {
     private static let colors: [SentinelleFamily: Color] = [.v4: SQColor.brandRed, .v6: SQColor.label]
 
     var body: some View {
-        let series = SentinelleFamily.allCases.map { ($0, SentinelleLatencySeries(points: points, family: $0)) }
+        let series = seriesCache.series(for: points)
         let values = series.flatMap { $0.1.values }
 
         VStack(alignment: .leading, spacing: 0) {

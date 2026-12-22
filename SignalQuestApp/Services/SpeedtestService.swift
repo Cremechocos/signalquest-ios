@@ -2747,6 +2747,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             try? await rescueStore.removeValidated(id: pending.id)
             try? await flushPendingSaves(excluding: Set([pending.id]))
         } catch {
+            // Mesure finie écran éteint : le réveil des envois en attente est redemandé.
+            await PendingQueueBackgroundTasks.queueDidFill()
             throw error
         }
     }

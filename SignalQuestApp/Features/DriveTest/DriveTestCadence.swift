@@ -29,6 +29,14 @@ enum DriveTestCadence {
     static let secondsBetweenTestsWithoutFix = 30
     /// Pause automatique après 3 minutes sans s'éloigner de l'ancre.
     static let stationarySecondsBeforePause = 180
+    /// Pause « à l'arrêt » : la boucle d'attente se réveille moins souvent (AG5-1).
+    static let pausedPollSeconds = 3
+
+    /// Délai avant de réévaluer la cadence : une seconde en roulant, plus long à l'arrêt.
+    static func pollSeconds(after decision: Decision) -> Int {
+        decision == .pausedStationary ? pausedPollSeconds : 1
+    }
+
     /// Rayon autour de l'ancre en deçà duquel l'appareil est considéré immobile :
     /// un téléphone posé dérive de quelques mètres, et le suivi ne livre plus
     /// rien sous 8 m (filtre de distance).
@@ -71,8 +79,10 @@ enum DriveTestCadence {
     struct StationaryAnchor {
         private(set) var location: CLLocation?
 
-        mutating func update(with fix: CLLocation) {
-            guard let location, location.distance(from: fix) < DriveTestCadence.stationaryRadiusMeters else {
+        /// `paused` : le GPS est détendu, un écart plus petit que l'imprécision du fix n'est pas un départ.
+        mutating func update(with fix: CLLocation, paused: Bool = false) {
+            let radius = max(DriveTestCadence.stationaryRadiusMeters, paused ? fix.horizontalAccuracy : 0)
+            guard let location, location.distance(from: fix) < radius else {
                 self.location = fix
                 return
             }

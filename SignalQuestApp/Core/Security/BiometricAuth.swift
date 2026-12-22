@@ -1,5 +1,6 @@
 import Foundation
 import LocalAuthentication
+import os
 
 /// Interface étroite pour vérifier les choix de politique et l'annulation sans
 /// solliciter un capteur ou une invite système pendant les tests unitaires.
@@ -53,34 +54,86 @@ enum BiometricAuth {
         }
     }
 
-    /// Type de biométrie disponible sur l'appareil, sans déclencher d'invite.
-    static var kind: Kind {
-        let context = LAContext()
-        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else {
-            return .none
+    /// Ce que le système dit de l'appareil. La lecture (`canEvaluatePolicy`) coûte
+    /// plusieurs ms et les écrans la demandaient à chaque reconstruction : elle est
+    /// gardée, relue au retour au premier plan et après chaque invite (PRF-6).
+    struct Capability: Equatable, Sendable {
+        var kind: Kind
+        var canAuthenticateDeviceOwner: Bool
+    }
+
+    /// Mémoire de la capacité ; la lecture est injectable pour compter les appels au système.
+    final class CapabilityCache: Sendable {
+        private let value = OSAllocatedUnfairLock<Capability?>(initialState: nil)
+        private let read: @Sendable () -> Capability
+
+        init(read: @escaping @Sendable () -> Capability) { self.read = read }
+
+        /// La valeur gardée ; une seule lecture, la première fois.
+        var current: Capability {
+            if let kept = value.withLock({ $0 }) { return kept }
+            return reload()
         }
-        switch context.biometryType {
-        case .faceID: return .faceID
-        case .touchID: return .touchID
-        default: return .none
+
+        /// Relit le système et remplace la valeur gardée.
+        @discardableResult
+        func reload() -> Capability {
+            let fresh = read()
+            value.withLock { $0 = fresh }
+            return fresh
+        }
+
+        /// Comme `reload()`, hors du fil appelant.
+        func reloadOffMain() async -> Capability {
+            await Task.detached(priority: .userInitiated) { self.reload() }.value
         }
     }
+
+    private static func readSystemCapability() -> Capability {
+        let context = LAContext()
+        let kind: Kind
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) {
+            switch context.biometryType {
+            case .faceID: kind = .faceID
+            case .touchID: kind = .touchID
+            default: kind = .none
+            }
+        } else {
+            kind = .none
+        }
+        return Capability(
+            kind: kind,
+            canAuthenticateDeviceOwner: LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+        )
+    }
+
+    static let capabilityCache = CapabilityCache(read: { readSystemCapability() })
+
+    /// Relecture hors du fil principal : au retour au premier plan, et après une invite
+    /// (un verrouillage de la biométrie change la réponse).
+    @discardableResult
+    static func reloadCapability() async -> Capability {
+        await capabilityCache.reloadOffMain()
+    }
+
+    /// Type de biométrie disponible sur l'appareil, sans déclencher d'invite.
+    static var kind: Kind { capabilityCache.current.kind }
 
     static var isAvailable: Bool { kind != .none }
 
     /// Capacité du verrou de l'app, distincte de la biométrie seule utilisée par
     /// les secrets E2EE : un appareil avec code, sans Face ID, reste compatible.
-    static var canAuthenticateDeviceOwner: Bool {
-        LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
-    }
+    static var canAuthenticateDeviceOwner: Bool { capabilityCache.current.canAuthenticateDeviceOwner }
 
     /// Demande une authentification biométrique. Avec `allowPasscode`, le système
     /// propose le code de l'appareil en repli si la biométrie échoue/indisponible.
     /// Retourne `true` uniquement si l'utilisateur s'authentifie.
     @MainActor
     static func authenticate(reason: String, allowPasscode: Bool = true) async -> Bool {
-        await authenticate(reason: reason, allowPasscode: allowPasscode,
+        let result = await authenticate(reason: reason, allowPasscode: allowPasscode,
             context: SystemDeviceAuthenticationContext())
+        Task { await reloadCapability() }
+        return result
     }
 
     @MainActor

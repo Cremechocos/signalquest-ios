@@ -84,6 +84,8 @@ final class MockAuthService: AuthServicing, @unchecked Sendable {
     func changePassword(currentPassword: String, newPassword: String) async throws { throw Unused.notImplemented }
     func refresh() async throws { throw Unused.notImplemented }
     func logout() async throws { throw Unused.notImplemented }
+    private(set) var logoutReachability: [Bool] = []
+    func logout(serverReachable: Bool) async throws { logoutReachability.append(serverReachable) }
 }
 
 /// Keychain en mémoire dont les lectures ou les suppressions peuvent échouer.

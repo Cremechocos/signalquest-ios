@@ -115,6 +115,17 @@ final class MapExplorerViewModel: ObservableObject {
     /// O(1) pour reconstruire le cache d'annotations de la vue uniquement quand
     /// les données changent — et non à chaque invalidation de `body`.
     @Published private(set) var dataVersion = 0
+    /// Couches dont les données ont changé depuis la dernière reconstruction de la vue :
+    /// elle ne recalcule que celles-là (MPA-4). Hors `@Published` : lu avec `dataVersion`.
+    private var pendingRenderLayers: MapRenderLayers = []
+    private func bumpData(_ layers: MapRenderLayers = .all) {
+        pendingRenderLayers.formUnion(layers)
+        dataVersion &+= 1
+    }
+    func takePendingRenderLayers() -> MapRenderLayers {
+        defer { pendingRenderLayers = [] }
+        return pendingRenderLayers
+    }
     /// Signal SÉPARÉ des instantanés d'amis temps réel (SSE), distinct de
     /// `dataVersion` : à chaque tick la vue ne reconstruit QUE la couche amis
     /// (PERF-MAP-05) au lieu de recalculer antennes / speedtests / couverture.
@@ -309,7 +320,7 @@ final class MapExplorerViewModel: ObservableObject {
         let merged = progress.merged(over: coverageTiles)
         guard merged != coverageTiles else { return }
         coverageTiles = merged
-        dataVersion &+= 1
+        bumpData(.coverage)
     }
 
     private func isCurrentLoad(_ id: UUID, context: LoadContext) -> Bool {
@@ -371,7 +382,7 @@ final class MapExplorerViewModel: ObservableObject {
             communityOutages = []
         }
         if !sameMarket || !sameLayer(.photo) || !sameLayer(.friend) { publicPhotos = [] }
-        dataVersion &+= 1
+        bumpData()
     }
 
     init(
@@ -888,7 +899,7 @@ final class MapExplorerViewModel: ObservableObject {
                 rawCoveragePointsCount: snapshot.rawCoveragePointsCount,
                 logicalCoveragePointsCount: snapshot.logicalCoveragePointsCount)
         }
-        dataVersion &+= 1
+        bumpData()
     }
 
     /// Une zone privée peut masquer plusieurs mesures et trajets d'un coup.
@@ -908,7 +919,7 @@ final class MapExplorerViewModel: ObservableObject {
             validationsCount: snapshot.validationsCount, sessionsCount: 0,
             coveragePointsCount: 0, speedtestsCount: 0, rawCoveragePointsCount: 0,
             logicalCoveragePointsCount: 0)
-        dataVersion &+= 1
+        bumpData()
     }
 
     func load(region: MKCoordinateRegion, zoom: Double, filters: Set<MapDisplayItem.Kind>, lightweight: Bool = true, requestID: UUID? = nil, refresh: Bool = false) async {
@@ -966,7 +977,7 @@ final class MapExplorerViewModel: ObservableObject {
             }
             #endif
             errorMessage = nil
-            dataVersion &+= 1
+            bumpData()
             return
         }
         // Fetch independently and publish each response as soon as it arrives.
@@ -1218,6 +1229,7 @@ final class MapExplorerViewModel: ObservableObject {
                     return
                 }
                 var didPublish = false
+                var layers: MapRenderLayers = .annotations
                 switch response {
                 case .snapshot(let result):
                     snap = result
@@ -1283,6 +1295,7 @@ final class MapExplorerViewModel: ObservableObject {
                         }
                     }
                 case .speedtest(let result):
+                    layers = .speedtests
                     speedtest = result
                     if wantsSpeedtest {
                         tileLoadIssues[.speedtest] = result.issue(retaining: speedtestTiles)
@@ -1310,6 +1323,7 @@ final class MapExplorerViewModel: ObservableObject {
                         didPublish = true
                     }
                 case .coverage(let result):
+                    layers = .coverage
                     coverage = result
                     coverageProgressLoad = nil
                     // D-N2-TUILES (« points à 60 s ») : la couche vient d'être affichée depuis
@@ -1333,6 +1347,7 @@ final class MapExplorerViewModel: ObservableObject {
                         didPublish = true
                     }
                 case .coverageRevalidated(let tiles):
+                    layers = .coverage
                     if wantsCoverage, let tiles {
                         if tiles != coverageTiles {
                             coverageTiles = tiles
@@ -1351,7 +1366,7 @@ final class MapExplorerViewModel: ObservableObject {
                         didPublish = true
                     }
                 }
-                if didPublish { dataVersion &+= 1 }
+                if didPublish { bumpData(layers) }
             }
         }
 
@@ -1884,6 +1899,9 @@ struct MapExplorerView: View {
     /// Version monotone incrémentée à chaque `refreshMapRender()` (PERF-MAP-03) :
     /// signale au MKMapView que les couches ont changé (vs simple déplacement caméra).
     @State private var renderVersion = 0
+    /// Regroupe les réponses réseau qui se suivent en une reconstruction (MPA-4).
+    @State private var renderCoalescer = MapRenderCoalescer()
+    private static let renderCoalescingWindow: Duration = .milliseconds(100)
     // Couches mémorisées localement (restaurées entre navigations / relances). Défaut :
     // antennes seule — l'utilisateur active les autres couches à la demande.
     @State private var filters: Set<MapDisplayItem.Kind> = MapFilterStore.lastFilters() ?? MapFilterStore.defaultFilters
@@ -2404,8 +2422,8 @@ struct MapExplorerView: View {
             // RSRP, RSRQ ou SINR : mêmes données, autre coloration.
             refreshMapRender()
         }
-        // Données rechargées → reconstruit le cache des couches une seule fois.
-        .onChangeCompat(of: model.dataVersion) { _, _ in refreshMapRender() }
+        // Données rechargées → reconstruit les couches touchées, les réponses proches regroupées.
+        .onChangeCompat(of: model.dataVersion) { _, _ in requestDataRender() }
         // L'autorisation accordée efface le message de refus et reprend un
         // recentrage resté en attente de la réponse.
         .onReceive(services.location.$authorizationStatus) { status in
@@ -4453,10 +4471,24 @@ struct MapExplorerView: View {
         SQMapProjection.azimuthReach(forZoom: zoom)
     }
 
-    private func refreshMapRender() {
-        renderedAnnotations = annotationPayloads
-        renderedCoverageFeatures = coverageHeatFeatures
-        renderedSpeedtestFeatures = speedtestFeatures
+    /// Publication de données : la première réponse reconstruit tout de suite, celles qui
+    /// la suivent dans les 100 ms n'en font qu'une, et seules les couches touchées sont refaites.
+    private func requestDataRender() {
+        guard let layers = renderCoalescer.request(model.takePendingRenderLayers()) else { return }
+        refreshMapRender(layers: layers)
+        Task { @MainActor in
+            while true {
+                try? await Task.sleep(for: Self.renderCoalescingWindow)
+                guard let next = renderCoalescer.windowElapsed() else { return }
+                refreshMapRender(layers: next)
+            }
+        }
+    }
+
+    private func refreshMapRender(layers: MapRenderLayers = .all) {
+        if layers.contains(.annotations) { renderedAnnotations = annotationPayloads }
+        if layers.contains(.coverage) { renderedCoverageFeatures = coverageHeatFeatures }
+        if layers.contains(.speedtests) { renderedSpeedtestFeatures = speedtestFeatures }
         renderVersion &+= 1
         MapDiagnosticsLog.logger.debug(
             "render version=\(self.model.dataVersion) annotations=\(self.renderedAnnotations.count) coverage=\(self.renderedCoverageFeatures.count) speedtests=\(self.renderedSpeedtestFeatures.count) zoomBucket=\(Self.zoomRenderBucket(for: self.mapZoom))"

@@ -52,6 +52,9 @@ final class PendingPostDeletions {
         return Set(entries.filter { $0.ownerScopeId == owner }.map(\.postId))
     }
 
+    /// Vrai s'il reste une suppression à envoyer pour ce compte.
+    func hasEntries(ownerScopeId: String) -> Bool { entries.contains { $0.ownerScopeId == ownerScopeId } }
+
     /// Programme la suppression. `completion` reçoit le verdict du serveur si l'app tourne
     /// encore au terme du délai ; après un refus, la publication n'est plus en attente.
     func schedule(

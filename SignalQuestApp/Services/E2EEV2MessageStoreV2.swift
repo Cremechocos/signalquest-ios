@@ -70,6 +70,8 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         /// Séquence jusqu'à laquelle l'historique n'est plus gardé ici (plafond atteint) : le serveur
         /// garde ces messages, mais cet appareil ne les affiche plus. Nil : rien n'a été écarté.
         var trimmedThroughSequence: Int64? = nil
+        /// Prochaine échéance d'un éphémère du fichier, affiché ou non. Nil : aucun.
+        var nextExpiryMs: Int64? = nil
     }
 
     static let importKind = "HISTORY_IMPORT"
@@ -115,6 +117,37 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
     func snapshot(conversationId: String, ownerScopeId: String, nowMs: Int64) throws -> Snapshot {
         Self.lock.lock()
         defer { Self.lock.unlock() }
+        return try snapshotLocked(conversationId: conversationId, ownerScopeId: ownerScopeId, nowMs: nowMs)
+    }
+
+    /// Aperçu de la liste, gardé en mémoire seulement (jamais sur le disque) : il évite de relire et
+    /// de déchiffrer tout le fichier d'une conversation à chaque rafraîchissement de la liste. Il
+    /// tombe à chaque écriture ou effacement du fichier, et dès qu'un éphémère du fichier expire :
+    /// la relecture le retire alors du disque.
+    func latestPreview(
+        conversationId: String, ownerScopeId: String, nowMs: Int64,
+        make: ([Stored]) -> (envelopeId: String, text: String)?
+    ) throws -> (envelopeId: String, text: String)? {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        let key = fileURL(conversationId: conversationId, ownerScopeId: ownerScopeId).path
+        if let cached = Self.previews[key], cached.expiresAtMs.map({ $0 > nowMs }) ?? true { return cached.value }
+        let snapshot = try snapshotLocked(conversationId: conversationId, ownerScopeId: ownerScopeId, nowMs: nowMs)
+        let value = make(snapshot.messages)
+        // Le snapshot a pu réécrire le fichier (éphémère expiré) : l'entrée se pose après.
+        Self.previews[key] = CachedPreview(value: value, expiresAtMs: snapshot.nextExpiryMs)
+        return value
+    }
+
+    private struct CachedPreview {
+        let value: (envelopeId: String, text: String)?
+        let expiresAtMs: Int64?
+    }
+
+    /// Sous `lock`. Clé : chemin du fichier scellé (compte et conversation compris).
+    nonisolated(unsafe) private static var previews: [String: CachedPreview] = [:]
+
+    private func snapshotLocked(conversationId: String, ownerScopeId: String, nowMs: Int64) throws -> Snapshot {
         let stored = try read(conversationId: conversationId, ownerScopeId: ownerScopeId)
         let file = Self.expiring(stored, nowMs: nowMs)
         // Un éphémère expiré quitte le disque dès qu'on le voit expiré, pas à la
@@ -130,7 +163,8 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
             cursor: file.cursor, messages: visible, equivocalRefs: file.equivocal,
             reactions: Self.reactions(file, shown: Set(visible.filter { !$0.deleted }.map(\.messageRef))),
             pollEvents: Self.pollEvents(file, polls: Set(visible.filter { !$0.deleted && $0.kind == "POLL" }.map(\.messageRef))),
-            trimmedThroughSequence: file.trimmedThroughSequence
+            trimmedThroughSequence: file.trimmedThroughSequence,
+            nextExpiryMs: file.messages.values.compactMap(\.expiresAtMs).filter { $0 > nowMs }.min()
         )
     }
 
@@ -471,6 +505,7 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         Self.lock.lock()
         defer { Self.lock.unlock() }
         let url = fileURL(conversationId: conversationId, ownerScopeId: ownerScopeId)
+        Self.previews[url.path] = nil
         if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
     }
 
@@ -478,6 +513,7 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         Self.lock.lock()
         defer { Self.lock.unlock() }
         let directory = rootURL.appendingPathComponent(Self.digest(ownerScopeId), isDirectory: true)
+        Self.previews = Self.previews.filter { !$0.key.hasPrefix(directory.path + "/") }
         if fileManager.fileExists(atPath: directory.path) { try fileManager.removeItem(at: directory) }
         try keyStore.remove(Self.digest(ownerScopeId))
     }
@@ -498,6 +534,7 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
 
     private func write(_ file: ConversationFile, conversationId: String, ownerScopeId: String) throws {
         let url = fileURL(conversationId: conversationId, ownerScopeId: ownerScopeId)
+        Self.previews[url.path] = nil
         let directory = url.deletingLastPathComponent()
         if !fileManager.fileExists(atPath: directory.path) {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)

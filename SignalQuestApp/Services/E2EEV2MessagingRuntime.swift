@@ -167,7 +167,7 @@ final class E2EEV2MessagingRuntime: @unchecked Sendable {
     func blobClient() -> (client: E2EEAutoBlobClient, ownerScopeId: String)? {
         guard readsEnabled, let parts = current() else { return nil }
         let transport = E2EEV2APITransport(api: api, identityStore: identityStore).bound(to: parts.session)
-        let work = FileManager.default.temporaryDirectory.appendingPathComponent("e2ee-blobs", isDirectory: true)
+        let work = E2EEAutoMediaCache.workDirectory(ownerScopeId: parts.session.ownerScopeId)
         return (
             E2EEAutoBlobClient(requests: E2EEAutoBlobClient.live(transport: transport, ownerScopeId: parts.session.ownerScopeId), workDirectory: work),
             parts.session.ownerScopeId
@@ -765,11 +765,11 @@ final class E2EEV2MessagingRuntime: @unchecked Sendable {
     /// dernier message.
     func latestPreview(conversationId: String) -> (envelopeId: String, text: String)? {
         guard readsEnabled, let parts = current(),
-              let snapshot = try? parts.messageStore.snapshot(
+              let preview = try? parts.messageStore.latestPreview(
                   conversationId: conversationId, ownerScopeId: parts.session.ownerScopeId,
-                  nowMs: Int64(Date().timeIntervalSince1970 * 1_000)
+                  nowMs: Int64(Date().timeIntervalSince1970 * 1_000), make: Self.preview(of:)
               ) else { return nil }
-        return Self.preview(of: snapshot.messages)
+        return preview
     }
 
     /// Choix de l'aperçu parmi les messages affichables, dans l'ordre du serveur.

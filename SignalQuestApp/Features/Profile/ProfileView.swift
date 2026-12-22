@@ -109,6 +109,15 @@ struct ProfileView: View {
     init(user: AuthUser) {
         self.user = user
         _androidPresence = StateObject(wrappedValue: AndroidDataPresence(ownerScope: "user:\(user.id)"))
+        // Les dernières valeurs de CE compte : le tiroir rouvert ne repart pas de zéro (ACC-8).
+        if let kept = ProfileSnapshotCache.shared.snapshot(for: user.id) {
+            _stats = State(initialValue: kept.stats)
+            _progression = State(initialValue: kept.progression)
+            _weekRank = State(initialValue: kept.weekRank)
+            _reputation = State(initialValue: kept.reputation)
+            _overview = State(initialValue: kept.overview)
+            _unseenBugReplies = State(initialValue: kept.unseenBugReplies)
+        }
     }
 
     private var profileList: some View {
@@ -121,7 +130,7 @@ struct ProfileView: View {
                 }
                 if stats == nil, levelProgress == nil, let statsError {
                     ErrorStateView(title: "Stats indisponibles", message: statsError) {
-                        Task { await loadStats() }
+                        Task { await loadStats(force: true) }
                     }
                         .sqFadeUp()
                 }
@@ -340,7 +349,7 @@ struct ProfileView: View {
         .onAppear { Task { await loadOverview() } }
         .task { await refreshAndroidPresence() }
         .sqRefreshable {
-            await loadStats()
+            await loadStats(force: true)
             await loadOverview()
         }
     }
@@ -922,15 +931,31 @@ struct ProfileView: View {
 
     private func loadOverview() async {
         // Un échec laisse simplement la section absente : rien d'autre n'en dépend.
+        var pointsMayHaveMoved = false
         if let value = try? await UserOverviewService(api: services.api).overview() {
+            // Une mission réclamée quitte « À faire » : ses points sont relus sans attendre.
+            pointsMayHaveMoved = overview.map { $0.missions != value.missions } ?? false
             overview = value
         }
         if let reports = try? await services.bugReports.myReports() {
             unseenBugReplies = BugReportsSeenStore.unseenCount(in: reports)
         }
+        keepSnapshot(loadedStats: false)
+        if pointsMayHaveMoved { await loadStats(force: true) }
     }
 
-    private func loadStats() async {
+    /// Garde ce que l'écran montre pour ce compte seulement ; jamais après un changement de compte.
+    private func keepSnapshot(loadedStats: Bool) {
+        guard LocalAccountScope.currentUserId == user.id else { return }
+        ProfileSnapshotCache.shared.store(
+            userID: user.id, stats: stats, progression: progression, weekRank: weekRank, reputation: reputation,
+            overview: overview, unseenBugReplies: unseenBugReplies, statsLoadedAt: loadedStats ? Date() : nil)
+    }
+
+    /// `force` : retrait du geste « tirer pour actualiser » et du bouton Réessayer ; sinon, des
+    /// valeurs lues il y a moins d'une minute pour ce compte ne sont pas relues.
+    private func loadStats(force: Bool = false) async {
+        if !force, ProfileSnapshotCache.shared.statsAreFresh(for: user.id) { return }
         // Démonstration : pas d'appel réseau avec la session factice, qui
         // affichait « Stats indisponibles — Session expirée » dans les captures.
         if AppEnvironment.usesDemoData {
@@ -953,13 +978,66 @@ struct ProfileView: View {
         } catch {
             statsError = error.userFacingMessage
         }
-        progression = try? await profileTask
+        let freshProgression = try? await profileTask
+        if let freshProgression { progression = freshProgression }
         // Un échec de relecture garde le palier déjà montré.
         if let value = await reputationTask { reputation = value }
         // Un rang n'a de sens qu'à plusieurs : seul, la tuile reste sans sous-titre.
         if let week = await weekTask, week.entries.count > 1 {
             weekRank = week.currentUserRank ?? week.entries.first { $0.userId == user.id }?.rank
         }
+        keepSnapshot(loadedStats: statsError == nil && freshProgression != nil)
+    }
+}
+
+/// Dernières valeurs du compte montrées par le Profil et le tiroir « Ton espace », gardées en
+/// mémoire seulement : le tiroir se reconstruit à chaque ouverture, et repartait de zéro avec six
+/// demandes au serveur (ACC-8). Elles servent d'affichage de départ ; les stats ne sont relues
+/// qu'après `lifetime`, ou sur « tirer pour actualiser ». Rattachées à un compte, jamais servies à
+/// un autre, et vidées à la déconnexion.
+final class ProfileSnapshotCache: @unchecked Sendable {
+    static let shared = ProfileSnapshotCache()
+    static let lifetime: TimeInterval = 60
+
+    struct Snapshot {
+        var userID: String
+        var stats: UserStats?
+        var progression: GamificationProfile?
+        var weekRank: Int?
+        var reputation: MyReputation?
+        var overview: UserOverview?
+        var unseenBugReplies: Int
+        var statsLoadedAt: Date?
+    }
+
+    private let lock = NSLock()
+    private var kept: Snapshot?
+
+    func snapshot(for userID: String) -> Snapshot? {
+        lock.withLock { kept?.userID == userID ? kept : nil }
+    }
+
+    func statsAreFresh(for userID: String, now: Date = Date()) -> Bool {
+        lock.withLock {
+            guard let kept, kept.userID == userID, let loadedAt = kept.statsLoadedAt else { return false }
+            let age = now.timeIntervalSince(loadedAt)
+            return age >= 0 && age < Self.lifetime
+        }
+    }
+
+    /// Une lecture sans les stats (À faire seul) garde l'heure des stats déjà lues pour ce compte.
+    func store(userID: String, stats: UserStats?, progression: GamificationProfile?, weekRank: Int?,
+               reputation: MyReputation?, overview: UserOverview?, unseenBugReplies: Int, statsLoadedAt: Date?) {
+        lock.withLock {
+            let previousLoadedAt = kept?.userID == userID ? kept?.statsLoadedAt : nil
+            kept = Snapshot(userID: userID, stats: stats, progression: progression, weekRank: weekRank,
+                            reputation: reputation, overview: overview, unseenBugReplies: unseenBugReplies,
+                            statsLoadedAt: statsLoadedAt ?? previousLoadedAt)
+        }
+    }
+
+    func clear() {
+        lock.withLock { kept = nil }
     }
 }
 

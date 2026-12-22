@@ -847,7 +847,9 @@ final class PushNotificationService: NSObject, @unchecked Sendable {
     /// Called on logout/account deletion so this device stops receiving pushes for
     /// the previous account. Unregisters locally and best-effort revokes the token
     /// server-side, then clears the badge.
-    func unregister() async {
+    /// `serverReachable` faux (appareil hors ligne) : la révocation va tout de suite dans la file
+    /// rejouable, sans attendre un serveur qui ne répondra pas.
+    func unregister(serverReachable: Bool = true) async {
         let ownerScopeId = PushOwnerScope.current
         // Le cycle d'authentification possède ce snapshot. L'invalider ici ferait
         // échouer la garde de `AuthSessionViewModel.logout()` avant même
@@ -871,6 +873,7 @@ final class PushNotificationService: NSObject, @unchecked Sendable {
         }
         if let token {
             do {
+                guard serverReachable else { throw URLError(.notConnectedToInternet) }
                 let _: SuccessResponse = try await api.requestJSON(
                     "/api/user/fcm-token",
                     method: .delete,
@@ -1213,6 +1216,7 @@ extension PushNotificationService {
                 )
             } catch {
                 // Réseau ou serveur : la file d'envoi reprend la réponse plus tard.
+                PendingQueueBackgroundTasks.queueDidFill()
             }
         }
         // Répondre vaut lecture, comme dans les messageries courantes.

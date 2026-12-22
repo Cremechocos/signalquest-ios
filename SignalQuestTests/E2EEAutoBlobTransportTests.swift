@@ -1,5 +1,6 @@
 import AVFoundation
 import CryptoKit
+import os
 import UIKit
 import XCTest
 @testable import SignalQuest
@@ -117,6 +118,76 @@ final class E2EEAutoBlobTransportTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), clear)
         let ranges = await server.ranges
         XCTAssertEqual(ranges.map(\.length), [Int(prepared.manifest.ciphertextSize)])
+    }
+
+    /// Perf (CHF-5) : un téléchargement coupé reprend après les octets déjà reçus.
+    func testInterruptedDownloadResumesAfterTheBytesAlreadyReceived() async throws {
+        let server = FakeBlobServer()
+        let (prepared, clear) = try encrypted(bytes: 9_000_000)
+        let uploader = E2EEAutoBlobClient(requests: server.requests, workDirectory: directory)
+        let uploaded = await uploader.upload(prepared)
+        XCTAssertEqual(uploaded, .complete)
+        let offline = OSAllocatedUnfairLock(initialState: true)
+        var requests = server.requests
+        let real = requests.getRange
+        requests.getRange = { path, offset, length, total in
+            if offset > 0, offline.withLock({ $0 }) { return .failure(.init(kind: .retryable, message: "offline")) }
+            return await real(path, offset, length, total)
+        }
+        let client = E2EEAutoBlobClient(requests: requests, workDirectory: directory)
+        let destination = directory.appendingPathComponent("out/video.mov")
+        let first = await client.download(manifest(prepared), to: destination)
+        guard case .failure = first else { return XCTFail("Le réseau coupé doit échouer") }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+        offline.withLock { $0 = false }
+        let second = await client.download(manifest(prepared), to: destination)
+        XCTAssertEqual(second, .done)
+        XCTAssertEqual(try Data(contentsOf: destination), clear)
+        let ranges = await server.ranges
+        XCTAssertEqual(ranges.map(\.offset), [0, 8_388_608], "La reprise ne relit pas la première plage")
+    }
+
+    /// Des octets gardés qui ne sont pas les bons ne bloquent pas la pièce : elle repart de zéro.
+    func testResumeFromCorruptedBytesStartsOver() async throws {
+        let server = FakeBlobServer()
+        let client = E2EEAutoBlobClient(requests: server.requests, workDirectory: directory)
+        let (prepared, clear) = try encrypted(bytes: 300_000)
+        let uploaded = await client.upload(prepared)
+        XCTAssertEqual(uploaded, .complete)
+        let kept = directory.appendingPathComponent(".resume-\(E2EEAutoBlobTransport.sha256Hex(Data(prepared.manifest.blobId.utf8))).blob")
+        try Data(repeating: 9, count: 100).write(to: kept)
+        let destination = directory.appendingPathComponent("out/photo.jpg")
+        let outcome = await client.download(manifest(prepared), to: destination)
+        XCTAssertEqual(outcome, .done)
+        XCTAssertEqual(try Data(contentsOf: destination), clear)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: kept.path), "Rien ne reste après la fin")
+    }
+
+    /// Perf (CHF-5) : au-delà du plafond, les pièces les moins récemment ouvertes partent ; jamais
+    /// celle qu'on garde, ni une ouverte depuis peu (peut-être en lecture).
+    func testMediaCacheTrimKeepsTheCurrentAndRecentlyOpenedPieces() throws {
+        let owner = directory.appendingPathComponent("owner", isDirectory: true)
+        let now = Date(timeIntervalSince1970: 100_000)
+        func piece(_ name: String, openedAgo: TimeInterval) throws -> URL {
+            let folder = owner.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent("f.bin")
+            try Data(repeating: 1, count: 100).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-openedAgo)], ofItemAtPath: file.path)
+            return folder
+        }
+        let oldest = try piece("a", openedAgo: 9_000)
+        let old = try piece("b", openedAgo: 8_000)
+        let playing = try piece("c", openedAgo: 60)
+        let current = try piece("d", openedAgo: 7_000)
+        let downloading = try piece("e", openedAgo: 9_500)
+        E2EEAutoMediaCache.trim(ownerDirectory: owner, keeping: current, downloading: ["e"], limit: 250, recent: 600, now: now)
+        func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+        XCTAssertFalse(exists(oldest))
+        XCTAssertFalse(exists(old))
+        XCTAssertTrue(exists(playing), "Ouverte depuis moins de 10 minutes")
+        XCTAssertTrue(exists(current))
+        XCTAssertTrue(exists(downloading), "Un téléchargement en cours reste")
     }
 
     func testLargeBlobIsReadInRangesOfEightMebibytes() async throws {
