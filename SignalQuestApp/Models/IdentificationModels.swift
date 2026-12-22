@@ -870,6 +870,20 @@ enum IdentificationReview {
         }
     }
 
+    /// Vrai si la correction de cette ligne porte sur `itemId`, seul ou avec le reste de son PCI.
+    static func corrects(_ issue: Issue, itemId: String, in cells: [IdentifiedCell]) -> Bool {
+        guard case .sector(let cellId, _, _, _) = issue else { return false }
+        return sectorCorrection(cellId: cellId, in: cells)?.cells.contains { $0.id == itemId } == true
+    }
+
+    /// La fiche ouverte depuis une cellule commence par le problème de cette cellule : le premier
+    /// « Corriger le secteur » visible en concernait sinon une autre.
+    static func shown(_ issues: [Issue], openedOn itemId: String, in cells: [IdentifiedCell]) -> [Issue] {
+        let shown = shown(issues)
+        return shown.filter { corrects($0, itemId: itemId, in: cells) }
+            + shown.filter { !corrects($0, itemId: itemId, in: cells) }
+    }
+
     /// Ce que corrige une ligne de secteur : la cellule signalée, avec celles du même PCI, comme Android.
     static func sectorCorrection(cellId: String, in cells: [IdentifiedCell]) -> (item: MyIdentification, cells: [MyIdentification])? {
         guard let cell = cells.first(where: { $0.id == cellId }) else { return nil }

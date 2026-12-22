@@ -499,7 +499,7 @@ final class MyIdentificationsV2Tests: XCTestCase {
             line(#"{"id":"x",\#(base),"type":"cellid","cellId":"155812099","sectors":[]}"#),
         ]
         let rows = SectorRow.rows(lines)
-        XCTAssertEqual(rows.map(\.label), ["PCI 12", "PCI 181", "Cellule 155812099"])
+        XCTAssertEqual(rows.map(\.label), ["PCI 12", "PCI 181", String(localized: "Cellule \("155812099")")])
         XCTAssertEqual(rows[1].members.map(\.id), ["p", "c1", "c2"], "ligne pci d'abord, puis les cellules")
         XCTAssertEqual(rows[1].cells.map(\.id), ["c1", "c2"])
         XCTAssertTrue(rows[1].isMisaligned)
@@ -727,6 +727,14 @@ final class MyIdentificationsV2Tests: XCTestCase {
             XCTAssertEqual(SectorRow.rows(correction.cells).count, 1, "la feuille s'ouvre sur ce seul PCI")
         }
         XCTAssertNil(IdentificationReview.sectorCorrection(cellId: "inconnue", in: group.cells))
+
+        // Ouverte depuis une cellule, la fiche commence par la sienne, même repliée sous une autre du PCI.
+        for id in ["a", "b", "c", "d"] {
+            let ordered = IdentificationReview.shown(issues, openedOn: id, in: group.cells)
+            XCTAssertEqual(ordered.count, 3)
+            XCTAssertEqual(ordered.map { IdentificationReview.corrects($0, itemId: id, in: group.cells) }, [true, false, false], id)
+        }
+        XCTAssertEqual(IdentificationReview.shown(issues, openedOn: "n", in: group.cells), shown, "depuis le nœud, l'ordre ne change pas")
     }
 
     /// Une ligne illisible est écartée sans faire tomber les autres ; sans tableau `reviews`, la

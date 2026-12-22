@@ -450,8 +450,13 @@ struct ConversationDetailView: View {
     /// Une conversation en clair passée en auto (E2EE-AUTO §8) est chiffrée dès sa genèse.
     private var isE2EE: Bool { conversation.e2eeEnabled == true || conversationIsV2 }
     /// Réactions en clair hors chiffrement ; chiffrées en v2 quand tous les
-    /// appareils les lisent (D.16) ; jamais dans une conversation v1 (SOC-07).
-    private var reactionsAllowed: Bool { !isE2EE || (usesV2 && v2ReactionsAvailable) }
+    /// appareils les lisent (D.16) ; jamais dans une conversation v1 (SOC-07), ni sous un blocage.
+    private var reactionsAllowed: Bool { !blockState.isActive && (!isE2EE || (usesV2 && v2ReactionsAvailable)) }
+    /// Sous un blocage, on retire encore sa propre réaction (règle du serveur, #2153) ; chiffré, ce
+    /// retrait est un envoi, donc refusé.
+    private func canToggleReaction(mine: Bool) -> Bool {
+        reactionsAllowed || (mine && blockState.isActive && !isE2EE)
+    }
     /// Une conversation encore v1 s'écrit aussi sans sa clé : le premier envoi la fait
     /// passer au nouveau chiffrement (E2EE-AUTO §7.2, §8).
     private var canSend: Bool { !noLongerMember && !blockState.isActive }
@@ -2366,6 +2371,7 @@ struct ConversationDetailView: View {
             let total = summaries.reduce(0) { $0 + $1.count }
             HStack(spacing: 0) {
                 ForEach(summaries) { reaction in
+                    let canToggle = canToggleReaction(mine: reaction.mine)
                     Button {
                         Haptics.selection()
                         Task { await toggleReaction(message: message, emoji: reaction.emoji) }
@@ -2384,12 +2390,15 @@ struct ConversationDetailView: View {
                     }
                     .buttonStyle(.plain)
                     // Pas de `.disabled` : il grisait la réaction (pâle en conversation
-                    // chiffrée, 09/11) ; `toggleReaction` vérifie déjà `reactionsAllowed`.
+                    // chiffrée, 09/11). Sans réaction possible, la pastille se lit sans se toucher.
+                    .allowsHitTesting(canToggle)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.2).combined(with: .opacity))
                     .accessibilityLabel(reaction.mine
                         ? String(localized: "Réaction \(reaction.emoji) : \(reaction.count), dont la tienne")
                         : String(localized: "Réaction \(reaction.emoji) : \(reaction.count)"))
-                    .accessibilityHint(reaction.mine ? "Toucher pour retirer ta réaction" : "Toucher pour réagir aussi")
+                    .accessibilityHint(!canToggle ? Text(verbatim: "")
+                        : reaction.mine ? Text("Toucher pour retirer ta réaction") : Text("Toucher pour réagir aussi"))
+                    .accessibilityRemoveTraits(canToggle ? [] : .isButton)
                 }
                 if total > summaries.count {
                     Text("\(total)")
@@ -2656,7 +2665,7 @@ struct ConversationDetailView: View {
                     secondary.append(MessageMenuAction(id: "unpin", title: Text("Désépingler"), systemImage: "pin.slash") {
                         Task { await unpin(message: message) }
                     })
-                } else {
+                } else if !blockState.isActive {
                     secondary.append(MessageMenuAction(id: "pin", title: Text("Épingler"), systemImage: "pin") {
                         Task { await pin(message: message) }
                     })
@@ -4207,42 +4216,47 @@ struct ConversationDetailView: View {
 
     // MARK: Appels dans le fil
 
-    /// Rangée centrée d'un appel terminé : toucher rappelle, dans le même mode.
+    /// Rangée centrée d'un appel terminé : toucher rappelle, dans le même mode. Sans rappel possible
+    /// (blocage, hors connexion), elle reste une ligne d'historique lisible, plus un bouton pâli.
     private func callRow(_ event: CallThreadEvent) -> some View {
         let missed = event.isMissedForReader(currentUserId: currentUserId)
         let summary = event.summary(currentUserId: currentUserId)
         let time = event.startedAt.sqFormatted(date: .none)
         let canRecall = SQFeatures.callsEnabled && canCall
-        return Button {
-            Haptics.selection()
-            startCall(mode: event.mode == .video ? "video" : "audio")
-        } label: {
-            HStack(spacing: SQSpace.xs) {
-                Image(systemName: event.systemImage)
-                    .font(.system(size: 11, weight: .semibold))
-                    .accessibilityHidden(true)
-                Text(verbatim: summary)
-                    .font(SQType.micro)
-                Text(verbatim: time)
-                    .font(SQType.micro(.regular))
-                    .monospacedDigit()
-                    .opacity(0.8)
-            }
-            .foregroundStyle(missed ? SQColor.dangerInk : SQColor.chipInk)
-            .padding(.horizontal, SQSpace.sm2)
-            .padding(.vertical, 4)
-            .background(missed ? SQColor.dangerSoft : SQColor.chip, in: Capsule(style: .continuous))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+        let pill = HStack(spacing: SQSpace.xs) {
+            Image(systemName: event.systemImage)
+                .font(.system(size: 11, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(verbatim: summary)
+                .font(SQType.micro)
+            Text(verbatim: time)
+                .font(SQType.micro(.regular))
+                .monospacedDigit()
+                .opacity(0.8)
         }
-        .buttonStyle(.plain)
-        .disabled(!canRecall)
+        .foregroundStyle(missed ? SQColor.dangerInk : SQColor.chipInk)
+        .padding(.horizontal, SQSpace.sm2)
+        .padding(.vertical, 4)
+        .background(missed ? SQColor.dangerSoft : SQColor.chip, in: Capsule(style: .continuous))
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        return Group {
+            if canRecall {
+                Button {
+                    Haptics.selection()
+                    startCall(mode: event.mode == .video ? "video" : "audio")
+                } label: { pill }
+                .buttonStyle(.plain)
+            } else {
+                pill
+            }
+        }
         .frame(maxWidth: .infinity)
         .id("call-\(event.callId)")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(summary), \(time)"))
         .accessibilityHint(canRecall ? Text("Rappeler") : Text(verbatim: ""))
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(canRecall ? .isButton : .isStaticText)
         .accessibilityIdentifier("conversation.callRow")
     }
 
@@ -5610,8 +5624,8 @@ struct ConversationDetailView: View {
     }
 
     private func toggleReaction(message: MessageItem, emoji: String) async {
-        guard reactionsAllowed, !message.id.hasPrefix("local-") else { return }
         let alreadyMine = message.reactions.contains { $0.emoji == emoji && $0.userId == currentUserId }
+        guard canToggleReaction(mine: alreadyMine), !message.id.hasPrefix("local-") else { return }
         // La pastille joue le geste de l'emoji qu'on vient de poser.
         if !alreadyMine { reactionBursts["\(message.id)|\(emoji)"] = Date() }
         if usesV2 {

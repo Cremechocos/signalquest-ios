@@ -1216,7 +1216,7 @@ private struct IdentificationDetailSheet: View {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 ReviewStateLabel(state: review.state)
                     .font(SQType.subhead(.semibold))
-                ForEach(Array(IdentificationReview.shown(review.issues).enumerated()), id: \.offset) { _, issue in
+                ForEach(Array(shownIssues.enumerated()), id: \.offset) { _, issue in
                     if let correction = sectorCorrection(for: issue) {
                         Button { sectorCorrection = correction } label: {
                             issueLine(issue, action: Text("Corriger le secteur"))
@@ -1275,12 +1275,15 @@ private struct IdentificationDetailSheet: View {
         .contentShape(Rectangle())
     }
 
-    /// La correction qu'ouvre une ligne de secteur ; nil sur la fiche d'une cellule de ce PCI, dont le
-    /// bouton « Corriger le secteur » est juste en dessous.
+    private var shownIssues: [IdentificationReview.Issue] {
+        let issues = review?.issues ?? []
+        return canEditSector ? IdentificationReview.shown(issues, openedOn: item.id, in: nodeCells) : IdentificationReview.shown(issues)
+    }
+
+    /// La correction qu'ouvre une ligne de secteur.
     private func sectorCorrection(for issue: IdentificationReview.Issue) -> SectorCorrection? {
         guard case .sector(let cellId, _, _, let expected) = issue,
-              let target = IdentificationReview.sectorCorrection(cellId: cellId, in: nodeCells),
-              sectorMismatch == nil || !target.cells.contains(where: { $0.id == item.id }) else { return nil }
+              let target = IdentificationReview.sectorCorrection(cellId: cellId, in: nodeCells) else { return nil }
         return SectorCorrection(item: target.item, cells: target.cells, prefill: expected)
     }
 
@@ -1401,7 +1404,10 @@ private struct IdentificationDetailSheet: View {
     @ViewBuilder
     private var signalsSection: some View {
         let notes = signalNotes
-        if !notes.isEmpty || sectorMismatch != nil {
+        // La revue montre déjà le secteur de cette cellule, avec sa correction : pas de second bouton.
+        let reviewed = shownIssues.contains { IdentificationReview.corrects($0, itemId: item.id, in: nodeCells) }
+        let mismatch = reviewed ? nil : sectorMismatch
+        if !notes.isEmpty || mismatch != nil {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 ForEach(notes, id: \.self) { text in
                     HStack(alignment: .top, spacing: SQSpace.sm) {
@@ -1415,7 +1421,7 @@ private struct IdentificationDetailSheet: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                if let expected = sectorMismatch {
+                if let expected = mismatch {
                     HStack(alignment: .top, spacing: SQSpace.sm) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(OutageTint.degradedInk)
