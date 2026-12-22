@@ -146,6 +146,7 @@ enum EncryptedConversationSurfaces {
         case .failure(let failure) where MessageRequestLimitError.isLimit(failure):
             return MessageRequestLimitError(failure: failure).errorDescription
         case .failure(let failure):
+            if let block = failure.block { return block.message }
             return failure.kind == .retryable
                 ? retryableFailureText(failure)
                 : String(localized: "Ce message chiffré n’a pas pu être envoyé.")

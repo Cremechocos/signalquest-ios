@@ -380,6 +380,25 @@ final class ModelDecodeTests: XCTestCase {
         XCTAssertNil(try decode(#","request":"oui""#).request)
     }
 
+    /// Le blocage d'un tête-à-tête : la barre et l'arrêt des appels en dépendent.
+    func testConversationReadsTheBlockOnBothSides() throws {
+        func decode(_ extra: String) throws -> MessageConversation {
+            try JSONDecoder.signalQuest.decode(MessageConversation.self, from: Data(#"{"id":"c1","participants":[]\#(extra)}"#.utf8))
+        }
+        XCTAssertFalse(try decode("").block.isActive, "Un serveur sans ces clés ne bloque rien")
+        XCTAssertFalse(try decode(#","blockedByMe":false,"blockedMe":false"#).block.isActive)
+        XCTAssertEqual(try decode(#","blockedByMe":true,"blockedMe":false"#).block, ConversationBlock(byMe: true))
+        XCTAssertEqual(try decode(#","blockedByMe":false,"blockedMe":true"#).block, ConversationBlock(byContact: true))
+        let both = try decode(#","blockedByMe":true,"blockedMe":true"#)
+        XCTAssertEqual(both.block.title, ConversationBlock(byMe: true).title, "Mon blocage d'abord : je peux le lever")
+        XCTAssertFalse(try decode(#","blockedByMe":"oui","blockedMe":null"#).block.isActive)
+        XCTAssertFalse(try decode(#","isGroup":true,"blockedByMe":true"#).block.isActive, "Jamais dans un groupe")
+        // Épingler, lire ou couper le son ne fait pas oublier le blocage.
+        XCTAssertEqual(both.with(pinnedAt: Date()).block, both.block)
+        XCTAssertEqual(both.with(lastReadAt: Date()).block, both.block)
+        XCTAssertEqual(both.with(muted: true, mentionsMuted: false).block, both.block)
+    }
+
     func testCreatedMessageResponseReadsTheSenderRequest() throws {
         let decoded = try JSONDecoder.signalQuest.decode(
             CreatedMessageResponse.self,

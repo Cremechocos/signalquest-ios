@@ -207,6 +207,8 @@ enum CallsServiceError: LocalizedError, Equatable {
             return String(localized: "La vérification du chiffrement de l’appel a échoué.")
         case .refused("CALL_PARTICIPANT_ALREADY_ANSWERED"), .refused("E2EE_CALL_DEVICE_NOT_ELIGIBLE"):
             return String(localized: "L’appel a déjà été pris sur un autre appareil.")
+        case .refused(let code) where ConversationBlock(refusalCode: code) != nil:
+            return ConversationBlock(refusalCode: code)?.message
         case .refused("E2EE_CAPABILITY_MISSING"):
             return String(localized: "Un membre doit mettre à jour SignalQuest pour les appels chiffrés.")
         case .refused:
@@ -388,7 +390,7 @@ final class CallsService: CallsServicing {
         case .success(let value, _, _):
             return value
         case .failure(let failure) where failure.statusCode != nil && failure.code != nil:
-            throw CallsServiceError.refused(code: failure.code ?? "")
+            throw CallsServiceError.refused(code: failure.block?.refusalCode ?? failure.code ?? "")
         case .failure(let failure):
             throw CallsServiceError.e2eeUnavailable(failure.message)
         }

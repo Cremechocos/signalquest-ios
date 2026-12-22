@@ -107,6 +107,35 @@ final class ConversationMembershipLossTests: XCTestCase {
         XCTAssertNil(try loss(404, #"{"error":"Introuvable","code":"E2EE_CONVERSATION_NOT_FOUND"}"#))
     }
 
+    /// `details.block` (signalquest#2102) : la phrase dit qui a bloqué, dans la langue de l'app, pour une
+    /// requête ordinaire comme pour une requête signée.
+    func testBlockRefusalsSayWhoBlocked() throws {
+        func body(_ json: String) throws -> BackendErrorResponse {
+            try JSONDecoder().decode(BackendErrorResponse.self, from: Data(json.utf8))
+        }
+        let byContact = try body(#"{"error":"Vous avez été bloqué par ce contact.","code":"FORBIDDEN","details":{"block":"by_contact"}}"#)
+        XCTAssertEqual(byContact.appCode, "FORBIDDEN.BLOCK.by_contact")
+        let byMe = try body(#"{"error":"Vous avez bloqué ce contact.","code":"CONTACT_BLOCKED","details":{"block":"by_me"}}"#)
+        XCTAssertEqual(byMe.appCode, "FORBIDDEN.BLOCK.by_me")
+        for french in [true, false] {
+            XCTAssertEqual(APIError.userFacingMessage(status: 403, code: byContact.appCode, serverMessage: "x y", appIsFrench: french),
+                           ConversationBlock(byContact: true).message)
+            XCTAssertEqual(APIError.userFacingMessage(status: 403, code: byMe.appCode, serverMessage: "x y", appIsFrench: french),
+                           ConversationBlock(byMe: true).message)
+        }
+        XCTAssertNil(try loss(403, #"{"error":"x","code":"FORBIDDEN","details":{"block":"by_contact"}}"#), "Bloqué n'est pas « plus membre »")
+        // Une valeur inconnue garde le code et le message du serveur.
+        XCTAssertEqual(try body(#"{"error":"x","code":"FORBIDDEN","details":{"block":"later"}}"#).appCode, "FORBIDDEN")
+
+        let signed = E2EEV2TransportFailure(kind: .permanent, statusCode: 403, code: "CONTACT_BLOCKED",
+                                            message: "x", details: ["block": .string("by_contact")])
+        XCTAssertEqual(signed.userFacingMessage, ConversationBlock(byContact: true).message)
+        XCTAssertEqual(EncryptedConversationSurfaces.v2SendFailureMessage(.failure(signed)), ConversationBlock(byContact: true).message)
+        let ordinary = E2EEV2TransportFailure(kind: .permanent, statusCode: 403, code: "FORBIDDEN", message: "x")
+        XCTAssertNil(ordinary.block)
+        XCTAssertEqual(ordinary.userFacingMessage, String(localized: "Une erreur inattendue est survenue. Réessaie."))
+    }
+
     func testTextsFollowAndroid() {
         XCTAssertEqual(ConversationMembershipLoss.left.title, "Tu as quitté cette conversation")
         XCTAssertEqual(ConversationMembershipLoss.removed.message, "Ton accès a été retiré : tu ne peux plus lire ni envoyer de messages ici.")

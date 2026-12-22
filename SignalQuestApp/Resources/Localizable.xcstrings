@@ -40547,6 +40547,122 @@
         }
       }
     },
+    "Tu as bloqué ce contact" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You blocked this contact"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu as bloqué ce contact"
+          }
+        }
+      }
+    },
+    "SQFormal|Tu as bloqué ce contact" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez bloqué ce contact"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce contact t’a bloqué" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This contact blocked you"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce contact t’a bloqué"
+          }
+        }
+      }
+    },
+    "SQFormal|Ce contact t’a bloqué" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce contact vous a bloqué"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Pour lui écrire ou l’appeler, débloque ce contact." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To message or call them, unblock this contact."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour lui écrire ou l’appeler, débloque ce contact."
+          }
+        }
+      }
+    },
+    "SQFormal|Pour lui écrire ou l’appeler, débloque ce contact." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour lui écrire ou l’appeler, débloquez ce contact."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Tu ne peux plus lui écrire ni l’appeler." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can no longer message or call them."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu ne peux plus lui écrire ni l’appeler."
+          }
+        }
+      }
+    },
+    "SQFormal|Tu ne peux plus lui écrire ni l’appeler." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous ne pouvez plus lui écrire ni l’appeler."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
     "%@ est bloqué. Tu peux le débloquer depuis Amis." : {
       "extractionState" : "manual",
       "localizations" : {

@@ -99,6 +99,7 @@ enum APIError: Error, LocalizedError, Equatable {
         if let code, let mapped = localizedMessages[code.uppercased()] {
             return mapped
         }
+        if let block = ConversationBlock(refusalCode: code) { return block.message }
         // Erreurs serveur (5xx) : le corps expose souvent une trace interne (ORM/SQL,
         // stack, ex. « Invalid `prisma.$queryRaw()` invocation »). Ce message n'a aucun
         // sens pour l'utilisateur et ne doit JAMAIS s'afficher : on ignore le message
@@ -275,6 +276,8 @@ struct BackendErrorResponse: Codable {
             let returns = membership == "deleted_for_self" && details?["returnsOnNewMessage"] == .bool(true)
             return Self.membershipPrefix + membership + (returns ? Self.membershipReturnsSuffix : "")
         }
+        // Blocage d'un tête-à-tête : `details.block` dit qui a bloqué (signalquest#2102).
+        if let block = ConversationBlock(refusalDetails: details) { return block.refusalCode }
         guard code == Self.supportedNetworkRequired,
               let feature = feature?.lowercased(),
               Self.supportedNetworkFeatures.contains(feature) else { return code }

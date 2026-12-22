@@ -77,7 +77,7 @@ final class MessagesViewModel: ObservableObject {
             // Sans serveur pour retenir l'épingle ou la lecture, une rangée déjà
             // affichée garde son état local ; le sondage ne l'efface plus.
             let shown = Dictionary(conversations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            conversations = (Array.demo + Array.demoSenderRequests).map { shown[$0.id] ?? $0 }.inDisplayOrder().filter { demo in
+            conversations = (Array.demo + Array.demoSenderRequests + Array.demoBlocked).map { shown[$0.id] ?? $0 }.inDisplayOrder().filter { demo in
                 !shelvedConversations.contains { $0.id == demo.id }
             }
             if !organizationSeededForDemo {
@@ -3048,6 +3048,36 @@ extension Array where Element == MessageConversation {
                     text: "Salut, tu connais le relais de la Croix-Rousse ? Il capte mal chez moi.", minutesAgo: 25),
             request(id: "demo-request-2", senderId: "demo-requester-2", name: "Inès Marchand", handle: "ines_m", tier: "member",
                     text: "Bonjour, j’ai vu ton relevé sur Lyon 7e, tu aurais le détail de la bande ?", minutesAgo: 180)
+        ]
+    }
+
+    /// Deux têtes-à-têtes bloqués : par moi, puis par l'autre.
+    static var demoBlocked: [MessageConversation] {
+        func blocked(id: String, peerId: String, name: String, text: String, block: ConversationBlock) -> MessageConversation {
+            let at = Date().addingTimeInterval(-9 * 86_400)
+            let peer = MessageUser(id: peerId, name: name, email: "\(peerId)@signalquest.fr", avatarUrl: nil)
+            let me = MessageUser(id: "mock-user", name: "SignalQuest iOS", email: "ios@signalquest.fr", avatarUrl: nil)
+            var conversation = MessageConversation(
+                id: id, title: nil, isGroup: false, e2eeEnabled: false, groupPhotoUrl: nil,
+                createdAt: at, updatedAt: at, lastMessageAt: at, lastReadAt: at, pinnedAt: nil,
+                participants: [me, peer].map {
+                    ConversationParticipant(userId: $0.id, role: "member", joinedAt: at, lastReadAt: nil, user: $0, presence: nil)
+                },
+                lastMessage: MessageItem(
+                    id: "\(id)-message", conversationId: id, senderId: peerId, kind: "TEXT", content: text,
+                    e2eeVersion: nil, e2eeIvB64: nil, e2eeCiphertextB64: nil, e2eeAadB64: nil, metadata: nil,
+                    createdAt: at, editedAt: nil, deletedAt: nil, replyToId: nil, threadReplyCount: 0,
+                    sender: peer, attachments: [], reactions: []
+                )
+            )
+            conversation.block = block
+            return conversation
+        }
+        return [
+            blocked(id: "demo-blocked-by-me", peerId: "demo-peer-3", name: "Théo Garnier",
+                    text: "Tu peux me passer tes relevés ?", block: ConversationBlock(byMe: true)),
+            blocked(id: "demo-blocked-by-contact", peerId: "demo-peer-4", name: "Marc Fontaine",
+                    text: "Merci pour l’info sur le relais.", block: ConversationBlock(byContact: true))
         ]
     }
 

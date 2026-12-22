@@ -1387,6 +1387,9 @@ struct E2EEV2TransportFailure: Error, Equatable, Sendable {
         self.retryAfterSeconds = retryAfterSeconds
     }
 
+    /// Refus dû à un blocage du tête-à-tête (`details.block`).
+    var block: ConversationBlock? { ConversationBlock(refusalDetails: details) }
+
     /// `details.serverTimeMs` d'un `403 E2EE_REQUEST_TIMESTAMP_INVALID` (E2EE-AUTO §4).
     var serverTimeMs: Int64? {
         guard code == "E2EE_REQUEST_TIMESTAMP_INVALID", case .number(let value)? = details?["serverTimeMs"],
@@ -1407,6 +1410,11 @@ struct E2EEV2TransportFailure: Error, Equatable, Sendable {
         if case .string(let id)? = details["userId"], E2EEV2Canonical.isOpaque(id) { return [id] }
         return []
     }
+}
+
+/// Seul un blocage a un texte à montrer ; les autres refus gardent celui de leur écran.
+extension E2EEV2TransportFailure: LocalizedError {
+    var errorDescription: String? { block?.message }
 }
 
 enum E2EEV2TransportResult<Value: Sendable>: Sendable {

@@ -27,7 +27,14 @@ struct ConversationDetailView: View {
         // Demande de message (DM-REQ-1) : celle de la conversation, ou celle que vient d'annoncer la création.
         _requestState = State(initialValue: conversation.request
             ?? MessageRequestEvents.recentRequest(conversationId: conversation.id))
+        _blockState = State(initialValue: conversation.block)
     }
+
+    /// Blocage de ce tête-à-tête : la barre qui le dit remplace le compositeur, les appels et le
+    /// partage en direct s'arrêtent (choix d'Alexandre du 21/12, comme Android).
+    @State private var blockState: ConversationBlock
+    @State private var confirmsUnblock = false
+    @State private var isUnblocking = false
 
     /// Demande de message de cette conversation (DM-REQ-1) : `nil` pour une conversation ordinaire
     /// et pour un serveur qui ne connaît pas les demandes.
@@ -447,7 +454,7 @@ struct ConversationDetailView: View {
     private var reactionsAllowed: Bool { !isE2EE || (usesV2 && v2ReactionsAvailable) }
     /// Une conversation encore v1 s'écrit aussi sans sa clé : le premier envoi la fait
     /// passer au nouveau chiffrement (E2EE-AUTO §7.2, §8).
-    private var canSend: Bool { !noLongerMember }
+    private var canSend: Bool { !noLongerMember && !blockState.isActive }
     /// Les médias d'une conversation sont privés même si leur URL ressemble à
     /// une URL CDN ordinaire. La session est capturée avant chaque rendu afin
     /// qu'un résultat tardif ne traverse jamais un changement de compte.
@@ -500,7 +507,7 @@ struct ConversationDetailView: View {
                 MessagesOfflineBanner()
             }
 
-            if requestState?.remindsSender == true {
+            if requestState?.remindsSender == true, !blockState.isActive {
                 requestReminder
             }
 
@@ -916,6 +923,9 @@ struct ConversationDetailView: View {
                     .padding(.vertical, SQSpace.sm)
                     .accessibilityIdentifier("conversation.v2Unavailable")
                     .sqReadableWidth()
+            } else if blockState.isActive {
+                ConversationBlockBar(block: blockState, isBusy: isUnblocking) { confirmsUnblock = true }
+                    .sqReadableWidth()
             } else if isPreviewingRequest {
                 requestDecisionBar
                     .sqReadableWidth()
@@ -975,7 +985,7 @@ struct ConversationDetailView: View {
         }
         .sqPresent(item: $threadTarget) { target in
             ThreadView(parentMessage: target, conversation: conversation, service: service, e2ee: e2ee,
-                       refreshToken: threadRefreshToken)
+                       refreshToken: threadRefreshToken, block: blockState)
         }
         // SOC-22 : supprimer ou bloquer ne partent plus d'un seul toucher.
         .sqConfirmation(
@@ -995,6 +1005,12 @@ struct ConversationDetailView: View {
             SQAction("Bloquer", role: .destructive) { Task { await blockOther() } }
         } message: {
             Text("Tu ne recevras plus ses messages.")
+        }
+        // Même confirmation que dans Amis.
+        .sqConfirmation("Débloquer cette personne ?", isPresented: $confirmsUnblock) {
+            SQAction("Débloquer") { Task { await unblockOther() } }
+        } message: {
+            Text("\(conversationTitle) pourra de nouveau voir ton profil et te contacter.")
         }
         .sqConfirmation(
             "Bloquer cet expéditeur ?",
@@ -1059,6 +1075,7 @@ struct ConversationDetailView: View {
                     currentUserId: currentUserId,
                     subtitle: String(localized: "Ta position et ton réseau, en continu, dans \(conversationTitle)."),
                     isV2: conversationIsV2,
+                    isBlocked: blockState.isActive,
                     sendText: { await sendLiveShareText($0) }
                 )
             }
@@ -1317,6 +1334,12 @@ struct ConversationDetailView: View {
             if let request = MessageRequestEvents.request(in: note, conversationId: conversation.id) { requestState = request }
         }
         .onChangeCompat(of: conversation.request) { _, request in requestState = request }
+        .onChangeCompat(of: conversation.block) { _, block in blockState = block }
+        // Bloqué depuis son profil, ouvert par-dessus la conversation.
+        .onReceive(NotificationCenter.default.publisher(for: .sqMemberBlocked)) { note in
+            guard let userId = note.userInfo?["userId"] as? String, userId == blockPeerId else { return }
+            blockState.byMe = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: E2EEV2PendingSendScheduler.didResolve)) { note in
             guard let resolution = note.object as? E2EEV2PendingSendScheduler.Resolution,
                   resolution.conversationId == conversation.id else { return }
@@ -1479,14 +1502,15 @@ struct ConversationDetailView: View {
                 } label: {
                     Image(systemName: "phone")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(networkPath.isOnline ? SQColor.label : SQColor.labelTertiary)
+                        .foregroundStyle(canCall ? SQColor.label : SQColor.labelTertiary)
                         .frame(width: 44, height: 44)
                         .sqSurface(SQColor.chip, in: Circle())
                         .contentShape(Circle())
                 }
                 // CALL-OFFLINE-21 : grisé + désactivé hors-ligne (un appel
-                // lancé sans réseau échouerait et ferait flasher l'écran).
-                .disabled(!networkPath.isOnline)
+                // lancé sans réseau échouerait et ferait flasher l'écran). Bloqué
+                // aussi : la barre du bas dit pourquoi.
+                .disabled(!canCall)
                 .accessibilityLabel("Appeler")
                 .alert(
                     "Appel non chiffré de bout en bout",
@@ -1548,7 +1572,11 @@ struct ConversationDetailView: View {
                         }
                         if otherParticipantId != nil {
                             SQAction("Signaler le profil", systemImage: "flag", role: .destructive) { showReportUser = true }
-                            SQAction("Bloquer", systemImage: "hand.raised", role: .destructive) { confirmBlockOther = true }
+                            if blockState.byMe {
+                                SQAction("Débloquer", systemImage: "hand.raised.slash") { confirmsUnblock = true }
+                            } else {
+                                SQAction("Bloquer", systemImage: "hand.raised", role: .destructive) { confirmBlockOther = true }
+                            }
                         }
                     }
                 }
@@ -2574,12 +2602,12 @@ struct ConversationDetailView: View {
         var destructive: [MessageMenuAction] = []
         var moderation: [MessageMenuAction] = []
 
-        if !isLocal {
+        if !isLocal, canSend {
             primary.append(MessageMenuAction(id: "reply", title: Text("Répondre"), systemImage: "arrowshape.turn.up.left") {
                 beginReply(to: message)
             })
         }
-        if alive, serverActions {
+        if alive, serverActions, canSend {
             primary.append(MessageMenuAction(id: "thread", title: Text("Répondre dans un fil"), systemImage: "bubble.left.and.bubble.right") {
                 threadTarget = message
             })
@@ -2650,7 +2678,7 @@ struct ConversationDetailView: View {
                 Task { await refreshReceipts() }
             })
             // Un message v1 ne se modifie plus : le serveur refuse toute écriture v1 (E2EE-AUTO §7.2).
-            if !isE2EE || usesV2 {
+            if !isE2EE || usesV2, canSend {
                 secondary.append(MessageMenuAction(id: "edit", title: Text("Modifier"), systemImage: "pencil") {
                     replyTarget = nil
                     editTarget = message
@@ -2727,6 +2755,7 @@ struct ConversationDetailView: View {
     /// modification pour répondre : le texte du message modifié ne devient pas la
     /// réponse, le brouillon revient.
     private func beginReply(to message: MessageItem) {
+        guard canSend else { return }
         if editTarget != nil {
             editTarget = nil
             restoreComposerAfterEdit()
@@ -3673,6 +3702,7 @@ struct ConversationDetailView: View {
         if case .failure(let failure) = result, MessageRequestLimitError.isPending(failure) {
             await markRequestRefusal(clientRequestId: clientRequestId)
         }
+        await refreshBlockState(after: result)
         if let failure = EncryptedConversationSurfaces.v2SendFailureMessage(result) {
             showActionError(failure)
             return false
@@ -3725,6 +3755,7 @@ struct ConversationDetailView: View {
         if case .failure(let failure) = result, MessageRequestLimitError.isPending(failure) {
             requestState = .senderSent
         }
+        await refreshBlockState(after: result)
         let disposition = E2EEV2PendingSendDisposition(result)
         let reason = disposition == .awaitingUpdate
             ? EncryptedConversationSurfaces.v2AwaitingUpdateReason(result)
@@ -4181,7 +4212,7 @@ struct ConversationDetailView: View {
         let missed = event.isMissedForReader(currentUserId: currentUserId)
         let summary = event.summary(currentUserId: currentUserId)
         let time = event.startedAt.sqFormatted(date: .none)
-        let canRecall = SQFeatures.callsEnabled && networkPath.isOnline
+        let canRecall = SQFeatures.callsEnabled && canCall
         return Button {
             Haptics.selection()
             startCall(mode: event.mode == .video ? "video" : "audio")
@@ -4795,6 +4826,7 @@ struct ConversationDetailView: View {
             pendingSends[localId]?.failureReason = error.userFacingMessage
             withAnimation(SQMotion.resolve(SQMotion.fast, reduceMotion)) { sendStatus[localId] = .failed }
             Haptics.error()
+            if case APIError.http(403, _, _, _, _) = error { await refreshBlockState() }
         }
     }
 
@@ -5998,7 +6030,16 @@ struct ConversationDetailView: View {
         return title.isEmpty ? String(localized: "Conversation") : title
     }
 
+    /// Un appel peut partir d'ici : du réseau, et aucun blocage.
+    private var canCall: Bool { networkPath.isOnline && !blockState.isActive }
+
     private func startCall(mode: String) {
+        // Rappel depuis Récents ou l'historique : la conversation bloquée s'ouvre, l'appel ne part pas.
+        guard !blockState.isActive else {
+            showActionError(blockState.message)
+            Haptics.error()
+            return
+        }
         let verifiedV2: Bool
         if isE2EE {
             verifiedV2 = services.callManager.canStartEncryptedCall(conversationId: conversation.id)
@@ -6041,6 +6082,39 @@ struct ConversationDetailView: View {
     private var otherParticipantId: String? {
         guard !conversation.isGroup else { return nil }
         return conversation.participants.map(\.userId).first { $0 != currentUserId }
+    }
+
+    /// L'autre membre d'un tête-à-tête, même s'il a archivé la conversation.
+    private var blockPeerId: String? { conversation.isGroup ? nil : conversation.directPeerUserId ?? otherParticipantId }
+
+    /// Lève mon blocage, puis relit l'état : l'autre a pu me bloquer aussi.
+    private func unblockOther() async {
+        guard let id = blockPeerId, !isUnblocking else { return }
+        isUnblocking = true
+        defer { isUnblocking = false }
+        do {
+            try await services.friends.unblock(userId: id)
+            Haptics.success()
+            withAnimation(SQMotion.resolve(SQMotion.fast, reduceMotion)) { blockState.byMe = false }
+            await refreshBlockState()
+        } catch {
+            showActionError(error.userFacingMessage)
+            Haptics.error()
+        }
+    }
+
+    /// Un 403 à l'envoi peut venir d'un blocage posé depuis l'ouverture : l'état est relu, et la
+    /// barre remplace alors le compositeur.
+    private func refreshBlockState() async {
+        guard !AppEnvironment.usesDemoData, !conversation.isGroup,
+              let fresh = try? await service.conversation(id: conversation.id), fresh.block != blockState else { return }
+        withAnimation(SQMotion.resolve(SQMotion.fast, reduceMotion)) { blockState = fresh.block }
+    }
+
+    private func refreshBlockState(after result: E2EEV2MessageSendResultV2) async {
+        guard case .failure(let failure) = result, failure.statusCode == 403,
+              !MessageRequestLimitError.isPending(failure) else { return }
+        await refreshBlockState()
     }
 
     private func blockOther() async {
@@ -6198,6 +6272,40 @@ struct ConversationDetailView: View {
 }
 
 // MARK: - Partage GPS/radio en direct
+
+/// Barre d'une conversation bloquée, à la place du compositeur. « Débloquer » ne s'affiche que
+/// pour mon propre blocage, et seulement si l'écran sait le lever.
+struct ConversationBlockBar: View {
+    let block: ConversationBlock
+    var isBusy = false
+    var onUnblock: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: SQSpace.sm) {
+            VStack(spacing: 2) {
+                Text(verbatim: block.title)
+                    .font(SQType.body(.semibold))
+                    .foregroundStyle(SQColor.label)
+                Text(verbatim: block.detail)
+                    .font(SQType.subhead)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("conversation.block.text")
+            if block.byMe, let onUnblock {
+                GradientButton("Débloquer", isBusy: isBusy, style: .secondary, action: onUnblock)
+                    .accessibilityIdentifier("conversation.block.unblock")
+            }
+        }
+        .padding(.horizontal, SQSpace.lg)
+        .padding(.vertical, SQSpace.md)
+        .frame(maxWidth: .infinity)
+        .background(SQColor.surface)
+    }
+}
 
 /// Résumé compact épinglé au-dessus du composer. Il ne montre que les trois
 /// sessions les plus récentes pour ne pas écraser la conversation dans un groupe ;
@@ -6366,6 +6474,8 @@ private struct LiveShareManagementSheet: View {
     /// Conversation v2 : la demande est signée et ne porte aucun texte ; il part en
     /// message v2 après elle (§7.6).
     let isV2: Bool
+    /// Conversation bloquée : un partage en cours s'arrête encore d'ici, aucun ne commence.
+    let isBlocked: Bool
     let sendText: (String) async -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -6380,6 +6490,7 @@ private struct LiveShareManagementSheet: View {
         currentUserId: String,
         subtitle: String,
         isV2: Bool,
+        isBlocked: Bool,
         sendText: @escaping (String) async -> Void
     ) {
         self.coordinator = coordinator
@@ -6387,6 +6498,7 @@ private struct LiveShareManagementSheet: View {
         self.currentUserId = currentUserId
         self.subtitle = subtitle
         self.isV2 = isV2
+        self.isBlocked = isBlocked
         self.sendText = sendText
         let targets = conversation.participants.filter { $0.userId != currentUserId }
         _mode = State(initialValue: conversation.isGroup ? "broadcast" : "targeted")
@@ -6403,7 +6515,7 @@ private struct LiveShareManagementSheet: View {
     }
 
     private var canSubmit: Bool {
-        guard !coordinator.isBusy else { return false }
+        guard !coordinator.isBusy, !isBlocked else { return false }
         guard conversation.isGroup else { return !targets.isEmpty }
         return mode == "targeted" ? !selectedTargetId.isEmpty : !selectedBroadcastIds.isEmpty
     }

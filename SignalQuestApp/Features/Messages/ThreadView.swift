@@ -11,6 +11,8 @@ struct ThreadView: View {
     /// Change quand la conversation reçoit un événement du serveur : le fil se relit
     /// alors, sans attendre sa réouverture (B04).
     var refreshToken = 0
+    /// Conversation bloquée : le fil se lit, sans champ de réponse.
+    var block = ConversationBlock()
 
     @EnvironmentObject private var session: AuthSessionViewModel
     @EnvironmentObject private var router: AppRouter
@@ -72,7 +74,7 @@ struct ThreadView: View {
                 .padding(.vertical, SQSpace.sm)
             }
             .scrollDismissesKeyboard(.interactively)
-            composer
+            if block.isActive { ConversationBlockBar(block: block) } else { composer }
         }
         .sqSheetBar("Fil de discussion", closeIdentifier: "thread.close")
         .sqSheet(background: SQColor.bg)

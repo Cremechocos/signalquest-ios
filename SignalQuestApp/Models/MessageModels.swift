@@ -128,6 +128,53 @@ struct MessageRequestSender: Codable, Equatable, Sendable {
     }
 }
 
+/// Blocage d'un tête-à-tête : posé par moi, par l'autre, ou par les deux. Servi par la liste et
+/// le détail d'une conversation (`blockedByMe`, `blockedMe`), et par `details.block` d'un refus.
+struct ConversationBlock: Equatable, Sendable {
+    var byMe = false
+    var byContact = false
+
+    /// Code d'un refus dû à un blocage (`APIError`), suivi de la valeur de `details.block`.
+    static let codePrefix = "FORBIDDEN.BLOCK."
+
+    init(byMe: Bool = false, byContact: Bool = false) {
+        self.byMe = byMe
+        self.byContact = byContact
+    }
+
+    /// `details.block` d'un 403 (signalquest#2102) : `by_me` ou `by_contact`, rien d'autre.
+    init?(refusalDetails details: [String: JSONValue]?) {
+        guard case .string(let side)? = details?["block"] else { return nil }
+        self.init(refusalCode: Self.codePrefix + side)
+    }
+
+    init?(refusalCode code: String?) {
+        switch code {
+        case Self.codePrefix + "by_me": self.init(byMe: true)
+        case Self.codePrefix + "by_contact": self.init(byContact: true)
+        default: return nil
+        }
+    }
+
+    var refusalCode: String { Self.codePrefix + (byMe ? "by_me" : "by_contact") }
+
+    var isActive: Bool { byMe || byContact }
+
+    /// Mon blocage d'abord : c'est le seul que je peux lever.
+    var title: String {
+        byMe ? String(localized: "Tu as bloqué ce contact") : String(localized: "Ce contact t’a bloqué")
+    }
+
+    var detail: String {
+        byMe
+            ? String(localized: "Pour lui écrire ou l’appeler, débloque ce contact.")
+            : String(localized: "Tu ne peux plus lui écrire ni l’appeler.")
+    }
+
+    /// Une seule phrase d'erreur, pour un appel ou un envoi refusé.
+    var message: String { "\(title). \(detail)" }
+}
+
 /// Le bloc `request` d'une conversation (contrat DM-REQ-1, §7). `role` distingue les deux
 /// côtés : le destinataire voit `id`, `createdAt` et l'expéditeur ; l'expéditeur voit
 /// `remaining` (1 : le premier message n'est pas parti, 0 : « Demande envoyée »). Pour
@@ -323,6 +370,8 @@ struct MessageConversation: Decodable, Identifiable, Equatable {
     /// Demande de message (DM-REQ-1) : servie seulement aux clients qui déclarent
     /// `message_requests_v1`, et absente quand la conversation n'en est pas une.
     var request: MessageRequest? = nil
+    /// Blocage du tête-à-tête (clés additives de la liste et du détail) ; jamais dans un groupe.
+    var block = ConversationBlock()
     /// Numéro de la première époque marquée (E2EE-AUTO §7.2, révision 13), lu de
     /// façon tolérante : servi avec `e2eeAuto: true` seulement, en chaîne décimale
     /// canonique. Une paire fautive est ignorée pour cette conversation seule.
@@ -382,6 +431,7 @@ struct MessageConversation: Decodable, Identifiable, Equatable {
     enum CodingKeys: String, CodingKey {
         case id, title, isGroup, e2eeEnabled, groupPhotoUrl, createdAt, updatedAt, lastMessageAt, lastReadAt, pinnedAt, participants, lastMessage
         case directPeerUserId, e2eeV2, muted, mentionsMuted, shelved, shelvedAt, request
+        case blockedByMe, blockedMe
         case e2eeAuto, firstAutoEpochNumber, e2eeProtocolVersion
     }
 
@@ -439,6 +489,12 @@ struct MessageConversation: Decodable, Identifiable, Equatable {
         shelved = ((try? c.decodeIfPresent(Bool.self, forKey: .shelved)) ?? nil) ?? (shelvedAt != nil)
         // Lecture tolérante : une demande illisible vaut « pas de demande ».
         request = (try? c.decodeIfPresent(MessageRequest.self, forKey: .request)) ?? nil
+        if !isGroup {
+            block = ConversationBlock(
+                byMe: ((try? c.decodeIfPresent(Bool.self, forKey: .blockedByMe)) ?? nil) ?? false,
+                byContact: ((try? c.decodeIfPresent(Bool.self, forKey: .blockedMe)) ?? nil) ?? false
+            )
+        }
         e2eeProtocolVersion = (try? c.decodeIfPresent(Int.self, forKey: .e2eeProtocolVersion)) ?? nil
         let e2eeAuto = (try? c.decodeIfPresent(Bool.self, forKey: .e2eeAuto)) ?? nil
         let first = (try? c.decodeIfPresent(String.self, forKey: .firstAutoEpochNumber)) ?? nil
@@ -981,6 +1037,7 @@ extension MessageConversation {
         copy.shelved = shelved
         copy.shelvedAt = shelvedAt
         copy.request = request
+        copy.block = block
         return copy
     }
 }

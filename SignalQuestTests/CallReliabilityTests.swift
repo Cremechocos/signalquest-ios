@@ -684,6 +684,20 @@ final class CallReliabilityTests: XCTestCase {
             XCTAssertEqual(error as? CallsServiceError, .refused(code: "E2EE_EPOCH_STALE"))
         }
         XCTAssertEqual(requestCount, 2)
+
+        // Contact bloqué (signalquest#2102) : l'écran d'échec le dit, au lieu d'accuser le chiffrement.
+        MockURLProtocol.requestHandler = { request in
+            requestCount += 1
+            return (HTTPURLResponse(url: request.url!, statusCode: 403, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!,
+                    Data(#"{"error":"Vous avez été bloqué par ce contact.","code":"FORBIDDEN","details":{"block":"by_contact"}}"#.utf8))
+        }
+        do {
+            _ = try await service.initiate(conversationId: "conversation_1234567890123456", mode: "audio", e2ee: descriptor)
+            XCTFail("Refus attendu")
+        } catch {
+            XCTAssertEqual(CallManager.failureMessage(for: error), ConversationBlock(byContact: true).message)
+        }
+        XCTAssertEqual(requestCount, 3)
     }
 
     func testScreenSharingRemainsDisabledByDefault() {
