@@ -94,8 +94,10 @@ struct ProfileView: View {
     @State private var showNotificationSettings = false
     /// La déconnexion se confirme : un appui accidentel coupait la session (TRX-31).
     @State private var confirmLogout = false
-    /// Messages que la déconnexion supprimerait de l'appareil, relevés à l'ouverture de la confirmation.
-    @State private var unsentMessages = 0
+    /// Ce que la déconnexion supprimerait de l'appareil faute d'être parti, relevé à l'ouverture de la confirmation.
+    @State private var unsent = UnsentItems()
+    /// « Envoyer d'abord » vide les files avant de redemander la confirmation.
+    @State private var isSendingFirst = false
     /// `logout()` enchaîne plusieurs appels réseau : sans état d'attente, l'action semblait ignorée et pouvait être relancée.
     @State private var isLoggingOut = false
     /// Bilan mensuel : rangée Premium, carte gratuite ou rien (D20).
@@ -742,7 +744,7 @@ struct ProfileView: View {
     private var logoutCard: some View {
         Button {
             Task {
-                unsentMessages = await services.unsentMessageCount()
+                unsent = await services.unsentItems()
                 confirmLogout = true
             }
         } label: {
@@ -758,7 +760,7 @@ struct ProfileView: View {
                     .font(SQFont.body(16, .semibold, relativeTo: .body))
                     .foregroundStyle(SQColor.dangerInk)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if isLoggingOut {
+                if isLoggingOut || isSendingFirst {
                     ProgressView()
                 }
             }
@@ -767,10 +769,22 @@ struct ProfileView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isLoggingOut)
+        .disabled(isLoggingOut || isSendingFirst)
         .accessibilityIdentifier("profile.logout")
-        .confirmationDialog("Te déconnecter ?", isPresented: $confirmLogout, titleVisibility: .visible) {
-            Button("Se déconnecter", role: .destructive) {
+        .sqConfirmation("Te déconnecter ?", isPresented: $confirmLogout) {
+            if unsent.canSendFirst {
+                // Vide les files comme au retour du réseau, puis redemande avec ce qui reste.
+                SQAction("Envoyer d’abord") {
+                    guard !isSendingFirst else { return }
+                    isSendingFirst = true
+                    Task {
+                        unsent = await services.sendUnsentItemsFirst()
+                        isSendingFirst = false
+                        confirmLogout = true
+                    }
+                }
+            }
+            SQAction("Se déconnecter", role: .destructive) {
                 guard !isLoggingOut else { return }
                 isLoggingOut = true
                 Task {
@@ -778,10 +792,9 @@ struct ProfileView: View {
                     isLoggingOut = false
                 }
             }
-            Button("Annuler", role: .cancel) {}
         } message: {
-            if unsentMessages > 0 {
-                Text("Il reste \(unsentMessages) messages non envoyés : ils seront supprimés de cet iPhone si tu te déconnectes. Annule pour leur laisser le temps de partir.")
+            if let warning = unsent.warning {
+                Text(warning)
             } else {
                 Text("Tu pourras te reconnecter à tout moment avec ton compte.")
             }

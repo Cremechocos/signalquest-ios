@@ -1350,6 +1350,7 @@ struct ChangePasswordView: View {
     /// l'écran dit comment en choisir un plutôt que d'exiger l'actuel (AF-PROF-05).
     var appleLinked = false
     @EnvironmentObject private var services: AppServices
+    @EnvironmentObject private var session: AuthSessionViewModel
     private enum Field { case current, new }
     @FocusState private var focus: Field?
     @State private var current = ""
@@ -1388,12 +1389,12 @@ struct ChangePasswordView: View {
                     } onTap: { focus = .new }
                 }
                 Label {
-                    Text("8 caractères minimum")
+                    Text(PasswordPolicy.requirementHint)
                 } icon: {
-                    Image(systemName: newValue.count >= 8 ? "checkmark" : "info.circle")
+                    Image(systemName: PasswordPolicy.isValid(newValue) ? "checkmark" : "info.circle")
                 }
-                .font(SQType.caption(newValue.count >= 8 ? .semibold : .regular))
-                .foregroundStyle(newValue.count >= 8 ? SQColor.success : SQColor.labelSecondary)
+                .font(SQType.caption(PasswordPolicy.isValid(newValue) ? .semibold : .regular))
+                .foregroundStyle(PasswordPolicy.isValid(newValue) ? SQColor.success : SQColor.labelSecondary)
                 .padding(.leading, SQSpace.xs)
                 .padding(.top, -SQSpace.sm)
                 if let error {
@@ -1422,7 +1423,7 @@ struct ChangePasswordView: View {
     }
 
     private var canSubmit: Bool {
-        newValue.count >= 8 && !current.isEmpty && !isBusy
+        PasswordPolicy.isValid(newValue) && !current.isEmpty && !isBusy
     }
 
     private func save() async {
@@ -1434,11 +1435,15 @@ struct ChangePasswordView: View {
         defer { isBusy = false }
         do {
             try await services.auth.changePassword(currentPassword: current, newPassword: newValue)
-            success = true
+            // Le serveur ferme toutes les sessions (`loggedOut: true`) : on ramène le membre
+            // à la connexion en lui disant de se reconnecter, au lieu d'attendre le 401
+            // suivant et son « Ta session a expiré ».
+            let message = String(localized: "Mot de passe modifié. Reconnecte-toi avec le nouveau.")
             current = ""
             newValue = ""
             focus = nil
-            UIAccessibility.post(notification: .announcement, argument: String(localized: "Mot de passe modifié"))
+            UIAccessibility.post(notification: .announcement, argument: message)
+            await session.reconnectAfterPasswordChange(message: message)
         } catch {
             self.error = error.userFacingMessage
             UIAccessibility.post(notification: .announcement, argument: error.userFacingMessage)

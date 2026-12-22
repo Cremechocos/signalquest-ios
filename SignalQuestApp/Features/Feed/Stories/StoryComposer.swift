@@ -154,6 +154,11 @@ final class StoryComposerViewModel: ObservableObject {
     /// Octets choisis, conservés seulement pour l'aperçu. Le service les
     /// ré-encode sans métadonnées avant tout envoi réseau.
     private var pickedImageData: Data?
+    /// Média déjà téléversé pour ces octets : un nouvel essai le réutilise au lieu de renvoyer la
+    /// photo. Ignoré dès que la photo change (octets différents).
+    private var uploadedMedia: (data: Data, upload: StoryUpload)?
+    /// Clé anti-doublon du brouillon, la même à chaque nouvel essai de la même story.
+    private var publishKey = DraftIdempotencyKey()
     /// Photo choisie avant retouche, et ses octets : rouvrir « Modifier » repart d'elle.
     private(set) var editSource: UIImage?
     private var originalImageData: Data?
@@ -286,10 +291,21 @@ final class StoryComposerViewModel: ObservableObject {
             var mediaUrl: URL?
             var thumbnailUrl: URL?
             if let data = pickedImageData {
-                let upload = try await service.uploadMedia(data: data)
+                let upload: StoryUpload
+                if let uploadedMedia, uploadedMedia.data == data {
+                    upload = uploadedMedia.upload
+                } else {
+                    upload = try await service.uploadMedia(data: data)
+                    uploadedMedia = (data, upload)
+                }
                 mediaUrl = upload.url
                 thumbnailUrl = upload.thumbnailUrl
             }
+            let key = publishKey.key(prefix: "story", parts: [
+                caption ?? "", mediaUrl?.absoluteString ?? "", String(displayDuration), audience.rawValue,
+                String(ttlHours), hiddenUserIds.sorted().joined(separator: ","),
+                mediaUrl == nil ? background.rawValue : "", attachRadio ? "radio" : "",
+            ])
             publishedStory = try await service.create(
                 text: caption,
                 mediaUrl: mediaUrl,
@@ -301,12 +317,17 @@ final class StoryComposerViewModel: ObservableObject {
                 hiddenUserIds: Array(hiddenUserIds),
                 background: mediaUrl == nil ? background.rawValue : nil,
                 attachRadio: attachRadio,
-                metadata: nil
+                metadata: nil,
+                idempotencyKey: key
             )
+            publishKey.clear()
+            uploadedMedia = nil
             didPublish = true
             Haptics.success()
         } catch {
             guard !error.isCancellation else { return }
+            // Refus définitif : clé neuve au prochain essai, et le média est renvoyé (il a pu être refusé).
+            if publishKey.release(after: error) { uploadedMedia = nil }
             // Seul le refus 403 PREMIUM_REQUIRED parle de Premium : toute erreur
             // (réseau, 429, 500) s'affichait « Durée longue réservée aux comptes
             // Premium » dès qu'une durée autre que 24 h était choisie (SOC-34).

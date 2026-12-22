@@ -171,6 +171,8 @@ final class ComposerViewModel: ObservableObject {
     /// changements d'état redessinent le composeur, pas chaque niveau du micro.
     let voiceRecorder = VoiceNoteRecorder(limit: 60)
     private var voiceStateObservation: AnyCancellable?
+    private var draftRestoredObservation: AnyCancellable?
+    private(set) var restoredWhileBusy: [(text: String, visibility: String)] = []
 
     // Current user profile loaded for live preview
     @Published var currentUser: AuthUser? = nil
@@ -182,6 +184,13 @@ final class ComposerViewModel: ObservableObject {
         self.service = service
         self.userService = userService
         loadDraft()
+        // Un texte rendu pendant que le composeur est ouvert lui est remis : sans cela, son prochain
+        // enregistrement automatique effacerait le brouillon que la restauration vient d'écrire.
+        draftRestoredObservation = NotificationCenter.default.publisher(for: Self.draftRestored)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                MainActor.assumeIsolated { self?.receiveRestoredDraft(note) }
+            }
         voiceStateObservation = voiceRecorder.$state.dropFirst().sink { [weak self] _ in
             MainActor.assumeIsolated { self?.objectWillChange.send() }
         }
@@ -357,6 +366,42 @@ final class ComposerViewModel: ObservableObject {
         if !savedText.isEmpty { self.text = savedText }
     }
 
+    /// Prend le texte rendu par `restoreDraft` (même règle d'ajout, sans doublon). Pendant une
+    /// modification ou une citation, le champ n'est pas le brouillon : le texte reste dans le stockage.
+    private func receiveRestoredDraft(_ note: Notification) {
+        guard let namespace = note.userInfo?["namespace"] as? String,
+              namespace == LocalAccountScope.storageNamespace else { return }
+        if let reason = note.userInfo?["reason"] as? String, isQueued {
+            isQueued = false
+            errorMessage = reason
+        }
+        guard !isEditing, !isQuoting,
+              let returned = note.userInfo?["text"] as? String,
+              let visibilityRaw = note.userInfo?["visibility"] as? String else { return }
+        // Publication en cours : sa réussite vide le brouillon, le texte rendu est repris juste après.
+        if isBusy {
+            restoredWhileBusy.append((returned, visibilityRaw))
+            return
+        }
+        takeRestored(returned, visibilityRaw: visibilityRaw)
+    }
+
+    func takeRestoredWhileBusy() {
+        let waiting = restoredWhileBusy
+        restoredWhileBusy = []
+        for item in waiting { takeRestored(item.text, visibilityRaw: item.visibility) }
+    }
+
+    private func takeRestored(_ returned: String, visibilityRaw: String) {
+        guard let merged = Self.mergedDraft(existing: text, returned: returned) else { return }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let restoredVisibility = SocialVisibility(rawValue: visibilityRaw) {
+            keepsAudience = true
+            visibility = restoredVisibility
+        }
+        text = merged
+    }
+
     func clearDraft() {
         UserDefaults.standard.removeObject(forKey: draftTextKey)
         UserDefaults.standard.removeObject(forKey: draftVisibilityKey)
@@ -400,6 +445,66 @@ final class ComposerViewModel: ObservableObject {
         let namespace = LocalAccountScope.storageNamespace(for: ownerScopeId)
         defaults.removeObject(forKey: draftTextKey(namespace: namespace))
         defaults.removeObject(forKey: draftVisibilityKey(namespace: namespace))
+    }
+
+    /// Une publication gardée hors ligne puis refusée rend son texte au brouillon du compte
+    /// qui l'a écrite. Un brouillon déjà commencé garde sa place : le texte rendu s'y ajoute
+    /// après une ligne vide. Renvoie false s'il n'y a rien à rendre.
+    @discardableResult
+    nonisolated static func restoreDraft(
+        text: String, visibility: String, ownerScopeId: String, defaults: UserDefaults = .standard
+    ) -> Bool {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        defer { announceReturn(text: text, visibility: visibility, ownerScopeId: ownerScopeId) }
+        let namespace = LocalAccountScope.storageNamespace(for: ownerScopeId)
+        let textKey = draftTextKey(namespace: namespace)
+        let existing = defaults.string(forKey: textKey) ?? ""
+        if existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            defaults.set(text, forKey: textKey)
+            defaults.set(visibility, forKey: draftVisibilityKey(namespace: namespace))
+        } else if let merged = mergedDraft(existing: existing, returned: text) {
+            defaults.set(merged, forKey: textKey)
+        }
+        return true
+    }
+
+    /// Un envoi gardé n'est pas parti : un composeur resté ouvert reprend le texte et lit la raison,
+    /// au lieu d'annoncer encore « Envoi en attente ».
+    nonisolated static func announceReturn(
+        text: String? = nil, visibility: String? = nil, reason: String? = nil, ownerScopeId: String
+    ) {
+        var info = ["namespace": LocalAccountScope.storageNamespace(for: ownerScopeId)]
+        info["text"] = text
+        info["visibility"] = visibility
+        info["reason"] = reason
+        NotificationCenter.default.post(name: draftRestored, object: nil, userInfo: info)
+    }
+
+    nonisolated static let draftRestored = Notification.Name("SignalQuest.ComposerDraftRestored")
+
+    /// Le brouillon après ajout du texte rendu : à la suite après une ligne vide, ou tel quel s'il
+    /// était vide. nil quand il n'y a rien à ajouter (texte vide, ou déjà présent).
+    nonisolated static func mergedDraft(existing: String, returned: String) -> String? {
+        guard !returned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        if existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return returned }
+        // Par paragraphes entiers : un texte court contenu dans une phrase n'est pas « déjà présent ».
+        let trimmed = returned.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\n\n\(existing)\n\n".contains("\n\n\(trimmed)\n\n") ? nil : existing + "\n\n" + returned
+    }
+
+    /// Vrai si `text` est le texte de repli qu'une publication sans texte a reçu (`fallbackBody`) :
+    /// il n'a jamais été écrit par le membre et ne doit pas revenir dans son brouillon. Les clés
+    /// sont les textes français ; la langue courante est testée aussi.
+    nonisolated static func isFallbackBody(_ text: String, poll: CreatePostPoll?) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let question = poll?.question?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !question.isEmpty, trimmed == question { return true }
+        let fallbacks = [
+            "Sondage", "Mon dernier speedtest SignalQuest", "Note vocale", "Photo SignalQuest",
+            String(localized: "Sondage"), String(localized: "Mon dernier speedtest SignalQuest"),
+            String(localized: "Note vocale"), String(localized: "Photo SignalQuest"),
+        ]
+        return fallbacks.contains(trimmed)
     }
 
     var characterCount: Int {
@@ -657,7 +762,10 @@ final class ComposerViewModel: ObservableObject {
                 || finishedVoiceNote != nil else { return }
         guard !isTextTooLong, !voiceRecorder.isRecording else { return }
         isBusy = true
-        defer { isBusy = false }
+        defer {
+            isBusy = false
+            takeRestoredWhileBusy()
+        }
         do {
             // Le service ré-encode, réduit et retire les EXIF hors du main thread
             // AVANT la mise en file, puis garde l'envoi dans son outbox jusqu'à
@@ -750,7 +858,7 @@ final class ComposerViewModel: ObservableObject {
     static func staysQueued(_ error: Error) -> Bool {
         if error is URLError { return true }
         guard error is APIError else { return false }
-        return !error.isPermanentRequestFailure
+        return !DraftIdempotencyKey.isFinalRefusal(error)
     }
 }
 

@@ -519,8 +519,12 @@ protocol BugReportsServicing: Sendable {
     /// Hors connexion : le signalement attend sur l'iPhone, chiffré, et part
     /// au retour du réseau avec la même clé.
     func stage(_ submission: BugReportSubmission, submissionID: UUID) async throws
+    /// Ne compte que ce qui va vraiment partir, pas les signalements refusés.
     func pendingCount() async -> Int
     func retryPending() async
+    /// Signalements refusés pour de bon : gardés chiffrés, plus renvoyés, avec la raison du refus.
+    func returnedReports() async -> [BugReportOutboxStore.Record]
+    func discardReturned(_ submissionID: UUID) async
 }
 
 final class BugReportsService: BugReportsServicing {
@@ -678,13 +682,30 @@ final class BugReportsService: BugReportsServicing {
 
     func pendingCount() async -> Int {
         guard let userId = currentUserId(), !userId.isEmpty else { return 0 }
-        return (try? await outbox.pending(userId: userId).count) ?? 0
+        return (try? await outbox.pending(userId: userId).filter { $0.refusal == nil }.count) ?? 0
+    }
+
+    func returnedReports() async -> [BugReportOutboxStore.Record] {
+        guard let userId = currentUserId(), !userId.isEmpty else { return [] }
+        return (try? await outbox.pending(userId: userId).filter { $0.refusal != nil }) ?? []
+    }
+
+    func discardReturned(_ submissionID: UUID) async {
+        guard let userId = currentUserId(), !userId.isEmpty else { return }
+        try? await outbox.remove(userId: userId, submissionID: submissionID)
+    }
+
+    /// Refus de contenu qui ne changera pas au prochain essai. Les autres 4xx (droits, doublon…)
+    /// peuvent se lever : le signalement reste dans la file.
+    private static func isContentRefusal(_ error: Error) -> Bool {
+        guard let api = error as? APIError, case .http(let status, _, _, _, _) = api else { return false }
+        return [400, 413, 415, 422].contains(status)
     }
 
     func retryPending() async {
         guard !AppEnvironment.usesDemoData, let userId = currentUserId(), !userId.isEmpty,
               let pending = try? await outbox.pending(userId: userId) else { return }
-        for record in pending {
+        for record in pending where record.refusal == nil {
             guard await outbox.claim(record.submissionID) else { continue }
             do {
                 _ = try await submit(record.submission, submissionID: record.submissionID, expectedOwner: userId)
@@ -692,9 +713,23 @@ final class BugReportsService: BugReportsServicing {
                 await outbox.release(record.submissionID)
                 if error.isCancellation { return }
                 logger.warning("Bug report replay failed; encrypted record retained")
-                // Une panne commune rendrait les suivants inutiles ; un refus
-                // du serveur garde le signalement, comme les sites ajoutés.
+                // Une panne commune rendrait les suivants inutiles.
                 if CustomSiteOutboxRetryPolicy.isRetryable(error) { return }
+                // Un refus de contenu ne changera pas au prochain essai : le signalement n'est plus
+                // renvoyé mais reste chiffré avec sa raison, pour que le membre le reprenne.
+                if Self.isContentRefusal(error) {
+                    try? await outbox.markRefused(userId: userId, submissionID: record.submissionID,
+                                                  reason: error.userFacingMessage)
+                    let title = record.submission.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let report = title.isEmpty
+                        ? String(localized: "Ton signalement n’a pas pu partir.")
+                        : String(localized: "Ton signalement « \(title) » n’a pas pu partir.")
+                    SQReturnedSubmission.announce(
+                        title: String(localized: "Signalement non envoyé"),
+                        body: report + " " + SQReturnedSubmission.sentence(error.userFacingMessage) + " "
+                            + String(localized: "Tu peux le reprendre dans Bugs et idées.")
+                    )
+                }
                 continue
             }
             do {
@@ -716,6 +751,8 @@ actor BugReportOutboxStore {
         let ownerScopeId: String
         let submission: BugReportSubmission
         let createdAtMs: Int64
+        /// Raison du refus définitif du serveur ; absent des anciens fichiers et des envois en attente.
+        var refusal: String? = nil
     }
 
     private struct File: Codable {
@@ -772,9 +809,11 @@ actor BugReportOutboxStore {
         let owner = CustomSiteOutboxOwner.scope(for: userId)
         var file = try read(owner)
         guard !file.records.contains(where: { $0.submissionID == submissionID }) else { return }
-        guard file.records.count < Self.maxRecords else { throw BugAttachmentError.queueFull }
+        guard file.records.filter({ $0.refusal == nil }).count < Self.maxRecords else { throw BugAttachmentError.queueFull }
         // La file V1 est un fichier chiffré unique, donc entièrement relue à chaque ajout.
-        let queuedBytes = file.records.reduce(0) { $0 + ($1.submission.video?.data.count ?? 0) }
+        // Un signalement refusé ne prend ni place ni volume : le reprendre hors connexion doit rester possible.
+        let queuedBytes = file.records.filter { $0.refusal == nil }
+            .reduce(0) { $0 + ($1.submission.video?.data.count ?? 0) }
         guard queuedBytes + (submission.video?.data.count ?? 0) <= 2 * BugReportVideo.maxBytes
         else { throw BugAttachmentError.queueFull }
         file.records.append(Record(submissionID: submissionID, ownerScopeId: owner, submission: submission,
@@ -784,6 +823,14 @@ actor BugReportOutboxStore {
 
     func pending(userId: String) throws -> [Record] {
         try read(CustomSiteOutboxOwner.scope(for: userId)).records.sorted { $0.createdAtMs < $1.createdAtMs }
+    }
+
+    func markRefused(userId: String, submissionID: UUID, reason: String) throws {
+        let owner = CustomSiteOutboxOwner.scope(for: userId)
+        var file = try read(owner)
+        guard let index = file.records.firstIndex(where: { $0.submissionID == submissionID }) else { return }
+        file.records[index].refusal = reason
+        try write(file, owner)
     }
 
     func remove(userId: String, submissionID: UUID) throws {

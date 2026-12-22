@@ -709,7 +709,25 @@ final class SpeedtestLoadedWindow: Sendable {
     }
 }
 
+extension Coordinates {
+    /// Plafond de `coordinates.accuracy` accepté par le serveur (en mètres).
+    static let maxReportableAccuracy: Double = 10_000
+
+    /// Même position, sans précision quand elle est hors plafond (position
+    /// approximative) ou invalide : le serveur ignore une précision absente.
+    var withReportableAccuracy: Coordinates {
+        guard let accuracy, !(accuracy.isFinite && accuracy >= 0 && accuracy <= Self.maxReportableAccuracy) else { return self }
+        return Coordinates(latitude: latitude, longitude: longitude, accuracy: nil, observedAt: observedAt)
+    }
+}
+
 final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
+    /// Libellé du réseau gardé pour le widget : jamais le nom du Wi-Fi.
+    static func widgetNetworkLabel(for result: SpeedtestRunResult) -> String {
+        if result.connectionType == .wifi { return String(localized: "Wi-Fi") }
+        return result.displayOperatorName ?? String(localized: "Réseau")
+    }
+
     /// Verrou du test en cours (CAR-05).
     private let runGate = SpeedtestRunGate()
     @TaskLocal private static var radioLog: SpeedtestRadioTechnologyLog?
@@ -815,6 +833,9 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         settings: SpeedtestRunSettings,
         progress: SpeedtestProgressHandler?
     ) async throws -> SpeedtestRunResult {
+        // Position approximative : la précision hors plafond du serveur n'est pas
+        // envoyée, sinon le test entier serait refusé à l'enregistrement.
+        let location = location?.withReportableAccuracy
         #if DEBUG && targetEnvironment(simulator)
         if AppEnvironment.runsOfflineSpeedtestQA { try await SpeedtestOfflineQA.replay(progress) }
         #endif
@@ -2816,7 +2837,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             uploadMbps: result.uploadMbps,
             pingMs: result.primaryPingMs,
             jitterMs: result.jitterMs,
-            network: result.displayOperatorName ?? result.wifiSSID ?? String(localized: "Réseau"),
+            // Jamais le nom du Wi-Fi dans l'App Group : le widget s'affiche écran verrouillé.
+            network: Self.widgetNetworkLabel(for: result),
             label: result.label,
             date: result.createdAt
         )

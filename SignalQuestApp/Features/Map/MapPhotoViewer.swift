@@ -101,6 +101,8 @@ struct MapPhotoViewer: View {
     @State private var commentDraft = ""
     @State private var sendingComment = false
     @State private var commentError: String?
+    /// Clé anti-doublon du brouillon, gardée d'un essai à l'autre (réponse perdue puis renvoi).
+    @State private var commentKey = DraftIdempotencyKey()
     /// Lecture des commentaires ratée : on le dit au lieu d'écrire « Commente en premier ».
     @State private var commentsFailed = false
     /// Réaction refusée ou perdue : le cœur revient, et il faut dire pourquoi.
@@ -711,7 +713,10 @@ struct MapPhotoViewer: View {
         // Photo figée avant l'await : le commentaire est parti sur celle-ci, même si l'on a glissé.
         let id = currentId
         do {
-            if let created = try await service.addComment(photoId: id, content: content) {
+            let key = commentKey.key(prefix: "photo-comment", parts: [id, content])
+            let sent = try await service.addComment(photoId: id, content: content, idempotencyKey: key)
+            commentKey.clear()
+            if let created = sent {
                 await MainActor.run {
                     if id == currentId {
                         withAnimation(SQMotion.resolve(.default, reduceMotion)) { comments.append(created) }
@@ -729,7 +734,10 @@ struct MapPhotoViewer: View {
         } catch {
             // On garde le brouillon pour permettre un nouvel essai, et on le dit.
             if !error.isCancellation {
-                await MainActor.run { commentError = error.userFacingMessage }
+                await MainActor.run {
+                    commentKey.release(after: error)
+                    commentError = error.userFacingMessage
+                }
             }
         }
     }

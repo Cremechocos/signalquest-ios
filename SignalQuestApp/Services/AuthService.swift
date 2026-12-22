@@ -425,6 +425,9 @@ final class AuthService: AuthServicing {
         // En dernier : aucune suspension au milieu de la fermeture de session.
         if let ownerScopeId = closing?.ownerScopeId {
             await MessageDraftStore.shared.purge(ownerScopeId: ownerScopeId)
+            await VoiceNoteDraftStore.shared.purge(ownerScopeId: ownerScopeId)
+            // Photos, vidéos et vocaux chiffrés pas encore partis : sources et clés avec le reste.
+            try? await E2EEAutoMediaOutbox.shared.purge(ownerScopeId: ownerScopeId)
             await accountDataEraser.erase(ownerScopeId: ownerScopeId)
         }
     }
@@ -432,7 +435,8 @@ final class AuthService: AuthServicing {
     /// Magasins locaux rattachés au compte que toute fermeture de session vide.
     private static func purgeScopedStores(ownerScopeId: String) {
         OutageReportDraftStore.purge(ownerScopeId: ownerScopeId)
-        E2EEV2HiddenMessagesStore.purge(ownerScopeId: ownerScopeId)
+        // Les messages masqués « pour moi » restent tant que l'historique chiffré local reste :
+        // ils ne partent qu'avec le coffre (`eraseDeletedAccountVault`, révocation de l'appareil).
         RecentlyViewedStore.purge(ownerScopeId: ownerScopeId)
         PrivateImageDiskCache.purge(ownerScopeId: ownerScopeId)
         E2EEAutoMediaCache.purge(ownerScopeId: ownerScopeId)
@@ -454,6 +458,8 @@ final class AuthService: AuthServicing {
         CustomSiteOutboxStore.erase(ownerScopeId: ownerScopeId)
         BugReportOutboxStore.erase(ownerScopeId: ownerScopeId)
         ComposerViewModel.eraseDrafts(ownerScopeId: ownerScopeId)
+        // Récaps de trajet pas encore envoyés, et brouillon du trajet interrompu.
+        DriveTripSummaryService.erase(ownerScopeId: ownerScopeId)
         LocalCoverageArchiveReader.eraseAll()
     }
 
@@ -490,10 +496,8 @@ final class AuthService: AuthServicing {
         Self.clearDeviceSurfaces()
         api.credentials.clearAll()
         try? sessionStore.remove(Self.cachedUserKey)
-        // En dernier : aucune suspension au milieu de la fermeture de session.
-        if let ownerScopeId = closing?.ownerScopeId {
-            await MessageDraftStore.shared.purge(ownerScopeId: ownerScopeId)
-        }
+        // Les brouillons et les textes chiffrés en attente restent, chiffrés et liés au compte :
+        // le même compte les retrouve à la reconnexion, un autre ne les voit pas.
     }
 
     func clearLocalSessionForDebugQA() async {
@@ -504,6 +508,7 @@ final class AuthService: AuthServicing {
 
     func eraseDeletedAccountVault(ownerScopeId: String) async {
         await e2ee?.eraseLocalVault(ownerScopeId: ownerScopeId)
+        E2EEV2HiddenMessagesStore.purge(ownerScopeId: ownerScopeId)
     }
 
     func cacheUser(_ user: AuthUser) {
@@ -515,7 +520,10 @@ final class AuthService: AuthServicing {
             Self.clearDeviceSurfaces()
             // Le partage en attente a été fait pour l'ancien compte, pas pour celui-ci.
             ShareInbox.appGroup()?.purgeAll()
-            Task { await MessageDraftStore.shared.purge(ownerScopeId: previousScope) }
+            Task {
+                await MessageDraftStore.shared.purge(ownerScopeId: previousScope)
+                await VoiceNoteDraftStore.shared.purge(ownerScopeId: previousScope)
+            }
         }
         LocalAccountScope.activate(userId: user.id)
         if previousUserId != user.id {
@@ -555,6 +563,9 @@ final class AuthService: AuthServicing {
             let previousScope = "user:\(last)"
             HiddenStoryAuthorsStore.purge(ownerScopeId: previousScope)
             Self.eraseLocalAccountData(ownerScopeId: previousScope)
+            await MessageDraftStore.shared.purge(ownerScopeId: previousScope)
+            await VoiceNoteDraftStore.shared.purge(ownerScopeId: previousScope)
+            try? await E2EEAutoMediaOutbox.shared.purge(ownerScopeId: previousScope)
             await accountDataEraser.erase(ownerScopeId: previousScope)
         }
         guard LocalAccountScope.sessionSnapshot() == account, api.credentials.isCurrent(credentials) else { return }
@@ -625,6 +636,8 @@ final class AuthSessionViewModel: ObservableObject {
     @Published private(set) var serverProfileUserID: String?
 
     private let service: AuthServicing
+    /// Déconnexion voulue en cours : un 401 qui la croise n'est pas une session expirée.
+    private var isSigningOutOnPurpose = false
     private var stateID = UUID()
     private var profileRevision = UUID()
     // Écrit une seule fois (init, MainActor), lu une seule fois (deinit, quand plus
@@ -686,10 +699,19 @@ final class AuthSessionViewModel: ObservableObject {
         guard !AppEnvironment.usesDemoData else { return }
         guard expiration.isCurrent else { return }
         guard case .authenticated = state else { return }
+        guard !isSigningOutOnPurpose else { return }
         state = .loggedOut
+        // Appareil retiré à distance : l'écran de connexion le dit, avec la raison connue.
+        let removal = expiration.localSession.flatMap { session in
+            E2EEAutoRevocationMarker.read(
+                store: KeychainStore(service: "fr.signalquest.ios.e2ee"),
+                ownerNamespace: session.ownerNamespace, authToken: expiration.credentials.accessToken()
+            )
+        }.flatMap { E2EEAutoRemovedDevice.isRemoval($0.reason) ? $0 : nil }
         infoMessage = expiration.accountSuspended
             ? String(localized: "Ton compte est suspendu. Contacte le support SignalQuest pour en savoir plus.")
-            : String(localized: "Ta session a expiré. Reconnecte-toi pour continuer.")
+            : removal.map { E2EEAutoRemovedDevice.loginMessage(reason: $0.reason) }
+                ?? String(localized: "Ta session a expiré. Reconnecte-toi pour continuer.")
         Task {
             guard expiration.isCurrent else { return }
             // La session HTTP est peut-être déjà invalide, mais le secret de révocation
@@ -795,6 +817,8 @@ final class AuthSessionViewModel: ObservableObject {
     /// Succès → rafraîchit l'utilisateur affiché ; 401/403 → déconnexion propre ;
     /// réseau/serveur → on conserve l'affichage optimiste (déjà `.authenticated`).
     private func revalidateSession() async {
+        // Session quittée avant même le départ de cette tâche : elle ne la rouvre pas.
+        guard case .authenticated = state else { return }
         let revision = profileRevision
         do {
             let user = try await service.me()
@@ -1114,7 +1138,39 @@ final class AuthSessionViewModel: ObservableObject {
         state = .loggedOut
     }
 
-    func logout() async {
+    /// Appareil retiré du compte à distance : le serveur a déjà fermé la session, il ne reste
+    /// qu'à la quitter, comme une session expirée (rien n'est effacé), avec la raison à l'écran.
+    func reconnectAfterDeviceRemoval(reason: E2EEAutoLog.RevokeReason?) async {
+        await leaveClosedSession(message: E2EEAutoRemovedDevice.loginMessage(reason: reason))
+    }
+
+    /// Mot de passe changé : le serveur vient de fermer toutes les sessions. Brouillons et
+    /// envois en attente restent, le même compte les retrouve avec son nouveau mot de passe.
+    func reconnectAfterPasswordChange(message: String) async {
+        await leaveClosedSession(message: message)
+    }
+
+    private func leaveClosedSession(message: String) async {
+        guard case .authenticated = state else {
+            // Un 401 est passé avant : la session est déjà quittée, il reste à dire pourquoi.
+            if state == .loggedOut { infoMessage = message }
+            return
+        }
+        let expiring = LocalAccountScope.sessionSnapshot()
+        let credentialID = service.credentialSessionID()
+        state = .loggedOut
+        infoMessage = message
+        await AppDelegate.sharedPush?.unregister()
+        // Le membre a pu se reconnecter entre-temps : sa nouvelle session n'est pas touchée.
+        guard LocalAccountScope.sessionSnapshot() == expiring, service.credentialSessionID() == credentialID else { return }
+        await service.clearLocalSession()
+    }
+
+    /// `deviceDisconnected` : « Déconnecter cet appareil » (Appareils) ; l'écran de connexion
+    /// dit alors que l'appareil est déconnecté, pas que la session a expiré.
+    func logout(deviceDisconnected: Bool = false) async {
+        isSigningOutOnPurpose = true
+        defer { isSigningOutOnPurpose = false }
         let closing = LocalAccountScope.sessionSnapshot()
         // Révoque le token push (session encore valide) et le token VoIP côté
         // serveur, pour qu'un autre compte sur cet appareil ne reçoive pas les
@@ -1128,6 +1184,7 @@ final class AuthSessionViewModel: ObservableObject {
         try? await service.logout()
         guard LocalAccountScope.currentUserId == nil else { return }
         state = .loggedOut
+        if deviceDisconnected { infoMessage = String(localized: "Cet appareil est déconnecté.") }
     }
 
     /// Plafond d'attente des révocations serveur d'une déconnexion (secondes).

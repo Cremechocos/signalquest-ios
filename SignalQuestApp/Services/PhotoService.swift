@@ -5,11 +5,20 @@ protocol PhotoServicing: Sendable {
     func photo(id: String) async throws -> Photo
     func comments(photoId: String) async throws -> [PhotoComment]
     func addComment(photoId: String, content: String) async throws -> PhotoComment?
+    /// Comme `addComment`, avec la clé anti-doublon du brouillon (réutilisée à chaque nouvel essai).
+    func addComment(photoId: String, content: String, idempotencyKey: String?) async throws -> PhotoComment?
     /// Retire un commentaire : l'auteur ou un administrateur (le serveur vérifie).
     func deleteComment(photoId: String, commentId: String) async throws
     func toggleLike(photoId: String, reaction: String) async throws -> PhotoLikeResponse
     func updatePhotoOperator(photoId: String, operatorName: String) async throws
     func uploadPhoto(data: Data, siteId: String, market: String?, description: String?, anfrCode: String?, operatorName: String?, exifMetadata: String?) async throws -> Photo
+}
+
+extension PhotoServicing {
+    /// Les doubles de test et de démonstration ignorent la clé.
+    func addComment(photoId: String, content: String, idempotencyKey: String?) async throws -> PhotoComment? {
+        try await addComment(photoId: photoId, content: content)
+    }
 }
 
 final class PhotoService: PhotoServicing {
@@ -53,8 +62,14 @@ final class PhotoService: PhotoServicing {
     }
 
     func addComment(photoId: String, content: String) async throws -> PhotoComment? {
+        try await addComment(photoId: photoId, content: content, idempotencyKey: nil)
+    }
+
+    func addComment(photoId: String, content: String, idempotencyKey: String?) async throws -> PhotoComment? {
         struct Response: Codable { let success: Bool?; let comment: PhotoComment? }
-        let response: Response = try await api.requestJSON("/api/photos/\(photoId)/comments", body: ["content": content])
+        let response: Response = try await api.requestJSON(
+            "/api/photos/\(photoId)/comments", body: ["content": content], idempotencyKey: idempotencyKey
+        )
         return response.comment
     }
 

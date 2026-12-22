@@ -47,6 +47,8 @@ enum ExperienceSaveState: Equatable, Sendable {
     case localOnly
     /// Gardé sur ce téléphone, jamais envoyé : corps refusé avant l'envoi.
     case keptOnPhone
+    /// Le journal du téléphone n'a rien écrit : le test n'est gardé nulle part.
+    case failed
 }
 
 /// Le réseau du lancement, tel que l'entrée et le résultat l'affichent.
@@ -348,6 +350,7 @@ final class ExperienceTestsModel: ObservableObject {
         case .localOnly: .localOnly
         case .refused: .keptOnPhone
         case .nothingMeasured: .none
+        case .notSaved: .failed
         }
         if generation == current, finished != nil { finished?.save = state }
         await refreshLastTest()

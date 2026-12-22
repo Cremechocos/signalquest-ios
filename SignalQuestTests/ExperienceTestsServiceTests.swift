@@ -202,6 +202,17 @@ final class ExperienceTestsServiceTests: XCTestCase {
         XCTAssertTrue(server.sent.isEmpty, "pas de mode invité en v1")
     }
 
+    func testJournalWriteFailureIsNotReportedAsSaved() async throws {
+        // Un fichier à la place du dossier du journal : l'écriture échoue.
+        let root = temporaryRoot()
+        try Data("x".utf8).write(to: root)
+        let server = FakeServer { _ in Self.created("exp-1") }
+        let service = service(server, root: root)
+        let outcome = await service.save(submission(measuredTests()), run: run())
+        guard case .notSaved = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertTrue(server.sent.isEmpty, "rien à envoyer : le test n'est pas dans le journal")
+    }
+
     func testNothingMeasuredIsNotKept() async throws {
         let service = service(FakeServer { _ in Data() }, root: temporaryRoot())
         var tests = ExperienceTestsResult()

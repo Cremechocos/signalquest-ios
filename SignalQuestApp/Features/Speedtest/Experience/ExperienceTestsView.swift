@@ -477,12 +477,13 @@ private struct ExperienceResultView: View {
         case .queued: String(localized: "Enregistré · envoi au compte en attente")
         case .localOnly: String(localized: "Enregistré sur cet appareil, sans compte")
         case .keptOnPhone: String(localized: "Gardé sur cet appareil seulement")
+        case .failed: String(localized: "Non enregistré : cet appareil n’a pas pu écrire le test.")
         }
         if let text {
             Label {
                 Text(verbatim: text)
             } icon: {
-                Image(systemName: finished.save == .none ? "xmark.circle" : "checkmark.circle")
+                Image(systemName: finished.save == .none || finished.save == .failed ? "xmark.circle" : "checkmark.circle")
             }
             .font(SQType.caption)
             .foregroundStyle(SQColor.labelSecondary)

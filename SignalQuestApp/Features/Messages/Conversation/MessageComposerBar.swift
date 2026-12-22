@@ -76,8 +76,26 @@ struct MessageComposerBar: View {
         bar
             // Quitter la conversation abandonne l'enregistrement en cours : la
             // session audio restait active (autres apps atténuées) et le fichier
-            // temporaire orphelin (AF-MSG-10).
-            .onDisappear { if recorder.isRecording { recorder.cancel() } }
+            // temporaire orphelin (AF-MSG-10). Une note déjà enregistrée, pas encore envoyée,
+            // est gardée pour le retour (comme le brouillon de texte).
+            .onDisappear {
+                if recorder.isRecording { recorder.cancel() }
+                if case .finished = recorder.state {
+                    if let conversationID, let parked = recorder.parkFinished() {
+                        VoiceNoteDraftStore.shared.keep(
+                            .init(url: parked.url, duration: parked.duration, levels: parked.levels),
+                            for: conversationID
+                        )
+                    } else {
+                        recorder.cancel()
+                    }
+                }
+            }
+            .onAppear {
+                guard let conversationID, recorder.state == .idle,
+                      let draft = VoiceNoteDraftStore.shared.take(for: conversationID) else { return }
+                recorder.restoreFinishedDraft(url: draft.url, duration: draft.duration, levels: draft.levels)
+            }
             // Arrière-plan : le micro s'arrête, la note reste en brouillon.
             .onChangeCompat(of: scenePhase) { _, phase in
                 if phase == .background, recorder.isRecording { recorder.stop() }

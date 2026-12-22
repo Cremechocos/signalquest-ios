@@ -57,6 +57,15 @@ struct OutgoingReportReply: Identifiable {
     let text: String
     let images: [PendingReportImage]
     var failed = false
+    /// Pourquoi l'envoi a échoué (réseau, image trop lourde, limite…), dit sous la bulle.
+    var failureMessage: String?
+    /// Partie variable de la clé anti-doublon : stable d'un renvoi à l'autre, changée après un refus
+    /// définitif (le serveur rejouerait ce refus 24 h pour la même clé).
+    var keyId = UUID()
+    /// Clé anti-doublon de cette réponse : un renvoi la rejoue telle quelle.
+    func idempotencyKey(reportId: String) -> String {
+        "antenna-report-comment-\(reportId)-\(keyId.uuidString)"
+    }
 }
 
 // MARK: - ViewModel
@@ -148,6 +157,7 @@ final class AntennaReportThreadViewModel: ObservableObject {
     func retry(_ id: UUID) async {
         guard !isSending, let index = outgoing.firstIndex(where: { $0.id == id }) else { return }
         outgoing[index].failed = false
+        outgoing[index].failureMessage = nil
         await deliver(id)
     }
 
@@ -161,7 +171,10 @@ final class AntennaReportThreadViewModel: ObservableObject {
         isSending = true
         defer { isSending = false }
         do {
-            let comment = try await service.addComment(reportId: reportId, content: reply.text, images: reply.images.map(\.dataURL))
+            let comment = try await service.addComment(
+                reportId: reportId, content: reply.text, images: reply.images.map(\.dataURL),
+                idempotencyKey: reply.idempotencyKey(reportId: reportId)
+            )
             withAnimation(SQMotion.resolve(SQMotion.bouncy, UIAccessibility.isReduceMotionEnabled)) {
                 outgoing.removeAll { $0.id == id }
                 comments.append(comment)
@@ -176,7 +189,11 @@ final class AntennaReportThreadViewModel: ObservableObject {
                 }
             }
         } catch {
-            if let index = outgoing.firstIndex(where: { $0.id == id }) { outgoing[index].failed = true }
+            if let index = outgoing.firstIndex(where: { $0.id == id }) {
+                outgoing[index].failed = true
+                outgoing[index].failureMessage = error.isCancellation ? nil : error.userFacingMessage
+                if DraftIdempotencyKey.isFinalRefusal(error) { outgoing[index].keyId = UUID() }
+            }
             Haptics.error()
         }
     }
@@ -419,6 +436,12 @@ struct AntennaReportThreadView: View {
                 bubbleBody(text: reply.text, images: reply.images.map { .inline($0.image) }, isTeam: false)
                     .opacity(reply.failed ? 0.75 : 0.6)
                 if reply.failed {
+                    if let reason = reply.failureMessage {
+                        Text(verbatim: reason)
+                            .font(SQType.caption)
+                            .foregroundStyle(SQColor.dangerInk)
+                            .multilineTextAlignment(.trailing)
+                    }
                     HStack(spacing: SQSpace.sm) {
                         Text("Non envoyé")
                             .font(SQFont.body(12, .bold, relativeTo: .caption))

@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import os
 @testable import SignalQuest
 
 final class CustomSiteOutboxTests: XCTestCase {
@@ -156,6 +157,37 @@ final class CustomSiteOutboxTests: XCTestCase {
         await service.retryPending()
         let afterReplay = try await store.pending(userId: "refused-owner")
         XCTAssertTrue(afterReplay.isEmpty)
+    }
+
+    /// Le site refusé au rejeu quitte la file, mais le membre en est prévenu avec le nom et la raison.
+    func testSiteRefusedDuringReplayTellsTheMember() async throws {
+        let root = temporaryRoot()
+        let store = CustomSiteOutboxStore(rootURL: root, keyStore: InMemoryTokenStore())
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let credentials = CredentialStore(tokenStore: InMemoryTokenStore())
+        try credentials.setAccessToken("test-token")
+        let client = APIClient(config: .test, credentials: credentials, session: mockSession())
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 403, httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{"error":"Compte restreint.","code":"ACCOUNT_RESTRICTED"}"#.utf8))
+        }
+        addTeardownBlock { MockURLProtocol.requestHandler = nil }
+        let service = CustomSitesService(api: client, currentUserId: { "told-owner" }, outbox: store)
+        _ = try await store.stage(userId: "told-owner", draft: fixture())
+
+        let told = XCTNSNotificationExpectation(name: SQReturnedSubmission.didReturn)
+        let body = OSAllocatedUnfairLock<String?>(initialState: nil)
+        told.handler = { note in
+            let text = SQReturnedSubmission.content(from: note)?.body
+            body.withLock { $0 = text }
+            return true
+        }
+        await service.retryPending()
+        await fulfillment(of: [told], timeout: 2)
+
+        let left = try await store.pending(userId: "told-owner")
+        XCTAssertTrue(left.isEmpty)
+        XCTAssertTrue(body.withLock { $0 }?.contains("Toronto roaming node") == true)
     }
 
     func testRetryPolicyKeepsOnlyUncertainFailures() {

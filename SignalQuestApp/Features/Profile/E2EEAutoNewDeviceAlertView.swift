@@ -108,6 +108,10 @@ struct E2EEAutoNewDeviceAlertView: View {
             .sqReadableWidth()
         }
         .background { SQPageSurface().ignoresSafeArea() }
+        .onAppear {
+            // Alerte ouverte pendant une saisie : le clavier se range, il cachait « Ce n’est pas moi ».
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
         .sqPresent(item: $model.emailConfirmation) { _ in
             E2EEAutoEmailConfirmationSheet(model: model)
         }

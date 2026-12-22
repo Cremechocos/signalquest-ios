@@ -391,6 +391,13 @@ actor E2EEAutoLogReader {
 
     private var nowMs: Int64 { Int64((now().timeIntervalSince1970 * 1_000).rounded(.down)) }
 
+    /// La tête gardée est dans l'âge accepté (§3.4), jugée à l'horloge locale non corrigée. Les
+    /// écritures qui ajoutent un destinataire ou un dépôt (§5.2 S3) n'ont lieu que sur un journal à jour.
+    func keptHeadIsCurrent() -> Bool {
+        guard let anchor = try? store.anchor(ownerScopeId: ownerScopeId) else { return false }
+        return E2EEAutoLog.isFresh(createdAtMs: anchor.headCreatedAtMs, nowMs: nowMs)
+    }
+
     /// Horloge corrigée de l'écart mesuré : pour dater un manifeste et le
     /// contrôle « plus de `T` dans le futur » seulement, jamais pour l'âge de la tête.
     func correctedNowMs() -> Int64 { nowMs + (clockOffsetMs ?? 0) }

@@ -512,8 +512,18 @@ actor CustomSitesService: CustomSitesServicing {
                     await Self.postReviewsChanged()
                     continue
                 }
-                if error is CustomSiteAlreadyLinkedError || error.isPermanentRequestFailure {
+                if error is CustomSiteAlreadyLinkedError || DraftIdempotencyKey.isFinalRefusal(error) {
                     try? await outbox.remove(userId: userId, requestId: record.requestId)
+                    // Le site ne partira jamais : le membre en lit la raison au lieu de l'attendre.
+                    let name = record.draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let site = name.isEmpty
+                        ? String(localized: "Ton site n’a pas pu être créé.")
+                        : String(localized: "Ton site « \(name) » n’a pas pu être créé.")
+                    SQReturnedSubmission.announce(
+                        title: String(localized: "Site non envoyé"),
+                        body: site + " " + SQReturnedSubmission.sentence(error.userFacingMessage)
+                            + " " + String(localized: "Il faudra l’ajouter de nouveau.")
+                    )
                 }
             }
         }

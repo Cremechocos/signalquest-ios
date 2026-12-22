@@ -18,6 +18,22 @@ protocol StoriesServicing: Sendable {
         attachRadio: Bool,
         metadata: [String: JSONValue]?
     ) async throws -> SocialStory?
+    /// Comme `create`, avec la clé anti-doublon du brouillon : un renvoi après une réponse perdue
+    /// (même clé) ne publie pas la story deux fois.
+    func create(
+        text: String?,
+        mediaUrl: URL?,
+        thumbnailUrl: URL?,
+        mediaKind: String?,
+        displayDurationSeconds: Int,
+        visibility: String,
+        ttlHours: Int,
+        hiddenUserIds: [String],
+        background: String?,
+        attachRadio: Bool,
+        metadata: [String: JSONValue]?,
+        idempotencyKey: String?
+    ) async throws -> SocialStory?
     /// Téléverse une image de story et renvoie ses URLs (média + miniature).
     func uploadMedia(data: Data) async throws -> StoryUpload
     func markViewed(_ storyId: String) async throws
@@ -29,6 +45,30 @@ protocol StoriesServicing: Sendable {
     func closeFriends() async throws -> [CloseFriend]
     /// Remplace la liste des amis proches ; renvoie les ids finalement retenus.
     func setCloseFriends(userIds: [String]) async throws -> [String]
+}
+
+extension StoriesServicing {
+    /// Les doubles de test et de démonstration ignorent la clé.
+    func create(
+        text: String?,
+        mediaUrl: URL?,
+        thumbnailUrl: URL?,
+        mediaKind: String?,
+        displayDurationSeconds: Int,
+        visibility: String,
+        ttlHours: Int,
+        hiddenUserIds: [String],
+        background: String?,
+        attachRadio: Bool,
+        metadata: [String: JSONValue]?,
+        idempotencyKey: String?
+    ) async throws -> SocialStory? {
+        try await create(
+            text: text, mediaUrl: mediaUrl, thumbnailUrl: thumbnailUrl, mediaKind: mediaKind,
+            displayDurationSeconds: displayDurationSeconds, visibility: visibility, ttlHours: ttlHours,
+            hiddenUserIds: hiddenUserIds, background: background, attachRadio: attachRadio, metadata: metadata
+        )
+    }
 }
 
 struct StoriesListResponse: Decodable {
@@ -158,6 +198,28 @@ final class StoriesService: StoriesServicing {
         attachRadio: Bool = false,
         metadata: [String: JSONValue]? = nil
     ) async throws -> SocialStory? {
+        try await create(
+            text: text, mediaUrl: mediaUrl, thumbnailUrl: thumbnailUrl, mediaKind: mediaKind,
+            displayDurationSeconds: displayDurationSeconds, visibility: visibility, ttlHours: ttlHours,
+            hiddenUserIds: hiddenUserIds, background: background, attachRadio: attachRadio,
+            metadata: metadata, idempotencyKey: nil
+        )
+    }
+
+    func create(
+        text: String?,
+        mediaUrl: URL?,
+        thumbnailUrl: URL?,
+        mediaKind: String?,
+        displayDurationSeconds: Int,
+        visibility: String,
+        ttlHours: Int,
+        hiddenUserIds: [String],
+        background: String?,
+        attachRadio: Bool,
+        metadata: [String: JSONValue]?,
+        idempotencyKey: String?
+    ) async throws -> SocialStory? {
         let duration = Self.allowedDisplayDurations.contains(displayDurationSeconds) ? displayDurationSeconds : 10
         let body = CreateStoryRequest(
             text: text,
@@ -175,7 +237,9 @@ final class StoriesService: StoriesServicing {
             attachRadio: attachRadio ? true : nil,
             metadata: metadata
         )
-        let response: CreateStoryResponse = try await api.requestJSON("/api/social/stories", body: body)
+        let response: CreateStoryResponse = try await api.requestJSON(
+            "/api/social/stories", body: body, idempotencyKey: idempotencyKey
+        )
         return response.story
     }
 

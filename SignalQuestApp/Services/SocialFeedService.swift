@@ -2,6 +2,55 @@ import CryptoKit
 import os
 import Foundation
 
+/// Un envoi gardé hors ligne que le serveur n'a finalement pas pris (publication, site,
+/// signalement) : le membre doit le savoir et en lire la raison, au lieu de le voir
+/// disparaître. Les services n'ont pas accès à l'écran ; ils postent cet événement et
+/// l'app l'affiche dans le bandeau commun (`SQInAppNotificationCenter`).
+enum SQReturnedSubmission {
+    static let didReturn = Notification.Name("SignalQuest.OfflineSubmissionReturned")
+    private static let titleKey = "title"
+    private static let bodyKey = "body"
+
+    /// Phrase complète : un message serveur sans point final se collerait à la suite.
+    static func sentence(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let last = trimmed.last, !".!?…".contains(last) else { return trimmed }
+        return trimmed + "."
+    }
+
+    static func announce(title: String, body: String, center: NotificationCenter = .default) {
+        center.post(name: didReturn, object: nil, userInfo: [titleKey: title, bodyKey: body])
+    }
+
+    static func content(from note: Notification) -> (title: String, body: String)? {
+        guard let title = note.userInfo?[titleKey] as? String,
+              let body = note.userInfo?[bodyKey] as? String else { return nil }
+        return (title, body)
+    }
+}
+
+extension DraftIdempotencyKey {
+    /// À appeler dans le `catch` d'un envoi. Après un refus définitif, le serveur rejouerait la même
+    /// réponse 4xx 24 h pour la même clé et le même corps : la clé est relâchée, le prochain essai
+    /// en prend une neuve. Après une coupure, un 5xx, un 401, 408, 425 ou 429, elle reste (la première
+    /// requête a pu aboutir). `409 IDEMPOTENCY_IN_PROGRESS` aussi : la première requête tourne encore.
+    /// Renvoie vrai si la clé a été relâchée.
+    @discardableResult
+    mutating func release(after error: Error) -> Bool {
+        guard Self.isFinalRefusal(error) else { return false }
+        clear()
+        return true
+    }
+
+    /// Vrai si le refus est définitif et que la clé ne doit plus servir.
+    static func isFinalRefusal(_ error: Error) -> Bool {
+        guard error.isPermanentRequestFailure else { return false }
+        if let api = error as? APIError, case .http(409, let code, _, _, _) = api,
+           code == "IDEMPOTENCY_IN_PROGRESS" { return false }
+        return true
+    }
+}
+
 protocol SocialFeedServicing: Sendable {
     func loadFeed(cursor: String?, hashtag: String?, tab: FeedTab?) async throws -> SocialFeedPage
     /// Les posts seuls : la page suivante, la revérification du flux et le fil d'un
@@ -643,20 +692,48 @@ final class SocialFeedService: SocialFeedServicing {
         for record in records {
             guard session.isCurrent else { return }
             if Date().timeIntervalSince(record.createdAt) > Self.pendingPostLifetime {
+                returnToDraft(record, reason: String(localized: "Elle attendait le réseau depuis plus de 7 jours : elle n’a pas été envoyée."))
                 try? await postOutbox.acknowledge(session: session, clientRequestId: record.clientRequestId)
                 continue
             }
             do {
                 _ = try await submitPreparedPost(record, session: session)
-            } catch where error.isPermanentRequestFailure {
+            } catch where DraftIdempotencyKey.isFinalRefusal(error) {
                 // Déjà retiré de la file par `submitPreparedPost` : on passe au
                 // suivant au lieu de bloquer toute la file derrière un refus.
+                // Le texte revient dans le brouillon et le membre en lit la raison.
+                returnToDraft(record, reason: error.userFacingMessage)
                 continue
             } catch {
                 // Réseau ou serveur indisponible : les suivants échoueraient aussi.
                 return
             }
         }
+    }
+
+    /// Publication gardée hors ligne puis abandonnée : son texte revient dans le brouillon du
+    /// composeur (sans écraser celui qui s'y trouve) et le membre est prévenu avec la raison.
+    /// Ce qui l'accompagnait (photo, note vocale, sondage, speedtest, citation) ne revient pas :
+    /// le brouillon ne garde que le texte.
+    private func returnToDraft(_ record: SocialPostOutboxRecord, reason: String) {
+        // Le texte de repli d'une publication sans texte n'est pas celui du membre : on ne le rend pas.
+        let wroteText = !ComposerViewModel.isFallbackBody(record.request.text, poll: record.request.poll)
+        let restored = wroteText && ComposerViewModel.restoreDraft(
+            text: record.request.text, visibility: record.request.visibility, ownerScopeId: record.ownerScopeId
+        )
+        let request = record.request
+        let hadMore = record.imageSha256 != nil || record.audioSha256 != nil || request.poll != nil
+            || request.targetId != nil || request.quotedPostId != nil
+        var body = SQReturnedSubmission.sentence(reason)
+        if restored {
+            body += " " + (hadMore
+                ? String(localized: "Ton texte est dans ton brouillon, mais pas ce qui l’accompagnait.")
+                : String(localized: "Ton texte est dans ton brouillon."))
+        } else if hadMore {
+            body += " " + String(localized: "Son contenu n’a pas été gardé.")
+        }
+        ComposerViewModel.announceReturn(reason: body, ownerScopeId: record.ownerScopeId)
+        SQReturnedSubmission.announce(title: String(localized: "Publication non envoyée"), body: body)
     }
 
     private func submitPreparedPost(
@@ -670,7 +747,7 @@ final class SocialFeedService: SocialFeedServicing {
         }
         do {
             return try await sendPreparedPost(staged, session: session)
-        } catch where error.isPermanentRequestFailure {
+        } catch where DraftIdempotencyKey.isFinalRefusal(error) {
             // Refus définitif, avant ou pendant la création (e-mail non vérifié,
             // image refusée, contenu invalide…) : le texte reste dans le
             // brouillon du composer. Garder l'envoi en file le rejouerait sans
@@ -1218,6 +1295,14 @@ struct SocialPostOutboxRecord: Codable, Equatable, Sendable {
     var audioDurationMs: Int? = nil
     var uploadedAudio: CreatePostAttachment? = nil
 
+    /// Même envoi (même identifiant, même contenu), repris par la session suivante du compte.
+    func adopted(by sessionId: String) -> SocialPostOutboxRecord {
+        SocialPostOutboxRecord(ownerScopeId: ownerScopeId, sessionId: sessionId, clientRequestId: clientRequestId,
+                               request: request, imageMimeType: imageMimeType, imageSha256: imageSha256,
+                               uploadedAttachment: uploadedAttachment, createdAt: createdAt,
+                               audioSha256: audioSha256, audioDurationMs: audioDurationMs, uploadedAudio: uploadedAudio)
+    }
+
     /// Le même envoi, avec la photo déjà envoyée.
     func with(uploadedAttachment: CreatePostAttachment) -> SocialPostOutboxRecord {
         SocialPostOutboxRecord(ownerScopeId: ownerScopeId, sessionId: sessionId, clientRequestId: clientRequestId,
@@ -1377,10 +1462,16 @@ actor SocialPostOutboxStore {
                 try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("corrupt"))
                 continue
             }
-            if value.ownerScopeId == session.ownerScopeId && value.sessionId == session.sessionId {
+            if value.ownerScopeId != session.ownerScopeId {
+                try remove(value, session: session)
+            } else if value.sessionId == session.sessionId {
                 active.append(value)
             } else {
-                try remove(value, session: session)
+                // Nouvelle session du même compte (cookie expiré, mot de passe changé) : l'envoi
+                // en attente est repris tel quel, sous le même identifiant.
+                let adopted = value.adopted(by: session.sessionId)
+                try write(adopted, session: session)
+                active.append(adopted)
             }
         }
         return active.sorted {

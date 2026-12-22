@@ -1,10 +1,38 @@
 import Foundation
 
+/// Clé anti-doublon d'un brouillon (en-tête `Idempotency-Key`).
+///
+/// Elle naît avec le brouillon et reste la même à chaque nouvel essai du même contenu : si la
+/// réponse du serveur s'est perdue, le renvoi ne publie pas deux fois. Elle change dès que le
+/// contenu change (`parts`) ; après un succès, l'appelant la relâche avec `clear()`.
+struct DraftIdempotencyKey: Sendable {
+    private var fingerprint: String?
+    private var current: String?
+
+    /// La clé du brouillon décrit par `parts` (cible, texte, options…).
+    mutating func key(prefix: String, parts: [String]) -> String {
+        let signature = parts.joined(separator: "\u{1F}")
+        if let current, fingerprint == signature { return current }
+        let fresh = "\(prefix)-\(UUID().uuidString)"
+        fingerprint = signature
+        current = fresh
+        return fresh
+    }
+
+    /// À appeler après un succès : le prochain brouillon repart d'une clé neuve.
+    mutating func clear() {
+        fingerprint = nil
+        current = nil
+    }
+}
+
 protocol CommentsServicing: Sendable {
     func list(postId: String, cursor: String?) async throws -> SocialCommentsResponse
     /// Une page de `limit` commentaires (le détail d'un post n'en montre qu'un).
     func list(postId: String, cursor: String?, limit: Int) async throws -> SocialCommentsResponse
     func add(postId: String, text: String, parentId: String?) async throws -> SocialComment
+    /// Comme `add`, avec la clé anti-doublon du brouillon (réutilisée à chaque nouvel essai).
+    func add(postId: String, text: String, parentId: String?, idempotencyKey: String?) async throws -> SocialComment
     /// Les réponses d'un commentaire, chargées À LA DEMANDE.
     ///
     /// Pas avec le fil : une panne discutée porte vite des dizaines de réponses, et les descendre
@@ -20,6 +48,11 @@ protocol CommentsServicing: Sendable {
 }
 
 extension CommentsServicing {
+    /// Les doubles de test et de démonstration ignorent la clé.
+    func add(postId: String, text: String, parentId: String?, idempotencyKey: String?) async throws -> SocialComment {
+        try await add(postId: postId, text: text, parentId: parentId)
+    }
+
     func list(postId: String, cursor: String?, limit: Int) async throws -> SocialCommentsResponse {
         try await list(postId: postId, cursor: cursor)
     }
@@ -71,9 +104,14 @@ final class CommentsService: CommentsServicing {
     }
 
     func add(postId: String, text: String, parentId: String? = nil) async throws -> SocialComment {
+        try await add(postId: postId, text: text, parentId: parentId, idempotencyKey: nil)
+    }
+
+    func add(postId: String, text: String, parentId: String?, idempotencyKey: String?) async throws -> SocialComment {
         let response: CreateCommentResponse = try await api.requestJSON(
             "/api/social/posts/\(normalizedPostId(postId))/comments",
-            body: CreateCommentRequest(text: text, parentId: parentId)
+            body: CreateCommentRequest(text: text, parentId: parentId),
+            idempotencyKey: idempotencyKey
         )
         return response.comment
     }
@@ -311,6 +349,8 @@ protocol SiteCommentsServicing: Sendable {
     func list(market: String, operatorKey: String, siteId: String, cursor: String?) async throws -> SiteCommentsPage
     /// `parentId` : une réponse, toujours publique, à un message du premier niveau.
     func add(market: String, operatorKey: String, siteId: String, kind: SiteCommentKind, text: String, radio: SiteCommentRadio?, parentId: String?) async throws -> SiteComment
+    /// Comme `add`, avec la clé anti-doublon du brouillon (réutilisée à chaque nouvel essai).
+    func add(market: String, operatorKey: String, siteId: String, kind: SiteCommentKind, text: String, radio: SiteCommentRadio?, parentId: String?, idempotencyKey: String?) async throws -> SiteComment
     /// Ses propres messages seulement ; avec des réponses, le message reste sans nom.
     func delete(id: String) async throws -> SiteCommentDeleteOutcome
     /// Les réponses d'un message, des plus anciennes aux plus récentes.
@@ -319,6 +359,13 @@ protocol SiteCommentsServicing: Sendable {
     func comment(id: String) async throws -> SiteComment
     /// Le membre a ouvert la discussion d'un site qu'il suit : son activité repart de maintenant.
     func markSeen(market: String, operatorKey: String, siteId: String) async
+}
+
+extension SiteCommentsServicing {
+    /// Les doubles de test et de démonstration ignorent la clé.
+    func add(market: String, operatorKey: String, siteId: String, kind: SiteCommentKind, text: String, radio: SiteCommentRadio?, parentId: String?, idempotencyKey: String?) async throws -> SiteComment {
+        try await add(market: market, operatorKey: operatorKey, siteId: siteId, kind: kind, text: text, radio: radio, parentId: parentId)
+    }
 }
 
 final class SiteCommentsService: SiteCommentsServicing {
@@ -347,6 +394,10 @@ final class SiteCommentsService: SiteCommentsServicing {
     }
 
     func add(market: String, operatorKey: String, siteId: String, kind: SiteCommentKind, text: String, radio: SiteCommentRadio?, parentId: String? = nil) async throws -> SiteComment {
+        try await add(market: market, operatorKey: operatorKey, siteId: siteId, kind: kind, text: text, radio: radio, parentId: parentId, idempotencyKey: nil)
+    }
+
+    func add(market: String, operatorKey: String, siteId: String, kind: SiteCommentKind, text: String, radio: SiteCommentRadio?, parentId: String?, idempotencyKey: String?) async throws -> SiteComment {
         if AppEnvironment.usesDemoData {
             try? await Task.sleep(nanoseconds: 300_000_000)
             return SiteComment(
@@ -359,7 +410,8 @@ final class SiteCommentsService: SiteCommentsServicing {
         let response: SiteCommentCreateResponse = try await api.requestJSON(
             "/api/site-threads/comments",
             body: SiteCommentCreateRequest(market: market, operator: operatorKey, siteId: siteId,
-                                           kind: kind, text: text, radio: kind == .help ? radio : nil, parentId: parentId)
+                                           kind: kind, text: text, radio: kind == .help ? radio : nil, parentId: parentId),
+            idempotencyKey: idempotencyKey
         )
         return response.comment
     }

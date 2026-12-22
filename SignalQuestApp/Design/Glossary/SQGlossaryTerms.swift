@@ -380,13 +380,13 @@ enum SQTerm: String, CaseIterable, Identifiable {
         case .endToEndEncryption:
             return SQGlossaryEntry(
                 title: String(localized: "Chiffrement de bout en bout"),
-                definition: String(localized: "Tes messages sont chiffrés sur ton téléphone et déchiffrés sur celui de tes correspondants : nos serveurs ne stockent que du texte illisible. Deux limites pour l’instant : seul le texte est chiffré, et la clé de chaque conversation est créée par nos serveurs à son ouverture, puis remise chiffrée à chaque membre."),
+                definition: String(localized: "Tes messages sont chiffrés sur ton appareil et déchiffrés sur celui de tes correspondants : nos serveurs ne stockent que du contenu illisible. Dans une conversation au chiffrement actuel, cela couvre aussi les photos, les vocaux et les fichiers, et les clés sont créées sur ton appareil, pas sur nos serveurs."),
                 related: related
             )
         case .encryptionKey:
             return SQGlossaryEntry(
                 title: String(localized: "Clé de chiffrement"),
-                definition: String(localized: "La clé privée qui ouvre tes conversations chiffrées. Elle est protégée par un mot de passe distinct de celui de ton compte : s’il est perdu, les anciens messages chiffrés ne peuvent plus être lus."),
+                definition: String(localized: "La clé qui ouvre tes conversations chiffrées. Elle est créée sur ton appareil. Sans elle, les messages chiffrés ne peuvent pas être lus : l’historique se retrouve avec ton trousseau iCloud ou en confirmant « C’est moi » depuis un autre de tes appareils. Seul l’ancien chiffrement demande encore un mot de passe distinct de celui de ton compte."),
                 related: related
             )
         case .twoFactor:

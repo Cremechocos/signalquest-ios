@@ -151,6 +151,10 @@ final class DriveTestViewModel: ObservableObject {
     private var tripId: String?
     private var tripSpeedtestIds: [UUID] = []
     private var tripNetworks: [String?] = []
+    /// Brouillon du trajet sur disque (TRJ-1) : dernier envoi et numéro d'écriture.
+    private var lastCheckpointAt: Date = .distantPast
+    private var checkpointRevision = 0
+    private static let checkpointInterval: TimeInterval = 30
 
     /// Opérateurs du marché courant : alimente la palette de couleurs des marqueurs.
     @Published private(set) var availableOperators: [MarketRegistryOperator] = []
@@ -477,6 +481,7 @@ final class DriveTestViewModel: ObservableObject {
         tripId = DriveTripSummaryDraft.newTripId()
         tripSpeedtestIds = []
         tripNetworks = []
+        lastCheckpointAt = .distantPast
         distanceMeters = 0
         lastTestCoordinate = nil
         manualTestRequested = false
@@ -535,6 +540,7 @@ final class DriveTestViewModel: ObservableObject {
                 // Trajet vide (arrêt aussitôt, pause Wi-Fi) : il n'efface pas le
                 // dernier vrai trajet, qui reste affiché.
                 lastSessionRecap = SessionRecap.load()
+                discardTripCheckpoint()
             }
             // Draine la file des speedtests en attente (sinon rejeu uniquement à la
             // prochaine visite de l'onglet Speed) : un échec réseau/auth n'est plus perdu.
@@ -644,6 +650,8 @@ final class DriveTestViewModel: ObservableObject {
             distanceMeters += moved
         }
         DriveTraceSampler.append(coordinate, to: &trace, maxPoints: traceCap)
+        // Le tracé avance sans écrire à chaque point GPS : un brouillon toutes les 30 s.
+        checkpointTrip(force: false)
     }
 
     /// Conserve les résultats géolocalisés du trajet pour ouvrir leur détail.
@@ -982,6 +990,7 @@ final class DriveTestViewModel: ObservableObject {
             }
             refreshSessionBytes()
             testByteSamples.append(max(0, sessionBytes - bytesBeforeTest))
+            checkpointTrip(force: true)
             // Les valeurs (ping/DL/UL) RESTENT affichées ; elles ne se réinitialisent
             // qu'au démarrage du test suivant (dans runOneTest).
             liveMbps = 0
@@ -1085,13 +1094,25 @@ final class DriveTestViewModel: ObservableObject {
     /// Envoie le récap vers « Mes trajets » (MES-14), sans tracé. Il attend en
     /// file sur l'appareil tant que l'envoi n'a pas abouti.
     private func sendTripSummary(_ recap: SessionRecap) {
+        guard let draft = makeTripDraft(from: recap) else { return }
+        self.tripId = nil
+        let summaries = services.driveTripSummaries
+        Task {
+            // Le brouillon du trajet disparaît dans la même étape que l'entrée en file.
+            await summaries.complete(draft)
+            await summaries.flush()
+        }
+    }
+
+    /// Récap du trajet en cours, prêt pour la file. `nil` en invité ou en démo.
+    private func makeTripDraft(from recap: SessionRecap) -> DriveTripSummaryDraft? {
         guard let tripId, let startedAt = recap.startedAt,
-              LocalAccountScope.currentOwnerScopeId != "guest" else { return }
+              LocalAccountScope.currentOwnerScopeId != "guest" else { return nil }
         #if DEBUG
-        if AppEnvironment.usesDemoData { return }
+        if AppEnvironment.usesDemoData { return nil }
         #endif
         let network = Self.tripNetwork(tripNetworks)
-        let draft = DriveTripSummaryDraft(
+        return DriveTripSummaryDraft(
             clientTripId: tripId,
             ownerScopeId: LocalAccountScope.currentOwnerScopeId,
             startedAt: startedAt,
@@ -1115,12 +1136,29 @@ final class DriveTestViewModel: ObservableObject {
                 build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
             )
         )
+    }
+
+    /// Garde le trajet en cours sur le disque : si iOS ferme l'app, il est clos
+    /// au lancement suivant. `force` à chaque test, sinon au plus toutes les 30 s.
+    private func checkpointTrip(force: Bool) {
+        guard isRunning else { return }
+        let now = Date()
+        guard force || now.timeIntervalSince(lastCheckpointAt) >= Self.checkpointInterval else { return }
+        lastCheckpointAt = now
+        let recap = makeSessionRecap()
+        guard recap.isWorthKeeping, let draft = makeTripDraft(from: recap) else { return }
+        checkpointRevision += 1
+        let revision = checkpointRevision
+        let summaries = services.driveTripSummaries
+        Task { await summaries.saveCheckpoint(draft, revision: revision) }
+    }
+
+    /// Trajet sans intérêt (arrêt aussitôt) : pas de brouillon à garder.
+    private func discardTripCheckpoint() {
+        guard let tripId else { return }
         self.tripId = nil
         let summaries = services.driveTripSummaries
-        Task {
-            await summaries.enqueue(draft)
-            await summaries.flush()
-        }
+        Task { await summaries.discardCheckpoint(clientTripId: tripId) }
     }
 
     /// Le réseau du trajet, seulement si chaque test l'a vu et que c'était le même :

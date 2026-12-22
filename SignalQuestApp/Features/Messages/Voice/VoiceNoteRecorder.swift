@@ -164,6 +164,28 @@ final class VoiceNoteRecorder: NSObject, ObservableObject {
         return true
     }
 
+    /// Même chose en rendant aussi la forme d'onde, pour reposer une note gardée à la sortie de la conversation.
+    @discardableResult
+    func restoreFinishedDraft(url: URL, duration: TimeInterval, levels: [Float]) -> Bool {
+        guard restoreFinishedDraft(url: url, duration: duration) else { return false }
+        self.levels = levels
+        return true
+    }
+
+    /// Met la note terminée de côté sans supprimer son fichier (quitter la conversation) : le
+    /// recorder redevient libre et le parent garde le fichier pour la proposer au retour.
+    /// Une lecture en cours de l'aperçu s'arrête.
+    func parkFinished() -> (url: URL, duration: TimeInterval, levels: [Float])? {
+        guard case let .finished(url, duration) = state else { return nil }
+        let waveform = levels
+        if VoiceNotePlayer.shared.isPlaying(url) { VoiceNotePlayer.shared.stop() }
+        state = .idle
+        self.duration = 0
+        levels = []
+        startedAt = nil
+        return (url, duration, waveform)
+    }
+
     /// Transfère la note terminée à la file d'envoi, une seule fois. Le parent
     /// devient responsable du fichier ; un second toucher ne peut pas le renvoyer.
     func takeFinished() -> (url: URL, duration: TimeInterval)? {
@@ -174,6 +196,32 @@ final class VoiceNoteRecorder: NSObject, ObservableObject {
         levels = []
         startedAt = nil
         return (url, duration)
+    }
+
+    /// iOS a arrêté l'enregistrement en cours de route (disque plein…) : le fichier est tronqué,
+    /// on ne le propose pas comme une note valide.
+    private func failRecording() {
+        stopObservingInterruptions()
+        meterTask?.cancel()
+        meterTask = nil
+        if let recorder {
+            let url = recorder.url
+            recorder.stop()
+            try? FileManager.default.removeItem(at: url)
+        }
+        recorder = nil
+        startedAt = nil
+        releaseAudioSession()
+        duration = 0
+        levels = []
+        state = .failed(String(localized: "L’enregistrement a échoué. Vérifie l’espace libre sur ton appareil."))
+    }
+
+    /// Fin d'enregistrement signalée par iOS : la limite de durée atteinte (`successfully`),
+    /// ou un échec (`!successfully`).
+    func recordingDidFinish(successfully: Bool) {
+        guard state == .recording else { return }
+        if successfully { _ = stop() } else { failRecording() }
     }
 
     /// Abandon explicite : le fichier est supprimé.
@@ -273,9 +321,52 @@ extension VoiceNoteRecorder: AVAudioRecorderDelegate {
     nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
         // Atteinte de `limit` : le système arrête tout seul, il faut
         // refléter l'état sans quoi l'UI resterait en « enregistrement ».
+        // `successfully == false` : disque plein ou erreur d'encodage, le fichier est tronqué.
         Task { @MainActor [weak self] in
-            guard let self, self.state == .recording else { return }
-            _ = self.stop()
+            self?.recordingDidFinish(successfully: flag)
         }
+    }
+}
+
+/// Notes vocales enregistrées mais pas envoyées, gardées par compte et par conversation le temps
+/// que le composeur est hors écran : comme le brouillon de texte, la note est reproposée au retour.
+/// En mémoire : le fichier reste dans le dossier temporaire, l'app relancée ne la retrouve pas.
+@MainActor
+final class VoiceNoteDraftStore {
+    static let shared = VoiceNoteDraftStore()
+
+    struct Draft: Equatable {
+        let url: URL
+        let duration: TimeInterval
+        let levels: [Float]
+    }
+
+    private var drafts: [String: [String: Draft]] = [:]
+
+    /// Garde la note de cette conversation ; une note plus ancienne est supprimée.
+    func keep(_ draft: Draft, for conversationID: String, ownerScopeId: String = LocalAccountScope.currentOwnerScopeId) {
+        // Écran fermé après la déconnexion : la note part avec le compte.
+        guard ownerScopeId.hasPrefix("user:") else {
+            try? FileManager.default.removeItem(at: draft.url)
+            return
+        }
+        if let old = drafts[ownerScopeId]?[conversationID], old.url != draft.url {
+            try? FileManager.default.removeItem(at: old.url)
+        }
+        drafts[ownerScopeId, default: [:]][conversationID] = draft
+    }
+
+    /// Déconnexion ou autre compte : les notes gardées partent avec leurs fichiers.
+    func purge(ownerScopeId: String) {
+        for draft in (drafts.removeValue(forKey: ownerScopeId) ?? [:]).values {
+            try? FileManager.default.removeItem(at: draft.url)
+        }
+    }
+
+    /// Rend la note gardée, une seule fois ; `nil` si son fichier a disparu.
+    func take(for conversationID: String, ownerScopeId: String = LocalAccountScope.currentOwnerScopeId) -> Draft? {
+        guard let draft = drafts[ownerScopeId]?.removeValue(forKey: conversationID) else { return nil }
+        guard FileManager.default.fileExists(atPath: draft.url.path) else { return nil }
+        return draft
     }
 }

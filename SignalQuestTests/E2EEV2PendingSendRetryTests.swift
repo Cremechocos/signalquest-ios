@@ -112,10 +112,17 @@ final class E2EEV2PendingSendRetryTests: XCTestCase {
         XCTAssertNotNil(left.first?.failureReason)
         let draft = await store.text(conversationId: "conv-2", ownerScopeId: owner)
         XCTAssertEqual(draft, "Salut !\nDéjà écrit")
+        // NC4-2 : le texte trop ancien n'est pas perdu, il attend dans le brouillon de sa conversation.
+        let oldDraft = await store.text(conversationId: "conv-1", ownerScopeId: owner)
+        XCTAssertEqual(oldDraft, "Texte old")
         let resolutions = collected.items
-        XCTAssertEqual(resolutions.map(\.clientRequestId), ["a", "limit", "update"])
-        XCTAssertEqual(resolutions.first?.outcome, .delivered)
-        guard case .refused(let reason)? = resolutions.dropFirst().first?.outcome else {
+        XCTAssertEqual(resolutions.map(\.clientRequestId), ["old", "a", "limit", "update"])
+        guard case .refused(let expiredReason)? = resolutions.first?.outcome else {
+            return XCTFail("le texte trop ancien doit être rendu à l'auteur")
+        }
+        XCTAssertFalse(expiredReason.isEmpty)
+        XCTAssertEqual(resolutions.dropFirst().first?.outcome, .delivered)
+        guard case .refused(let reason)? = resolutions.dropFirst(2).first?.outcome else {
             return XCTFail("limit doit être rendu à l'auteur")
         }
         XCTAssertFalse(reason.isEmpty)

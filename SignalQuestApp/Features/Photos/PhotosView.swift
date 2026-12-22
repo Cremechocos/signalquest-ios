@@ -27,6 +27,8 @@ final class PhotosViewModel: ObservableObject {
     @Published var isLoadingComments = false
     @Published var draft: String = ""
     @Published var isSending = false
+    /// Clé anti-doublon du brouillon, gardée d'un essai à l'autre (réponse perdue puis renvoi).
+    private var commentKey = DraftIdempotencyKey()
     /// Galerie affichée : `pending` montre les photos de l'utilisateur encore
     /// en vérification, que la galerie publique ne montre jamais (AF-FIL-10).
     @Published var filter: GalleryFilter = .approved
@@ -233,7 +235,9 @@ final class PhotosViewModel: ObservableObject {
                 Haptics.success()
                 return
             }
-            let saved = try await service.addComment(photoId: photo.id, content: trimmed)
+            let key = commentKey.key(prefix: "photo-comment", parts: [photo.id, trimmed])
+            let saved = try await service.addComment(photoId: photo.id, content: trimmed, idempotencyKey: key)
+            commentKey.clear()
             guard commentContext == context, selectedPhoto?.id == photo.id, !Task.isCancelled else { return }
             commentsRequest = UUID()
             isLoadingComments = false
@@ -245,7 +249,9 @@ final class PhotosViewModel: ObservableObject {
             if draft == submittedDraft { draft = "" }
             Haptics.success()
         } catch {
-            guard commentContext == context, selectedPhoto?.id == photo.id, !error.isCancellation else { return }
+            guard !error.isCancellation else { return }
+            commentKey.release(after: error)
+            guard commentContext == context, selectedPhoto?.id == photo.id else { return }
             commentSendErrorMessage = error.userFacingMessage
             Haptics.error()
         }

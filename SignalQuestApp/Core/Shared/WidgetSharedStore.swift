@@ -133,13 +133,39 @@ enum WidgetSharedStore {
     private static let recentKey = "sq.widget.recentSpeedtests.v1"
     private static let networkGlanceKey = "sq.widget.networkGlance.v1"
     private static let imperialUnitsKey = "sq.widget.imperialUnits.v1"
+    private static let networkScrubKey = "sq.widget.networkLabelsScrubbed.v1"
     private static let maxRecent = 12
 
     private static var defaults: UserDefaults? {
         UserDefaults(suiteName: SQSharedConfiguration.appGroupIdentifier)
     }
 
+    /// Une fois : les anciennes versions gardaient le nom du Wi-Fi dans `network`.
+    /// Impossible de le distinguer d'un opérateur, donc tous les libellés gardés
+    /// repassent à « Réseau » ; les prochains tests écrivent un libellé sûr.
+    private static func scrubStoredNetworkNamesIfNeeded(_ defaults: UserDefaults) {
+        guard !defaults.bool(forKey: networkScrubKey) else { return }
+        let generic = String(localized: "Réseau")
+        func scrubbed(_ snapshot: SpeedtestWidgetSnapshot) -> SpeedtestWidgetSnapshot {
+            var copy = snapshot
+            copy.network = generic
+            return copy
+        }
+        if let data = defaults.data(forKey: speedtestKey),
+           let last = try? JSONDecoder().decode(SpeedtestWidgetSnapshot.self, from: data),
+           let fresh = try? JSONEncoder().encode(scrubbed(last)) {
+            defaults.set(fresh, forKey: speedtestKey)
+        }
+        if let data = defaults.data(forKey: recentKey),
+           let recent = try? JSONDecoder().decode([SpeedtestWidgetSnapshot].self, from: data),
+           let fresh = try? JSONEncoder().encode(recent.map(scrubbed)) {
+            defaults.set(fresh, forKey: recentKey)
+        }
+        defaults.set(true, forKey: networkScrubKey)
+    }
+
     static func saveLastSpeedtest(_ snapshot: SpeedtestWidgetSnapshot) {
+        if let defaults { scrubStoredNetworkNamesIfNeeded(defaults) }
         guard let defaults, let data = try? JSONEncoder().encode(snapshot) else { return }
         defaults.set(data, forKey: speedtestKey)
         // Maintient une liste récente (la plus récente d'abord) pour les widgets
@@ -154,11 +180,13 @@ enum WidgetSharedStore {
     }
 
     static func lastSpeedtest() -> SpeedtestWidgetSnapshot? {
+        if let defaults { scrubStoredNetworkNamesIfNeeded(defaults) }
         guard let defaults, let data = defaults.data(forKey: speedtestKey) else { return nil }
         return try? JSONDecoder().decode(SpeedtestWidgetSnapshot.self, from: data)
     }
 
     static func recentSpeedtests() -> [SpeedtestWidgetSnapshot] {
+        if let defaults { scrubStoredNetworkNamesIfNeeded(defaults) }
         guard let defaults, let data = defaults.data(forKey: recentKey) else { return [] }
         return (try? JSONDecoder().decode([SpeedtestWidgetSnapshot].self, from: data)) ?? []
     }

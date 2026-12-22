@@ -27,6 +27,9 @@ final class CommentsViewModel: ObservableObject {
     private var deletionsInFlight: Set<String> = []
     @Published var draft: String = ""
     @Published var isSending = false
+    /// Clé anti-doublon du brouillon : la même à chaque nouvel essai du même texte, pour qu'une
+    /// réponse perdue puis un renvoi ne publient pas deux fois.
+    private var sendKey = DraftIdempotencyKey()
     @Published var replyTo: SocialComment?
     @Published var expandedParentIDs: Set<String> = []
     @Published var repliesByParent: [String: ReplyPage] = [:]
@@ -177,8 +180,10 @@ final class CommentsViewModel: ObservableObject {
         isSending = true
         actionErrorMessage = nil
         defer { isSending = false }
+        let key = sendKey.key(prefix: "comment", parts: [postId, parentID ?? "", text])
         do {
-            let comment = try await service.add(postId: postId, text: text, parentId: parentID)
+            let comment = try await service.add(postId: postId, text: text, parentId: parentID, idempotencyKey: key)
+            sendKey.clear()
             withAnimation(SQMotion.resolve(SQMotion.bouncy, UIAccessibility.isReduceMotionEnabled)) {
                 if let parentID {
                     var page = repliesByParent[parentID] ?? ReplyPage()
@@ -207,6 +212,7 @@ final class CommentsViewModel: ObservableObject {
             }
         } catch {
             guard !error.isCancellation else { return }
+            sendKey.release(after: error)
             // Même si le brouillon a changé entre-temps : l'échec se dit toujours (COM-09).
             actionErrorMessage = String(localized: "Échec de l'envoi. Réessaie.")
             Haptics.error()

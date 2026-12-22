@@ -222,6 +222,9 @@ final class E2EEAutoHistoryRequestCoordinator: ObservableObject {
     private let dependencies: Dependencies
     private var requesterTask: Task<Void, Never>?
     private var listTask: Task<Void, Never>?
+    private var continueTask: Task<Void, Never>?
+    private var continuePending = false
+    private var continuePasskeyRefresh = false
     private var listing = false
     /// « Pas maintenant » : plus présentée avant le prochain lancement.
     private var postponedApprovals: Set<String> = []
@@ -301,6 +304,36 @@ final class E2EEAutoHistoryRequestCoordinator: ObservableObject {
         if let until = dependencies.bannerSnoozedUntil() { bannerSnoozed = until > dependencies.now() } else { bannerSnoozed = false }
     }
 
+    // MARK: Suite de la HK
+
+    /// Restauration des anciennes clés une fois la HK ici (§5.1, §5.2). Elle tourne dans une tâche
+    /// du coordinateur, pas dans celle de l'écran : le passage à « Messages retrouvés » annule
+    /// `.task(id:)` de l'écran, et la restauration partait alors annulée. Une demande qui arrive
+    /// pendant qu'elle tourne la fait refaire une fois ; la conversation ouverte est relue ensuite.
+    private func continueWithHistoryKey(refreshingPasskey: Bool = false) async {
+        if refreshingPasskey { continuePasskeyRefresh = true }
+        if let continueTask {
+            continuePending = true
+            await continueTask.value
+            return
+        }
+        let task = Task { [weak self] in
+            repeat {
+                guard let self else { return }
+                continuePending = false
+                let refreshesPasskey = continuePasskeyRefresh
+                continuePasskeyRefresh = false
+                await dependencies.continueWithHistoryKey()
+                if refreshesPasskey { await refreshPasskeyInvitation() }
+                // Même signal qu'une enveloppe reçue : la conversation et la liste se relisent.
+                NotificationCenter.default.post(name: PushNotificationService.e2eeV2EnvelopeReceived, object: nil)
+            } while self?.continuePending == true
+            self?.continueTask = nil
+        }
+        continueTask = task
+        await task.value
+    }
+
     // MARK: Demandeur
 
     /// §5.3 point 2 : la synchro du trousseau d'abord, puis la demande. Une
@@ -341,7 +374,7 @@ final class E2EEAutoHistoryRequestCoordinator: ObservableObject {
             while dependencies.now() < deadline {
                 if dependencies.historyKeyHeld(hkPubB64) {
                     if presentsRequester { requester?.phase = .received } else { requester = nil }
-                    await dependencies.continueWithHistoryKey()
+                    await continueWithHistoryKey()
                     return
                 }
                 do { try await dependencies.sleep(Self.pollInterval) } catch { return }
@@ -452,8 +485,7 @@ final class E2EEAutoHistoryRequestCoordinator: ObservableObject {
                 requesterOpened = false
                 keyChanged = false
             }
-            await dependencies.continueWithHistoryKey()
-            await refreshPasskeyInvitation()
+            await continueWithHistoryKey(refreshingPasskey: true)
         case .waiting(let open):
             if requester == nil {
                 requester = Requester(
@@ -472,7 +504,7 @@ final class E2EEAutoHistoryRequestCoordinator: ObservableObject {
             requester = nil
             requesterHidden = false
             requesterOpened = false
-            await dependencies.continueWithHistoryKey()
+            await continueWithHistoryKey()
         case .noHistoryKey, .notActive:
             // Pas de HK au compte : l'appareil la publie (§5.1) ; en attente : mode renforcé (§6).
             requester = nil
@@ -584,6 +616,8 @@ final class E2EEAutoHistoryRequestCoordinator: ObservableObject {
         requesterTask = nil
         listTask?.cancel()
         listTask = nil
+        continuePending = false
+        continuePasskeyRefresh = false
         requester = nil
         requesterHidden = false
         requesterOpened = false
@@ -602,17 +636,19 @@ extension E2EEAutoHistoryRequestCoordinator {
     static func live(services: AppServices) -> E2EEAutoHistoryRequestCoordinator {
         let api = services.api
         let historyKeys = E2EEAutoHistoryKeyStore()
-        var cached: (namespace: String, client: Client)?
+        var cached: (session: LocalAccountSession, client: Client)?
         return E2EEAutoHistoryRequestCoordinator(dependencies: Dependencies(
             client: {
                 guard SQFeatures.e2eeAutoLogEnabled, let session = LocalAccountScope.sessionSnapshot() else { return nil }
-                if let cached, cached.namespace == session.ownerNamespace { return cached.client }
+                // Toute la session compte (pas le seul compte) : l'identité créée sur cet appareil change
+                // la session locale, et un client gardé avec l'ancienne n'est plus « courant ».
+                if let cached, cached.session == session { return cached.client }
                 guard let requests = E2EEAutoHistoryRequests.live(session: session, api: api) else { return nil }
                 let client = Client.live(
                     requests, passkey: E2EEAutoPasskeyBackup.live(session: session, api: api),
                     namespace: session.ownerNamespace, userId: String(session.ownerScopeId.dropFirst(5))
                 )
-                cached = (session.ownerNamespace, client)
+                cached = (session, client)
                 return client
             },
             historyKeyHeld: { hkPubB64 in

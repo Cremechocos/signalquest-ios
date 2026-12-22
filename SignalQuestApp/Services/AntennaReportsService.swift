@@ -22,8 +22,17 @@ protocol AntennaReportsServicing: Sendable {
     func myReports() async throws -> [AntennaReport]
     func comments(reportId: String) async throws -> [AntennaReportComment]
 
+    /// `idempotencyKey` : la clé de la réponse, la même à chaque nouvel essai (une réponse perdue
+    /// puis renvoyée ne crée pas deux messages).
     @discardableResult
-    func addComment(reportId: String, content: String, images: [String]) async throws -> AntennaReportComment
+    func addComment(reportId: String, content: String, images: [String], idempotencyKey: String?) async throws -> AntennaReportComment
+}
+
+extension AntennaReportsServicing {
+    @discardableResult
+    func addComment(reportId: String, content: String, images: [String]) async throws -> AntennaReportComment {
+        try await addComment(reportId: reportId, content: content, images: images, idempotencyKey: nil)
+    }
 }
 
 final class AntennaReportsService: AntennaReportsServicing {
@@ -77,7 +86,7 @@ final class AntennaReportsService: AntennaReportsServicing {
     }
 
     @discardableResult
-    func addComment(reportId: String, content: String, images: [String]) async throws -> AntennaReportComment {
+    func addComment(reportId: String, content: String, images: [String], idempotencyKey: String?) async throws -> AntennaReportComment {
         struct Body: Encodable {
             let content: String
             let images: [String]?
@@ -85,7 +94,8 @@ final class AntennaReportsService: AntennaReportsServicing {
         let encoded = reportId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? reportId
         let envelope: AntennaReportCommentEnvelope = try await api.requestJSON(
             "/api/antennas/reports/\(encoded)/comments",
-            body: Body(content: content, images: images.isEmpty ? nil : images)
+            body: Body(content: content, images: images.isEmpty ? nil : images),
+            idempotencyKey: idempotencyKey
         )
         return try envelope.comment
     }

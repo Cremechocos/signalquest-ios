@@ -22,6 +22,11 @@ final class E2EEAutoHistoryRequestCoordinatorTests: XCTestCase {
         var starts = 0
         var checks = 0
         var continued = 0
+        /// Restauration lancée depuis une tâche déjà annulée (celle de l'écran).
+        var continuedWhileCancelled = 0
+        /// Première restauration suspendue jusqu'à `resumeContinue` : une demande peut arriver pendant ce temps.
+        var suspendsFirstContinue = false
+        var resumeContinue: CheckedContinuation<Void, Never>?
         var removed: [String] = []
         var listing: E2EEAutoHistoryRequests.Listing = .requests([])
         var approveOutcome: E2EEAutoHistoryRequests.ApproveOutcome = .served
@@ -61,7 +66,13 @@ final class E2EEAutoHistoryRequestCoordinatorTests: XCTestCase {
                     if let after = self.heldAfterChecks, self.keyChecks > after { return true }
                     return self.held
                 },
-                continueWithHistoryKey: { self.continued += 1 },
+                continueWithHistoryKey: {
+                    self.continued += 1
+                    if Task.isCancelled { self.continuedWhileCancelled += 1 }
+                    if self.suspendsFirstContinue, self.continued == 1 {
+                        await withCheckedContinuation { self.resumeContinue = $0 }
+                    }
+                },
                 removeDelivered: { self.removed.append($0) },
                 sleep: { duration in
                     if self.sleepFails { throw CancellationError() }
@@ -193,6 +204,49 @@ final class E2EEAutoHistoryRequestCoordinatorTests: XCTestCase {
         XCTAssertEqual(world.checks, 2)
         XCTAssertEqual(world.continued, 1)
         XCTAssertEqual(coordinator.requester?.phase, .received)
+    }
+
+    /// CHG-9 : le passage à « Messages retrouvés » annule la tâche de l'écran ; la restauration
+    /// des anciennes clés ne doit pas en dépendre, et la conversation ouverte est relue ensuite.
+    func testRestorationSurvivesTheScreenTaskBeingCancelled() async {
+        let world = World()
+        world.hasOpenRequest = true
+        world.checkOutcomes = [.present(hkPubB64: "hk")]
+        let coordinator = world.coordinator()
+        final class Counter: @unchecked Sendable { var value = 0 }
+        let reloads = Counter()
+        let observer = NotificationCenter.default.addObserver(
+            forName: PushNotificationService.e2eeV2EnvelopeReceived, object: nil, queue: nil
+        ) { _ in reloads.value += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let screenTask = Task { @MainActor in
+            await Task.yield()
+            await coordinator.refresh()
+        }
+        screenTask.cancel()
+        await screenTask.value
+        XCTAssertEqual(world.continued, 1)
+        XCTAssertEqual(world.continuedWhileCancelled, 0, "la restauration tourne hors de la tâche de l'écran")
+        XCTAssertEqual(reloads.value, 1, "la conversation ouverte est relue")
+    }
+
+    /// Une demande qui arrive pendant la restauration la fait refaire une fois.
+    func testRestorationRunsAgainWhenAnotherRequestArrivesMeanwhile() async {
+        let world = World()
+        world.hasOpenRequest = true
+        world.suspendsFirstContinue = true
+        world.checkOutcomes = [.present(hkPubB64: "hk"), .present(hkPubB64: "hk")]
+        let coordinator = world.coordinator()
+        let first = Task { @MainActor in await coordinator.refresh() }
+        await settle(coordinator)
+        XCTAssertEqual(world.continued, 1)
+        let second = Task { @MainActor in await coordinator.refresh() }
+        await settle(coordinator)
+        XCTAssertEqual(world.continued, 1, "la seconde attend la fin de la première")
+        world.resumeContinue?.resume()
+        await first.value
+        await second.value
+        XCTAssertEqual(world.continued, 2)
     }
 
     /// « Continuer sans l'historique » : l'écran se ferme, une réponse arrivée

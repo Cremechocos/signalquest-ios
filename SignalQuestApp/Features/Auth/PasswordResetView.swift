@@ -130,17 +130,16 @@ private struct PasswordResetForm: View {
     }
 
     private var passwordLengthIssue: String? {
-        guard !password.isEmpty, password.count < 8 else { return nil }
-        return String(localized: "Le mot de passe doit faire au moins 8 caractères.")
+        PasswordPolicy.issueMessage(password)
     }
 
     private var confirmationIssue: String? {
-        guard password.count >= 8, !confirmation.isEmpty, password != confirmation else { return nil }
+        guard PasswordPolicy.isValid(password), !confirmation.isEmpty, password != confirmation else { return nil }
         return String(localized: "Les deux mots de passe ne correspondent pas.")
     }
 
     private var canSubmit: Bool {
-        password.count >= 8 && password == confirmation && submissionID == nil && !session.isBusy
+        PasswordPolicy.isValid(password) && password == confirmation && submissionID == nil && !session.isBusy
     }
 
     private func submit() {

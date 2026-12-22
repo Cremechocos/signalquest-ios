@@ -234,6 +234,8 @@ final class AppServices: ObservableObject {
     private func makePendingQueues() -> PendingQueueFlusher {
         PendingQueueFlusher(steps: [
             { [weak self] in await self?.speedtest.retryPendingSaves() },
+            // Après les speedtests : le récap traduit leurs ids locaux en ids serveur.
+            { [weak self] in await self?.driveTripSummaries.flush() },
             { [weak self] in await self?.feed.retryPendingPosts() },
             // Suppressions annoncées dont le délai « Annuler » a passé sans envoi (app tuée, COM-01).
             { [weak self] in
@@ -460,6 +462,38 @@ final class AppServices: ObservableObject {
         return await messages.pendingOutgoingCount() + v2
     }
 
+    /// Tout ce que le compte connecté n'a pas encore envoyé et que la déconnexion
+    /// supprimerait de l'iPhone : messages, publications, mesures, sites ajoutés,
+    /// signalements, trajets et pièces jointes chiffrées.
+    func unsentItems() async -> UnsentItems {
+        guard let session = LocalAccountScope.sessionSnapshot(), session.isCurrent else { return UnsentItems() }
+        let userId = session.ownerScopeId.hasPrefix("user:") ? String(session.ownerScopeId.dropFirst("user:".count)) : nil
+        var items = UnsentItems()
+        items.messages = await unsentMessageCount()
+        items.posts = (try? await SocialPostOutboxStore().pending(session: session))?.count ?? 0
+        items.speedtests = await speedtest.pendingClientIds().count
+        if let userId {
+            items.sites = (try? await CustomSiteOutboxStore().pending(userId: userId))?.count ?? 0
+        }
+        // Refusés ou laissés « Non envoyé », trajet encore en cours : ils partiraient aussi, mais
+        // « Envoyer d'abord » n'y peut rien.
+        let refusedReports = await bugReports.returnedReports().count
+        items.reports = await bugReports.pendingCount() + refusedReports
+        let runningTrips = await driveTripSummaries.runningCount(ownerScopeId: session.ownerScopeId)
+        items.trips = await driveTripSummaries.pendingCount(ownerScopeId: session.ownerScopeId) + runningTrips
+        let heldMessages = await MessageDraftStore.shared.pendingV2Sends(ownerScopeId: session.ownerScopeId)
+            .filter { $0.failureReason != nil }.count
+        items.waitingForMember = refusedReports + runningTrips + heldMessages
+        items.media = await E2EEAutoMediaOutbox.shared.records(ownerScopeId: session.ownerScopeId).count
+        return items
+    }
+
+    /// « Envoyer d'abord » : vide les files comme au retour du réseau, puis compte ce qui reste.
+    func sendUnsentItemsFirst() async -> UnsentItems {
+        await pendingQueues.flush().value
+        return await unsentItems()
+    }
+
     /// Au-delà, l'enveloppe signée gardée par la messagerie v2 a expiré : le texte n'est plus rejoué.
     nonisolated static let pendingV2MaxAgeMs: Int64 = 7 * 24 * 3_600 * 1_000
 
@@ -496,10 +530,28 @@ final class AppServices: ObservableObject {
         send: (MessageDraftStore.PendingV2Send) async -> E2EEV2MessageSendResultV2
     ) async -> Bool {
         let nowMs = Int64(now.timeIntervalSince1970 * 1_000)
+        let expiredReason = String(localized: "Ce message est resté plus de 7 jours sans partir. Son texte est dans le brouillon de la conversation : relis-le, puis renvoie-le.")
+        var announcedExpiry = false
         for pending in await store.pendingV2Sends(ownerScopeId: ownerScopeId) {
             guard isCurrent() else { return false }
             if nowMs - pending.createdAtMs > Self.pendingV2MaxAgeMs {
+                // L'enveloppe signée a expiré : le texte revient dans le brouillon de sa conversation,
+                // écrit avant de quitter la file, et le membre en est prévenu une fois par passage.
+                do {
+                    try await store.prependToDraft(pending.text, conversationId: pending.conversationId, ownerScopeId: ownerScopeId)
+                } catch { continue }
                 await store.removeV2Send(clientRequestId: pending.clientRequestId, ownerScopeId: ownerScopeId)
+                if !announcedExpiry {
+                    announcedExpiry = true
+                    SQReturnedSubmission.announce(title: String(localized: "Message non envoyé"), body: expiredReason)
+                }
+                NotificationCenter.default.post(
+                    name: E2EEV2PendingSendScheduler.didResolve,
+                    object: E2EEV2PendingSendScheduler.Resolution(
+                        clientRequestId: pending.clientRequestId, conversationId: pending.conversationId,
+                        text: pending.text, outcome: .refused(reason: expiredReason)
+                    )
+                )
                 continue
             }
             // Laissé « Non envoyé » (mise à jour attendue, renvoi refusé) : jamais rejoué seul.
@@ -696,6 +748,8 @@ final class AppServices: ObservableObject {
         if let session = LocalAccountScope.sessionSnapshot() {
             E2EEV2RetiredStorage.purgeIfNeeded(ownerNamespace: session.ownerNamespace)
         }
+        // Le compte jugé est celui du départ : un autre peut se connecter pendant l'appel.
+        let enrolledScopeId = LocalAccountScope.sessionSnapshot()?.ownerScopeId
         guard let outcome = await E2EEAutoEnrollment.runLive(
             api: api, label: E2EEAutoEnrollmentContract.label(isPad: UIDevice.current.userInterfaceIdiom == .pad)
         ) else { return }
@@ -703,6 +757,10 @@ final class AppServices: ObservableObject {
             autoEnrollmentNotBefore = Date().addingTimeInterval(TimeInterval(seconds))
         }
         if outcome.tracesAsFailure { E2EEV2MessagingRuntime.traceV2("auto-enrollment", outcome.traceStep) }
+        // Appareil retiré à distance (§4.3) : l'identité est déjà effacée, le reste suit.
+        if case .revoked = outcome, let enrolledScopeId {
+            await eraseLocalVaultAfterRemoval(ownerScopeId: enrolledScopeId)
+        }
         // Nouvel appareil inscrit (`ADD`, jamais `GENESIS`) : il fait lui-même
         // tourner chacune de ses conversations pour s'y ajouter (E2EE-AUTO §7).
         if case .registered(_, .active) = outcome, E2EEV2ServerGate.autoActive {
@@ -722,6 +780,16 @@ final class AppServices: ObservableObject {
         default:
             return
         }
+    }
+
+    /// §4.3 : un appareil retiré purge ses clés locales. L'historique déchiffré, les clés
+    /// d'époque, les messages masqués « pour moi » et les pièces jointes en attente partent
+    /// avec l'identité : une nouvelle connexion repart d'un appareil neuf (§5.3). Sans danger
+    /// à répéter : le marqueur de révocation rejoue ce passage à chaque ouverture.
+    func eraseLocalVaultAfterRemoval(ownerScopeId: String) async {
+        await e2ee.eraseLocalVault(ownerScopeId: ownerScopeId)
+        E2EEV2HiddenMessagesStore.purge(ownerScopeId: ownerScopeId)
+        E2EEV2NotificationContextEvents.revoke()
     }
 
     /// Rotation après un `REVOKE` d'abord (§5.6 : preuve, HK′, chaîne, transferts,
@@ -1635,5 +1703,38 @@ extension AppServices {
             throw E2EEV2MessagingError(String(localized: "La conversation chiffrée n’a pas pu être créée."))
         }
         return try await messages.createConversation(participantIds: [userId], title: nil, e2ee: true).conversationId
+    }
+}
+
+/// Ce que la déconnexion supprimerait de l'iPhone faute d'avoir pu partir.
+struct UnsentItems: Equatable, Sendable {
+    var messages = 0
+    var posts = 0
+    var speedtests = 0
+    var sites = 0
+    var reports = 0
+    var trips = 0
+    var media = 0
+
+    /// Parmi ceux-ci, ceux qu'aucune file n'enverra seule (refusés, trajet en cours).
+    var waitingForMember = 0
+
+    var total: Int { messages + posts + speedtests + sites + reports + trips + media }
+    /// « Envoyer d'abord » n'est proposé que si quelque chose peut vraiment partir.
+    var canSendFirst: Bool { total > waitingForMember }
+
+    /// Phrase d'avertissement, une ligne par file non vide ; nil quand rien n'attend.
+    var warning: String? {
+        guard total > 0 else { return nil }
+        var lines: [String] = []
+        if messages > 0 { lines.append(String(localized: "Messages : \(messages)")) }
+        if posts > 0 { lines.append(String(localized: "Publications : \(posts)")) }
+        if speedtests > 0 { lines.append(String(localized: "Mesures de débit : \(speedtests)")) }
+        if sites > 0 { lines.append(String(localized: "Sites ajoutés : \(sites)")) }
+        if reports > 0 { lines.append(String(localized: "Signalements : \(reports)")) }
+        if trips > 0 { lines.append(String(localized: "Trajets : \(trips)")) }
+        if media > 0 { lines.append(String(localized: "Pièces jointes chiffrées : \(media)")) }
+        let intro = String(localized: "Ces éléments ne sont pas encore partis. Ils seront supprimés de cet appareil si tu te déconnectes sans les envoyer.")
+        return ([intro] + lines).joined(separator: "\n")
     }
 }

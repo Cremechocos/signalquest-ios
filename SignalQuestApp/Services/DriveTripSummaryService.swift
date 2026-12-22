@@ -83,21 +83,57 @@ actor DriveTripSummaryService {
     private let serverId: @Sendable (UUID) async -> String?
     private let defaults: UserDefaults
     private let now: @Sendable () -> Date
+    private let checkpointDirectory: URL
     private var flushing = false
+    /// Trajets suivis par ce processus : leur brouillon n'est jamais clos par un
+    /// `flush` (ils tournent encore), et une écriture tardive d'un trajet terminé
+    /// est ignorée.
+    private var activeTripIds: Set<String> = []
+    private var finishedTripIds: Set<String> = []
+    private var lastRevision: [String: Int] = [:]
 
     init(
         api: APIClientProtocol,
         serverId: @escaping @Sendable (UUID) async -> String?,
         defaults: UserDefaults = .standard,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        checkpointDirectory: URL? = nil
     ) {
         self.api = api
         self.serverId = serverId
         self.defaults = defaults
         self.now = now
+        self.checkpointDirectory = checkpointDirectory ?? Self.defaultCheckpointDirectory
     }
 
-    private var storageKey: String { "drive_trip_summary_outbox.\(LocalAccountScope.storageNamespace)" }
+    private static var defaultCheckpointDirectory: URL {
+        (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory).appendingPathComponent("DriveTripCheckpoints", isDirectory: true)
+    }
+
+    private static func storageKey(_ namespace: String) -> String { "drive_trip_summary_outbox.\(namespace)" }
+    private static func checkpointName(_ namespace: String) -> String { "drive-trip.\(namespace).json" }
+
+    private var storageKey: String { Self.storageKey(LocalAccountScope.storageNamespace) }
+
+    /// Déconnexion voulue ou compte supprimé : récaps en attente et brouillon de trajet du compte.
+    nonisolated static func erase(ownerScopeId: String) {
+        let namespace = LocalAccountScope.storageNamespace(for: ownerScopeId)
+        UserDefaults.standard.removeObject(forKey: storageKey(namespace))
+        try? FileManager.default.removeItem(at: defaultCheckpointDirectory.appendingPathComponent(checkpointName(namespace)))
+    }
+
+    /// Trajet encore en cours : son brouillon seul existe, la déconnexion l'effacerait.
+    func runningCount(ownerScopeId: String) -> Int {
+        guard let draft = checkpoint(), draft.ownerScopeId == ownerScopeId else { return 0 }
+        return activeTripIds.contains(draft.clientTripId) ? 1 : 0
+    }
+
+    /// Trajets du compte pas encore partis, trajet interrompu compris.
+    func pendingCount(ownerScopeId: String) -> Int {
+        recoverInterruptedTrip()
+        return queued().filter { $0.ownerScopeId == ownerScopeId }.count
+    }
 
     func queued() -> [DriveTripSummaryDraft] {
         defaults.data(forKey: storageKey)
@@ -118,6 +154,70 @@ actor DriveTripSummaryService {
         store(Array(drafts.suffix(Self.maxQueued)))
     }
 
+    // MARK: - Brouillon du trajet en cours (TRJ-1)
+
+    /// Un seul brouillon par compte : le trajet en cours, réécrit au fil de la route.
+    private var checkpointURL: URL {
+        checkpointDirectory.appendingPathComponent(Self.checkpointName(LocalAccountScope.storageNamespace))
+    }
+
+    func checkpoint() -> DriveTripSummaryDraft? {
+        (try? Data(contentsOf: checkpointURL))
+            .flatMap { try? JSONDecoder().decode(DriveTripSummaryDraft.self, from: $0) }
+    }
+
+    /// Garde l'état du trajet en cours sur le disque (écriture atomique). Le
+    /// brouillon est un récap complet dont la fin est le dernier point gardé.
+    /// `revision` croît à chaque appel : une écriture arrivée en retard est ignorée.
+    func saveCheckpoint(_ draft: DriveTripSummaryDraft, revision: Int) {
+        guard !finishedTripIds.contains(draft.clientTripId),
+              revision > (lastRevision[draft.clientTripId] ?? 0),
+              draft.ownerScopeId == LocalAccountScope.currentOwnerScopeId,
+              let data = try? JSONEncoder().encode(draft) else { return }
+        // Un seul brouillon par compte : celui d'un trajet interrompu est clos avant d'être remplacé.
+        if lastRevision[draft.clientTripId] == nil { recoverInterruptedTrip() }
+        do {
+            try FileManager.default.createDirectory(at: checkpointDirectory, withIntermediateDirectories: true)
+            try data.write(to: checkpointURL, options: .atomic)
+            lastRevision[draft.clientTripId] = revision
+            activeTripIds.insert(draft.clientTripId)
+        } catch {
+            // Le brouillon est un filet de sécurité : l'arrêt normal reste la voie principale.
+        }
+    }
+
+    /// Arrêt normal : le récap final part en file et le brouillon disparaît, dans
+    /// la même étape, pour qu'aucun trajet ne soit clos deux fois.
+    func complete(_ draft: DriveTripSummaryDraft) {
+        enqueue(draft)
+        discardCheckpoint(clientTripId: draft.clientTripId)
+    }
+
+    /// Trajet vide ou abandonné : plus rien à garder.
+    func discardCheckpoint(clientTripId: String) {
+        finishedTripIds.insert(clientTripId)
+        activeTripIds.remove(clientTripId)
+        if checkpoint()?.clientTripId == clientTripId {
+            try? FileManager.default.removeItem(at: checkpointURL)
+        }
+    }
+
+    /// Clôt le trajet interrompu (app fermée par iOS, plantage) : il rejoint la
+    /// file comme un trajet arrêté normalement, avec la distance et la durée du
+    /// dernier point gardé. Un trajet suivi par ce processus n'est pas touché.
+    @discardableResult
+    func recoverInterruptedTrip() -> Bool {
+        guard let draft = checkpoint(),
+              !activeTripIds.contains(draft.clientTripId),
+              !finishedTripIds.contains(draft.clientTripId) else { return false }
+        defer { try? FileManager.default.removeItem(at: checkpointURL) }
+        guard draft.ownerScopeId == LocalAccountScope.currentOwnerScopeId,
+              !queued().contains(where: { $0.clientTripId == draft.clientTripId }),
+              draft.testCount > 0 || draft.distanceMeters >= 50 else { return false }
+        enqueue(draft)
+        return true
+    }
+
     /// Envoie ce qui attend. Une erreur passagère (réseau, 401, 426, 429, 5xx)
     /// garde le récap ; un refus définitif (400, 409) l'abandonne, il ne passerait
     /// jamais.
@@ -127,11 +227,19 @@ actor DriveTripSummaryService {
         defer { flushing = false }
         let owner = LocalAccountScope.currentOwnerScopeId
         guard owner != "guest" else { return }
+        recoverInterruptedTrip()
         let current = now()
         for draft in queued() {
             guard draft.ownerScopeId == owner else { continue }
             guard current.timeIntervalSince(draft.endedAt) <= Self.maxAge else {
                 remove(draft.clientTripId)
+                // Déjà reçu par le serveur, il ne manquait que des tests : rien à annoncer.
+                if draft.sentServerIdCount == nil {
+                    SQReturnedSubmission.announce(
+                        title: String(localized: "Trajet non envoyé"),
+                        body: String(localized: "Un trajet est resté plus de 7 jours sans partir : il n’apparaîtra pas dans tes trajets.")
+                    )
+                }
                 continue
             }
             var serverIds: [String] = []

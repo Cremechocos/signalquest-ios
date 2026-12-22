@@ -1924,7 +1924,7 @@ struct SignalQuestHomeView: View {
         }
         guard isOnline else { return }
         if !forceFresh, nearbyRefreshInFlight || Date().timeIntervalSince(lastNearbyRefreshAt) < 20 { return }
-        let session = LocalAccountScope.sessionSnapshot()
+        var startSession = LocalAccountScope.sessionSnapshot()
         let generation = UUID()
         areaGeneration = generation
         nearbyRefreshInFlight = true
@@ -1939,10 +1939,18 @@ struct SignalQuestHomeView: View {
         } else {
             guard Self.isAuthorized(services.location.authorizationStatus) else { return }
             let fix = await services.location.currentLocation(timeoutSeconds: 6)
-            guard areaGeneration == generation, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return }
+            guard areaGeneration == generation, !Task.isCancelled else { return }
+            // Première connexion : la session a changé pendant l'attente du GPS. Le chargement
+            // reprend avec la nouvelle (même compte affiché) au lieu de s'arrêter sans rien dire.
+            if startSession != LocalAccountScope.sessionSnapshot() {
+                guard let current = LocalAccountScope.sessionSnapshot(),
+                      layoutOwner == LocalAccountScope.currentOwnerScopeId else { return }
+                startSession = current
+            }
             guard let fix else { locationFixFailed = true; return }
             location = fix
         }
+        let session = startSession
         let lat = location.coordinate.latitude
         let lng = location.coordinate.longitude
         let market = await services.markets.marketForLocation(latitude: lat, longitude: lng)

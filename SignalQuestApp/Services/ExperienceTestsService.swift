@@ -283,6 +283,8 @@ final class ExperienceTestsService {
         case refused(clientSubmissionId: String)
         /// Aucun test mesuré : rien n'est gardé (règle du serveur, §4).
         case nothingMeasured
+        /// Le journal du téléphone n'a pas pu écrire le test : il n'est nulle part, il ne partira pas.
+        case notSaved(clientSubmissionId: String)
     }
 
     enum DeleteOutcome: Equatable, Sendable {
@@ -340,6 +342,8 @@ final class ExperienceTestsService {
             try await store.insertIfAbsent(record)
         } catch {
             SQDiagnostics.record(error, area: .experienceTests, context: ["action": "save"])
+            // Rien n'est écrit : dire « enregistré » serait faux, et il n'y a rien à envoyer.
+            return .notSaved(clientSubmissionId: id)
         }
         switch delivery {
         case .rejected: return .refused(clientSubmissionId: id)

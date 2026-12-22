@@ -278,6 +278,12 @@ final class E2EEAutoLogReaderTests: XCTestCase {
         let beyond = try await makeReader(reference, server: Server(reference), store: store, nowMs: limit + 1).refreshLinks()
         guard case .notCurrent = beyond else { return XCTFail("une milliseconde au-delà : pas à jour, \(beyond)") }
         XCTAssertNil(try store.anchor(ownerScopeId: Self.owner)?.alert)
+        let staleReader = makeReader(reference, server: Server(reference), store: store, nowMs: limit + 1)
+        let staleHeadIsCurrent = await staleReader.keptHeadIsCurrent()
+        XCTAssertFalse(staleHeadIsCurrent, "tête gardée trop vieille : pas de dépôt")
+        let freshReader = makeReader(reference, server: Server(reference), store: store, nowMs: limit)
+        let freshHeadIsCurrent = await freshReader.keptHeadIsCurrent()
+        XCTAssertTrue(freshHeadIsCurrent)
     }
 
     func testInvalidHeadAdoptsNothing() async throws {

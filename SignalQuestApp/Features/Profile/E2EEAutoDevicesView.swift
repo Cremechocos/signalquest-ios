@@ -2,6 +2,39 @@ import CryptoKit
 import SwiftUI
 import UIKit
 
+// MARK: - Appareil retiré du compte
+
+/// Textes d'un appareil retiré à distance (E2EE-AUTO §4.3) : l'écran Appareils et
+/// l'écran de connexion qui suit disent la même chose.
+enum E2EEAutoRemovedDevice {
+    /// Raison donnée par le serveur ou le journal ; nil quand elle n'explique rien au membre.
+    static func reasonText(_ reason: E2EEAutoLog.RevokeReason?) -> String? {
+        switch reason {
+        case .notMe?, .emailNotMe?: return String(localized: "Retiré : « Ce n’est pas moi »")
+        case .admin?: return String(localized: "Retiré par l’équipe SignalQuest")
+        case .user?, .v2Revoke?: return String(localized: "Retiré depuis un appareil du compte")
+        case .identityReset?: return String(localized: "Retiré par une réinitialisation")
+        case .inactive?, .accountDeleted?, nil: return nil
+        }
+    }
+
+    /// `INACTIVE` s'inscrit de nouveau seul et `ACCOUNT_DELETED` n'a plus de compte : ni l'un
+    /// ni l'autre n'est « retiré ».
+    static func isRemoval(_ reason: E2EEAutoLog.RevokeReason?) -> Bool {
+        reason != .inactive && reason != .accountDeleted
+    }
+
+    static var title: String { String(localized: "Cet appareil a été retiré de ton compte.") }
+    static var hint: String { String(localized: "Reconnecte-toi pour l’ajouter de nouveau.") }
+
+    /// Message de l'écran de connexion : le constat, la raison si elle est connue, puis la suite.
+    static func loginMessage(reason: E2EEAutoLog.RevokeReason?) -> String {
+        let lead = "\(title) \(hint)"
+        guard let reasonText = reasonText(reason) else { return lead }
+        return lead + "\n" + reasonText
+    }
+}
+
 // MARK: - Appareils du compte (E2EE-AUTO)
 
 /// Appareils du compte lus dans le journal vérifié (E2EE-AUTO §4.2, §4.4) : ce
@@ -29,6 +62,8 @@ final class E2EEAutoDevicesViewModel: ObservableObject {
         var passkeyOffer: () async -> E2EEAutoPasskeyContract.Offer = { .none }
         var protectWithPasskey: (_ offer: E2EEAutoPasskeyContract.Offer) async -> PasskeyResult = { _ in .failed }
         var nowMs: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1_000) }
+        /// Marqueur posé quand cet appareil a été retiré à distance (§4.3) ; nil sinon.
+        var revocation: () -> E2EEAutoEnrollment.Revocation? = { nil }
     }
 
     enum Phase: Equatable {
@@ -36,6 +71,8 @@ final class E2EEAutoDevicesViewModel: ObservableObject {
         case loaded
         /// Cet appareil n'est pas encore au journal : l'inscription le fera.
         case notEnrolled
+        /// Cet appareil a été retiré du compte à distance : seule une nouvelle connexion l'ajoute de nouveau.
+        case removed(E2EEAutoLog.RevokeReason?)
         /// Journal refusé par le vérificateur (fourche, retour en arrière) : rien n'est montré.
         case refused
         /// Réseau, serveur : nouvel essai.
@@ -181,6 +218,13 @@ final class E2EEAutoDevicesViewModel: ObservableObject {
     }
 
     func load() async {
+        // Appareil déjà retiré : l'identité est effacée, le marqueur le dit sans réseau.
+        if dependencies.ownDeviceId() == nil, let marker = dependencies.revocation(), E2EEAutoRemovedDevice.isRemoval(marker.reason) {
+            rows = []
+            revokedRows = []
+            phase = .removed(marker.reason)
+            return
+        }
         if rows.isEmpty { phase = .loading }
         switch await dependencies.readOwnAccount() {
         case .verified(let account):
@@ -205,6 +249,14 @@ final class E2EEAutoDevicesViewModel: ObservableObject {
         mode = account.mode
         let ownId = dependencies.ownDeviceId()
         let nowMs = dependencies.nowMs()
+        // Retiré à distance, pas encore purgé : le journal le dit déjà.
+        if let ownId, let own = account.devices[ownId], own.status == .revoked,
+           E2EEAutoRemovedDevice.isRemoval(own.revokeReason) {
+            rows = []
+            revokedRows = []
+            phase = .removed(own.revokeReason)
+            return
+        }
         let all = account.devices.values.map { row($0, in: account, ownId: ownId) }
         // Cet appareil d'abord, puis du plus récent au plus ancien.
         rows = all.filter { $0.status != .revoked }
@@ -442,6 +494,12 @@ extension E2EEAutoDevicesViewModel {
                 let result = await E2EEAutoPasskeyGesture.perform(offer, backup: backup, userId: userId)
                 if result == .done, offer == .create { E2EEAutoPasskeyMarks.setLocalPasskeyWanted(false, namespace) }
                 return result
+            },
+            revocation: {
+                E2EEAutoRevocationMarker.read(
+                    store: KeychainStore(service: "fr.signalquest.ios.e2ee"),
+                    ownerNamespace: namespace, authToken: api.credentials.accessToken()
+                )
             }
         ))
     }
@@ -475,6 +533,31 @@ struct E2EEAutoDevicesView: View {
                         Spacer()
                     }
                     .frame(minHeight: 72)
+                }
+            case .removed(let reason):
+                Section {
+                    Label {
+                        VStack(alignment: .leading, spacing: SQSpace.xs) {
+                            Text(E2EEAutoRemovedDevice.title)
+                                .font(SQType.body)
+                            if let text = E2EEAutoRemovedDevice.reasonText(reason) {
+                                Text(text)
+                                    .font(SQType.callout)
+                                    .foregroundStyle(SQColor.labelSecondary)
+                            }
+                        }
+                    } icon: {
+                        Image(systemName: "iphone.slash")
+                            .foregroundStyle(SQColor.dangerInk)
+                    }
+                    Button("Se reconnecter") {
+                        Task { await session.reconnectAfterDeviceRemoval(reason: reason) }
+                    }
+                    .frame(minHeight: 48)
+                    .accessibilityIdentifier("e2eeAuto.devices.reconnect")
+                } footer: {
+                    Text(E2EEAutoRemovedDevice.hint)
+                        .foregroundStyle(SQColor.labelSecondary)
                 }
             case .notEnrolled:
                 Section {
@@ -554,7 +637,7 @@ struct E2EEAutoDevicesView: View {
         .task { await model.load() }
         .onChangeCompat(of: model.signedOut) { _, signedOut in
             guard signedOut else { return }
-            Task { await session.logout() }
+            Task { await session.logout(deviceDisconnected: true) }
         }
         .sqConfirmation(
             rowToRevoke.map { String(localized: "Retirer \(Self.deviceName($0)) ?") } ?? "",
@@ -578,7 +661,7 @@ struct E2EEAutoDevicesView: View {
                 guard let current = model.current else { return }
                 // En attente, l'appareil ne révoque rien, pas même lui (§4.4) : seule la session se ferme.
                 if current.status == .pending {
-                    Task { await session.logout() }
+                    Task { await session.logout(deviceDisconnected: true) }
                 } else {
                     Task { await model.revoke(current, reason: .user) }
                 }

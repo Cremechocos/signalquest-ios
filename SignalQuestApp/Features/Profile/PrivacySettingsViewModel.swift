@@ -4,6 +4,11 @@ import Combine
 @MainActor
 final class PrivacySettingsViewModel: ObservableObject {
     @Published var shareLiveLocationWithFriends = false
+    /// Vrai tant que la feuille « Activer le partage » est ouverte : le choix reste
+    /// à l'écran mais n'entre ni dans l'état envoyé ni dans l'état rechargé.
+    @Published var liveShareAwaitingConsent = false
+    /// Ce que le diffuseur de position doit suivre : jamais un « oui » pas encore confirmé.
+    var sharesLiveLocation: Bool { shareLiveLocationWithFriends && !liveShareAwaitingConsent }
     @Published var shareRadioDataWithFriends = false
     @Published var shareSessionsWithFriends = false
     @Published var sharePhotosOnFriendMap = false
@@ -293,7 +298,9 @@ final class PrivacySettingsViewModel: ObservableObject {
     }
 
     private var currentPrivacy: SocialPrivacy {
-        SocialPrivacy(shareLiveLocationWithFriends: shareLiveLocationWithFriends,
+        SocialPrivacy(
+            shareLiveLocationWithFriends: liveShareAwaitingConsent
+                ? (privacyBaseline?.shareLiveLocationWithFriends ?? false) : shareLiveLocationWithFriends,
             shareRadioDataWithFriends: shareRadioDataWithFriends, shareSessionsWithFriends: shareSessionsWithFriends,
             sharePhotosOnFriendMap: sharePhotosOnFriendMap, shareExactMeasurements: true,
             lastSeenVisibility: lastSeenVisibility, messageRequestPolicy: messageRequestPolicy,
@@ -312,7 +319,7 @@ final class PrivacySettingsViewModel: ObservableObject {
     }
 
     private func apply(_ p: SocialPrivacy) {
-        shareLiveLocationWithFriends = p.shareLiveLocationWithFriends
+        if !liveShareAwaitingConsent { shareLiveLocationWithFriends = p.shareLiveLocationWithFriends }
         shareRadioDataWithFriends = p.shareRadioDataWithFriends
         shareSessionsWithFriends = p.shareSessionsWithFriends
         sharePhotosOnFriendMap = p.sharePhotosOnFriendMap
@@ -330,7 +337,7 @@ final class PrivacySettingsViewModel: ObservableObject {
                 isLoadingPrivacy = false; isLoadingPreferences = false; isLoadingZones = false
                 loaded = false; preferencesLoaded = false; zonesLoaded = false
                 zones = []; preferences = UserPreferences(); privacyBaseline = nil
-                shareLiveLocationWithFriends = false; shareRadioDataWithFriends = false
+                shareLiveLocationWithFriends = false; liveShareAwaitingConsent = false; shareRadioDataWithFriends = false
                 shareSessionsWithFriends = false; sharePhotosOnFriendMap = false
                 lastSeenVisibility = .none; messageRequestPolicy = .friendsOnly
                 hideFollowLists = false

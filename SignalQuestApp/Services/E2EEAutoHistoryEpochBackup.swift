@@ -165,6 +165,8 @@ actor E2EEAutoHistoryEpochBackup {
         var get: @Sendable (_ path: String, _ query: [URLQueryItem]) async -> E2EEV2TransportResult<Data>
         var post: @Sendable (_ path: String, _ body: Data, _ clockOffsetMs: Int64) async -> E2EEV2TransportResult<Data>
         var readOwnAccount: @Sendable () async -> E2EEAutoEnrollment.OwnAccount
+        /// Tête du journal à jour (§3.4) : condition 1 du dépôt (§5.2 S3).
+        var logIsCurrent: @Sendable () async -> Bool = { true }
         /// Scalaire d'une HK détenue.
         var scalar: @Sendable (_ hkPubB64: String) -> Data?
         var localEpoch: @Sendable (_ conversationId: String, _ epochNumber: Int) -> LocalEpoch?
@@ -219,6 +221,8 @@ actor E2EEAutoHistoryEpochBackup {
         case .refused: return .logRefused
         case .inconclusive: return .retryLater(afterSeconds: nil)
         }
+        // Journal pas à jour : rien n'est déposé, nouvel essai plus tard (§5.2 S3, condition 1).
+        guard await dependencies.logIsCurrent() else { return .retryLater(afterSeconds: nil) }
         var cursor: String?
         var seenCursors = Set<String>()
         var backedUp = 0
@@ -248,6 +252,7 @@ actor E2EEAutoHistoryEpochBackup {
                 case .refused: return .logRefused
                 case .inconclusive: return .retryLater(afterSeconds: nil)
                 }
+                guard await dependencies.logIsCurrent() else { return .retryLater(afterSeconds: nil) }
                 cursor = nil
                 seenCursors = []
                 continue
@@ -479,6 +484,7 @@ extension E2EEAutoHistoryEpochBackup {
                 )
             },
             readOwnAccount: { await E2EEAutoDeviceRevocation.ownAccount(reader: reader, userId: userId) },
+            logIsCurrent: { await reader.keptHeadIsCurrent() },
             scalar: { try? historyKeys.scalar(userId: userId, hkPubB64: $0) },
             localEpoch: { conversationId, epochNumber in
                 guard session.isCurrent,

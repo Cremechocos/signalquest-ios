@@ -56,9 +56,11 @@ struct PrivacySettingsView: View {
                 Toggle(isOn: Binding(
                     get: { model.shareLiveLocationWithFriends },
                     set: { isOn in
-                        model.shareLiveLocationWithFriends = isOn
                         // Activer passe d'abord par la divulgation : rien n'est
-                        // enregistré avant « Activer le partage ».
+                        // enregistré avant « Activer le partage », même si un
+                        // autre envoi est en cours.
+                        model.liveShareAwaitingConsent = isOn
+                        model.shareLiveLocationWithFriends = isOn
                         if isOn { showLiveShareDisclosure = true } else { commitPrivacy() }
                     }
                 )) {
@@ -306,17 +308,22 @@ struct PrivacySettingsView: View {
         .sqPresent(isPresented: $showLiveShareDisclosure, onDismiss: {
             // Fermée sans « Activer le partage » (glissée vers le bas) : rien
             // n'est partagé, l'interrupteur revient à « non ».
+            model.liveShareAwaitingConsent = false
             if !liveShareConsented { model.shareLiveLocationWithFriends = false }
             liveShareConsented = false
         }) {
             LiveLocationDisclosureSheet(
                 onConfirm: {
                     liveShareConsented = true
+                    model.liveShareAwaitingConsent = false
                     commitPrivacy()
                 },
                 // Annulation explicite : on revient à l'état désactivé pour que
                 // rien ne soit partagé sans un consentement éclairé.
-                onCancel: { model.shareLiveLocationWithFriends = false }
+                onCancel: {
+                    model.liveShareAwaitingConsent = false
+                    model.shareLiveLocationWithFriends = false
+                }
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -401,7 +408,7 @@ struct PrivacySettingsView: View {
             guard await model.autoSave(), model.isSessionCurrent,
                   services.api.credentials.snapshot().sessionID == owner else { return }
             services.livePresence.applySharingSettings(
-                shareLocation: model.shareLiveLocationWithFriends,
+                shareLocation: model.sharesLiveLocation,
                 shareRadio: model.shareRadioDataWithFriends,
                 expectedSessionID: owner
             )

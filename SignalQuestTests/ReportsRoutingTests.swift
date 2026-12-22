@@ -581,6 +581,104 @@ final class BugReportsServiceTests: XCTestCase {
         XCTAssertTrue(files.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }, "File vide = fichier effacé")
     }
 
+    /// Un refus de contenu (422) garde le signalement chiffré avec sa raison : il n'est plus renvoyé,
+    /// ne compte plus dans les places, et le membre est prévenu.
+    func testOfflineReportRefusedForGoodIsKeptWithItsReasonAndNotResent() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bug-outbox-refused-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let service = BugReportsService(
+            api: APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()),
+                           session: URLSession(configuration: config)),
+            outbox: BugReportOutboxStore(rootURL: root, keyStore: InMemoryTokenStore()),
+            currentUserId: { "u-refused" }
+        )
+        let submission = BugReportSubmission(
+            category: .network, title: "Pas de 5G", description: "Seulement de la 4G ici.", severity: .medium,
+            steps: nil, expectedResult: nil, images: [], device: device, speedtest: nil, location: nil
+        )
+        let id = UUID()
+        try await service.stage(submission, submissionID: id)
+        let hits = BugCaptureBox()
+        MockURLProtocol.requestHandler = { request in
+            hits.count += 1
+            return (HTTPURLResponse(url: request.url!, statusCode: 422, httpVersion: nil, headerFields: nil)!,
+                    Data(#"{"error":"Texte refusé."}"#.utf8))
+        }
+        addTeardownBlock { MockURLProtocol.requestHandler = nil }
+        let told = XCTNSNotificationExpectation(name: SQReturnedSubmission.didReturn)
+        told.handler = { note in SQReturnedSubmission.content(from: note)?.body.contains("Pas de 5G") == true }
+
+        await service.retryPending()
+        await fulfillment(of: [told], timeout: 2)
+
+        let pending = await service.pendingCount()
+        XCTAssertEqual(pending, 0, "un signalement refusé ne va plus partir")
+        let returned = await service.returnedReports()
+        XCTAssertEqual(returned.map(\.submissionID), [id], "il reste dans la file chiffrée")
+        // Le texte du refus dépend de la langue de l'app : il doit exister, pas être mot pour mot celui-ci.
+        XCTAssertFalse((returned.first?.refusal ?? "").isEmpty)
+        XCTAssertEqual(returned.first?.submission, submission)
+
+        await service.retryPending()
+        XCTAssertEqual(hits.count, 1, "il n'est plus renvoyé seul")
+
+        await service.discardReturned(id)
+        let left = await service.returnedReports()
+        XCTAssertTrue(left.isEmpty)
+    }
+
+    /// Les autres 4xx (droits, doublon…) restent en file et repartent comme avant.
+    func testOfflineReportRefusedWithAForbiddenStatusStaysQueued() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bug-outbox-forbidden-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let service = BugReportsService(
+            api: APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()),
+                           session: URLSession(configuration: config)),
+            outbox: BugReportOutboxStore(rootURL: root, keyStore: InMemoryTokenStore()),
+            currentUserId: { "u-forbidden" }
+        )
+        let submission = BugReportSubmission(
+            category: .network, title: "Pas de 5G", description: "Seulement de la 4G ici.", severity: .medium,
+            steps: nil, expectedResult: nil, images: [], device: device, speedtest: nil, location: nil
+        )
+        try await service.stage(submission, submissionID: UUID())
+        MockURLProtocol.requestHandler = { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!,
+             Data(#"{"error":"Action non autorisée."}"#.utf8))
+        }
+        addTeardownBlock { MockURLProtocol.requestHandler = nil }
+
+        await service.retryPending()
+
+        let pending = await service.pendingCount()
+        XCTAssertEqual(pending, 1)
+        let returned = await service.returnedReports()
+        XCTAssertTrue(returned.isEmpty)
+    }
+
+    /// Un fichier écrit avant le champ `refusal` se relit : le signalement reste en attente.
+    func testBugOutboxRecordWithoutRefusalStillDecodes() throws {
+        let submission = BugReportSubmission(
+            category: .network, title: "t", description: "d", severity: .low,
+            steps: nil, expectedResult: nil, images: [], device: device, speedtest: nil, location: nil
+        )
+        let record = BugReportOutboxStore.Record(submissionID: UUID(), ownerScopeId: "user:a", submission: submission, createdAtMs: 1)
+        let data = try JSONEncoder.signalQuest.encode(record)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(json["refusal"], "en attente, le fichier garde exactement l'ancienne forme")
+        json.removeValue(forKey: "refusal")
+        let old = try JSONSerialization.data(withJSONObject: json)
+        let decoded = try JSONDecoder.signalQuest.decode(BugReportOutboxStore.Record.self, from: old)
+        XCTAssertNil(decoded.refusal)
+        XCTAssertEqual(decoded, record)
+    }
+
     /// Captures privées (cadrage bug-photos r0, 21/11) : le cache du compte, jamais le
     /// cache public partagé ; deux URL signées du même objet tombent dans le même
     /// fichier ; sans session locale, aucune capture distante ne se charge.
@@ -753,6 +851,7 @@ final class AdminBugsServiceTests: XCTestCase {
 private final class BugCaptureBox: @unchecked Sendable {
     var request: URLRequest?
     var body: Data?
+    var count = 0
     var json: [String: Any]? { (try? JSONSerialization.jsonObject(with: body ?? Data())) as? [String: Any] }
 }
 

@@ -354,6 +354,37 @@ final class PrivacySettingsLoadingTests: XCTestCase {
         XCTAssertNotNil(fixture.model.errorMessage)
     }
 
+    /// Le partage de position en attente de « Activer le partage » ne part pas avec
+    /// l'envoi en cours, et annuler ne laisse rien côté serveur (ACC-4).
+    func testLiveShareAwaitingConsentIsNotSentByARunningSave() async {
+        let fixture = Fixture()
+        await fixture.model.loadPrivacy()
+        let started = expectation(description: "Premier PATCH suspendu")
+        let gate = PrivacyResultGate<SocialPrivacy>(onWait: { started.fulfill() })
+        await fixture.service.holdNextPrivacyUpdate(gate)
+        fixture.model.shareSessionsWithFriends = true
+        let first = Task { await fixture.model.autoSave() }
+        await fulfillment(of: [started], timeout: 1)
+        fixture.model.liveShareAwaitingConsent = true
+        fixture.model.shareLiveLocationWithFriends = true
+        await gate.resolve(SocialPrivacy(shareLiveLocationWithFriends: false, shareRadioDataWithFriends: false,
+            shareSessionsWithFriends: true, sharePhotosOnFriendMap: false, shareExactMeasurements: true,
+            lastSeenVisibility: .none, messageRequestPolicy: .friendsOnly))
+        let firstSaved = await first.value
+        XCTAssertTrue(firstSaved)
+        XCTAssertTrue(fixture.model.shareLiveLocationWithFriends, "Le choix reste à l'écran pendant la feuille")
+        let patch = await fixture.service.lastPrivacyPatch()
+        XCTAssertNil(patch?.shareLiveLocationWithFriends)
+        XCTAssertFalse(fixture.model.sharesLiveLocation, "Le diffuseur de position attend l'accord, lui aussi")
+        // Annulation : le brouillon revient à « non », sans nouvel envoi.
+        fixture.model.liveShareAwaitingConsent = false
+        fixture.model.shareLiveLocationWithFriends = false
+        let cancelled = await fixture.model.autoSave()
+        XCTAssertTrue(cancelled)
+        let stored = try? await fixture.service.get()
+        XCTAssertEqual(stored?.shareLiveLocationWithFriends, false)
+    }
+
     /// Un changement fait pendant l'envoi part juste après, sans être perdu.
     func testChangeMadeDuringASaveIsSavedNext() async {
         let fixture = Fixture()

@@ -365,6 +365,17 @@ final class BugAttachmentDraft: ObservableObject {
         processSelection()
     }
 
+    /// Reprise d'un signalement refusé : ses captures (data-URL) et sa vidéo reviennent dans le formulaire.
+    func restore(dataURLs: [String], video: BugReportVideo?) {
+        for raw in dataURLs {
+            guard let comma = raw.firstIndex(of: ","),
+                  let data = Data(base64Encoded: String(raw[raw.index(after: comma)...])),
+                  let image = UIImage(data: data) else { continue }
+            images.append(PendingReportImage(image: image, dataURL: raw))
+        }
+        self.video = video
+    }
+
     func discardFailures() {
         failedPhotos = []
         failedMovie = nil
@@ -566,13 +577,22 @@ struct BugReportsListView: View {
     @State private var isLoading = false
     @State private var loadError: String?
     @State private var filter: Filter = .all
-    @State private var showComposer = false
+    @State private var composer: ComposerRequest?
     @State private var showSignup = false
     /// Ouvert par « Voir mon signalement », une fois le formulaire refermé.
     @State private var pendingOpen: BugReport?
     @State private var opened: BugReport?
     /// Écrits hors connexion, pas encore partis.
     @State private var pendingCount = 0
+    /// Refusés par le serveur : gardés sur l'appareil, à reprendre ou à supprimer.
+    @State private var returned: [BugReportOutboxStore.Record] = []
+    @State private var discarding: BugReportOutboxStore.Record?
+
+    /// Formulaire à ouvrir : neuf, ou rempli par un signalement refusé.
+    private struct ComposerRequest: Identifiable {
+        let id = UUID()
+        var resume: BugReportOutboxStore.Record?
+    }
 
     private var isSignedOut: Bool {
         if case .loggedOut = session.state { return true }
@@ -587,9 +607,10 @@ struct BugReportsListView: View {
                 if isSignedOut {
                     guestCard
                 } else {
-                    GradientButton("Nouveau signalement", systemImage: "plus") { showComposer = true }
+                    GradientButton("Nouveau signalement", systemImage: "plus") { composer = ComposerRequest() }
                         .accessibilityIdentifier("bugs.new")
                     if pendingCount > 0 { pendingCard }
+                    ForEach(returned, id: \.submissionID) { returnedCard($0) }
                     content
                 }
             }
@@ -604,18 +625,33 @@ struct BugReportsListView: View {
         // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
         // réponse reçue était jetée sans bruit (IOS-090, comme le fil).
         .refreshable { await Task { await load() }.value }
-        .sqPresent(isPresented: $showComposer, onDismiss: {
+        .sqPresent(item: $composer, onDismiss: {
             opened = pendingOpen
             pendingOpen = nil
-            Task { pendingCount = await services.bugReports.pendingCount() }
-        }) {
-            BugReportComposerSheet(onSent: { report in
+            Task { await refreshQueue() }
+        }) { request in
+            BugReportComposerSheet(resume: request.resume, onSent: { report in
                 reports.removeAll { $0.id == report.id }
                 reports.insert(report, at: 0)
             }, onOpen: { pendingOpen = $0 })
         }
         .sqPresent(isPresented: $showSignup) {
             NavigationStack { SignupView() }
+        }
+        .sqConfirmation(
+            "Supprimer ce signalement ?",
+            isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } })
+        ) {
+            SQAction("Supprimer", role: .destructive) {
+                guard let record = discarding else { return }
+                discarding = nil
+                Task {
+                    await services.bugReports.discardReturned(record.submissionID)
+                    await refreshQueue()
+                }
+            }
+        } message: {
+            Text("Son texte et ses pièces jointes seront effacés de cet appareil.")
         }
         .navigationDestination(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
             if let opened {
@@ -799,12 +835,51 @@ struct BugReportsListView: View {
         .accessibilityIdentifier("bugs.pending")
     }
 
+    private func returnedCard(_ record: BugReportOutboxStore.Record) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.md) {
+            HStack(alignment: .top, spacing: SQSpace.md) {
+                SQIconPastille(systemImage: "exclamationmark.triangle", size: 40, tint: SQColor.dangerInk, fill: SQColor.dangerSoft)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Signalement non envoyé")
+                        .font(SQType.rowTitle)
+                        .foregroundStyle(SQColor.label)
+                    Text(verbatim: record.submission.title)
+                        .font(SQType.caption)
+                        .foregroundStyle(SQColor.label)
+                        .lineLimit(2)
+                    if let reason = record.refusal {
+                        Text(verbatim: reason)
+                            .font(SQType.caption)
+                            .foregroundStyle(SQColor.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: SQSpace.sm) {
+                GradientButton("Reprendre", style: .secondary) { composer = ComposerRequest(resume: record) }
+                .accessibilityIdentifier("bugs.returned.resume")
+                GradientButton("Supprimer", style: .destructive) { discarding = record }
+                    .accessibilityIdentifier("bugs.returned.delete")
+            }
+        }
+        .padding(SQSpace.md)
+        .sqCardBackground()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("bugs.returned")
+    }
+
+    private func refreshQueue() async {
+        pendingCount = await services.bugReports.pendingCount()
+        returned = await services.bugReports.returnedReports()
+    }
+
     private func load() async {
         isLoading = true
         defer { isLoading = false }
         // Ce qui attendait part d'abord : la liste le montre aussitôt.
         if services.networkPath.isOnline { await services.bugReports.retryPending() }
-        pendingCount = await services.bugReports.pendingCount()
+        await refreshQueue()
         do {
             reports = try await services.bugReports.myReports()
                 .sorted { ($0.updatedAt ?? $0.createdAt ?? .distantPast) > ($1.updatedAt ?? $1.createdAt ?? .distantPast) }
@@ -827,17 +902,19 @@ struct BugReportComposerSheet: View {
 
     let onSent: (BugReport) -> Void
     let onOpen: (BugReport) -> Void
+    /// Signalement refusé repris : le formulaire s'ouvre rempli, l'ancien quitte la file une fois renvoyé.
+    private let resume: BugReportOutboxStore.Record?
 
     @EnvironmentObject private var services: AppServices
     @Environment(\.dismiss) private var dismiss
-    @State private var kind: Kind = .bug
+    @State private var kind: Kind
     @State private var category: BugCategory?
-    @State private var title = ""
-    @State private var details = ""
-    @State private var showsMore = false
-    @State private var steps = ""
-    @State private var expected = ""
-    @State private var severity: BugSeverity = .medium
+    @State private var title: String
+    @State private var details: String
+    @State private var showsMore: Bool
+    @State private var steps: String
+    @State private var expected: String
+    @State private var severity: BugSeverity
     @StateObject private var attachments = BugAttachmentDraft()
     @State private var includeSpeedtest = false
     @State private var includeLocation = false
@@ -850,6 +927,24 @@ struct BugReportComposerSheet: View {
     @State private var queued = false
     /// Créée une fois par formulaire : un renvoi reste un seul signalement.
     @State private var submissionID = UUID()
+    @State private var restoredAttachments = false
+
+    init(resume: BugReportOutboxStore.Record? = nil,
+         onSent: @escaping (BugReport) -> Void, onOpen: @escaping (BugReport) -> Void) {
+        self.resume = resume
+        self.onSent = onSent
+        self.onOpen = onOpen
+        let draft = resume?.submission
+        let isIdea = draft?.category == BugCategory.feature.rawValue
+        _kind = State(initialValue: isIdea ? .idea : .bug)
+        _category = State(initialValue: isIdea ? nil : draft.flatMap { BugCategory(rawValue: $0.category) })
+        _title = State(initialValue: draft?.title ?? "")
+        _details = State(initialValue: draft?.description ?? "")
+        _steps = State(initialValue: draft?.steps ?? "")
+        _expected = State(initialValue: draft?.expectedResult ?? "")
+        _showsMore = State(initialValue: !(draft?.steps ?? "").isEmpty || !(draft?.expectedResult ?? "").isEmpty)
+        _severity = State(initialValue: draft.flatMap { BugSeverity(rawValue: $0.severity) } ?? .medium)
+    }
 
     private var canSend: Bool {
         !isSending && device != nil && attachments.ready
@@ -874,6 +969,10 @@ struct BugReportComposerSheet: View {
         .sqSheet(background: SQColor.bg)
         .interactiveDismissDisabled(sent == nil && !queued && hasDraft)
         .task {
+            if let resume, !restoredAttachments {
+                restoredAttachments = true
+                attachments.restore(dataURLs: resume.submission.images ?? [], video: resume.submission.video)
+            }
             device = .current(network: services.networkPath.status.displayName)
             lastSpeedtest = await services.speedtest.history().first
         }
@@ -1153,6 +1252,11 @@ struct BugReportComposerSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Le signalement repris est renvoyé ou remis en file : l'ancien exemplaire refusé s'efface.
+    private func dropResumed() async {
+        if let resume { await services.bugReports.discardReturned(resume.submissionID) }
+    }
+
     private func send() async {
         guard canSend, let device else { return }
         isSending = true
@@ -1181,6 +1285,7 @@ struct BugReportComposerSheet: View {
         if !services.networkPath.isOnline, !AppEnvironment.usesDemoData {
             do {
                 try await services.bugReports.stage(submission, submissionID: submissionID)
+                await dropResumed()
                 Haptics.success()
                 withAnimation(SQMotion.resolve(SQMotion.snappy, UIAccessibility.isReduceMotionEnabled)) { queued = true }
             } catch {
@@ -1192,6 +1297,7 @@ struct BugReportComposerSheet: View {
         }
         do {
             let report = try await services.bugReports.submit(submission, submissionID: submissionID)
+            await dropResumed()
             Haptics.success()
             onSent(report)
             withAnimation(SQMotion.resolve(SQMotion.snappy, UIAccessibility.isReduceMotionEnabled)) { sent = report }

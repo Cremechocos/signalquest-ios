@@ -94,6 +94,7 @@ final class E2EEAutoHistoryEpochBackupTests: XCTestCase {
         var local: [Int: E2EEAutoHistoryEpochBackup.LocalEpoch] = [:]
         var finished: Set<String> = []
         var vouched = false
+        var logIsCurrent = true
         private(set) var vouchedCalls = 0
         private(set) var readCount = 0
         private(set) var posts: [(path: String, body: [String: Any])] = []
@@ -116,6 +117,7 @@ final class E2EEAutoHistoryEpochBackupTests: XCTestCase {
                     defer { readCount += 1 }
                     return reads[min(readCount, reads.count - 1)]
                 },
+                logIsCurrent: { [self] in logIsCurrent },
                 scalar: { [self] in scalars[$0] },
                 localEpoch: { [self] _, number in local[number] },
                 storeRestored: { [self] _, epoch, key in
@@ -264,6 +266,20 @@ final class E2EEAutoHistoryEpochBackupTests: XCTestCase {
             signerAddedAtMs: 1, createdAtMs: 2, afterRevokeSeq: 40
         ))
         return state
+    }
+
+    /// Journal pas à jour (§3.4) : rien ne se dépose, nouvel essai plus tard (§5.2 S3, condition 1).
+    func testBackfillDepositsNothingWhileTheLogIsNotCurrent() async {
+        let first = epoch(1)
+        let fake = Fake(reads: [.verified(account())])
+        fake.logIsCurrent = false
+        fake.scalars = [hk: hkScalar]
+        fake.local = [1: first.local]
+        fake.gets = [backfillPage([(first, false)])]
+        let outcome = await backup(fake).backfill()
+        XCTAssertEqual(outcome, .retryLater(afterSeconds: nil))
+        XCTAssertTrue(fake.posts.isEmpty)
+        XCTAssertEqual(fake.gets.count, 1, "la page n'est même pas lue")
     }
 
     /// Un REVOKE attend sa rotation : rien ne part vers la HK que l'appareil révoqué détient encore.

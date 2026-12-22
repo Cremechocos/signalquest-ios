@@ -131,6 +131,12 @@ struct AppRootView: View {
     @StateObject private var addressStore = SQAddressStore()
     @StateObject private var inAppNotifications = SQInAppNotificationCenter()
 
+    /// Une feuille ou un écran plein couvre la page.
+    private static var hasPresentedSheet: Bool {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            .contains { $0.isKeyWindow && $0.rootViewController?.presentedViewController != nil }
+    }
+
     /// Enregistre les notifications APNs + le token VoIP dès que la session
     /// devient authentifiée. Ne pose jamais la question des notifications
     /// (TRX-01) : `registerIfAuthorized` n'enregistre que si elles sont déjà
@@ -191,6 +197,17 @@ struct AppRootView: View {
             .environmentObject(services.versionPolicy)
             .environmentObject(appLock)
             .environmentObject(inAppNotifications)
+            // Un envoi gardé hors ligne que le serveur a refusé (publication, site, signalement).
+            .onReceive(NotificationCenter.default.publisher(for: SQReturnedSubmission.didReturn).receive(on: RunLoop.main)) { note in
+                guard let content = SQReturnedSubmission.content(from: note) else { return }
+                Task {
+                    // Le bandeau se dessine sous les feuilles : il attend que la page soit dégagée.
+                    while Self.hasPresentedSheet { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+                    inAppNotifications.show(SQInAppNotificationItem(
+                        title: content.title, body: content.body, variant: .warning, duration: .seconds(8)
+                    ))
+                }
+            }
             .environment(\.signedInUser, signedInUser)
             .modifier(SQHostedAppearance(presentation: .page))
             .background(PasswordResetPresentation(route: passwordResetRoute,
@@ -1127,7 +1144,7 @@ struct OfflineRetryView: View {
     @EnvironmentObject private var session: AuthSessionViewModel
     @EnvironmentObject private var services: AppServices
     @State private var confirmLogout = false
-    @State private var unsentMessages = 0
+    @State private var unsent = UnsentItems()
 
     var body: some View {
         ZStack {
@@ -1161,7 +1178,7 @@ struct OfflineRetryView: View {
             }
             Button("Se déconnecter") {
                 Task {
-                    unsentMessages = await services.unsentMessageCount()
+                    unsent = await services.unsentItems()
                     confirmLogout = true
                 }
             }
@@ -1170,14 +1187,13 @@ struct OfflineRetryView: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
                 // Même confirmation qu'au Profil (TRX-31).
-                .confirmationDialog("Te déconnecter ?", isPresented: $confirmLogout, titleVisibility: .visible) {
-                    Button("Se déconnecter", role: .destructive) {
+                .sqConfirmation("Te déconnecter ?", isPresented: $confirmLogout) {
+                    SQAction("Se déconnecter", role: .destructive) {
                         Task { await session.logout() }
                     }
-                    Button("Annuler", role: .cancel) {}
                 } message: {
-                    if unsentMessages > 0 {
-                        Text("Il reste \(unsentMessages) messages non envoyés : ils seront supprimés de cet iPhone si tu te déconnectes. Annule pour leur laisser le temps de partir.")
+                    if let warning = unsent.warning {
+                        Text(warning)
                     }
                 }
         }

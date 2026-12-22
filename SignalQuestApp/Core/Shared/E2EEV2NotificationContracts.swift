@@ -1582,7 +1582,8 @@ enum E2EEV2MessageReceiver {
         guard double.isFinite,
               double.rounded(.towardZero) == double,
               double >= Double(Int.min),
-              double <= Double(Int.max) else { return nil }
+              // `Double(Int.max)` vaut 2^63 : hors plage, refusé (jamais converti).
+              double < Double(Int.max) else { return nil }
         return Int(double)
     }
 
@@ -1706,7 +1707,7 @@ enum E2EEV2PortableInventoryContract {
               number.doubleValue.isFinite,
               number.doubleValue.rounded(.towardZero) == number.doubleValue,
               number.doubleValue >= Double(Int.min),
-              number.doubleValue <= Double(Int.max) else { return nil }
+              number.doubleValue < Double(Int.max) else { return nil }
         return number.intValue
     }
 
@@ -2062,7 +2063,7 @@ enum E2EEV2MessageDeliveryContract {
               number.doubleValue.isFinite,
               number.doubleValue.rounded(.towardZero) == number.doubleValue,
               number.doubleValue >= Double(Int.min),
-              number.doubleValue <= Double(Int.max) else { return nil }
+              number.doubleValue < Double(Int.max) else { return nil }
         return number.intValue
     }
 

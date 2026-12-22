@@ -4961,7 +4961,7 @@ final class E2EEV2LiveShareTransportClient: @unchecked Sendable {
               number.doubleValue.isFinite,
               number.doubleValue.rounded(.towardZero) == number.doubleValue,
               number.doubleValue >= Double(Int.min),
-              number.doubleValue <= Double(Int.max) else { return nil }
+              number.doubleValue < Double(Int.max) else { return nil }
         return number.intValue
     }
 
@@ -6260,7 +6260,7 @@ private final class E2EEV2PortableArchiveWriter {
               number.doubleValue.isFinite,
               number.doubleValue.rounded(.towardZero) == number.doubleValue,
               number.doubleValue >= Double(Int.min),
-              number.doubleValue <= Double(Int.max) else { return nil }
+              number.doubleValue < Double(Int.max) else { return nil }
         return number.intValue
     }
 

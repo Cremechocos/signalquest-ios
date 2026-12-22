@@ -46,6 +46,8 @@ struct OutageThreadSection: View {
     @State private var moreFailed = false
     @State private var posting = false
     @State private var postError: String?
+    /// Clé anti-doublon du brouillon, gardée d'un essai à l'autre (réponse perdue puis renvoi).
+    @State private var postKey = DraftIdempotencyKey()
     /// Les réponses déjà chargées, par commentaire parent. Une clé absente veut dire « jamais
     /// demandé » ; présente avec un tableau vide, « chargé, et il n'y en a pas ».
     @State private var repliesByComment: [String: [SocialComment]] = [:]
@@ -561,11 +563,16 @@ struct OutageThreadSection: View {
         // ou refuser, et afficher un commentaire qui n'existe pas serait pire que d'attendre.
         let sent: Bool
         do {
-            _ = try await services.comments.add(postId: postId, text: text, parentId: parent)
+            let key = postKey.key(prefix: "comment", parts: [postId, parent ?? "", text])
+            _ = try await services.comments.add(postId: postId, text: text, parentId: parent, idempotencyKey: key)
+            postKey.clear()
             sent = true
         } catch {
             // Le brouillon reste pour un nouvel essai ; l'échec se dit (AF-CARTE-14).
-            if !error.isCancellation { postError = error.userFacingMessage }
+            if !error.isCancellation {
+                postKey.release(after: error)
+                postError = error.userFacingMessage
+            }
             sent = false
         }
         if sent {
@@ -745,6 +752,11 @@ struct SiteThreadSection: View {
     @State private var asksHelp = false
     @State private var posting = false
     @State private var postError: String?
+    /// Clé anti-doublon du brouillon, gardée d'un essai à l'autre (réponse perdue puis renvoi).
+    @State private var postKey = DraftIdempotencyKey()
+    /// Relevé radio joint au premier envoi du brouillon, gardé tel quel aux essais suivants : la
+    /// techno de l'appareil peut changer entre deux essais, pas le corps rejoué sous la même clé.
+    @State private var frozenRadio: (signature: String, radio: SiteCommentRadio?)?
     @State private var actionError: String?
     @State private var pendingDelete: SiteComment?
     @State private var deletingId: String?
@@ -1342,17 +1354,29 @@ struct SiteThreadSection: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canPost else { return }
         let parent = replyTarget
-        let radio = asksHelp && parent == nil ? deviceRadio : nil
+        let wantsRadio = asksHelp && parent == nil
+        let signature = [market, operatorKey, siteId, wantsRadio ? "help" : "comment", parent?.id ?? "", text]
+            .joined(separator: "\u{1F}")
+        let radio: SiteCommentRadio?
+        if let frozenRadio, frozenRadio.signature == signature {
+            radio = frozenRadio.radio
+        } else {
+            radio = wantsRadio ? deviceRadio : nil
+            frozenRadio = (signature, radio)
+        }
         let kind: SiteCommentKind = radio == nil ? .comment : .help
         posting = true
         postError = nil
         defer { posting = false }
         do {
             // Le serveur renvoie le message tel qu'il l'a enregistré : on l'affiche sans relire le fil.
+            let key = postKey.key(prefix: "site-comment", parts: [signature])
             let comment = try await services.siteComments.add(
                 market: market, operatorKey: operatorKey, siteId: siteId, kind: kind, text: text, radio: radio,
-                parentId: parent?.id
+                parentId: parent?.id, idempotencyKey: key
             )
+            postKey.clear()
+            frozenRadio = nil
             if let parent {
                 // La réponse se lit sous son message, déplié ; le fil ne compte que le premier niveau.
                 if repliesByComment[parent.id] == nil { await loadReplies(parent.id) }
@@ -1374,6 +1398,7 @@ struct SiteThreadSection: View {
         } catch {
             // Le brouillon reste pour un nouvel essai.
             if !error.isCancellation {
+                if postKey.release(after: error) { frozenRadio = nil }
                 Haptics.error()
                 postError = error.userFacingMessage
             }

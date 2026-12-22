@@ -27721,71 +27721,6 @@
         }
       }
     },
-    "Il reste %lld messages non envoyés : ils seront supprimés de cet iPhone si tu te déconnectes. Annule pour leur laisser le temps de partir." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld message hasn’t been sent yet: it will be deleted from this iPhone if you sign out. Cancel to give it time to go through."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld messages haven’t been sent yet: they will be deleted from this iPhone if you sign out. Cancel to give them time to go through."
-                }
-              }
-            }
-          }
-        },
-        "fr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Il reste %lld message non envoyé : il sera supprimé de cet iPhone si tu te déconnectes. Annule pour lui laisser le temps de partir."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Il reste %lld messages non envoyés : ils seront supprimés de cet iPhone si tu te déconnectes. Annule pour leur laisser le temps de partir."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "SQFormal|Il reste %lld messages non envoyés : ils seront supprimés de cet iPhone si tu te déconnectes. Annule pour leur laisser le temps de partir." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Il reste %lld message non envoyé : il sera supprimé de cet iPhone si vous vous déconnectez. Annulez pour lui laisser le temps de partir."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Il reste %lld messages non envoyés : ils seront supprimés de cet iPhone si vous vous déconnectez. Annulez pour leur laisser le temps de partir."
-                }
-              }
-            }
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "Il y a %lld semaines" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -67865,34 +67800,6 @@
         }
       }
     },
-    "La clé privée qui ouvre tes conversations chiffrées. Elle est protégée par un mot de passe distinct de celui de ton compte : s’il est perdu, les anciens messages chiffrés ne peuvent plus être lus." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The private key that opens your encrypted conversations. It’s protected by a password separate from your account password: if it’s lost, old encrypted messages can no longer be read."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La clé privée qui ouvre tes conversations chiffrées. Elle est protégée par un mot de passe distinct de celui de ton compte : s’il est perdu, les anciens messages chiffrés ne peuvent plus être lus."
-          }
-        }
-      }
-    },
-    "SQFormal|La clé privée qui ouvre tes conversations chiffrées. Elle est protégée par un mot de passe distinct de celui de ton compte : s’il est perdu, les anciens messages chiffrés ne peuvent plus être lus." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La clé privée qui ouvre vos conversations chiffrées. Elle est protégée par un mot de passe distinct de celui de votre compte : s’il est perdu, les anciens messages chiffrés ne peuvent plus être lus."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "La communauté n'a pas encore assez mesuré cette zone." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -90653,34 +90560,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vos lieux sont les zones de Confidentialité."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
-    "Tes messages sont chiffrés sur ton téléphone et déchiffrés sur celui de tes correspondants : nos serveurs ne stockent que du texte illisible. Deux limites pour l’instant : seul le texte est chiffré, et la clé de chaque conversation est créée par nos serveurs à son ouverture, puis remise chiffrée à chaque membre." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your messages are encrypted on your phone and decrypted on your contacts’ phones: our servers only store unreadable text. Two limits for now: only text is encrypted, and each conversation’s key is created by our servers when it starts, then handed to each member in encrypted form."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tes messages sont chiffrés sur ton téléphone et déchiffrés sur celui de tes correspondants : nos serveurs ne stockent que du texte illisible. Deux limites pour l’instant : seul le texte est chiffré, et la clé de chaque conversation est créée par nos serveurs à son ouverture, puis remise chiffrée à chaque membre."
-          }
-        }
-      }
-    },
-    "SQFormal|Tes messages sont chiffrés sur ton téléphone et déchiffrés sur celui de tes correspondants : nos serveurs ne stockent que du texte illisible. Deux limites pour l’instant : seul le texte est chiffré, et la clé de chaque conversation est créée par nos serveurs à son ouverture, puis remise chiffrée à chaque membre." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vos messages sont chiffrés sur votre téléphone et déchiffrés sur celui de vos correspondants : nos serveurs ne stockent que du texte illisible. Deux limites pour l’instant : seul le texte est chiffré, et la clé de chaque conversation est créée par nos serveurs à son ouverture, puis remise chiffrée à chaque membre."
           }
         }
       },
@@ -132153,6 +132032,685 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Touchez « Tout est correct » dans un dossier pour le marquer vérifié."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Envoyer d’abord" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send first"
+          }
+        }
+      }
+    },
+    "Messages : %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages: %lld"
+          }
+        }
+      }
+    },
+    "Publications : %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posts: %lld"
+          }
+        }
+      }
+    },
+    "Mesures de débit : %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speedtests: %lld"
+          }
+        }
+      }
+    },
+    "Sites ajoutés : %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added sites: %lld"
+          }
+        }
+      }
+    },
+    "Signalements : %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reports: %lld"
+          }
+        }
+      }
+    },
+    "Trajets : %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trips: %lld"
+          }
+        }
+      }
+    },
+    "Pièces jointes chiffrées : %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encrypted attachments: %lld"
+          }
+        }
+      }
+    },
+    "Cet appareil est déconnecté." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device is signed out."
+          }
+        }
+      }
+    },
+    "Cet appareil a été retiré de ton compte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device was removed from your account."
+          }
+        }
+      }
+    },
+    "Reconnecte-toi pour l’ajouter de nouveau." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in again to add it back."
+          }
+        }
+      }
+    },
+    "Se reconnecter" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in again"
+          }
+        }
+      }
+    },
+    "Message non envoyé" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message not sent"
+          }
+        }
+      }
+    },
+    "Ce message est resté plus de 7 jours sans partir. Son texte est dans le brouillon de la conversation : relis-le, puis renvoie-le." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This message waited more than 7 days without being sent. Its text is in the conversation’s draft: review it, then send it again."
+          }
+        }
+      }
+    },
+    "8 caractères minimum, avec une lettre et un chiffre" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "At least 8 characters, with a letter and a number"
+          }
+        }
+      }
+    },
+    "Le mot de passe doit faire 100 caractères au plus." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The password must be 100 characters or fewer."
+          }
+        }
+      }
+    },
+    "Ajoute au moins une lettre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add at least one letter."
+          }
+        }
+      }
+    },
+    "Ajoute au moins un chiffre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add at least one number."
+          }
+        }
+      }
+    },
+    "Ajoute au moins une lettre et un chiffre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add at least one letter and one number."
+          }
+        }
+      }
+    },
+    "Mot de passe modifié. Reconnecte-toi avec le nouveau." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Password changed. Sign in again with the new one."
+          }
+        }
+      }
+    },
+    "Publication non envoyée" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post not sent"
+          }
+        }
+      }
+    },
+    "Ton texte est dans ton brouillon." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your text is in your draft."
+          }
+        }
+      }
+    },
+    "Elle attendait le réseau depuis plus de 7 jours : elle n’a pas été envoyée." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It had been waiting for a connection for more than 7 days, so it was not sent."
+          }
+        }
+      }
+    },
+    "Site non envoyé" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site not sent"
+          }
+        }
+      }
+    },
+    "Ton site n’a pas pu être créé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your site could not be created."
+          }
+        }
+      }
+    },
+    "Ton site « %@ » n’a pas pu être créé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your site “%@” could not be created."
+          }
+        }
+      }
+    },
+    "Signalement non envoyé" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report not sent"
+          }
+        }
+      }
+    },
+    "Ton signalement n’a pas pu partir." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your report couldn’t be sent."
+          }
+        }
+      }
+    },
+    "Ton signalement « %@ » n’a pas pu partir." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your report “%@” couldn’t be sent."
+          }
+        }
+      }
+    },
+    "Non enregistré : cet appareil n’a pas pu écrire le test." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not saved: this device could not write the test."
+          }
+        }
+      }
+    },
+    "L’enregistrement a échoué. Vérifie l’espace libre sur ton appareil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The recording failed. Check the free space on your device."
+          }
+        }
+      }
+    },
+    "Tes messages sont chiffrés sur ton appareil et déchiffrés sur celui de tes correspondants : nos serveurs ne stockent que du contenu illisible. Dans une conversation au chiffrement actuel, cela couvre aussi les photos, les vocaux et les fichiers, et les clés sont créées sur ton appareil, pas sur nos serveurs." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your messages are encrypted on your device and decrypted on your contacts’ devices: our servers only store unreadable content. In a conversation using the current encryption, this also covers photos, voice notes and files, and the keys are created on your device, not on our servers."
+          }
+        }
+      }
+    },
+    "La clé qui ouvre tes conversations chiffrées. Elle est créée sur ton appareil. Sans elle, les messages chiffrés ne peuvent pas être lus : l’historique se retrouve avec ton trousseau iCloud ou en confirmant « C’est moi » depuis un autre de tes appareils. Seul l’ancien chiffrement demande encore un mot de passe distinct de celui de ton compte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key that opens your encrypted conversations. It is created on your device. Without it, encrypted messages cannot be read: your history comes back through your iCloud Keychain or by confirming “It’s me” from another of your devices. Only the old encryption still asks for a password separate from your account password."
+          }
+        }
+      }
+    },
+    "Tu peux le reprendre dans Bugs et idées." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can pick it up again in Bugs and ideas."
+          }
+        }
+      }
+    },
+    "Trajet non envoyé" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trip not sent"
+          }
+        }
+      }
+    },
+    "Un trajet est resté plus de 7 jours sans partir : il n’apparaîtra pas dans tes trajets." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A trip waited more than 7 days without being sent: it won’t appear in your trips."
+          }
+        }
+      }
+    },
+    "SQFormal|Un trajet est resté plus de 7 jours sans partir : il n’apparaîtra pas dans tes trajets." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un trajet est resté plus de 7 jours sans partir : il n’apparaîtra pas dans vos trajets."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Cet appareil a été retiré de ton compte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet appareil a été retiré de votre compte."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Reconnecte-toi pour l’ajouter de nouveau." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnectez-vous pour l’ajouter de nouveau."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ce message est resté plus de 7 jours sans partir. Son texte est dans le brouillon de la conversation : relis-le, puis renvoie-le." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce message est resté plus de 7 jours sans partir. Son texte est dans le brouillon de la conversation : relisez-le, puis renvoyez-le."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ajoute au moins une lettre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez au moins une lettre."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ajoute au moins un chiffre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez au moins un chiffre."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ajoute au moins une lettre et un chiffre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez au moins une lettre et un chiffre."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Mot de passe modifié. Reconnecte-toi avec le nouveau." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mot de passe modifié. Reconnectez-vous avec le nouveau."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ton texte est dans ton brouillon." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre texte est dans votre brouillon."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ton site n’a pas pu être créé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre site n’a pas pu être créé."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ton site « %@ » n’a pas pu être créé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre site « %@ » n’a pas pu être créé."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ton signalement n’a pas pu partir." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre signalement n’a pas pu partir."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ton signalement « %@ » n’a pas pu partir." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre signalement « %@ » n’a pas pu partir."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|L’enregistrement a échoué. Vérifie l’espace libre sur ton appareil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’enregistrement a échoué. Vérifiez l’espace libre sur votre appareil."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Tes messages sont chiffrés sur ton appareil et déchiffrés sur celui de tes correspondants : nos serveurs ne stockent que du contenu illisible. Dans une conversation au chiffrement actuel, cela couvre aussi les photos, les vocaux et les fichiers, et les clés sont créées sur ton appareil, pas sur nos serveurs." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos messages sont chiffrés sur votre appareil et déchiffrés sur celui de vos correspondants : nos serveurs ne stockent que du contenu illisible. Dans une conversation au chiffrement actuel, cela couvre aussi les photos, les vocaux et les fichiers, et les clés sont créées sur votre appareil, pas sur nos serveurs."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|La clé qui ouvre tes conversations chiffrées. Elle est créée sur ton appareil. Sans elle, les messages chiffrés ne peuvent pas être lus : l’historique se retrouve avec ton trousseau iCloud ou en confirmant « C’est moi » depuis un autre de tes appareils. Seul l’ancien chiffrement demande encore un mot de passe distinct de celui de ton compte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clé qui ouvre vos conversations chiffrées. Elle est créée sur votre appareil. Sans elle, les messages chiffrés ne peuvent pas être lus : l’historique se retrouve avec votre trousseau iCloud ou en confirmant « C’est moi » depuis un autre de vos appareils. Seul l’ancien chiffrement demande encore un mot de passe distinct de celui de votre compte."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Son texte et ses pièces jointes seront effacés de cet appareil." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its text and attachments will be erased from this device."
+          }
+        }
+      }
+    },
+    "SQFormal|Tu peux le reprendre dans Bugs et idées." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous pouvez le reprendre dans Bugs et idées."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton texte est dans ton brouillon, mais pas ce qui l’accompagnait." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your text is in your draft, but not what came with it."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton texte est dans ton brouillon, mais pas ce qui l’accompagnait." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre texte est dans votre brouillon, mais pas ce qui l’accompagnait."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Son contenu n’a pas été gardé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its content was not kept."
+          }
+        }
+      }
+    },
+    "Il faudra l’ajouter de nouveau." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ll need to add it again."
+          }
+        }
+      }
+    },
+    "Ces éléments ne sont pas encore partis. Ils seront supprimés de cet appareil si tu te déconnectes sans les envoyer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These items haven’t been sent yet. They will be deleted from this device if you sign out without sending them."
+          }
+        }
+      }
+    },
+    "SQFormal|Ces éléments ne sont pas encore partis. Ils seront supprimés de cet appareil si tu te déconnectes sans les envoyer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces éléments ne sont pas encore partis. Ils seront supprimés de cet appareil si vous vous déconnectez sans les envoyer."
           }
         }
       },

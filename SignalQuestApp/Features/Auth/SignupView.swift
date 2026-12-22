@@ -122,12 +122,12 @@ struct SignupView: View {
                     }
 
                     Label {
-                        Text("8 caractères minimum")
+                        Text(PasswordPolicy.requirementHint)
                     } icon: {
-                        Image(systemName: password.count >= 8 ? "checkmark" : "info.circle")
+                        Image(systemName: PasswordPolicy.isValid(password) ? "checkmark" : "info.circle")
                     }
-                    .font(SQType.caption(password.count >= 8 ? .semibold : .regular))
-                    .foregroundStyle(password.count >= 8 ? SQColor.success : SQColor.labelSecondary)
+                    .font(SQType.caption(PasswordPolicy.isValid(password) ? .semibold : .regular))
+                    .foregroundStyle(PasswordPolicy.isValid(password) ? SQColor.success : SQColor.labelSecondary)
                     .padding(.leading, SQSpace.xs)
                     .padding(.top, -SQSpace.sm)
                     .accessibilityIdentifier("auth.signup.passwordRule")
@@ -280,7 +280,7 @@ struct SignupView: View {
     private var canSubmit: Bool {
         !trimmedEmail.isEmpty &&
         username.canSubmit && session.handleErrorMessage == nil &&
-        password.count >= 8 &&
+        PasswordPolicy.isValid(password) &&
         acceptedTerms &&
         !session.isBusy && submissionID == nil && !challenge.isBusy
     }
