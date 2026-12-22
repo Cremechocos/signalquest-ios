@@ -861,6 +861,30 @@ struct AuthPasswordInput: View {
     }
 }
 
+/// Règle du mot de passe sous le champ. Pendant la saisie, elle reste ce qu'elle est ; le champ
+/// quitté, elle dit ce qui manque. Une seule graisse : la ligne ne bouge pas quand la coche arrive.
+struct AuthPasswordRuleLine: View {
+    let password: String
+    let isEditing: Bool
+
+    var body: some View {
+        let isValid = PasswordPolicy.isValid(password)
+        let issue = isEditing ? nil : PasswordPolicy.issueMessage(password)
+        Label {
+            Text(verbatim: issue ?? PasswordPolicy.requirementHint)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: isValid ? "checkmark" : issue == nil ? "info.circle" : "exclamationmark.triangle")
+                .accessibilityHidden(true)
+        }
+        .font(SQType.caption)
+        .foregroundStyle(isValid ? SQColor.success : issue == nil ? SQColor.labelSecondary : SQColor.dangerInk)
+        .padding(.leading, SQSpace.xs)
+        .padding(.top, -SQSpace.sm)
+        .background { if let issue { Color.clear.sqAnnounce(issue) } }
+    }
+}
+
 /// Six cases, une par chiffre. Un vrai champ invisible reçoit la saisie (et le
 /// remplissage automatique du code) ; les cases ne font que l'afficher.
 struct AuthCodeBoxes: View {

@@ -1388,15 +1388,7 @@ struct ChangePasswordView: View {
                             .onSubmit { if canSubmit { Task { await save() } } }
                     } onTap: { focus = .new }
                 }
-                Label {
-                    Text(PasswordPolicy.requirementHint)
-                } icon: {
-                    Image(systemName: PasswordPolicy.isValid(newValue) ? "checkmark" : "info.circle")
-                }
-                .font(SQType.caption(PasswordPolicy.isValid(newValue) ? .semibold : .regular))
-                .foregroundStyle(PasswordPolicy.isValid(newValue) ? SQColor.success : SQColor.labelSecondary)
-                .padding(.leading, SQSpace.xs)
-                .padding(.top, -SQSpace.sm)
+                AuthPasswordRuleLine(password: newValue, isEditing: focus == .new)
                 if let error {
                     SQNotice(message: error, systemImage: "exclamationmark.triangle", tone: .danger)
                         .accessibilityIdentifier("settings.password.error")

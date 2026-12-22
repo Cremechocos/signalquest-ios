@@ -7,6 +7,8 @@ struct SignupView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var challenge = MobileChallengePresenter()
     @State private var submission: Task<Void, Never>?
     @State private var submissionID: UUID?
@@ -28,7 +30,25 @@ struct SignupView: View {
         let fullName: String?
     }
 
+    private static let passwordRuleID = "passwordRule"
+
     var body: some View {
+        ScrollViewReader { scroll in
+            form
+                // Le clavier s'arrête sous le champ actif : la règle, juste après, resterait cachée.
+                // En très grand texte, la remonter pousserait le champ hors de l'écran.
+                .task(id: focus) {
+                    guard focus == .password, !dynamicTypeSize.isAccessibilitySize else { return }
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    guard !Task.isCancelled else { return }
+                    withAnimation(SQMotion.resolve(.easeOut(duration: 0.2), reduceMotion)) {
+                        scroll.scrollTo(Self.passwordRuleID, anchor: .bottom)
+                    }
+                }
+        }
+    }
+
+    private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 HStack {
@@ -121,16 +141,9 @@ struct SignupView: View {
                         } onTap: { focus = .password }
                     }
 
-                    Label {
-                        Text(PasswordPolicy.requirementHint)
-                    } icon: {
-                        Image(systemName: PasswordPolicy.isValid(password) ? "checkmark" : "info.circle")
-                    }
-                    .font(SQType.caption(PasswordPolicy.isValid(password) ? .semibold : .regular))
-                    .foregroundStyle(PasswordPolicy.isValid(password) ? SQColor.success : SQColor.labelSecondary)
-                    .padding(.leading, SQSpace.xs)
-                    .padding(.top, -SQSpace.sm)
-                    .accessibilityIdentifier("auth.signup.passwordRule")
+                    AuthPasswordRuleLine(password: password, isEditing: focus == .password)
+                        .accessibilityIdentifier("auth.signup.passwordRule")
+                        .id(Self.passwordRuleID)
 
                     AuthConsentCheckbox(isOn: $acceptedTerms, identifier: "auth.signup.terms")
 

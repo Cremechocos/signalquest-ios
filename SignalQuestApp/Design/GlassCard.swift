@@ -179,8 +179,10 @@ struct GradientButton: View {
                 if isBusy {
                     SQSpinner().tint(foreground)
                 } else if let systemImage {
+                    // Décorative : VoiceOver lirait « sélectionné » pour une coche.
                     Image(systemName: systemImage)
                         .font(SQFont.body(15, .semibold, relativeTo: .body))
+                        .accessibilityHidden(true)
                 }
                 (isVerbatim ? Text(verbatim: title) : Text(LocalizedStringKey(title)))
                     .font(SQType.button)
