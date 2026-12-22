@@ -6754,7 +6754,7 @@ struct MapExplorerView: View {
             if result.isPending {
                 model.showMarketNotice(String(localized: "Proposition enregistrée. Elle sera envoyée automatiquement dès que la connexion le permettra."))
             } else {
-                if let notice = result.nearbyOfficialNotice { model.showMarketNotice(notice, seconds: 7) }
+                if let notice = result.creationNotice { model.showMarketNotice(notice, seconds: 7) }
                 await reloadCurrentRegion()
             }
         } catch is CustomSiteAlreadyLinkedError {

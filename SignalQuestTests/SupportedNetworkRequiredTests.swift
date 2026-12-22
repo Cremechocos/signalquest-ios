@@ -136,6 +136,26 @@ final class ConversationMembershipLossTests: XCTestCase {
         XCTAssertEqual(ordinary.userFacingMessage, String(localized: "Une erreur inattendue est survenue. Réessaie."))
     }
 
+    /// 50 messages programmés au plus par compte (signalquest#2167) : la raison et quoi faire, en
+    /// français comme en anglais, en clair comme en chiffré.
+    func testScheduledLimitSaysWhatToDo() throws {
+        let key = "Tu as déjà 50 messages programmés. Annules-en un pour en programmer un autre."
+        let expected = String(localized: "Tu as déjà 50 messages programmés. Annules-en un pour en programmer un autre.")
+        for french in [true, false] {
+            XCTAssertEqual(APIError.userFacingMessage(status: 409, code: "SCHEDULED_LIMIT_REACHED",
+                                                      serverMessage: "50 messages sont déjà programmés", appIsFrench: french), expected)
+        }
+        let refused = E2EEV2TransportFailure(kind: .permanent, statusCode: 409, code: "SCHEDULED_LIMIT_REACHED", message: "x")
+        XCTAssertEqual(EncryptedConversationSurfaces.scheduleFailureMessage(.failure(refused)), expected)
+        let other = E2EEV2TransportFailure(kind: .permanent, statusCode: 409, code: "AUTRE", message: "x")
+        XCTAssertEqual(EncryptedConversationSurfaces.scheduleFailureMessage(.failure(other)),
+                       String(localized: "Ce message chiffré n’a pas pu être programmé."))
+
+        let english = try XCTUnwrap(Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)))
+        XCTAssertEqual(english.localizedString(forKey: key, value: nil, table: nil),
+                       "You already have 50 scheduled messages. Cancel one to schedule another.")
+    }
+
     func testTextsFollowAndroid() {
         XCTAssertEqual(ConversationMembershipLoss.left.title, "Tu as quitté cette conversation")
         XCTAssertEqual(ConversationMembershipLoss.removed.message, "Ton accès a été retiré : tu ne peux plus lire ni envoyer de messages ici.")

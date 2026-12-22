@@ -293,10 +293,22 @@ struct CustomSiteCreationResult: Decodable, Sendable {
     /// OFFICIAL-NEARBY r1 §2 : distance (m) de la position officielle la plus proche, du même
     /// opérateur, que le serveur signale dans `warnings.nearbyOfficial` ; nil sans avertissement.
     var nearestOfficialMeters: Int? = nil
+    /// `warnings.nodesAlreadyAttached` (signalquest#2168) : le premier nœud laissé à un autre site,
+    /// « eNB 81234 » ou « gNB 1234 ». Le nom de l'autre site n'est pas montré : un membre l'a choisi.
+    var attachedNode: String? = nil
 
     enum CodingKeys: String, CodingKey { case id, slug, site, warnings }
-    private enum WarningKeys: String, CodingKey { case nearbyOfficial }
+    private enum WarningKeys: String, CodingKey { case nearbyOfficial, nodesAlreadyAttached }
     private struct NearbyOfficialRow: Decodable { let distanceMeters: Double? }
+    private struct AttachedNodeRow: Decodable {
+        let label: String?
+        private enum CodingKeys: String, CodingKey { case enb, gnb }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            label = c.decodeFlexibleString(forKey: .enb).map { "eNB \($0)" }
+                ?? c.decodeFlexibleString(forKey: .gnb).map { "gNB \($0)" }
+        }
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -309,8 +321,10 @@ struct CustomSiteCreationResult: Decodable, Sendable {
             slug = c.decodeFlexibleString(forKey: .slug)
         }
         isPending = false
-        let rows = (try? c.nestedContainer(keyedBy: WarningKeys.self, forKey: .warnings))
-            .flatMap { try? $0.decode([NearbyOfficialRow].self, forKey: .nearbyOfficial) } ?? []
+        let warnings = try? c.nestedContainer(keyedBy: WarningKeys.self, forKey: .warnings)
+        attachedNode = (try? warnings?.decode([AttachedNodeRow].self, forKey: .nodesAlreadyAttached))?
+            .compactMap(\.label).first
+        let rows = warnings.flatMap { try? $0.decode([NearbyOfficialRow].self, forKey: .nearbyOfficial) } ?? []
         nearestOfficialMeters = rows.compactMap(\.distanceMeters)
             .filter { $0.isFinite && $0 >= 0 && $0 <= 300 }
             .min()
@@ -321,6 +335,14 @@ struct CustomSiteCreationResult: Decodable, Sendable {
         self.id = id
         self.slug = slug
         self.isPending = isPending
+    }
+
+    /// L'avis affiché après la création, un seul à la fois. Comme Android : le même nœud ailleurs
+    /// en dit plus qu'une position voisine.
+    var creationNotice: String? {
+        attachedNode.map { node in
+            String(localized: "Site créé. \(node) est déjà rattaché à un autre site : c’est peut-être la même antenne.")
+        } ?? nearbyOfficialNotice
     }
 
     /// « Site créé. Une position officielle est à 40 m : c’est peut-être la même antenne. »

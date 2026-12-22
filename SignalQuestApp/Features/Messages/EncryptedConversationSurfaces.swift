@@ -287,6 +287,8 @@ enum EncryptedConversationSurfaces {
             return String(localized: "Choisis une heure entre 1 minute et 30 jours à partir de maintenant.")
         case .failure(let failure) where failure.code == "SCHEDULED_NOT_EDITABLE" || failure.code == "SCHEDULED_NOT_FOUND":
             return String(localized: "Ce message programmé ne peut plus être modifié.")
+        case .failure(let failure) where failure.code == "SCHEDULED_LIMIT_REACHED":
+            return APIError.userFacingMessage(status: 409, code: failure.code, serverMessage: "")
         case .failure(let failure) where failure.kind != .retryable && !MessageRequestLimitError.isPending(failure)
             && !MessageRequestLimitError.isLimit(failure):
             return String(localized: "Ce message chiffré n’a pas pu être programmé.")

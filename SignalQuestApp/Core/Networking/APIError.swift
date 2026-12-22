@@ -240,6 +240,8 @@ enum APIError: Error, LocalizedError, Equatable {
         "MESSAGE_REQUEST_NOT_FOUND": String(localized: "Cette demande n’existe plus."),
         "MESSAGE_REQUEST_ALREADY_ACCEPTED": String(localized: "Cette demande a déjà été acceptée."),
         "EMAIL_NOT_VERIFIED": String(localized: "Confirme ton adresse e-mail pour publier ou contacter la communauté. Ouvre le lien reçu ou demande-en un nouveau depuis Profil."),
+        // Messages programmés : 50 en attente au plus par compte (signalquest#2167).
+        "SCHEDULED_LIMIT_REACHED": String(localized: "Tu as déjà 50 messages programmés. Annules-en un pour en programmer un autre."),
         // Post écrit par le serveur (lot F) : seule sa visibilité change.
         "GENERATED_POST_READ_ONLY": String(localized: "Cette publication est créée automatiquement : son contenu ne se modifie pas."),
 

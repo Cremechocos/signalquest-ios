@@ -10597,6 +10597,22 @@
         }
       }
     },
+    "Site créé. %@ est déjà rattaché à un autre site : c’est peut-être la même antenne." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site created. %@ is already attached to another site: it may be the same antenna."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site créé. %@ est déjà rattaché à un autre site : c’est peut-être la même antenne."
+          }
+        }
+      }
+    },
     "Site créé. Une position officielle est à %@ : c’est peut-être la même antenne." : {
       "localizations" : {
         "en" : {
@@ -46988,6 +47004,34 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Un abonnement payé est encore en cours sur ce compte. Lisez l’avertissement affiché, puis confirmez de nouveau pour supprimer votre compte."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Tu as déjà 50 messages programmés. Annules-en un pour en programmer un autre." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You already have 50 scheduled messages. Cancel one to schedule another."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu as déjà 50 messages programmés. Annules-en un pour en programmer un autre."
+          }
+        }
+      }
+    },
+    "SQFormal|Tu as déjà 50 messages programmés. Annules-en un pour en programmer un autre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez déjà 50 messages programmés. Annulez-en un pour en programmer un autre."
           }
         }
       },

@@ -168,6 +168,41 @@ final class OfficialNearbyTests: XCTestCase {
         XCTAssertNotNil(result.nearbyOfficialNotice)
         let plain = try JSONDecoder.signalQuest.decode(CustomSiteCreationResult.self, from: Data(#"{"id":"cm-2"}"#.utf8))
         XCTAssertNil(plain.nearestOfficialMeters, "Hors BE/CH ou ancien serveur : pas d'avertissement")
+        XCTAssertEqual(result.creationNotice, result.nearbyOfficialNotice)
+        XCTAssertNil(plain.creationNotice)
+    }
+
+    /// `warnings.nodesAlreadyAttached` (signalquest#2168) : le premier nœud laissé à un autre site,
+    /// avant une position officielle voisine. Le nom de l'autre site n'est jamais montré.
+    func testCreationWarningNamesTheNodeKeptByAnotherSite() throws {
+        func created(_ warnings: String) throws -> CustomSiteCreationResult {
+            try JSONDecoder.signalQuest.decode(
+                CustomSiteCreationResult.self, from: Data(#"{"site":{"id":"cm-new"},"warnings":\#(warnings)}"#.utf8))
+        }
+        let both = try created("""
+        {"nearbyOfficial":[{"distanceMeters":10.2}],"nodesAlreadyAttached":[
+          {"operator":"ORANGE","enb":null,"gnb":null,"siteId":"0","siteName":null},
+          {"operator":"SFR","enb":"81234","gnb":null,"siteId":"cm-old","siteName":"Chez un membre"},
+          {"operator":"FREE","enb":null,"gnb":"1234","siteId":"24763","siteName":null}]}
+        """)
+        XCTAssertEqual(both.attachedNode, "eNB 81234")
+        XCTAssertEqual(both.nearestOfficialMeters, 10)
+        let notice = try XCTUnwrap(both.creationNotice)
+        XCTAssertTrue(notice.contains("eNB 81234"))
+        XCTAssertFalse(notice.contains("Chez un membre"))
+        XCTAssertNotEqual(notice, both.nearbyOfficialNotice)
+
+        XCTAssertEqual(try created(#"{"nodesAlreadyAttached":[{"enb":null,"gnb":1234,"siteId":"1"}]}"#).attachedNode, "gNB 1234")
+        for silent in [#"{"nodesAlreadyAttached":[]}"#, #"{"nodesAlreadyAttached":"x"}"#, "{}", "null"] {
+            let result = try created(silent)
+            XCTAssertEqual(result.id, "cm-new", "Un avertissement illisible ne perd pas le site : \(silent)")
+            XCTAssertNil(result.creationNotice)
+        }
+
+        let key = "Site créé. %@ est déjà rattaché à un autre site : c’est peut-être la même antenne."
+        let english = try XCTUnwrap(Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)))
+        XCTAssertEqual(english.localizedString(forKey: key, value: nil, table: nil),
+                       "Site created. %@ is already attached to another site: it may be the same antenna.")
     }
 }
 

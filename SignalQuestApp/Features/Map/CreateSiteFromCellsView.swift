@@ -398,7 +398,7 @@ struct CreateSiteFromCellsView: View {
             } else {
                 onCreated()
                 dismiss()
-                if let notice = result.nearbyOfficialNotice { onNotice?(notice) }
+                if let notice = result.creationNotice { onNotice?(notice) }
             }
         } catch let refusal as CustomSiteAlreadyLinkedError {
             Haptics.error()
