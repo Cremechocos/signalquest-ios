@@ -25,9 +25,14 @@ struct NetworkGlanceProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NetworkGlanceEntry>) -> Void) {
-        let entry = NetworkGlanceEntry(date: Date(), glance: WidgetSharedStore.networkGlance())
+        let now = Date()
+        let glance = WidgetSharedStore.networkGlance()
+        var entries = [NetworkGlanceEntry(date: now, glance: glance)]
+        if let tested = glance?.date, let later = WidgetAge.laterEntryDate(for: tested, now: now) {
+            entries.append(NetworkGlanceEntry(date: later, glance: glance))
+        }
         // Données mises à jour quand l'utilisateur ouvre l'app : rafraîchir dans ~30 min.
-        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(1800))))
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(1800))))
     }
 }
 
@@ -81,10 +86,11 @@ struct NetworkWidgetEntryView: View {
             // Horodatage relatif : ne pas présenter comme « actuelles » des données
             // qui peuvent dater d'un Drive Test d'il y a des jours (TEL-09/F-09).
             if let date = g?.date {
-                Text(date, style: .relative)
+                WidgetAgeText(date: date, now: entry.date)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

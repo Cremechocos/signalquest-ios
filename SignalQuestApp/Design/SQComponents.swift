@@ -1346,6 +1346,7 @@ struct SQPageTitle: View {
 /// des actions rondes juste avant la croix. Une seule place pour fermer.
 struct SQSheetHeader<Actions: View>: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: Text
     let closeIdentifier: String
     /// Le fond de la feuille, pour que le contenu passe dessous sans se voir.
@@ -1378,12 +1379,27 @@ struct SQSheetHeader<Actions: View>: View {
                   onClose: onClose, closeDisabled: closeDisabled, closeLabel: closeLabel, actions: actions)
     }
 
+    /// Très grand texte : le titre rétrécit un peu pour tenir sur une ligne, puis passe à la ligne ;
+    /// un mot ne se coupe pas en pleine lettre (UI-21).
+    @ViewBuilder
+    private var fittedTitle: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                title.lineLimit(1)
+                title.lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                title.lineLimit(1).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                title.fixedSize(horizontal: false, vertical: true).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            }
+        } else {
+            title.fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: SQSpace.sm) {
-            title
+            fittedTitle
                 .font(SQType.title)
                 .foregroundStyle(SQColor.label)
-                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .sqHeader()
             actions

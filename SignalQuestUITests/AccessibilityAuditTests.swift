@@ -148,6 +148,11 @@ final class AccessibilityAuditTests: XCTestCase {
             if let element, issue.auditType == .contrast, tabActionFrames.contains(element.frame) {
                 return exclude("capsule d'action mesurée sur les pixels à 16,5:1 (16/12)", name, issue.auditType)
             }
+            // En très grand texte, l'icône seule : sur deux lignes, le libellé recouvrait la liste (UI-20).
+            // Elle grandit avec le texte et s'affiche en grand au toucher prolongé.
+            if let element, issue.auditType == .dynamicType, tabActionFrames.contains(element.frame) {
+                return exclude("libellé remplacé par une icône qui grandit, aux tailles d'accessibilité (UI-20)", name, issue.auditType)
+            }
             // Pastille de dossier en partie sous le bouton du menu, au bout de la rangée défilante :
             // l'auditeur mesure les pixels couverts ; entière après défilement (16/12).
             if issue.auditType == .contrast, let element, let messagesMenuFrame,

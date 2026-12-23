@@ -255,10 +255,29 @@ struct PhotoEditorView: View {
         }
         .frame(width: crop.width, height: crop.height)
         .contentShape(Rectangle())
-        .position(x: crop.midX, y: crop.midY)
         .accessibilityElement()
         .accessibilityLabel(Text("Cadre"))
+        .accessibilityValue(Text(PhotoBlurCanvas.sizeDescription(edits.crop)))
+        // Sans glisser ni pincer : réglable (plus grand, plus petit) et déplaçable par des actions nommées.
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: edits.crop = Self.zoomed(edits.crop, by: 0.9)
+            case .decrement: edits.crop = Self.zoomed(edits.crop, by: 1.1)
+            @unknown default: break
+            }
+        }
+        .accessibilityAction(named: Text("Déplacer vers la gauche")) { nudgeCrop(dx: -PhotoBlurCanvas.keyboardMoveStep, dy: 0) }
+        .accessibilityAction(named: Text("Déplacer vers la droite")) { nudgeCrop(dx: PhotoBlurCanvas.keyboardMoveStep, dy: 0) }
+        .accessibilityAction(named: Text("Déplacer vers le haut")) { nudgeCrop(dx: 0, dy: -PhotoBlurCanvas.keyboardMoveStep) }
+        .accessibilityAction(named: Text("Déplacer vers le bas")) { nudgeCrop(dx: 0, dy: PhotoBlurCanvas.keyboardMoveStep) }
         .accessibilityIdentifier("photoEditor.cropFrame")
+        // Après l'accessibilité : sinon son cadre couvrirait toute la photo.
+        .position(x: crop.midX, y: crop.midY)
+    }
+
+    private func nudgeCrop(dx: CGFloat, dy: CGFloat) {
+        Haptics.light()
+        edits.crop = PhotoEdits.clampedInside(edits.crop.offsetBy(dx: dx, dy: dy))
     }
 
     enum Corner: CaseIterable, Identifiable {
@@ -627,16 +646,34 @@ struct PhotoEditorView: View {
     }
 
     private var blurPanel: some View {
-        Text(blurStatus)
-            .font(SQType.caption)
-            .foregroundStyle(SQColor.labelSecondary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, SQSpace.lg)
-            .padding(.vertical, SQSpace.sm)
-            .frame(maxWidth: .infinity, minHeight: 120)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            .accessibilityIdentifier("blur.status")
+        VStack(spacing: SQSpace.sm) {
+            Text(blurStatus)
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("blur.status")
+            // Poser une zone sans glisser : pour VoiceOver, le Contrôle vocal et le Contrôle de commutateur.
+            Button {
+                Haptics.light()
+                let region = PhotoBlurCanvas.centeredRegion(existingCount: edits.blurRegions.count)
+                edits.blurRegions.append(Self.toBase(region, crop: edits.crop))
+            } label: {
+                Label("Ajouter une zone", systemImage: "plus")
+                    .font(SQType.micro)
+                    .padding(.horizontal, SQSpace.md)
+                    .frame(minHeight: 44)
+                    .foregroundStyle(SQColor.label)
+                    .background(SQColor.fill, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(isDetecting || croppedPreview == nil)
+            .accessibilityIdentifier("blur.addRegion")
+        }
+        .padding(.horizontal, SQSpace.lg)
+        .padding(.vertical, SQSpace.sm)
+        .frame(maxWidth: .infinity, minHeight: 120)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     private var blurStatus: String {

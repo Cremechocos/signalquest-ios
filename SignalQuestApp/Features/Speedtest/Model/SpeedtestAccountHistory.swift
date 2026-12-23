@@ -236,11 +236,15 @@ extension SpeedtestAccountHistory {
     /// - `CELLULAR_5G` (5G sans NSA ni SA) : le brut seulement s'il nomme déjà une 5G ; un brut
     ///   « 4G » est justement ce que le serveur a corrigé (R1 sans LTE), il ne revient pas.
     static func technology(of detail: SpeedtestDetail) -> CellularRadioTechnology? {
-        let raw = cellularTechnology(detail.networkType) ?? cellularTechnology(detail.connectionType)
-        switch detail.connectionKind {
+        technology(kind: detail.connectionKind, networkType: detail.networkType, connectionType: detail.connectionType)
+    }
+
+    static func technology(kind: String?, networkType: String?, connectionType: String?) -> CellularRadioTechnology? {
+        let raw = cellularTechnology(networkType) ?? cellularTechnology(connectionType)
+        switch kind {
         case "WIFI", "ETHERNET", "UNKNOWN": return nil
         case "CELLULAR_5G": return raw == .fiveGNSA || raw == .fiveGSA ? raw : nil
-        default: return cellularTechnology(served: detail.connectionKind) ?? raw
+        default: return cellularTechnology(served: kind) ?? raw
         }
     }
 

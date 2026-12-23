@@ -2068,14 +2068,15 @@ struct CallThreadEvent: Decodable, Identifiable, Equatable, Sendable {
         return outcome == .missed || outcome == .cancelled
     }
 
-    /// Une durée courte et lisible : « 42 s », « 4 min », « 1 h 05 min ».
-    static func durationLabel(_ seconds: Int) -> String {
-        let formatter = DateComponentsFormatter()
-        formatter.unitsStyle = .abbreviated
-        formatter.allowedUnits = seconds >= 3_600 ? [.hour, .minute] : (seconds >= 60 ? [.minute] : [.second])
-        formatter.maximumUnitCount = 2
-        formatter.zeroFormattingBehavior = .dropLeading
-        return formatter.string(from: TimeInterval(max(seconds, 1))) ?? "\(seconds) s"
+    /// Une durée courte et lisible, écrite par le système dans la langue de l'app : « 42 s », « 4 min », « 1 h et 5 min ».
+    static func durationLabel(_ seconds: Int, locale: Locale = APIError.appLocale) -> String {
+        let value = max(seconds, 1)
+        // Minutes entières : « 1 min » jusqu'à 119 s, comme avant l'arrondi du système.
+        let shown = value >= 60 ? value / 60 * 60 : value
+        let units: Set<Duration.UnitsFormatStyle.Unit> = value >= 3_600 ? [.hours, .minutes] : (value >= 60 ? [.minutes] : [.seconds])
+        return Duration.seconds(shown).formatted(
+            .units(allowed: units, width: .abbreviated, maximumUnitCount: 2, zeroValueUnits: .hide).locale(locale)
+        )
     }
 
     /// Phrase de la rangée du fil, selon l'issue de l'appel et qui l'a passé.

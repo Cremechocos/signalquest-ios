@@ -8,7 +8,7 @@ enum PaywallEntryPoint: Equatable, Sendable {
     var introduction: String {
         switch self {
         case .profile:
-            return String(localized: "Premium ajoute du confort et des bonus. Toutes les fonctions Telecom restent gratuites.")
+            return String(localized: "Premium ajoute du confort et des bonus. Toutes les fonctions télécom restent gratuites.")
         case .premiumFeature(let name):
             return String(localized: "« \(name) » fait partie de Premium. Découvre l’offre sans perdre ce que tu étais en train de faire.")
         }

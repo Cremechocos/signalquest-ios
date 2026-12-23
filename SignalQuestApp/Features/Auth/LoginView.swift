@@ -146,8 +146,9 @@ struct LoginView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    // Le libellé lu reste explicite : « Plus tard » seul ne dit pas ce qu'on évite.
-                    .accessibilityLabel("Continuer sans compte")
+                    // Le nom reste le texte affiché (le Contrôle vocal le reconnaît) ; l'indication dit ce qu'on évite.
+                    .accessibilityLabel("Plus tard")
+                    .accessibilityHint("Continuer sans compte")
                     .accessibilityIdentifier("login.continueGuest")
                     .disabled(session.isBusy)
                 }

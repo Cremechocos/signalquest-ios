@@ -526,12 +526,14 @@ private enum SpeedtestEngineError: LocalizedError, SpeedtestFailureClassifiable 
     case noServerReachable
     /// Réception sous 100 Ko : interne, jamais montré. Déclenche l'unique autre essai (SPD-1).
     case slowDownload
+    /// Le serveur limite les tests (429) ; `retryAfter` vient de son en-tête `Retry-After`, sans durée inventée.
+    case rateLimited(retryAfter: Int?)
 
     /// SPEEDTEST-FAIL-1 : « occupés ou injoignables » est une indisponibilité du serveur.
     var failureCode: String {
         switch self {
         case .pingFailed: return "PING_UNREACHABLE"
-        case .noServerReachable: return "TEMPORARILY_UNAVAILABLE"
+        case .noServerReachable, .rateLimited: return "TEMPORARILY_UNAVAILABLE"
         case .slowDownload: return "CONNECTION_UNSTABLE"
         }
     }
@@ -544,8 +546,18 @@ private enum SpeedtestEngineError: LocalizedError, SpeedtestFailureClassifiable 
             return String(localized: "Les serveurs speedtest sont occupés ou injoignables depuis ce réseau. Réessaie dans un instant.")
         case .slowDownload:
             return String(localized: "Le réseau est très lent : presque rien n’a pu être reçu. Réessaie dans un instant.")
+        case .rateLimited(let retryAfter):
+            return speedtestRateLimitedMessage(retryAfter: retryAfter)
         }
     }
+}
+
+/// Avec `Retry-After` : l'attente réelle ; sans : aucune durée. Dans les deux cas, un autre serveur est proposé.
+func speedtestRateLimitedMessage(retryAfter: Int?) -> String {
+    guard let retryAfter, retryAfter > 0 else {
+        return String(localized: "Ce serveur limite les tests pour le moment. Choisis un autre serveur, ou réessaie plus tard.")
+    }
+    return String(localized: "Ce serveur limite les tests pour le moment. Réessaie dans \(APIError.waitText(seconds: retryAfter)), ou choisis un autre serveur.")
 }
 
 /// Mémorise localement une indisponibilité temporaire de l'edge Cloudflare.
@@ -1994,6 +2006,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
     private enum HTTPTransferDirection: Sendable { case download, upload }
 
     struct HTTPTransferOutcome: Sendable {
+        /// Un 429 a été reçu pendant le transfert ; `retryAfter` en secondes si le serveur l'a donné.
+        var rateLimit: SpeedtestRateLimitHit? = nil
         /// Octets et durée de la fenêtre UTILE, chauffe exclue.
         let bytes: Int
         let duration: Double
@@ -2136,6 +2150,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let dlSamplesBox = dlOutcome.samples
         try Task.checkCancellation()
         guard dlOutcome.isMeasured else {
+            if let hit = dlOutcome.rateLimit { throw SpeedtestEngineError.rateLimited(retryAfter: hit.retryAfter) }
             sqDebugLog("SQ_CLOUDFLARE DL insuffisant : \(dlOutcome.bytes) octets en \(String(format: "%.1f", dlOutcome.duration))s (edge \(colo ?? "?"))")
             throw SpeedtestEngineError.noServerReachable
         }
@@ -2444,10 +2459,11 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         // trace : sans ça, un transfert vide se lit comme « serveurs occupés »
         // sans aucun indice de la vraie cause.
         let didLogFailure = AtomicBool(false)
+        let rateLimitBox = SpeedtestRateLimitBox()
 
         await withTaskGroup(of: Void.self) { group in
             for stream in 0..<max(1, streams) {
-                group.addTask { [counter, uploadBody, didLogFailure] in
+                group.addTask { [counter, uploadBody, didLogFailure, rateLimitBox] in
                     var validated = false
                     var rate: Double?
                     while speedtestMonotonicSeconds() < deadline, !Task.isCancelled {
@@ -2489,6 +2505,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                                 validated = true
                             }
                         } catch {
+                            if let limited = error as? SpeedtestRateLimitedError { rateLimitBox.record(retryAfter: limited.retryAfter) }
                             upload?.complete(stream: stream, status: nil)
                             validated = false
                             rate = nil
@@ -2511,7 +2528,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let loadedPings = await loadedWindow.finish()
         guard let baseline = counter.measurementStart else {
             // La chauffe n'a pas fini (arrêt, réseau coupé) : rien d'utile à compter.
-            return HTTPTransferOutcome(bytes: 0, duration: max(0.001, final.timestamp - start),
+            return HTTPTransferOutcome(rateLimit: rateLimitBox.hit, bytes: 0, duration: max(0.001, final.timestamp - start),
                                        samples: SpeedtestSamplesBox(), loadedPings: loadedPings)
         }
         let baselineMs = (baseline.timestamp - start) * 1000
@@ -2545,7 +2562,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             sampleSource: direction == .download ? "client-received" : "server-received",
             samples: intervals)
         if bytes > 0, !Task.isCancelled { onProgress(bytes, usefulSeconds) }
-        return HTTPTransferOutcome(bytes: bytes, duration: usefulSeconds, samples: samples, loadedPings: loadedPings,
+        return HTTPTransferOutcome(rateLimit: rateLimitBox.hit, bytes: bytes, duration: usefulSeconds, samples: samples, loadedPings: loadedPings,
                                    graph: graphSamples, warmupMs: baselineMs)
     }
 
@@ -6080,7 +6097,28 @@ func speedtestIcmpMeasuredValues(_ samples: [ICMPPinger.Sample]) -> [Double] {
     speedtestIcmpMeasuredSamples(samples).map(\.rttMs)
 }
 
-private struct SpeedtestRateLimitedError: Error {}
+private struct SpeedtestRateLimitedError: Error {
+    var retryAfter: Int? = nil
+}
+
+/// Un 429 vu pendant un transfert : l'attente la plus longue annoncée, `nil` si aucun `Retry-After`.
+struct SpeedtestRateLimitHit: Sendable, Equatable {
+    var retryAfter: Int?
+}
+
+private final class SpeedtestRateLimitBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: SpeedtestRateLimitHit?
+
+    var hit: SpeedtestRateLimitHit? { lock.lock(); defer { lock.unlock() }; return value }
+
+    func record(retryAfter: Int?) {
+        lock.lock()
+        defer { lock.unlock() }
+        let longest = [value?.retryAfter, retryAfter].compactMap { $0 }.max()
+        value = SpeedtestRateLimitHit(retryAfter: longest)
+    }
+}
 
 /// Taille du prochain POST d'un flux d'envoi HTTPS (SPD-2) : le premier est une sonde courte ; les
 /// suivants durent ~1,5 s au débit mesuré du flux, pour que des POST se terminent aussi sur une liaison
@@ -6294,7 +6332,7 @@ private final class SpeedtestDownloadDelegate: SpeedtestHTTPTaskDelegate, URLSes
         guard (200..<300).contains(http.statusCode) else {
             lock.lock()
             responseError = http.statusCode == 429
-                ? SpeedtestRateLimitedError()
+                ? SpeedtestRateLimitedError(retryAfter: APIClient.retryAfterSeconds(http.value(forHTTPHeaderField: "Retry-After")))
                 : APIError.http(
                     status: http.statusCode,
                     code: nil,

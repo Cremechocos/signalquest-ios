@@ -31,13 +31,21 @@ struct RadioLogIdentifyChainView: View {
     private let siteNames: [String: String]
     let onIdentified: (RadioLogSite, String) -> Void
 
-    /// Délai entre « Confirmer » et l'envoi réel.
-    static let undoDelay: Duration = .seconds(2)
+    /// Délai entre « Confirmer » et l'envoi réel, en secondes : plus long quand il faut d'abord
+    /// entendre le bandeau, puis atteindre « Annuler ».
+    private static var undoSeconds: Int {
+        UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning ? 8 : 2
+    }
 
     private struct PendingIdentification: Equatable {
         let siteKey: String
         let nodeLabel: String
         let candidateSiteId: String
+        let seconds: Int
+
+        var text: String {
+            String(localized: "\(nodeLabel) sur le site \(candidateSiteId) · envoi dans \(seconds) s")
+        }
     }
 
     init(
@@ -196,7 +204,7 @@ struct RadioLogIdentifyChainView: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(P.okInk)
                     .accessibilityHidden(true)
-                Text(String(localized: "\(pending.nodeLabel) sur le site \(pending.candidateSiteId) · envoi dans 2 s"))
+                Text(pending.text)
                     .font(SQFont.body(14, .semibold))
                     .foregroundStyle(P.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -211,6 +219,7 @@ struct RadioLogIdentifyChainView: View {
             .background(SQColor.successSoft, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("radioLogs.chain.pending")
+            .sqAnnounce(pending.text)
         } else if RadioLogIdentifyPicker.blockingReason(for: site) == nil {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 if let caution = picker.selectedCandidate?.verificationCaution {
@@ -377,10 +386,12 @@ struct RadioLogIdentifyChainView: View {
 
     private func schedule(_ site: RadioLogSite) {
         guard pending == nil, let candidate = picker.selectedCandidate else { return }
-        pending = PendingIdentification(siteKey: site.id, nodeLabel: site.nodeLabel, candidateSiteId: candidate.siteId)
+        let seconds = Self.undoSeconds
+        pending = PendingIdentification(siteKey: site.id, nodeLabel: site.nodeLabel,
+                                        candidateSiteId: candidate.siteId, seconds: seconds)
         Haptics.selection()
         pendingTask = Task { @MainActor in
-            try? await Task.sleep(for: Self.undoDelay)
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, pending?.siteKey == site.id else { return }
             pending = nil
             pendingTask = nil

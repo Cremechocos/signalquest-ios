@@ -149,7 +149,9 @@ struct FeedTextKey: Equatable {
             return key == "feed.session.drive_test_completed"
                 ? String(localized: "Drive Test terminé : \(distance), \(minutes) min")
                 : String(localized: "Session de couverture terminée : \(distance), \(minutes) min")
-        case "feed.badge.earned": return String(localized: "Badge « \(string("badgeName") ?? "") » obtenu !")
+        case "feed.badge.earned":
+            let name = GamificationCopy.badgeName(id: string("badgeId"), served: string("badgeName")) ?? ""
+            return String(localized: "Badge « \(name) » obtenu !")
         case "feed.level.reached": return String(localized: "Niveau \(count("level")) atteint !")
         case "feed.quest.completed": return String(localized: "Quête « \(string("questTitle") ?? "") » terminée")
         case "feed.streak.bonus": return String(localized: "Série de \(count("days")) jours consécutifs !")

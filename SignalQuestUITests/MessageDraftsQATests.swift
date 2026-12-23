@@ -26,7 +26,9 @@ final class MessageDraftsQATests: XCTestCase {
         messages.tap()
 
         let text = "Rendez-vous demain 18h"
-        let draft = app.staticTexts["messages.row.draft"]
+        // Un autre essai a pu laisser un brouillon dans une autre conversation : on suit le nôtre.
+        let draft = app.staticTexts.matching(identifier: "messages.row.draft")
+            .matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         let field = openConversation(in: app, cancel: cancel)
         if app.buttons["conversation.close"].firstMatch.exists {
             let dock = app.descendants(matching: .any)["main.navigation"].firstMatch

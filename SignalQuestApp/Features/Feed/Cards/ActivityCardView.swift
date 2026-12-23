@@ -43,8 +43,9 @@ struct FeedActivity: Equatable {
     /// Niveau atteint et niveau quitté, pour un passage de niveau.
     let level: Int?
     let previousLevel: Int?
-    /// Ce que récompense le badge. Le catalogue du serveur n'existe qu'en français :
-    /// rien en anglais plutôt qu'une phrase dans une autre langue (revue q34, constat 6).
+    /// Ce que récompense le badge. Le catalogue du serveur n'existe qu'en français : en anglais,
+    /// la consigne vient de `GamificationCopy`, et rien quand l'identifiant lui est inconnu
+    /// plutôt qu'une phrase dans une autre langue (revue q34, constat 6).
     let badgeDescription: String?
 
     /// `nil` pour une publication ordinaire : elle garde sa carte de post.
@@ -88,7 +89,11 @@ struct FeedActivity: Equatable {
         // Un récap officiel ne fait gagner de points à personne.
         self.points = family == .officialRecap ? nil : int("points").flatMap { $0 > 0 ? $0 : nil }
         // Une clé retirée du catalogue n'a aucun de ces champs : la carte garde son repli.
-        self.badgeDescription = family == .badge && appIsFrench ? string("badgeDescription") : nil
+        let language = appIsFrench ? "fr" : "en"
+        let badgeId = string("badgeId")
+        self.badgeDescription = family == .badge
+            ? GamificationCopy.badgeDescription(id: badgeId, served: appIsFrench ? string("badgeDescription") : nil, language: language)
+            : nil
         self.quest = family == .quest
             ? Self.quest(cadence: string("cadence"), metric: string("questMetric"), target: int("questTargetValue"),
                          description: appIsFrench ? string("questDescription") : nil)
@@ -124,7 +129,9 @@ struct FeedActivity: Equatable {
             link = isMine ? .progression : nil
         case .badge:
             title = String(localized: "Badge obtenu")
-            subtitle = string("badgeName") ?? key?.string("badgeName") ?? quoted
+            subtitle = GamificationCopy.badgeName(
+                id: badgeId ?? key?.string("badgeId"),
+                served: string("badgeName") ?? key?.string("badgeName") ?? quoted, language: language)
             link = isMine ? .progression : nil
         case .streak:
             if let days = int("streak") ?? key?.integer("days").map({ Int(clamping: $0) }) {
@@ -186,7 +193,7 @@ struct FeedActivity: Equatable {
     static func questGoal(metric: String?, target: Int) -> String? {
         switch metric {
         case "coverage_points": return String(localized: "\(target) points de couverture")
-        case "coverage_distance_km": return String(localized: "\(target) km de sessions")
+        case "coverage_distance_km": return String(localized: "\(SQUnits.radius(kilometers: target)) de sessions")
         case "multi_cell_points": return String(localized: "\(target) points multi-cellules")
         case "distinct_operators": return String(localized: "\(target) opérateurs différents")
         case "distinct_technologies": return String(localized: "\(target) technologies différentes")

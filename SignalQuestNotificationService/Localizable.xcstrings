@@ -625,7 +625,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvre SignalQuest pour afficher le message."
+            "value" : "Message à lire dans SignalQuest."
           }
         }
       }

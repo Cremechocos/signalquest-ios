@@ -1568,13 +1568,21 @@ struct MessagesView: View {
                 .padding(.horizontal, SQSpace.lg - SQSpace.xl)
                 if usesSplitLayout && routedConversationId != nil && !showsSearch {
                     Button { showNewConversation = true } label: {
-                        Label("Nouveau message", systemImage: "square.and.pencil")
-                            .font(SQType.callout(.semibold))
-                            .foregroundStyle(SQColor.accentInk)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
+                        // Aux tailles d'accessibilité, l'icône seule : le libellé passait sur deux lignes.
+                        Group {
+                            if dynamicTypeSize.isAccessibilitySize {
+                                Image(systemName: "square.and.pencil")
+                            } else {
+                                Label("Nouveau message", systemImage: "square.and.pencil")
+                            }
+                        }
+                        .font(SQType.callout(.semibold))
+                        .foregroundStyle(SQColor.accentInk)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Nouveau message"))
                     .accessibilityIdentifier("messages.new")
                 }
             }

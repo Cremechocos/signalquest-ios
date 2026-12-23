@@ -27,7 +27,13 @@ struct SpeedtestTrendProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SpeedtestTrendEntry>) -> Void) {
-        completion(Timeline(entries: [SpeedtestTrendEntry(date: Date(), recent: WidgetSharedStore.recentSpeedtests())], policy: .never))
+        let now = Date()
+        let recent = WidgetSharedStore.recentSpeedtests()
+        var entries = [SpeedtestTrendEntry(date: now, recent: recent)]
+        if let tested = recent.first?.date, let later = WidgetAge.laterEntryDate(for: tested, now: now) {
+            entries.append(SpeedtestTrendEntry(date: later, recent: recent))
+        }
+        completion(Timeline(entries: entries, policy: .never))
     }
 }
 
@@ -116,7 +122,7 @@ struct SpeedtestTrendEntryView: View {
                 }
                 Spacer(minLength: 4)
                 if let last = entry.recent.first {
-                    Text(last.date, style: .relative)
+                    WidgetAgeText(date: last.date, now: entry.date)
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(WidgetPalette.labelSecondary)
                         .lineLimit(1)

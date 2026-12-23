@@ -25,6 +25,7 @@ struct TerritoriesView: View {
     /// Centre du marché, utilisé tant que la position de l'utilisateur n'est pas connue.
     @State private var fallbackCenter: CLLocationCoordinate2D?
     @State private var locationDenied = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showsCellList = false
 
     private var selectedCell: TerritoryCell? {
@@ -77,6 +78,10 @@ struct TerritoriesView: View {
         .navigationTitle("Conquête")
         .task { await loadFallbackCenter() }
         .onAppear { refreshLocationAuthorization() }
+        // Au retour des Réglages, l'autorisation a pu changer : le bouton ne reste pas affiché.
+        .onChangeCompat(of: scenePhase) { _, phase in
+            if phase == .active { refreshLocationAuthorization() }
+        }
         .sqPresent(isPresented: $showsCellList) {
             TerritoryCellListSheet(
                 cells: model.grid?.cells ?? [],

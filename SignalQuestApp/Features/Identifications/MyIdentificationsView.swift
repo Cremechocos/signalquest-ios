@@ -31,9 +31,9 @@ enum IdentificationCorrectionText {
             return consensusChanged
         case .http(409, "NO_CONSENSUS_CONFLICT"?, _, _, _):
             return noConsensus
-        case let .http(status, code, message, _, _):
+        case let .http(status, code, message, _, retryAfter):
             // Le message du serveur s'il est lisible, sinon un texte propre à la correction.
-            let readable = APIError.userFacingMessage(status: status, code: code, serverMessage: message)
+            let readable = APIError.userFacingMessage(status: status, code: code, serverMessage: message, retryAfter: retryAfter)
             return readable == APIError.statusFallback(status)
                 ? String(localized: "La correction n’a pas pu être enregistrée.") : readable
         case .transport where !api.isServerUnreachable:
@@ -266,7 +266,7 @@ final class MyIdentificationsViewModel: ObservableObject {
             return false
         } catch {
             guard !error.isCancellation else { return false }
-            // 429 : le quota des corrections, passager ; son message dit d'attendre.
+            // 429 : le quota des corrections, passager ; le message donne l'attente servie.
             if case APIError.http(429, _, _, _, _) = error {
                 toast = error.userFacingMessage
             } else {
@@ -703,6 +703,7 @@ struct MyIdentificationsView: View {
                     // Posé après le fond de page, il se calait derrière le dock.
                     .padding(.bottom, SQDock.floatingOverlayInset(SQSpace.lg, hasDock: hasDock))
                     .accessibilityIdentifier("identifications.toast")
+                    .sqAnnounce(toast)
                     // Un message qui en remplace un autre relance la minuterie.
                     .task(id: toast) {
                         guard !AppEnvironment.showsBottomNoticesQA,

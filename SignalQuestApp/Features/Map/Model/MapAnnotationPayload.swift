@@ -153,6 +153,10 @@ struct MapAnnotationPayload: Identifiable, Equatable {
     /// Incident opérateur qui porte des pannes communautaires masquées : anneau autour de son
     /// marqueur (OUTAGE-MERGE §3). Le compte des membres est dans la fiche, pas sur la carte.
     var carriesCommunity: Bool = false
+    /// Ce que VoiceOver lit à la place du titre et de la nature (ex. « Panne, Free Mobile, Lyon »).
+    var spokenLabel: String? = nil
+    /// Ce que VoiceOver lit à la place du sous-titre : les opérateurs par leur nom complet.
+    var spokenSubtitle: String? = nil
 
     /// Étiquette VoiceOver du marqueur : sans elle, antennes/clusters/speedtests/
     /// amis/photos sont des éléments anonymes non lisibles (A11Y-03/T1-6).
@@ -204,7 +208,9 @@ struct MapAnnotationPayload: Identifiable, Equatable {
         lhs.stepsAside == rhs.stepsAside &&
         lhs.operatorDot == rhs.operatorDot &&
         lhs.carriesCommunity == rhs.carriesCommunity &&
-        lhs.pairNudge == rhs.pairNudge
+        lhs.pairNudge == rhs.pairNudge &&
+        lhs.spokenLabel == rhs.spokenLabel &&
+        lhs.spokenSubtitle == rhs.spokenSubtitle
     }
 }
 

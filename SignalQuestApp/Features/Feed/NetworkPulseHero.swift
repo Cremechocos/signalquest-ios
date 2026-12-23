@@ -209,7 +209,11 @@ struct NetworkPulseHero: View {
     private var statItems: [(value: String, label: String, compact: Bool)] {
         var items: [(value: String, label: String, compact: Bool)] = []
         if let rsrp = pulse.avgRsrpDbm { items.append(("\(rsrp)", "signal moyen (dBm)", false)) }
-        if let mbps = pulse.medianDownloadMbps { items.append(("\(mbps)", "réception médiane (Mb/s)", false)) }
+        if let mbps = pulse.medianDownloadMbps {
+            // Valeur et unité communes de l'app, comme la ligne des opérateurs juste dessous.
+            let unit = SQUnits.throughputUnit(mbps: Double(mbps))
+            items.append((SQUnits.throughputValue(mbps: Double(mbps)), String(localized: "réception médiane (\(unit))"), false))
+        }
         items.append((operatorText, operatorLabel, hasOperator))
         return items
     }

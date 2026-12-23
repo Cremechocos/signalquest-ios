@@ -107,6 +107,8 @@ final class DriveTestViewModel: ObservableObject {
         var averageDownloadMbps: Double? = nil
         var maxDownloadMbps: Double? = nil
         var operatorLabel: String? = nil
+        /// Tests mesurés sous VPN, donc non publiés sur la carte. `nil` : résumé enregistré avant ce compteur.
+        var vpnTestCount: Int? = nil
 
         var summaryLine: String {
             [String(localized: "\(SQUnits.distance(meters: distanceMeters)) parcourus"),
@@ -118,11 +120,16 @@ final class DriveTestViewModel: ObservableObject {
         /// Un trajet sans test ni distance n'a rien à raconter.
         var isWorthKeeping: Bool { testCount > 0 || distanceMeters >= 50 }
 
-        /// Réserve éventuelle : plafond atteint, VPN.
+        /// Réserves éventuelles : plafond atteint, VPN. Les deux se disent si elles s'appliquent.
         var caveat: String? {
-            if stoppedByDataCap { return String(localized: "Arrêt automatique : plafond de données atteint.") }
-            if vpnActive { return String(localized: "VPN actif : rien n'a été publié sur la carte.") }
-            return nil
+            var lines: [String] = []
+            if stoppedByDataCap { lines.append(String(localized: "Arrêt automatique : plafond de données atteint.")) }
+            if let count = vpnTestCount {
+                if count > 0 { lines.append(String(localized: "VPN actif pendant \(count) tests : non publiés sur la carte.")) }
+            } else if vpnActive {
+                lines.append(String(localized: "VPN détecté pendant le trajet : certains tests n'ont pas été publiés sur la carte."))
+            }
+            return lines.isEmpty ? nil : lines.joined(separator: "\n")
         }
 
         private static var storageKey: String { "drive_test_last_recap.\(LocalAccountScope.storageNamespace)" }
@@ -146,6 +153,8 @@ final class DriveTestViewModel: ObservableObject {
     /// Un VPN a été vu à un moment de la session : le bilan ne doit pas dépendre
     /// de l'état au moment de l'arrêt.
     private var vpnSeenDuringSession = false
+    /// Tests de la session dont la publication sur la carte a été refusée à cause du VPN.
+    private var vpnTestCount = 0
     /// Trajet en cours pour « Mes trajets » (MES-14) : son id, les ids locaux de
     /// ses speedtests et le réseau vu à chaque test (nil quand il n'était pas connu).
     private var tripId: String?
@@ -508,6 +517,7 @@ final class DriveTestViewModel: ObservableObject {
         sessionBytes = 0
         testByteSamples = []
         stoppedByDataCap = false
+        vpnTestCount = 0
         lastSessionRecap = nil
         lastSessionTrace = nil
         sessionStartedAt = Date()
@@ -1337,11 +1347,12 @@ final class DriveTestViewModel: ObservableObject {
     private func makeSessionRecap(endedAt: Date = Date()) -> SessionRecap {
         SessionRecap(endedAt: endedAt, distanceMeters: distanceMeters, testCount: accumulator.count,
                      bytes: sessionBytes, stoppedByDataCap: stoppedByDataCap,
-                     vpnActive: !stoppedByDataCap && (vpnSeenDuringSession || VPNDetector.isActive()),
+                     vpnActive: vpnSeenDuringSession || VPNDetector.isActive(),
                      startedAt: sessionStartedAt,
                      averageDownloadMbps: accumulator.count > 0 ? summary?.avgDownload : nil,
                      maxDownloadMbps: accumulator.count > 0 ? summary?.maxDownload : nil,
-                     operatorLabel: simOperatorLabel)
+                     operatorLabel: simOperatorLabel,
+                     vpnTestCount: vpnTestCount)
     }
 
     /// Envoie le récap vers « Mes trajets » (MES-14), sans tracé. Il attend en
@@ -1554,13 +1565,14 @@ final class DriveTestViewModel: ObservableObject {
                 Task { await resolveSimOperatorIfNeeded() }
             }
         }
+        let published = publishToMap()
         do {
             // Provenance et groupe sont portés par la mesure ; aucune session
             // de couverture n’est nécessaire pour retrouver le trajet.
             try await services.speedtest.save(
                 measured,
                 streams: measured.streamCount ?? settings.resolvedDownloadStreams,
-                publishToMap: publishToMap(),
+                publishToMap: published,
                 driveSessionId: nil
             )
         } catch {
@@ -1573,6 +1585,7 @@ final class DriveTestViewModel: ObservableObject {
         // La soumission durable survit à l’annulation de son appelant.
         guard Self.acceptsResult(attempt, active: activeAttempt) else { throw CancellationError() }
         tripSpeedtestIds.append(measured.id)
+        if !published { vpnTestCount += 1 }
         tripNetworks.append(resolvedSim.map { "\($0.market)|\($0.operatorKey)" })
         // Valeurs finales du test (restent affichées jusqu'au test suivant).
         livePhaseFinalize(measured)

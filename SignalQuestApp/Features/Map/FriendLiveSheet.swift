@@ -12,6 +12,7 @@ struct FriendLiveSheet: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var openingConversation = false
     @State private var openError: String?
 
@@ -39,7 +40,11 @@ struct FriendLiveSheet: View {
     /// Identité de l'ami en tête du contenu (titre et croix dans l'en-tête fixe) : nom, ligne de statut.
     /// L'avatar garde sa pastille de présence, le texte du statut la dit.
     private var header: some View {
-        HStack(alignment: .top, spacing: SQSpace.sm2) {
+        // Très grand texte : l'avatar au-dessus du nom, qui prend alors toute la largeur.
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm2))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: SQSpace.sm2))
+        return layout {
             SQAvatar(url: friend.avatarUrl, name: friend.name ?? "Ami", size: 60)
                 .overlay(alignment: .bottomTrailing) {
                     Circle()
@@ -51,6 +56,8 @@ struct FriendLiveSheet: View {
                 Text(friend.name ?? String(localized: "Ami"))
                     .font(SQType.title)
                     .foregroundStyle(SQColor.label)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.85)
                     .fixedSize(horizontal: false, vertical: true)
                     .sqHeader()
                 HStack(spacing: SQSpace.xs2) {
@@ -82,15 +89,21 @@ struct FriendLiveSheet: View {
                 .font(SQFont.archivo(13, .semibold))
                 .foregroundStyle(SQColor.labelSecondary)
             let tiles = radioTiles(radio)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: SQSpace.sm) {
+            // Une seule colonne en très grand texte : « Opérateur » ne se coupe plus en pleine lettre.
+            let columns = dynamicTypeSize.isAccessibilitySize
+                ? [GridItem(.flexible())]
+                : [GridItem(.flexible()), GridItem(.flexible())]
+            LazyVGrid(columns: columns, spacing: SQSpace.sm) {
                 ForEach(tiles, id: \.label) { tile in
                     VStack(alignment: .leading, spacing: SQSpace.xxs) {
                         Text(LocalizedStringKey(tile.label))
                             .font(SQFont.archivo(12, .semibold))
                             .foregroundStyle(SQColor.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(tile.value)
                             .font(SQFont.display(17, .bold))
                             .foregroundStyle(SQColor.label)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(SQSpace.md)
@@ -182,7 +195,10 @@ struct FriendLiveSheet: View {
 
     @ViewBuilder
     private var actions: some View {
-        HStack(spacing: SQSpace.md) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: SQSpace.md))
+            : AnyLayout(HStackLayout(spacing: SQSpace.md))
+        layout {
             Button {
                 Task { await openConversation() }
             } label: {
@@ -209,10 +225,12 @@ struct FriendLiveSheet: View {
                 .font(.system(size: 15, weight: .semibold))
             Text(LocalizedStringKey(title))
                 .font(SQFont.archivo(16, .semibold))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(filled ? SQColor.onAccent : SQColor.label)
         .frame(maxWidth: .infinity)
-        .frame(height: 52)
+        .frame(minHeight: 52)
+        .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? SQSpace.sm : 0)
         .background(
             filled ? AnyShapeStyle(SQColor.brandRed) : AnyShapeStyle(SQColor.surface),
             in: Capsule()

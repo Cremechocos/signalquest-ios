@@ -830,9 +830,17 @@ final class ANFRMapViewModel: ObservableObject {
         let counts = ANFRModType.allCases
             .compactMap { type in modTypeCounts[type].map { "\(type.label(in: market)) : \($0.formatted())" } }
             .joined(separator: ", ")
-        let head = displayedComparison != nil
-            ? String(localized: "Comparaison \(comparisonLabel ?? dateLabel) : \(filteredSites.count.formatted()) supports modifiés")
-            : String(localized: "Relevé du \(dateLabel) : \(filteredSites.count.formatted()) supports modifiés")
+        let count = filteredSites.count.formatted()
+        let head: String
+        if displayedComparison != nil {
+            head = market == .ca
+                ? String(localized: "Comparaison \(comparisonLabel ?? dateLabel) : \(count) sites modifiés")
+                : String(localized: "Comparaison \(comparisonLabel ?? dateLabel) : \(count) supports modifiés")
+        } else {
+            head = market == .ca
+                ? String(localized: "Relevé du \(dateLabel) : \(count) sites modifiés")
+                : String(localized: "Relevé du \(dateLabel) : \(count) supports modifiés")
+        }
         return counts.isEmpty ? head : "\(head). \(counts)"
     }
 }
@@ -1049,7 +1057,7 @@ private struct ANFRMapContent: View {
         }
         .sqPresent(item: $clusterSelection, onDismiss: openPendingSite) { selection in
             ANFRSiteListView(
-                title: "Supports à cet emplacement", sites: selection.sites, revision: 0,
+                title: model.market == .ca ? "Sites à cet emplacement" : "Supports à cet emplacement", sites: selection.sites, revision: 0,
                 origin: model.userCoordinate, onClose: { clusterSelection = nil }
             ) { site in
                 pendingSite = site
@@ -1705,6 +1713,8 @@ private struct ANFRMapContent: View {
                     Text("Comparaison \(comparison)…")
                 } else if model.hasLoadedSnapshot {
                     Text("Chargement du relevé du \(model.pendingDateLabel)…")
+                } else if model.market == .ca {
+                    Text("Chargement des changements ISED…")
                 } else {
                     Text("Chargement des changements ANFR…")
                 }
@@ -1724,7 +1734,7 @@ private struct ANFRMapContent: View {
     private var emptyPill: some View {
         VStack(spacing: SQSpace.xs) {
             if model.hasActiveFilters {
-                Label("Aucun support modifié pour ces filtres", systemImage: "magnifyingglass")
+                Label(model.market == .ca ? "Aucun site modifié pour ces filtres" : "Aucun support modifié pour ces filtres", systemImage: "magnifyingglass")
                     .font(SQType.subhead(.semibold))
                     .foregroundStyle(SQColor.labelSecondary)
                     .multilineTextAlignment(.center)
@@ -1740,7 +1750,7 @@ private struct ANFRMapContent: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                Label("Aucun support modifié dans ce relevé", systemImage: "magnifyingglass")
+                Label(model.market == .ca ? "Aucun site modifié dans ce relevé" : "Aucun support modifié dans ce relevé", systemImage: "magnifyingglass")
                     .font(SQType.subhead(.semibold))
                     .foregroundStyle(SQColor.labelSecondary)
                     .multilineTextAlignment(.center)
@@ -1843,6 +1853,7 @@ private struct ANFRMapContent: View {
             .padding(.vertical, SQSpace.sm + 1)
             .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
             .sqShadowCard()
+            .sqAnnounce(message)
     }
 }
 
@@ -1901,7 +1912,7 @@ struct ANFRSiteListView: View {
             .accessibilityAddTraits(.updatesFrequently)
 
             if rows.isEmpty {
-                Text("Aucun support modifié à afficher.")
+                Text(sites.first?.market == .ca ? "Aucun site modifié à afficher." : "Aucun support modifié à afficher.")
                     .font(SQType.subhead)
                     .foregroundStyle(SQColor.labelSecondary)
                     .padding(.horizontal, SQSpace.lg)
@@ -2028,7 +2039,9 @@ struct ANFRMapLegendSheet: View {
                             .overlay { clusterRing(width: 4).padding(3) }
                             .sqShadowCard()
                             .accessibilityHidden(true)
-                        Text("Les supports proches sont regroupés sous un nombre ; l’anneau montre la part de chaque opérateur. Zoome ou touche le groupe pour les voir un par un.")
+                        Text(model.market == .ca
+                             ? "Les sites proches sont regroupés sous un nombre ; l’anneau montre la part de chaque opérateur. Zoome ou touche le groupe pour les voir un par un."
+                             : "Les supports proches sont regroupés sous un nombre ; l’anneau montre la part de chaque opérateur. Zoome ou touche le groupe pour les voir un par un.")
                             .font(SQType.subhead(.regular))
                             .foregroundStyle(SQColor.label)
                             .fixedSize(horizontal: false, vertical: true)
@@ -2144,7 +2157,9 @@ struct ANFRMapFilterSheet: View {
                         .foregroundStyle(SQColor.labelSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if model.hasLoadedSnapshot {
-                        Text("Les nombres comptent les supports concernés, pour les autres filtres choisis.")
+                        Text(model.market == .ca
+                             ? "Les nombres comptent les sites concernés, pour les autres filtres choisis."
+                             : "Les nombres comptent les supports concernés, pour les autres filtres choisis.")
                             .font(SQType.caption)
                             .foregroundStyle(SQColor.labelSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -2784,14 +2799,14 @@ final class ANFRClusterAnnotationView: MKAnnotationView {
 
     /// Dernier contenu appliqué, pour redessiner le disque quand le thème bascule
     /// carte ouverte : l'image est rendue une fois, ses couleurs seraient sinon figées.
-    private var applied: (count: Int, segments: [Segment])?
+    private var applied: (count: Int, segments: [Segment], market: ANFRMapMarket)?
     /// Images déjà dessinées : voir `ANFRSiteAnnotationView.images`.
     private static let images = NSCache<NSString, UIImage>()
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         guard let applied, traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
-        configure(count: applied.count, segments: applied.segments)
+        configure(count: applied.count, segments: applied.segments, market: applied.market)
     }
 
     /// Nombre affiché au centre : « 1,2k » au-delà de mille.
@@ -2809,8 +2824,8 @@ final class ANFRClusterAnnotationView: MKAnnotationView {
 
     static let largestDiameter: CGFloat = 54
 
-    func configure(count: Int, segments: [Segment]) {
-        applied = (count, segments)
+    func configure(count: Int, segments: [Segment], market: ANFRMapMarket = .fr) {
+        applied = (count, segments, market)
         let fill = UIColor(SQColor.surface).resolvedColor(with: traitCollection)
         let ink = UIColor(SQColor.label).resolvedColor(with: traitCollection)
         let text = Self.countText(count)
@@ -2819,8 +2834,11 @@ final class ANFRClusterAnnotationView: MKAnnotationView {
         let size = CGSize(width: diameter + 6, height: diameter + 6)
         let resolved = segments.map { (color: $0.color.resolvedColor(with: traitCollection), count: $0.count) }
         centerOffset = .zero
-        accessibilityLabel = String(localized: "\(count) supports regroupés")
-        accessibilityHint = String(localized: "Zoome sur ce groupe")
+        accessibilityLabel = market == .ca
+            ? String(localized: "\(count) sites regroupés")
+            : String(localized: "\(count) supports regroupés")
+        // Un amas déjà proche, ou au même point, ne se zoome plus : le toucher ouvre sa liste.
+        accessibilityHint = String(localized: "Zoome sur ce groupe ou ouvre sa liste")
         // Parts arrondies au 1/120 de tour, invisible à l'œil : les amas de même nombre et
         // de même répartition partagent leur image d'un zoom à l'autre.
         let total = max(1, resolved.reduce(0) { $0 + $1.count })
@@ -3240,7 +3258,7 @@ struct ANFRMapKitView: UIViewRepresentable {
                 let segments = counts.values
                     .sorted { ($0.op == nil ? 0 : 1, $0.count) > ($1.op == nil ? 0 : 1, $1.count) }
                     .map { (color: paint(for: $0.op).tint, count: $0.count) }
-                view.configure(count: members.count, segments: segments)
+                view.configure(count: members.count, segments: segments, market: members.first?.site.market ?? .fr)
                 return view
             }
             guard let site = annotation as? ANFRSiteAnnotationMK else { return nil }

@@ -62,12 +62,16 @@ final class DriveTestSessionRecapTests: XCTestCase {
         XCTAssertEqual(DriveTestViewModel.formattedBytes(0).first, "0", "« Zéro ko » au lieu d'un nombre")
     }
 
-    /// Le plafond atteint explique l'arrêt : il prime sur la mention du VPN.
-    func testDataCapCaveatWinsOverVPN() {
+    /// Le plafond et le VPN se disent ensemble : l'un ne remplace pas l'autre.
+    func testDataCapAndVPNCaveatsAreBothKept() {
         XCTAssertNil(makeRecap().caveat)
-        XCTAssertEqual(makeRecap(dataCap: true, vpn: true).caveat,
+        XCTAssertEqual(makeRecap(dataCap: true).caveat,
                        String(localized: "Arrêt automatique : plafond de données atteint."))
+        // Résumé enregistré avant le compteur : réserve prudente, jamais « rien n'a été publié ».
         XCTAssertEqual(makeRecap(vpn: true).caveat,
-                       String(localized: "VPN actif : rien n'a été publié sur la carte."))
+                       String(localized: "VPN détecté pendant le trajet : certains tests n'ont pas été publiés sur la carte."))
+        let both = makeRecap(dataCap: true, vpn: true).caveat ?? ""
+        XCTAssertTrue(both.contains(String(localized: "Arrêt automatique : plafond de données atteint.")), both)
+        XCTAssertTrue(both.contains(String(localized: "VPN détecté pendant le trajet : certains tests n'ont pas été publiés sur la carte.")), both)
     }
 }

@@ -2340,7 +2340,7 @@ struct AntennaDetailSheet: View {
 
     private func carriersContent(_ core: AntennaCoreDetails) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-                        ForEach(core.radioCarriers.prefix(10)) { carrier in
+                        ForEach(core.radioCarriers) { carrier in
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     SQEditorialTag(text: carrier.bandLabel ?? carrier.technology ?? String(localized: "Radio"), color: SQBrand.techColor(carrier.technology ?? ""))
@@ -2349,14 +2349,14 @@ struct AntennaDetailSheet: View {
                                         .font(SQType.micro)
                                         .foregroundStyle(SQColor.labelSecondary)
                                 }
-                                detailRow("Fréquences", [carrier.txFrequencyMhz.map { "\($0) MHz TX" }, carrier.rxFrequencyMhz.map { "\($0) MHz RX" }].compactMap { $0 }.joined(separator: " · "))
-                                detailRow("Bande passante", carrier.bandwidthMhz.map { "\($0) MHz" })
-                                detailRow("Bande passante utile", carrier.effectiveDownlinkBandwidthMhz.map { "\($0) MHz" })
+                                detailRow("Fréquences", [carrier.txFrequencyMhz.map { "\(AntennaRadioCarrier.number($0)) MHz TX" }, carrier.rxFrequencyMhz.map { "\(AntennaRadioCarrier.number($0)) MHz RX" }].compactMap { $0 }.joined(separator: " · "))
+                                detailRow("Bande passante", carrier.bandwidthMhz.map { "\(AntennaRadioCarrier.number($0)) MHz" })
+                                detailRow("Bande passante utile", carrier.effectiveDownlinkBandwidthMhz.map { "\(AntennaRadioCarrier.number($0)) MHz" })
                                 detailRow("Part en réception", carrier.downlinkAllocationPercent.map { "\(Int($0.rounded())) %" })
-                                detailRow("Puissance", carrier.txPowerDbm.map { "\($0) dBm" })
+                                detailRow("Puissance", carrier.txPowerDbm.map { "\(AntennaRadioCarrier.number($0)) dBm" })
                                 detailRow("Secteur", [carrier.sectorAzimuthDeg.map { "\(Int($0.rounded()))°" }, carrier.sectorBeamwidthDeg.map { String(localized: "ouverture \(Int($0.rounded()))°") }, carrier.antennaType].compactMap { $0 }.joined(separator: " · "))
-                                detailRow("Identifiants de cellule", carrier.cellIds.prefix(5).joined(separator: " · "), term: .cellIdentifiers)
-                                detailRow("Identifiants physiques (PCI)", carrier.physicalIds.prefix(5).joined(separator: " · "))
+                                detailRow("Identifiants de cellule", carrier.cellIds.joined(separator: " · "), term: .cellIdentifiers)
+                                detailRow("Identifiants physiques (PCI)", carrier.physicalIds.joined(separator: " · "))
                                 detailRow("Mise à jour", SignalFormatters.date(carrier.dateLastChanged))
                             }
                             .padding(.vertical, 8)

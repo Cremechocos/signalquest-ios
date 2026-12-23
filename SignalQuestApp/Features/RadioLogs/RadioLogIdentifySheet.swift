@@ -125,7 +125,6 @@ struct RadioLogIdentifySheet: View {
                 guard siteId != nil else { return }
                 DispatchQueue.main.async {
                     resultFocused = true
-                    UIAccessibility.post(notification: .announcement, argument: String(localized: "Site identifié"))
                 }
             }
             .alert("Identifier ce site ?", isPresented: $showsConfirmation, presenting: picker.selectedCandidate) { _ in

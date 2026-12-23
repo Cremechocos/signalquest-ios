@@ -277,6 +277,11 @@ struct RadioLogsView: View {
             }
         }
         .overlay(alignment: .bottom) { toastOverlay }
+        // Le message passager disparaît vite : VoiceOver le lit une fois, réussite comme refus.
+        .onChangeCompat(of: model.toast) { _, message in
+            guard let message, !message.isEmpty else { return }
+            UIAccessibility.post(notification: .announcement, argument: message)
+        }
     }
 
     // MARK: - En-tête

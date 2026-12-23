@@ -24,8 +24,8 @@ struct PhotoBlurCanvas: View {
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
                         .accessibilityHidden(true)
-                    ForEach(Array(regions.enumerated()), id: \.offset) { _, rect in
-                        regionShape(rect, in: frame)
+                    ForEach(Array(regions.enumerated()), id: \.offset) { index, rect in
+                        regionShape(index, rect, in: frame)
                     }
                     if let draft {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -53,15 +53,67 @@ struct PhotoBlurCanvas: View {
         }
     }
 
-    private func regionShape(_ rect: CGRect, in frame: CGRect) -> some View {
+    private func regionShape(_ index: Int, _ rect: CGRect, in frame: CGRect) -> some View {
         let size = CGSize(width: rect.width * frame.width, height: rect.height * frame.height)
         let shape = RoundedRectangle(cornerRadius: min(size.width, size.height) * 0.2, style: .continuous)
         return shape
             .fill(SQColor.brandRed.opacity(0.18))
             .overlay { shape.strokeBorder(SQColor.brandRed, lineWidth: 2) }
             .frame(width: size.width, height: size.height)
+            // Sans glisser : réglable (plus grand, plus petit) et déplaçable par des actions nommées.
+            .accessibilityElement()
+            .accessibilityLabel(Text("Zone \(index + 1)"))
+            .accessibilityValue(Text(Self.sizeDescription(rect)))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: update(index) { Self.resized($0, by: Self.keyboardResizeStep) }
+                case .decrement: update(index) { Self.resized($0, by: -Self.keyboardResizeStep) }
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(named: Text("Déplacer vers la gauche")) { update(index) { Self.moved($0, dx: -Self.keyboardMoveStep, dy: 0) } }
+            .accessibilityAction(named: Text("Déplacer vers la droite")) { update(index) { Self.moved($0, dx: Self.keyboardMoveStep, dy: 0) } }
+            .accessibilityAction(named: Text("Déplacer vers le haut")) { update(index) { Self.moved($0, dx: 0, dy: -Self.keyboardMoveStep) } }
+            .accessibilityAction(named: Text("Déplacer vers le bas")) { update(index) { Self.moved($0, dx: 0, dy: Self.keyboardMoveStep) } }
+            // Après l'accessibilité : sinon son cadre couvrirait toute la photo.
             .position(x: frame.minX + rect.midX * frame.width, y: frame.minY + rect.midY * frame.height)
-            .accessibilityHidden(true)
+    }
+
+    private func update(_ index: Int, _ change: (CGRect) -> CGRect) {
+        guard regions.indices.contains(index) else { return }
+        Haptics.light()
+        regions[index] = change(regions[index])
+    }
+
+    /// Pas d'une action d'accessibilité, en fraction de l'image.
+    static let keyboardMoveStep: CGFloat = 0.05
+    static let keyboardResizeStep: CGFloat = 0.05
+    static let minimumRegionSide: CGFloat = 0.04
+
+    /// Taille d'une zone dite en pourcentage de la photo.
+    static func sizeDescription(_ rect: CGRect) -> String {
+        let width = Int((rect.width * 100).rounded()), height = Int((rect.height * 100).rounded())
+        return String(localized: "\(width) % de large, \(height) % de haut")
+    }
+
+    /// Zone posée au centre de l'image par le bouton « Ajouter une zone » ; chaque ajout se décale un peu
+    /// pour ne pas se superposer exactement à la précédente.
+    static func centeredRegion(existingCount: Int, side: CGFloat = 0.3) -> CGRect {
+        let shift = CGFloat(existingCount % 4) * 0.05
+        let origin = (1 - side) / 2 + shift
+        return PhotoEdits.clampedInside(CGRect(x: origin, y: origin, width: side, height: side))
+    }
+
+    /// Zone agrandie (ou réduite si `delta` < 0) de `delta` sur chaque côté, autour de son centre.
+    static func resized(_ rect: CGRect, by delta: CGFloat) -> CGRect {
+        let width = min(max(rect.width + delta, minimumRegionSide), 1)
+        let height = min(max(rect.height + delta, minimumRegionSide), 1)
+        return PhotoEdits.clampedInside(CGRect(x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height))
+    }
+
+    /// Zone déplacée, gardée dans l'image.
+    static func moved(_ rect: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
+        PhotoEdits.clampedInside(rect.offsetBy(dx: dx, dy: dy))
     }
 
     private func removeButton(at index: Int) -> some View {

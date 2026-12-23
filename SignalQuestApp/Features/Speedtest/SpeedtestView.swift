@@ -534,7 +534,10 @@ struct SpeedtestView: View {
     /// Écrans courts (iPhone SE, 8) : le GO et l'anneau rétrécissent pour garder
     /// « Arrêter » et le dernier test au-dessus de la barre d'onglets (UI-01).
     private var stageScale: CGFloat {
-        viewportHeight > 0 ? min(1, max(0.68, (viewportHeight - 320) / 340)) : 1
+        // En grand texte, la ligne réseau/serveur prend une ligne de plus : le GO lui laisse la place.
+        let largeText = dynamicTypeSize.isAccessibilitySize
+        return viewportHeight > 0
+            ? min(1, max(largeText ? 0.55 : 0.68, (viewportHeight - 320 - (largeText ? 40 : 0)) / 340)) : 1
     }
 
     // MARK: - Repos
@@ -560,22 +563,36 @@ struct SpeedtestView: View {
         let idle = downloadTarget == .hybridAuto ? String(localized: "Auto") : idleServerLabel
         let server = isRunning ? liveProgress.serverName ?? idleServerLabel : idle
         let symbol = currentNetworkStatus.connection == .wifi ? "wifi" : "cellularbars"
-        return HStack(spacing: 7) {
-            Image(systemName: services.networkPath.isOnline ? symbol : "wifi.slash")
-                .foregroundStyle(services.networkPath.isOnline ? SQColor.success : SQColor.danger)
-                .accessibilityHidden(true)
-            Text(verbatim: label)
-                .accessibilityIdentifier(isRunning ? "speedtest.network" : "speedtest.networkLine")
-                .layoutPriority(1)
-            Text(verbatim: "/").foregroundStyle(SQColor.labelTertiary).accessibilityHidden(true)
-            Text(verbatim: server)
-                .accessibilityIdentifier(isRunning ? "speedtest.server" : "speedtest.idleServer")
+        let icon = Image(systemName: services.networkPath.isOnline ? symbol : "wifi.slash")
+            .foregroundStyle(services.networkPath.isOnline ? SQColor.success : SQColor.danger)
+        let networkText = Text(verbatim: label)
+            .accessibilityIdentifier(isRunning ? "speedtest.network" : "speedtest.networkLine")
+        let serverText = Text(verbatim: server)
+            .accessibilityIdentifier(isRunning ? "speedtest.server" : "speedtest.idleServer")
+        // Grand texte : le réseau puis le serveur, chacun sur sa ligne, à la taille du texte (plafonnée
+        // pour que GO reste à l'écran) ; sinon une seule ligne qui peut rétrécir un peu.
+        return Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 2) {
+                    HStack(spacing: 7) { icon.accessibilityHidden(true); networkText }
+                    serverText
+                }
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+            } else {
+                HStack(spacing: 7) {
+                    icon.accessibilityHidden(true)
+                    networkText.layoutPriority(1)
+                    Text(verbatim: "/").foregroundStyle(SQColor.labelTertiary).accessibilityHidden(true)
+                    serverText
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+            }
         }
         .font(SQFont.body(13, .semibold, relativeTo: .footnote))
         .foregroundStyle(SQColor.ink2)
-        .lineLimit(1)
-        .minimumScaleFactor(0.78)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .frame(maxWidth: .infinity)
     }
 

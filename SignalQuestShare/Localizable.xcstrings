@@ -68,7 +68,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce contenu est illisible. Réessaie depuis l’app d’origine."
+            "value" : "Ce contenu est illisible. Il faut réessayer depuis l’app d’origine."
           }
         }
       }
@@ -164,7 +164,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de préparer ce partage. Réessaie."
+            "value" : "Impossible de préparer ce partage. Il faut réessayer."
           }
         }
       }
@@ -228,7 +228,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvre SignalQuest : ton partage t’attend pour choisir une conversation ou le fil."
+            "value" : "Le partage attend dans SignalQuest : il reste à choisir une conversation ou le fil."
           }
         }
       }
@@ -244,7 +244,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Partage une vidéo ou un fichier seul, sans images."
+            "value" : "Une vidéo ou un fichier se partage seul, sans images."
           }
         }
       }
@@ -324,7 +324,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SignalQuest n’est pas prêt à recevoir ce partage. Ouvre l’app puis réessaie."
+            "value" : "SignalQuest n’est pas prêt à recevoir ce partage. Il faut ouvrir l’app, puis réessayer."
           }
         }
       }
@@ -340,7 +340,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu peux partager 10 images au plus à la fois."
+            "value" : "10 images au plus par partage."
           }
         }
       }
@@ -372,7 +372,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce fichier dépasse 100 Mo. Choisis-en un plus léger."
+            "value" : "Ce fichier dépasse 100 Mo. Il en faut un plus léger."
           }
         }
       }
@@ -388,7 +388,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cette vidéo dépasse 100 Mo. Choisis-en une plus courte."
+            "value" : "Cette vidéo dépasse 100 Mo. Il en faut une plus courte."
           }
         }
       }

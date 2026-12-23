@@ -159,6 +159,7 @@ struct FrequencyBandRowView: View {
     let operatorColor: (String) -> Color
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.networkVocabulary) private var vocabulary
     /// Colonne du chiffre et des noms d'opérateur d'une rangée partagée (72 px sur la planche).
     @ScaledMetric(relativeTo: .caption) private var sharedColumn: CGFloat = 72
 
@@ -394,14 +395,17 @@ struct FrequencyBandRowView: View {
                 line += ", " + String(localized: "\(Self.percent(share)) du temps en descente")
             }
             if isShared {
-                line += ", " + entry.generations.map { $0.planned ? String(localized: "\($0.generation) en projet") : $0.generation }
-                    .joined(separator: ", ")
+                line += ", " + entry.generations.map { entry -> String in
+                    let name = vocabulary.label(entry.generation)
+                    return entry.planned ? String(localized: "\(name) en projet") : name
+                }.joined(separator: ", ")
             }
             parts.append(line)
         }
         if isShared { return parts.joined(separator: ", ") }
         parts.append(row.generations.map { entry in
-            entry.planned ? String(localized: "\(entry.generation) en projet") : entry.generation
+            let name = vocabulary.label(entry.generation)
+            return entry.planned ? String(localized: "\(name) en projet") : name
         }.joined(separator: ", "))
         return parts.joined(separator: ", ")
     }
@@ -516,6 +520,7 @@ private struct FrequencySpectrumStrip: View {
     let operatorLabel: (String) -> String
     var operatorShortLabel: (String) -> String = { $0 }
     let operatorColor: (String) -> Color
+    @Environment(\.networkVocabulary) private var vocabulary
 
     @ScaledMetric(relativeTo: .caption2) private var trackHeight: CGFloat = 16
     @ScaledMetric(relativeTo: .caption2) private var generationLabelWidth: CGFloat = 28
@@ -555,7 +560,7 @@ private struct FrequencySpectrumStrip: View {
     private func label(_ kind: FrequencyBlocks.StripRow.Kind) -> some View {
         switch kind {
         case .generation(let gen):
-            Text(verbatim: gen)
+            Text(verbatim: vocabulary.label(gen))
                 .font(SQType.micro(.bold))
                 .foregroundStyle(SQColor.ink2)
         case .operatorKey(let key):

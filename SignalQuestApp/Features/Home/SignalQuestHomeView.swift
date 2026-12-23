@@ -1497,7 +1497,7 @@ struct SignalQuestHomeView: View {
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Ouvre le fil")
+        .accessibilityHint("Ouvre la publication")
         .accessibilityIdentifier("home.community.post")
     }
 

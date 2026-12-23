@@ -52,6 +52,10 @@ enum MapAccessibility {
             )
         }
 
+        if let spoken = payload.spokenLabel, !spoken.isEmpty {
+            return SQAnnotationDescription(label: spoken, value: nil, hint: hint(for: payload.kind))
+        }
+
         let title = payload.title.isEmpty ? fallbackTitle(for: payload.kind) : payload.title
         // Un titre générique (« Photo ») est déjà la nature : le redire donnerait « Photo Photo ».
         let nature = noun(for: payload)
@@ -59,7 +63,7 @@ enum MapAccessibility {
         // `subtitle` et `metric` portent l'information utile (opérateur, techno,
         // débit, distance) : elle va en `value`, que VoiceOver énonce APRÈS le
         // label et que le rotor n'utilise pas pour la recherche.
-        var parts = [payload.subtitle, payload.metric]
+        var parts = [payload.spokenSubtitle ?? payload.subtitle, payload.metric]
             .compactMap { $0?.isEmpty == false ? $0 : nil }
         // Une panne posée sur une antenne n'est qu'un petit badge en diagonale : à
         // l'œil c'est une pastille de plus, pour VoiceOver ce n'était rien du tout.

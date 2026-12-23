@@ -69,15 +69,12 @@ struct MonthlyRecapPresentation {
         return String(localized: "Ton mois \(monthOf) sur SignalQuest")
     }
 
-    /// « Du 1er au 31 octobre 2026 · arrêté le 1er novembre à 04:02 ».
+    /// « Du 1er au 31 octobre 2026 · arrêté le 1er novembre à 04:02 » ;
+    /// « October 1 – 31, 2026 · as of November 1 at 4:02 AM » en anglais.
     var subtitle: String {
         var parts: [String] = []
-        if let lastDay = lastDayOfMonth {
-            let formatter = dateFormatter()
-            formatter.dateStyle = .long
-            formatter.timeStyle = .none
-            let end = formatter.string(from: lastDay)
-            parts.append(String(localized: "Du 1er au \(end)"))
+        if let period = periodText {
+            parts.append(period)
         }
         if let frozen = recap.frozenAt.flatMap(Self.date(from:)) {
             let formatter = dateFormatter()
@@ -88,6 +85,26 @@ struct MonthlyRecapPresentation {
             parts.append(String(localized: "arrêté le \(day) à \(time)"))
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// La période du mois. Le français garde « Du 1er au … » ; l'anglais laisse le système écrire
+    /// l'intervalle, qui ne répète pas le mois ni l'année (« October 1 – 31, 2026 »).
+    private var periodText: String? {
+        guard let firstDay = firstDayOfMonth, let lastDay = lastDayOfMonth else { return nil }
+        if language == "fr" {
+            let formatter = dateFormatter()
+            formatter.dateStyle = .long
+            formatter.timeStyle = .none
+            let end = formatter.string(from: lastDay)
+            return String(localized: "Du 1er au \(end)")
+        }
+        let formatter = DateIntervalFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.calendar = calendar
+        formatter.dateStyle = .long
+        formatter.timeStyle = .none
+        return formatter.string(from: firstDay, to: lastDay)
     }
 
     // MARK: - Récit

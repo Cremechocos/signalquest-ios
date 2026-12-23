@@ -148,8 +148,10 @@ final class MonthlyRecapTests: XCTestCase {
         let view = presentation(try full())
         XCTAssertEqual(view.title, isFrench ? "Ton mois d’octobre sur SignalQuest" : "Your month of October on SignalQuest")
         XCTAssertEqual(MonthlyRecapPresentation.monthYear("2026-10", language: language), isFrench ? "Octobre 2026" : "October 2026")
-        XCTAssertTrue(view.subtitle.hasPrefix(isFrench ? "Du 1er au 31 octobre 2026 · arrêté le 1er\u{00A0}novembre à "
-                                                       : "From the 1st to October 31, 2026 · frozen on November 1 at "),
+        // Le système écrit l'intervalle anglais avec des fines insécables autour du tiret.
+        let subtitle = view.subtitle.replacingOccurrences(of: "\u{2009}", with: " ").replacingOccurrences(of: "\u{202F}", with: " ")
+        XCTAssertTrue(subtitle.hasPrefix(isFrench ? "Du 1er au 31 octobre 2026 · arrêté le 1er\u{00A0}novembre à "
+                                                  : "October 1 – 31, 2026 · as of November 1 at "),
                       view.subtitle)
         // Distance et débit insécables dans le récit : ils ne se coupent jamais en fin de ligne.
         let speed = MonthlyRecapPresentation.unbreakable(SQUnits.throughput(mbps: 612, locale: view.locale))

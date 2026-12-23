@@ -919,6 +919,13 @@ struct ISEDSiteLicence: Decodable, Equatable, Sendable {
     let category: String?
 }
 
+extension AntennaRadioCarrier {
+    /// Un nombre de la porteuse comme ailleurs : « 1800 », « 17,5 », jamais « 1800.0 ».
+    static func number(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...1)).grouping(.never))
+    }
+}
+
 struct AntennaRadioCarrier: Decodable, Equatable, Identifiable {
     let id: String
     let source: String?

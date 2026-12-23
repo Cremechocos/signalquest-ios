@@ -250,14 +250,10 @@ struct FeedQuoteInset: View {
     static func speedtestMeasures(_ post: UnifiedSocialFeedItem) -> [(label: LocalizedStringKey, value: String, unit: String)]? {
         guard post.cardKind == "speedtest", let signal = post.signal else { return nil }
         var measures: [(label: LocalizedStringKey, value: String, unit: String)] = []
-        if let down = signal.downloadMbps { measures.append(("Descendant", Self.rate(down), "Mb/s")) }
-        if let up = signal.uploadMbps { measures.append(("Montant", Self.rate(up), "Mb/s")) }
+        if let down = signal.downloadMbps { measures.append(("Descendant", SQUnits.throughputValue(mbps: down), SQUnits.throughputUnit(mbps: down))) }
+        if let up = signal.uploadMbps { measures.append(("Montant", SQUnits.throughputValue(mbps: up), SQUnits.throughputUnit(mbps: up))) }
         if let ping = signal.pingMs { measures.append(("Ping", ping.formatted(.number.precision(.fractionLength(0))), "ms")) }
         return measures.isEmpty ? nil : measures
-    }
-
-    private static func rate(_ mbps: Double) -> String {
-        mbps.formatted(.number.precision(.fractionLength(mbps < 10 ? 1 : 0)))
     }
 
     /// Vignette d'une photo citée (photo ou publication illustrée).

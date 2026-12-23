@@ -11,6 +11,7 @@ struct SpeedtestSharePreviewSheet: View {
     let result: SpeedtestRunResult
     let theme: SQShareCardTheme
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var options = SpeedtestShareOptions()
     @State private var renderedPreview: RenderedPreview?
     @State private var isPreparingShare = false
@@ -148,16 +149,21 @@ struct SpeedtestSharePreviewSheet: View {
     ) -> some View {
         Toggle(isOn: optionBinding(keyPath)) {
             HStack(alignment: .top, spacing: SQSpace.sm2) {
-                SQIconPastille(systemImage: systemImage, size: 34, tint: SQColor.accentInk, fill: SQColor.accentSoft)
+                // Très grand texte : la place va aux mots, qui ne se coupent plus en pleine lettre.
+                if !dynamicTypeSize.isAccessibilitySize {
+                    SQIconPastille(systemImage: systemImage, size: 34, tint: SQColor.accentInk, fill: SQColor.accentSoft)
+                }
                 VStack(alignment: .leading, spacing: SQSpace.xs) {
                     Text(LocalizedStringKey(title))
                         .font(SQType.body.weight(.semibold))
                         .foregroundStyle(SQColor.label)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(LocalizedStringKey(description))
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             }
         }
         .tint(SQColor.brandRed)

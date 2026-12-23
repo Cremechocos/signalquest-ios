@@ -953,7 +953,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Carriers and cell sites"
+            "value" : "Operators and cell sites"
           }
         }
       }
@@ -1524,7 +1524,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your map, outages and local news, followed by your tests and nearby carriers. Default layout."
+            "value" : "Your map, outages and local news, followed by your tests and nearby operators. Default layout."
           }
         }
       }
@@ -1864,7 +1864,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nearby carriers"
+            "value" : "Nearby operators"
           }
         }
       }
@@ -2594,7 +2594,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Carrier shown on the map"
+            "value" : "Operator shown on the map"
           }
         }
       }
@@ -2611,7 +2611,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filter map data by carrier"
+            "value" : "Filter map data by operator"
           }
         }
       }
@@ -8329,7 +8329,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "frozen on %@ at %@"
+            "value" : "as of %1$@ at %2$@"
           }
         },
         "fr" : {
@@ -14422,47 +14422,6 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld adresses mises à jour"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld km de sessions" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld km of sessions"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld km of sessions"
-                }
-              }
-            }
-          }
-        },
-        "fr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld km de sessions"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld km de sessions"
                 }
               }
             }
@@ -36532,7 +36491,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You’re notified of outages and activity on the antennas you follow, with a single alert per outage. A shared tower is followed operator by operator, from its sheet."
+            "value" : "You’re notified of outages and activity on the antennas you follow, with a single alert per outage. A shared mast is followed operator by operator, from its sheet."
           }
         },
         "fr" : {
@@ -37868,34 +37827,6 @@
       },
       "shouldTranslate" : false
     },
-    "Zoome sur ce groupe" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zoom in on this group"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zoome sur ce groupe"
-          }
-        }
-      }
-    },
-    "SQFormal|Zoome sur ce groupe" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zoomez sur ce groupe"
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "admin.discussion" : {
       "localizations" : {
         "en" : {
@@ -38770,22 +38701,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "remplacé par"
-          }
-        }
-      }
-    },
-    "réception médiane (Mb/s)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "median download (Mb/s)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "réception médiane (Mb/s)"
           }
         }
       }
@@ -40358,7 +40273,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sentinelle requires a Premium subscription."
+            "value" : "Sentinel requires a Premium subscription."
           }
         },
         "fr" : {
@@ -47341,22 +47256,6 @@
         }
       }
     },
-    "Premium ajoute du confort et des bonus. Toutes les fonctions Telecom restent gratuites." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Premium adds comfort and extras. Every telecom feature stays free."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Premium ajoute du confort et des bonus. Toutes les fonctions Telecom restent gratuites."
-          }
-        }
-      }
-    },
     "« %@ » fait partie de Premium. Découvre l’offre sans perdre ce que tu étais en train de faire." : {
       "localizations" : {
         "en" : {
@@ -48460,7 +48359,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Full Sentinelle: more connections watched, measured more often"
+            "value" : "Full Sentinel: more connections watched, measured more often"
           }
         },
         "fr" : {
@@ -80922,7 +80821,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tower"
+            "value" : "Mast"
           }
         },
         "fr" : {
@@ -80938,7 +80837,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tree-disguised tower"
+            "value" : "Tree-disguised mast"
           }
         },
         "fr" : {
@@ -80954,7 +80853,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guyed tower"
+            "value" : "Guyed mast"
           }
         },
         "fr" : {
@@ -93516,23 +93415,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "VPN actif : opérateur non détectable, ces tests ne seront pas publiés sur la carte."
-          }
-        }
-      }
-    },
-    "VPN actif : rien n'a été publié sur la carte." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VPN active: nothing was published on the map."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VPN actif : rien n'a été publié sur la carte."
           }
         }
       }
@@ -115838,23 +115720,6 @@
         }
       }
     },
-    "%@ sur le site %@ · envoi dans 2 s" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ on site %2$@ · sending in 2 s"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ sur le site %2$@ · envoi dans 2 s"
-          }
-        }
-      }
-    },
     "Confirmer le support %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -128327,7 +128192,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sentinelle box"
+            "value" : "Sentinel box"
           }
         },
         "fr" : {
@@ -128963,7 +128828,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When you share a session, a browser speedtest or your Sentinelle box, the link appears here."
+            "value" : "When you share a session, a browser speedtest or your Sentinel box, the link appears here."
           }
         },
         "fr" : {
@@ -133928,6 +133793,1357 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sites in service within %@: %lld"
+          }
+        }
+      }
+    },
+    "SQEnGB|Photos et identification se lisent à l’échelle du quartier : zoome pour les filtrer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos and identification are computed at neighbourhood scale: zoom in to filter by them."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQEnCA|Photos et identification se lisent à l’échelle du quartier : zoome pour les filtrer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos and identification are computed at neighbourhood scale: zoom in to filter by them."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre l’onglet Identifiants" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez l’onglet Identifiants"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre l’onglet Photos" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez l’onglet Photos"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre l’onglet Mesures" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez l’onglet Mesures"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre l’onglet Communauté" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez l’onglet Communauté"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre le détail de l’opérateur" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez le détail de l’opérateur"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre les détails du test" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez les détails du test"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre l’alerte" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez l’alerte"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre la consommation par test" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez la consommation par test"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre la ligne de licence ISED" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez la ligne de licence ISED"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre les sites à identifier un par un" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez les sites à identifier un par un"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre les secteurs de cette cellule" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez les secteurs de cette cellule"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre la fiche de l’antenne" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez la fiche de l’antenne"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre les données du relevé" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez les données du relevé"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre le test" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez le test"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre la publication citée" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez la publication citée"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre le détail du palier" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez le détail du palier"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ouvre la conversation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez la conversation"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Retrouve tes messages" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retrouvez vos messages"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Retire ce filtre" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirez ce filtre"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Ajoute les sites autorisés qui ne sont pas encore en service." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez les sites autorisés qui ne sont pas encore en service."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Demande au serveur le statut de tous les sites" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demandez au serveur le statut de tous les sites"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Filtre le fil sur ce hashtag" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filtrez le fil sur ce hashtag"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Affiche l’empreinte de l’appareil" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichez l’empreinte de l’appareil"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Affiche ce support sur la carte" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichez ce support sur la carte"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Affiche la barre" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichez la barre"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Affiche la commune aux autres" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichez la commune aux autres"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Masque le lieu aux autres" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquez le lieu aux autres"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "SQFormal|Compare au plus %lld relevés d’écart." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparez au plus %lld relevés d’écart."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Un compte existe déjà avec cette adresse, mais elle n’a pas été confirmée. Connecte-toi avec ton mot de passe, puis associe Apple dans Réglages." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An account already exists with this address, but it hasn’t been confirmed. Sign in with your password, then link Apple in Settings."
+          }
+        }
+      }
+    },
+    "SQFormal|Un compte existe déjà avec cette adresse, mais elle n’a pas été confirmée. Connecte-toi avec ton mot de passe, puis associe Apple dans Réglages." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un compte existe déjà avec cette adresse, mais elle n’a pas été confirmée. Connectez-vous avec votre mot de passe, puis associez Apple dans Réglages."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Apple n’a pas confirmé ton adresse e-mail. Connecte-toi avec ton mot de passe, puis associe Apple dans Réglages." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple hasn’t confirmed your email address. Sign in with your password, then link Apple in Settings."
+          }
+        }
+      }
+    },
+    "SQFormal|Apple n’a pas confirmé ton adresse e-mail. Connecte-toi avec ton mot de passe, puis associe Apple dans Réglages." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple n’a pas confirmé votre adresse e-mail. Connectez-vous avec votre mot de passe, puis associez Apple dans Réglages."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Apple n’a pas transmis ton adresse e-mail. Crée ton compte avec ton adresse e-mail et un mot de passe." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple didn’t share your email address. Create your account with your email address and a password."
+          }
+        }
+      }
+    },
+    "SQFormal|Apple n’a pas transmis ton adresse e-mail. Crée ton compte avec ton adresse e-mail et un mot de passe." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple n’a pas transmis votre adresse e-mail. Créez votre compte avec votre adresse e-mail et un mot de passe."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Apple n’a pas validé la demande. Recommence ; si le refus se répète, utilise une autre méthode." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple didn’t approve the request. Try again; if it keeps failing, use another method."
+          }
+        }
+      }
+    },
+    "SQFormal|Apple n’a pas validé la demande. Recommence ; si le refus se répète, utilise une autre méthode." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple n’a pas validé la demande. Recommencez ; si le refus se répète, utilisez une autre méthode."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Cet identifiant Apple est déjà associé à un autre compte SignalQuest. Connecte-toi avec ce compte, ou utilise un autre identifiant Apple." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Apple ID is already linked to another SignalQuest account. Sign in with that account, or use a different Apple ID."
+          }
+        }
+      }
+    },
+    "SQFormal|Cet identifiant Apple est déjà associé à un autre compte SignalQuest. Connecte-toi avec ce compte, ou utilise un autre identifiant Apple." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet identifiant Apple est déjà associé à un autre compte SignalQuest. Connectez-vous avec ce compte, ou utilisez un autre identifiant Apple."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce n’est pas l’identifiant Apple associé à ce compte. Recommence avec le bon identifiant Apple." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This isn’t the Apple ID linked to this account. Try again with the right Apple ID."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce n’est pas l’identifiant Apple associé à ce compte. Recommence avec le bon identifiant Apple." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce n’est pas l’identifiant Apple associé à ce compte. Recommencez avec le bon identifiant Apple."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Aucun identifiant Apple n’est associé à ce compte. Choisis une autre méthode de vérification." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Apple ID is linked to this account. Choose another way to verify."
+          }
+        }
+      }
+    },
+    "SQFormal|Aucun identifiant Apple n’est associé à ce compte. Choisis une autre méthode de vérification." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun identifiant Apple n’est associé à ce compte. Choisissez une autre méthode de vérification."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton mot de passe actuel est incorrect. Vérifie-le puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your current password is incorrect. Check it and try again."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton mot de passe actuel est incorrect. Vérifie-le puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre mot de passe actuel est incorrect. Vérifiez-le puis réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Mot de passe incorrect. Vérifie-le puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incorrect password. Check it and try again."
+          }
+        }
+      }
+    },
+    "SQFormal|Mot de passe incorrect. Vérifie-le puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mot de passe incorrect. Vérifiez-le puis réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce compte n’a pas de mot de passe. Choisis une autre méthode de vérification." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This account has no password. Choose another way to verify."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce compte n’a pas de mot de passe. Choisis une autre méthode de vérification." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce compte n’a pas de mot de passe. Choisissez une autre méthode de vérification."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce code est incorrect ou a expiré. Demande un nouveau code par e-mail." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This code is incorrect or has expired. Request a new code by email."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce code est incorrect ou a expiré. Demande un nouveau code par e-mail." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce code est incorrect ou a expiré. Demandez un nouveau code par e-mail."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "La vérification par e-mail est momentanément indisponible. Réessaie dans quelques minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email verification is temporarily unavailable. Try again in a few minutes."
+          }
+        }
+      }
+    },
+    "SQFormal|La vérification par e-mail est momentanément indisponible. Réessaie dans quelques minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vérification par e-mail est momentanément indisponible. Réessayez dans quelques minutes."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Le code n’a pas pu être envoyé par e-mail. Réessaie dans quelques minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The code couldn’t be sent by email. Try again in a few minutes."
+          }
+        }
+      }
+    },
+    "SQFormal|Le code n’a pas pu être envoyé par e-mail. Réessaie dans quelques minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le code n’a pas pu être envoyé par e-mail. Réessayez dans quelques minutes."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "La double authentification n’est pas activée sur ce compte. Reconnecte-toi pour continuer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two-factor authentication isn’t turned on for this account. Sign in again to continue."
+          }
+        }
+      }
+    },
+    "SQFormal|La double authentification n’est pas activée sur ce compte. Reconnecte-toi pour continuer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La double authentification n’est pas activée sur ce compte. Reconnectez-vous pour continuer."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton compte ne peut plus envoyer de photos pour le moment. Dans Réglages, « Décisions de modération » donne la date de fin et le recours." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account can’t send photos for now. In Settings, “Moderation decisions” shows the end date and how to appeal."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton compte ne peut plus envoyer de photos pour le moment. Dans Réglages, « Décisions de modération » donne la date de fin et le recours." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre compte ne peut plus envoyer de photos pour le moment. Dans Réglages, « Décisions de modération » donne la date de fin et le recours."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Pour rattacher cette cellule à ce site, la position de la mesure est nécessaire. Active la localisation pour SignalQuest dans Réglages, puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To link this cell to this site, the measurement’s location is needed. Turn on Location for SignalQuest in Settings, then try again."
+          }
+        }
+      }
+    },
+    "SQFormal|Pour rattacher cette cellule à ce site, la position de la mesure est nécessaire. Active la localisation pour SignalQuest dans Réglages, puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour rattacher cette cellule à ce site, la position de la mesure est nécessaire. Activez la localisation pour SignalQuest dans Réglages, puis réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce support n’a pas ce secteur. Le plus grand secteur possible est le %lld." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This site doesn’t have that sector. The highest possible sector is %lld."
+          }
+        }
+      }
+    },
+    "Ce support n’a pas ce secteur. Choisis un numéro plus petit." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This site doesn’t have that sector. Choose a lower number."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce support n’a pas ce secteur. Choisis un numéro plus petit." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce support n’a pas ce secteur. Choisissez un numéro plus petit."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Trop de requêtes. Réessaie dans %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many requests. Try again in %@."
+          }
+        }
+      }
+    },
+    "SQFormal|Trop de requêtes. Réessaie dans %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de requêtes. Réessayez dans %@."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "environ %lld h" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "about %lld h"
+          }
+        }
+      }
+    },
+    "Ce serveur limite les tests pour le moment. Réessaie dans %@, ou choisis un autre serveur." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server is limiting tests for now. Try again in %@, or choose another server."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce serveur limite les tests pour le moment. Réessaie dans %@, ou choisis un autre serveur." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur limite les tests pour le moment. Réessayez dans %@, ou choisissez un autre serveur."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce serveur limite les tests pour le moment. Choisis un autre serveur, ou réessaie plus tard." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server is limiting tests for now. Choose another server, or try again later."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce serveur limite les tests pour le moment. Choisis un autre serveur, ou réessaie plus tard." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur limite les tests pour le moment. Choisissez un autre serveur, ou réessayez plus tard."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Zone %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Area %lld"
+          }
+        }
+      }
+    },
+    "%lld %% de large, %lld %% de haut" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%% wide, %lld%% tall"
+          }
+        }
+      }
+    },
+    "Déplacer vers la gauche" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move left"
+          }
+        }
+      }
+    },
+    "Déplacer vers la droite" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move right"
+          }
+        }
+      }
+    },
+    "Déplacer vers le haut" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move up"
+          }
+        }
+      }
+    },
+    "Déplacer vers le bas" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move down"
+          }
+        }
+      }
+    },
+    "Ajouter une zone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add an area"
+          }
+        }
+      }
+    },
+    "réception médiane (%@)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "median download (%@)"
+          }
+        }
+      }
+    },
+    "de couverture enregistré" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "coverage point recorded"
+          }
+        }
+      }
+    },
+    "d'antenne confirmée" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "antenna confirmed"
+          }
+        }
+      }
+    },
+    "de site partagée" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "site photo shared"
+          }
+        }
+      }
+    },
+    "%@ de sessions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ of sessions"
+          }
+        }
+      }
+    },
+    "Premium ajoute du confort et des bonus. Toutes les fonctions télécom restent gratuites." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Premium adds comfort and extras. Every telecom feature stays free."
+          }
+        }
+      }
+    },
+    "Chargement des changements ISED…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading ISED changes…"
+          }
+        }
+      }
+    },
+    "Aucun site modifié pour ces filtres" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No changed sites for these filters"
+          }
+        }
+      }
+    },
+    "Aucun site modifié dans ce relevé" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No changed sites in this survey"
+          }
+        }
+      }
+    },
+    "Aucun site modifié à afficher." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No changed sites to show."
+          }
+        }
+      }
+    },
+    "Sites à cet emplacement" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites at this location"
+          }
+        }
+      }
+    },
+    "Les nombres comptent les sites concernés, pour les autres filtres choisis." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The numbers count the sites concerned, for the other filters chosen."
+          }
+        }
+      }
+    },
+    "Les sites proches sont regroupés sous un nombre ; l’anneau montre la part de chaque opérateur. Zoome ou touche le groupe pour les voir un par un." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nearby sites are grouped under a number; the ring shows each operator’s share. Zoom in or tap the group to see them one by one."
+          }
+        }
+      }
+    },
+    "SQFormal|Les sites proches sont regroupés sous un nombre ; l’anneau montre la part de chaque opérateur. Zoome ou touche le groupe pour les voir un par un." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les sites proches sont regroupés sous un nombre ; l’anneau montre la part de chaque opérateur. Zoomez ou touchez le groupe pour les voir un par un."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Relevé du %@ : %@ sites modifiés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Survey of %1$@: %2$@ changed sites"
+          }
+        }
+      }
+    },
+    "Comparaison %@ : %@ sites modifiés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparison %1$@: %2$@ changed sites"
+          }
+        }
+      }
+    },
+    "%lld sites regroupés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sites grouped"
+          }
+        }
+      }
+    },
+    "Zoome sur ce groupe ou ouvre sa liste" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zooms in on this group or opens its list"
+          }
+        }
+      }
+    },
+    "SQFormal|Zoome sur ce groupe ou ouvre sa liste" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoomez sur ce groupe ou ouvrez sa liste"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Maintenance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenance"
+          }
+        }
+      }
+    },
+    "VPN détecté pendant le trajet : certains tests n'ont pas été publiés sur la carte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VPN detected during the trip: some tests were not published on the map."
+          }
+        }
+      }
+    },
+    "La vérification du chiffrement média a échoué." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Media encryption check failed."
+          }
+        }
+      }
+    },
+    "Sortie audio indisponible : %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio output unavailable: %@"
+          }
+        }
+      }
+    },
+    "Le micro est refusé pour SignalQuest. Autorise-le dans les Réglages pour te faire entendre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SignalQuest can’t use the microphone. Allow it in Settings so others can hear you."
+          }
+        }
+      }
+    },
+    "SQFormal|Le micro est refusé pour SignalQuest. Autorise-le dans les Réglages pour te faire entendre." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le micro est refusé pour SignalQuest. Autorisez-le dans les Réglages pour vous faire entendre."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "La caméra est refusée pour SignalQuest. Autorise-la dans les Réglages pour qu’on te voie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SignalQuest can’t use the camera. Allow it in Settings so others can see you."
+          }
+        }
+      }
+    },
+    "SQFormal|La caméra est refusée pour SignalQuest. Autorise-la dans les Réglages pour qu’on te voie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La caméra est refusée pour SignalQuest. Autorisez-la dans les Réglages pour qu’on vous voie."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Le micro ou la caméra n’a pas pu démarrer. Réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The microphone or camera couldn’t start. Try again."
+          }
+        }
+      }
+    },
+    "SQFormal|Le micro ou la caméra n’a pas pu démarrer. Réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le micro ou la caméra n’a pas pu démarrer. Réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Encore %@ points avant le niveau %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ points to go before level %2$lld"
+          }
+        }
+      }
+    },
+    "Encore 1 point avant le niveau %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 point to go before level %lld"
+          }
+        }
+      }
+    },
+    "Commentaires · %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comments · %lld"
+          }
+        }
+      }
+    },
+    "%@ sur le site %@ · envoi dans %lld s" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ on site %2$@ · sending in %3$lld s"
+          }
+        }
+      }
+    },
+    "La vérification n’a pas pu démarrer. Réessaie dans quelques minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The check couldn’t start. Try again in a few minutes."
+          }
+        }
+      }
+    },
+    "SQFormal|La vérification n’a pas pu démarrer. Réessaie dans quelques minutes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vérification n’a pas pu démarrer. Réessayez dans quelques minutes."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "VPN actif pendant %lld tests : non publiés sur la carte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "VPN on during %lld test: not published on the map."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "VPN on during %lld tests: not published on the map."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "VPN actif pendant %lld test : non publié sur la carte."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "VPN actif pendant %lld tests : non publiés sur la carte."
+                }
+              }
+            }
           }
         }
       }

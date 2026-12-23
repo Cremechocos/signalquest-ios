@@ -7,6 +7,32 @@ struct SpeedtestEntry: TimelineEntry {
     let snapshot: SpeedtestWidgetSnapshot?
 }
 
+/// Âge d'un test dans les widgets : « À l'instant » la première minute, puis « il y a … »
+/// que le système fait avancer seul. Le passage de l'un à l'autre demande une seconde entrée
+/// de timeline, une minute après le test (`laterEntryDate`).
+enum WidgetAge {
+    static func isJustNow(_ tested: Date, at now: Date) -> Bool { now.timeIntervalSince(tested) < 60 }
+
+    /// Instant où « À l'instant » doit laisser la place au compte écoulé ; `nil` si c'est déjà passé.
+    static func laterEntryDate(for tested: Date, now: Date) -> Date? {
+        let flip = tested.addingTimeInterval(60)
+        return flip > now ? flip : nil
+    }
+}
+
+struct WidgetAgeText: View {
+    let date: Date
+    let now: Date
+
+    var body: some View {
+        if WidgetAge.isJustNow(date, at: now) {
+            Text("À l'instant")
+        } else {
+            Text("il y a \(Text(date, style: .relative))")
+        }
+    }
+}
+
 struct SpeedtestProvider: TimelineProvider {
     func placeholder(in context: Context) -> SpeedtestEntry {
         SpeedtestEntry(date: Date(), snapshot: SpeedtestWidgetSnapshot(
@@ -19,9 +45,14 @@ struct SpeedtestProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SpeedtestEntry>) -> Void) {
-        let entry = SpeedtestEntry(date: Date(), snapshot: WidgetSharedStore.lastSpeedtest())
+        let now = Date()
+        let snapshot = WidgetSharedStore.lastSpeedtest()
+        var entries = [SpeedtestEntry(date: now, snapshot: snapshot)]
+        if let tested = snapshot?.date, let later = WidgetAge.laterEntryDate(for: tested, now: now) {
+            entries.append(SpeedtestEntry(date: later, snapshot: snapshot))
+        }
         // L'app rafraîchit explicitement via WidgetCenter après chaque test.
-        completion(Timeline(entries: [entry], policy: .never))
+        completion(Timeline(entries: entries, policy: .never))
     }
 }
 
@@ -462,7 +493,7 @@ struct SpeedtestWidgetEntryView: View {
                 }
                 .frame(maxWidth: .infinity)
                 // L'âge du résultat : un débit d'hier ne dit rien du réseau d'aujourd'hui.
-                Text(s.date, style: .relative)
+                WidgetAgeText(date: s.date, now: entry.date)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(WidgetPalette.labelSecondary)
                     .lineLimit(1)
@@ -482,7 +513,7 @@ struct SpeedtestWidgetEntryView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     BrandMark()
                     Spacer(minLength: 4)
-                    Text(s.date, style: .relative)
+                    WidgetAgeText(date: s.date, now: entry.date)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(WidgetPalette.labelSecondary)
                         .lineLimit(1)
@@ -547,7 +578,7 @@ struct SpeedtestWidgetEntryView: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                Text(s.date, style: .relative)
+                WidgetAgeText(date: s.date, now: entry.date)
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)

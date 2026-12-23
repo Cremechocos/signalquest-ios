@@ -287,7 +287,19 @@ struct GamificationView: View {
         .sqCardBackground()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Niveau \(level)")
-        .accessibilityValue("\(points) points · progression \(Int(xpProgress * 100)) %")
+        .accessibilityValue(levelAccessibilityValue)
+    }
+
+    /// Ce que l'écran montre : les points, ce qu'il en manque pour le niveau suivant et la série de jours.
+    private var levelAccessibilityValue: String {
+        var parts = [String(localized: "\(points) points · progression \(Int(xpProgress * 100)) %")]
+        if let remaining = model.profile?.pointsRemaining {
+            parts.append(remaining == 1
+                ? String(localized: "Encore 1 point avant le niveau \(level + 1)")
+                : String(localized: "Encore \(remaining.formatted()) points avant le niveau \(level + 1)"))
+        }
+        parts.append(streakLabel)
+        return parts.joined(separator: ". ")
     }
 
     @ViewBuilder

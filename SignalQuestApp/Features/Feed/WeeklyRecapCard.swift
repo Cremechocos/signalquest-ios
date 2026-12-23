@@ -45,12 +45,10 @@ struct WeeklyRecapCard: View {
         switch stats.headline {
         case .topSpeed(let mbps):
             hero(value: SQUnits.throughputValue(mbps: mbps), unit: SQUnits.throughputUnit(mbps: mbps), caption: topSpeedCaption)
-        case .coverage(let points):
-            hero(value: "\(points)", unit: "points", caption: "de couverture enregistrés")
-        case .validations(let count):
-            hero(value: "\(count)", unit: "validations", caption: "d'antennes confirmées")
-        case .photos(let count):
-            hero(value: "\(count)", unit: "photos", caption: "de sites partagées")
+        case .coverage(let count), .validations(let count), .photos(let count):
+            if let copy = stats.headline.countCopy {
+                hero(value: "\(count)", unit: copy.unit, caption: copy.caption)
+            }
         case .none:
             EmptyView()
         }
@@ -61,7 +59,7 @@ struct WeeklyRecapCard: View {
         // a plutôt que d'afficher « nil » ou un tiret.
         let parts = [stats.topDownloadTech, stats.topDownloadOperator, stats.topCity]
             .compactMap { $0?.isEmpty == false ? $0 : nil }
-        return parts.isEmpty ? "en pic cette semaine" : parts.joined(separator: " · ")
+        return parts.isEmpty ? String(localized: "en pic cette semaine") : parts.joined(separator: " · ")
     }
 
     private func hero(value: String, unit: String, caption: String) -> some View {
@@ -70,11 +68,11 @@ struct WeeklyRecapCard: View {
                 Text(value)
                     .font(SQType.metricLarge)
                     .monospacedDigit()
-                Text(LocalizedStringKey(unit))
+                Text(verbatim: unit)
                     .font(SQFont.display(20, .semibold))
             }
             .foregroundStyle(forExport ? SQColor.onAccent : SQColor.brandRed)
-            Text(LocalizedStringKey(caption))
+            Text(verbatim: caption)
                 .font(SQType.callout)
                 .foregroundStyle(forExport ? SQColor.onAccent : SQColor.labelSecondary)
         }
@@ -172,5 +170,28 @@ enum WeeklyRecapImageRenderer {
             .appendingPathComponent("signalquest-recap-\(Int(stats.weekStart.timeIntervalSince1970)).png")
         try? data.write(to: url, options: [.atomic])
         return url
+    }
+}
+
+extension WeeklyRecapStats.RecapHeadline {
+    /// Unité et légende du chiffre en grand, accordées au nombre : « 1 validation d'antenne confirmée ».
+    /// Nil pour la vitesse, qui n'est pas un compte, et sans titre.
+    var countCopy: (unit: String, caption: String)? {
+        switch self {
+        case .coverage(let count):
+            return count == 1
+                ? (String(localized: "point"), String(localized: "de couverture enregistré"))
+                : (String(localized: "points"), String(localized: "de couverture enregistrés"))
+        case .validations(let count):
+            return count == 1
+                ? (String(localized: "validation"), String(localized: "d'antenne confirmée"))
+                : (String(localized: "validations"), String(localized: "d'antennes confirmées"))
+        case .photos(let count):
+            return count == 1
+                ? (String(localized: "photo"), String(localized: "de site partagée"))
+                : (String(localized: "photos"), String(localized: "de sites partagées"))
+        case .topSpeed, .none:
+            return nil
+        }
     }
 }

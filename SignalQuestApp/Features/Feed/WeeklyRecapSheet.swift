@@ -80,12 +80,12 @@ struct WeeklyRecapSheet: View {
                     .compactMap { $0?.isEmpty == false ? $0 : nil }
                 return ("Meilleur débit", SQUnits.throughputValue(mbps: mbps), SQUnits.throughputUnit(mbps: mbps),
                         parts.isEmpty ? String(localized: "en pic cette semaine") : parts.joined(separator: " · "))
-            case .coverage(let points):
-                return ("Couverture", "\(points)", String(localized: "points"), String(localized: "de couverture enregistrés"))
+            case .coverage(let count):
+                return stats.headline.countCopy.map { (kicker: LocalizedStringKey("Couverture"), value: "\(count)", unit: $0.unit, caption: $0.caption) }
             case .validations(let count):
-                return ("Validations", "\(count)", String(localized: "validations"), String(localized: "d'antennes confirmées"))
+                return stats.headline.countCopy.map { (kicker: LocalizedStringKey("Validations"), value: "\(count)", unit: $0.unit, caption: $0.caption) }
             case .photos(let count):
-                return ("Photos", "\(count)", String(localized: "photos"), String(localized: "de sites partagées"))
+                return stats.headline.countCopy.map { (kicker: LocalizedStringKey("Photos"), value: "\(count)", unit: $0.unit, caption: $0.caption) }
             case .none:
                 return nil
             }

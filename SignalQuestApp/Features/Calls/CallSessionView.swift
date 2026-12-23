@@ -14,6 +14,7 @@ struct CallScreen: View {
     @ObservedObject var liveKit: LiveKitClient
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.openURL) private var openURL
 
     init(callManager: CallManager) {
         _callManager = ObservedObject(wrappedValue: callManager)
@@ -75,6 +76,12 @@ struct CallScreen: View {
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.danger)
                     .multilineTextAlignment(.center)
+                if liveKit.mediaErrorOpensSettings, let url = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Ouvrir les Réglages") { openURL(url) }
+                        .font(SQType.caption.weight(.semibold))
+                        .foregroundStyle(SQColor.label)
+                        .frame(minHeight: 44)
+                }
             }
             // Deux cartes au plus : les contrôles d'appel restent toujours à l'écran.
             ForEach(Array(callManager.peerNetworks.keys.sorted().prefix(2)), id: \.self) { identity in

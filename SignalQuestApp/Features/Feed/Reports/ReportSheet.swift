@@ -1229,9 +1229,11 @@ struct BugReportComposerSheet: View {
             Text(title)
                 .font(SQFont.body(15, .semibold, relativeTo: .body))
                 .foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: detail)
                 .font(SQType.caption)
                 .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

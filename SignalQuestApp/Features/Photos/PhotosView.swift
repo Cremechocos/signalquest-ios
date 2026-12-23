@@ -596,6 +596,7 @@ struct PhotosView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel("Photo \(first.displayCaption)")
+                .accessibilityValue(Self.tileAccessibilityValue(first))
                 .accessibilityAction { Task { await model.open(first) } }
                 .sqFadeUp()
         }
@@ -607,6 +608,7 @@ struct PhotosView: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(.isButton)
                         .accessibilityLabel("Photo \(photo.displayCaption)")
+                        .accessibilityValue(Self.tileAccessibilityValue(photo))
                         .accessibilityAction { Task { await model.open(photo) } }
                         .sqFadeUp()
                         // Scroll infini : la dernière vignette visible tire la page suivante.
@@ -741,6 +743,17 @@ struct PhotosView: View {
         // L'image remplie déborde de son cadre : le toucher s'arrête à la tuile.
         .contentShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
         .sqShadowSoft()
+    }
+
+    /// Ce que la tuile montre en plus de la légende : état de vérification, opérateur, J'aime, commentaires.
+    static func tileAccessibilityValue(_ photo: Photo) -> String {
+        var parts: [String] = []
+        if photo.approved == false { parts.append(String(localized: "En vérification")) }
+        if let op = photo.operator, !op.isEmpty { parts.append(operatorLabel(op)) }
+        let likes = photo.likeCount ?? photo.likes ?? 0
+        parts.append(likes == 1 ? String(localized: "1 mention J’aime") : String(localized: "\(likes) j’aime"))
+        parts.append(String(localized: "\(photo.commentCount ?? 0) commentaires"))
+        return parts.joined(separator: ", ")
     }
 
     /// « Orange » plutôt que la clé brute « ORANGE » ; une clé inconnue reste telle quelle.

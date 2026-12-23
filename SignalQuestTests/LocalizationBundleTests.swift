@@ -211,11 +211,11 @@ final class LocalizationBundleTests: XCTestCase {
         let ise = stems.flatMap { stem in endings.map { stem + "s" + $0 } } + ["analyse", "analysed", "analysing"]
         let ize = stems.flatMap { stem in endings.map { stem + "z" + $0 } } + ["analyze", "analyzes", "analyzed", "analyzing"]
         // -our, -re, -ll, -ce, -ogue : commun au britannique et au canadien.
-        let commonwealth = ["colour", "colours", "neighbour", "neighbours", "neighbouring", "favourite", "favourites",
+        let commonwealth = ["colour", "colours", "neighbour", "neighbours", "neighbouring", "neighbourhood", "neighbourhoods", "favourite", "favourites",
                             "centre", "centres", "centred", "recentre", "metre", "metres", "kilometre", "kilometres",
                             "cancelled", "cancelling", "travelled", "travelling", "grey", "licence", "licences",
                             "catalogue", "catalogues"]
-        let us = ["color", "colors", "neighbor", "neighbors", "neighboring", "favorite", "favorites",
+        let us = ["color", "colors", "neighbor", "neighbors", "neighboring", "neighborhood", "neighborhoods", "favorite", "favorites",
                   "center", "centers", "centered", "recenter", "meter", "meters", "kilometer", "kilometers",
                   "canceled", "canceling", "traveled", "traveling", "gray", "license", "licenses",
                   "catalog", "catalogs"]

@@ -150,6 +150,11 @@ struct SQTabActionButton: View {
     var compact = false
     let identifier: String
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    /// Aux tailles d'accessibilité, le rond grandit avec le texte ; ailleurs, sa taille ne change pas.
+    private var roundScale: CGFloat { dynamicTypeSize.isAccessibilitySize ? min(max(scale, 1), 1.35) : 1 }
 
     var body: some View {
         Button {
@@ -158,9 +163,9 @@ struct SQTabActionButton: View {
         } label: {
             if compact {
                 Image(systemName: systemImage)
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.system(size: 19 * roundScale, weight: .semibold))
                     .foregroundStyle(SQColor.onInk)
-                    .frame(width: 48, height: 48)
+                    .frame(width: 48 * roundScale, height: 48 * roundScale)
                     .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle())
             } else {
                 SQTabActionLabel(title: title, systemImage: systemImage)
@@ -170,6 +175,7 @@ struct SQTabActionButton: View {
         .buttonStyle(SQPressButtonStyle())
         .accessibilityLabel(Text(title))
         .accessibilityIdentifier(identifier)
+        .accessibilityShowsLargeContentViewer { Label(title, systemImage: systemImage) }
     }
 }
 
@@ -322,6 +328,7 @@ struct SQTabActionHost: View {
     let tab: AppRouter.AppTab
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Hauteur de la pilule au-dessus du bas de la zone sûre : 4 pt au-dessus de la barre.
     static let bottomInset: CGFloat = SQDock.clearance + SQSpace.xs
@@ -357,16 +364,17 @@ struct SQTabActionHost: View {
             .frame(maxWidth: .infinity)
             .transition(.opacity)
         } else if let entry = registry.entries[tab], !scroll.isScrubbing {
-            // Rond seulement quand on fait défiler vers le bas : aux tailles d'accessibilité, le libellé
-            // reste et passe à la ligne (le rond seul l'empêchait de grandir, audit Dynamic Type).
-            let compact = scroll.progress > 0.5
+            // Rond quand on fait défiler vers le bas, et toujours aux tailles d'accessibilité : sur deux
+            // lignes, le libellé recouvrait la liste (UI-20). Un appui prolongé le montre en grand.
+            let compact = scroll.progress > 0.5 || dynamicTypeSize.isAccessibilitySize
             SQTabActionButton(title: entry.title, systemImage: entry.systemImage,
                               compact: compact, identifier: entry.identifier, action: entry.action)
                 .background(SQHeightReader(height: $registry.height))
                 .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: compact)
-                .padding(.leading, SQSpace.lg)
+                // En très grand texte, à droite : à gauche, le rond cachait le début des noms.
+                .padding(.horizontal, SQSpace.lg)
                 // Sur iPad, dans la colonne centrée du dock (560 pt), et non au bord de l'écran.
-                .frame(maxWidth: 560, alignment: .leading)
+                .frame(maxWidth: 560, alignment: dynamicTypeSize.isAccessibilitySize ? .trailing : .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, Self.bottomInset)
                 // En Liquid Glass, la barre se réduit sur place : la pilule ne bouge pas.

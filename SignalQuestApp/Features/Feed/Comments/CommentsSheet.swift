@@ -396,8 +396,10 @@ struct CommentsSheet: View {
             }
             .background { SQPageSurface().ignoresSafeArea() }
             .navigationTitle("Commentaires")
-            .sqSheetBar("Commentaires", closeIdentifier: "comments.close") {
-                if commentCount > 0 {
+            // Très grand texte : le nombre passe dans le titre, qui garde toute la largeur.
+            .sqSheetBar(typeSize.isAccessibilitySize && commentCount > 0 ? "Commentaires · \(commentCount)" : "Commentaires",
+                        closeIdentifier: "comments.close") {
+                if commentCount > 0 && !typeSize.isAccessibilitySize {
                     Text(commentCount, format: .number)
                         .font(SQType.callout(.bold))
                         .monospacedDigit()

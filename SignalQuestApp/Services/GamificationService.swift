@@ -128,8 +128,10 @@ struct GamificationBadge: Decodable, Identifiable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.decodeFlexibleString(forKey: .id) ?? UUID().uuidString
-        title = c.decodeFlexibleString(forKey: .title) ?? c.decodeFlexibleString(forKey: .name)
-        description = c.decodeFlexibleString(forKey: .description)
+        // Le serveur sert le français : nom et consigne se traduisent par identifiant (`GamificationCopy`).
+        title = GamificationCopy.badgeName(
+            id: id, served: c.decodeFlexibleString(forKey: .title) ?? c.decodeFlexibleString(forKey: .name))
+        description = GamificationCopy.badgeDescription(id: id, served: c.decodeFlexibleString(forKey: .description))
         iconUrl = c.decodeLossyURL(forKey: .iconUrl)
         icon = c.decodeFlexibleString(forKey: .icon)
         unlockedAt = try c.decodeIfPresent(Date.self, forKey: .unlockedAt)

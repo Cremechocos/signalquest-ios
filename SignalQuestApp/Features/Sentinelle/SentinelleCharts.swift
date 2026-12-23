@@ -1,5 +1,6 @@
 import SwiftUI
 import Charts
+import Accessibility
 
 /// Les graphes de Sentinelle.
 ///
@@ -260,21 +261,12 @@ struct SentinelleLatencyChart: View {
                                   onEnded: { if !keepsReading { selected = nil } })
             }
         }
-        // Le tracé n'est pas lisible par VoiceOver : on le résume, faute de quoi
-        // l'écran ne dirait rien de la période à qui ne voit pas la courbe.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilitySummary)
-        // Alternative tabulaire non visuelle : VoiceOver parcourt de vraies
-        // mesures datées au lieu de dépendre du glissement sur la courbe.
-        .accessibilityRepresentation {
-            VStack(alignment: .leading) {
-                Text(accessibilitySummary)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(Array(series.samples.suffix(50))) { sample in
-                    Text("\(sample.at.sqFormatted(date: .medium)) : \(SentinelleWording.ms(sample.rttMs))")
-                }
-            }
-        }
+        // Le tracé n'est pas lisible par VoiceOver : un résumé, et le graphique audio d'iOS
+        // plutôt qu'une liste de centaines de mesures à parcourir une à une.
+        .modifier(SentinelleAudioGraph(
+            summary: accessibilitySummary,
+            series: [(String(localized: "Latence"), series.samples)]
+        ))
     }
 
     /// Le trait de lecture n'existe que sous le doigt.
@@ -438,17 +430,10 @@ struct SentinelleFamilyChart: View {
                 }
             }
             .frame(height: height)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(summary(series))
-            .accessibilityRepresentation {
-                VStack(alignment: .leading) {
-                    Text(summary(series))
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(accessibilitySamples(series)) { sample in
-                        Text("\(sample.family?.label ?? "Réseau"), \(sample.at.sqFormatted(date: .medium)) : \(SentinelleWording.ms(sample.rttMs))")
-                    }
-                }
-            }
+            .modifier(SentinelleAudioGraph(
+                summary: summary(series),
+                series: series.map { ($0.0.label, $0.1.samples) }
+            ))
 
             // Les valeurs des deux piles à l'instant lu, côte à côte. C'est la
             // raison d'être de ce graphe : voir l'écart au MÊME moment, pas deux
@@ -508,12 +493,6 @@ struct SentinelleFamilyChart: View {
         readAt = date
     }
 
-    private func accessibilitySamples(
-        _ series: [(SentinelleFamily, SentinelleLatencySeries)]
-    ) -> [SentinelleLatencySample] {
-        Array(series.flatMap { $0.1.samples }.sorted { $0.at < $1.at }.suffix(50))
-    }
-
     /// Légende maison : celle de Swift Charts ne connaît ni la typographie ni
     /// les teintes de la DA.
     static func legend(for family: SentinelleFamily) -> some View {
@@ -538,6 +517,73 @@ struct SentinelleFamilyChart: View {
         }
         return String(localized: "Latence comparée sur \(window.periodLabel) : ")
             + parts.joined(separator: " ; ")
+    }
+}
+
+// MARK: - Graphique audio
+
+/// Ce que VoiceOver lit d'un graphe de latence : un résumé, puis le graphique audio d'iOS
+/// (une note par mesure, aucune liste d'éléments).
+struct SentinelleAudioGraph: ViewModifier {
+    let summary: String
+    /// Une série par courbe : son nom et ses mesures.
+    let series: [(name: String, samples: [SentinelleLatencySample])]
+
+    /// Descripteur du graphique audio. `nil` sans mesure : il n'y a rien à faire entendre.
+    static func descriptor(
+        summary: String, series: [(name: String, samples: [SentinelleLatencySample])]
+    ) -> AXChartDescriptor? {
+        let filled = series.filter { !$0.samples.isEmpty }
+        guard !filled.isEmpty else { return nil }
+        let times = filled.flatMap { $0.samples.map { $0.at.timeIntervalSince1970 } }
+        let latencies = filled.flatMap { $0.samples.map(\.rttMs) }
+        let start = times.min() ?? 0
+        let end = max(times.max() ?? 0, start + 1)
+        let peak = max(latencies.max() ?? 0, 1)
+        let xAxis = AXNumericDataAxisDescriptor(
+            title: String(localized: "Instant"), range: start...end, gridlinePositions: []
+        ) { Date(timeIntervalSince1970: $0).sqFormatted(date: .medium) }
+        let yAxis = AXNumericDataAxisDescriptor(
+            title: String(localized: "Latence"), range: 0...peak, gridlinePositions: []
+        ) { SentinelleWording.ms($0) }
+        let descriptors = filled.map { entry in
+            AXDataSeriesDescriptor(
+                name: entry.name, isContinuous: true,
+                dataPoints: entry.samples.map {
+                    AXDataPoint(x: $0.at.timeIntervalSince1970, y: $0.rttMs)
+                }
+            )
+        }
+        return AXChartDescriptor(
+            title: String(localized: "Latence"), summary: summary,
+            xAxis: xAxis, yAxis: yAxis, additionalAxes: [], series: descriptors
+        )
+    }
+
+    private struct Representable: AXChartDescriptorRepresentable {
+        let latest: AXChartDescriptor
+        func makeChartDescriptor() -> AXChartDescriptor { latest }
+        // Les mesures changent : le descripteur déjà posé reprend le dernier état.
+        func updateChartDescriptor(_ descriptor: AXChartDescriptor) {
+            descriptor.title = latest.title
+            descriptor.summary = latest.summary
+            descriptor.xAxis = latest.xAxis
+            descriptor.yAxis = latest.yAxis
+            descriptor.series = latest.series
+        }
+    }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        // Un seul élément : Swift Charts en exposerait sinon un par mesure.
+        let single = content
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(summary)
+        if let descriptor = Self.descriptor(summary: summary, series: series) {
+            single.accessibilityChartDescriptor(Representable(latest: descriptor))
+        } else {
+            single
+        }
     }
 }
 

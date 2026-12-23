@@ -984,7 +984,7 @@ struct ANFRStatsView: View {
                                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs2))
                                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
                             layout {
-                                Text(region.label)
+                                Text(region.displayName(in: model.market))
                                     .font(SQFont.body(14.5, .semibold))
                                     .foregroundStyle(SQColor.label)
                                     .lineLimit(stacked ? nil : 2)

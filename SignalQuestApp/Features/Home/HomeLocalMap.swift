@@ -62,6 +62,11 @@ struct HomeLocalMap: View {
         let open: @MainActor () -> Void
     }
 
+    /// Nom complet lu par VoiceOver : « Bouygues Telecom », jamais la clé « BOUYGUES ».
+    private static func spokenOperator(_ key: String) -> String {
+        SQBrand.operatorName(key) ?? SQBrand.operatorDisplayLabel(key)
+    }
+
     /// Une cible au plus par calque sur l'aperçu. Les tests apparaissent aussi dans
     /// les nouveautés du fil, mais seul le calque Mesures les place sur la carte.
     private var pins: [Pin] {
@@ -73,7 +78,7 @@ struct HomeLocalMap: View {
             $0.state.isVisible && valid($0.latitude, $0.longitude)
         }) {
             let state = outage.state == .confirmed ? String(localized: "Panne confirmée") : String(localized: "Panne signalée")
-            let label = [state, SQBrand.operatorDisplayLabel(outage.operatorKey), outage.siteName].compactMap { $0 }.joined(separator: " · ")
+            let label = [state, Self.spokenOperator(outage.operatorKey), outage.siteName].compactMap { $0 }.joined(separator: " · ")
             result.append(Pin(id: "outage-\(outage.id)",
                               coordinate: .init(latitude: outage.latitude, longitude: outage.longitude),
                               symbol: "exclamationmark.triangle.fill", color: OutageTint.of(outage.severity), ink: .white,
@@ -94,7 +99,7 @@ struct HomeLocalMap: View {
             valid($0.lat, $0.lng) && $0.downloadMbps.isFinite && $0.downloadMbps >= 0
         }) {
             let speed = SQUnits.throughput(mbps: test.downloadMbps)
-            let label = [String(localized: "Mesure de débit"), test.operator.map(SQBrand.operatorDisplayLabel), speed].compactMap { $0 }.joined(separator: " · ")
+            let label = [String(localized: "Mesure de débit"), test.operator.map(Self.spokenOperator), speed].compactMap { $0 }.joined(separator: " · ")
             result.append(Pin(id: "test-\(test.id)",
                               coordinate: .init(latitude: test.lat, longitude: test.lng),
                               symbol: "speedometer", color: SQColor.success, ink: SQColor.surface,

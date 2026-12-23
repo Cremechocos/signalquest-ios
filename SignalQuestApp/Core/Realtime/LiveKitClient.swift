@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import AVFAudio
+import AVFoundation
 import Combine
 import os
 #if os(iOS)
@@ -53,6 +54,44 @@ enum E2EEV2CallTrustLoss: Equatable, Sendable {
     /// Reconnexion complète : le SDK y réarme le marqueur SIF et réintègre les
     /// participants sans événement. Un appel chiffré n'y survit pas.
     case reconnected
+}
+
+/// Phrase maison d'une panne de micro ou de caméra pendant l'appel : le texte du SDK est en anglais.
+enum CallMediaErrorText {
+    struct Message: Equatable {
+        let text: String
+        /// Vrai quand seule une autorisation iOS peut régler le problème : l'écran propose « Ouvrir les Réglages ».
+        let opensSettings: Bool
+    }
+
+    static func deviceError(microphoneDenied: Bool, cameraDenied: Bool) -> Message {
+        if microphoneDenied {
+            return Message(
+                text: String(localized: "Le micro est refusé pour SignalQuest. Autorise-le dans les Réglages pour te faire entendre."),
+                opensSettings: true
+            )
+        }
+        if cameraDenied {
+            return Message(
+                text: String(localized: "La caméra est refusée pour SignalQuest. Autorise-la dans les Réglages pour qu’on te voie."),
+                opensSettings: true
+            )
+        }
+        return Message(text: String(localized: "Le micro ou la caméra n’a pas pu démarrer. Réessaie."), opensSettings: false)
+    }
+
+    /// Autorisations lues à l'instant de l'erreur. La caméra ne compte que dans un appel vidéo ; bloquée
+    /// par Temps d'écran (`.restricted`), aucun réglage de l'app ne la rend.
+    static func currentDeviceError(video: Bool) -> Message {
+        let micDenied: Bool
+        if #available(iOS 17.0, *) {
+            micDenied = AVAudioApplication.shared.recordPermission == .denied
+        } else {
+            micDenied = AVAudioSession.sharedInstance().recordPermission == .denied
+        }
+        let cameraDenied = video && AVCaptureDevice.authorizationStatus(for: .video) == .denied
+        return deviceError(microphoneDenied: micDenied, cameraDenied: cameraDenied)
+    }
 }
 
 @MainActor
@@ -111,7 +150,12 @@ final class LiveKitClient: ObservableObject {
     @Published private(set) var isCameraOn = false
     @Published private(set) var canSwitchCamera = false
     @Published private(set) var isSpeakerOn = false
-    @Published private(set) var mediaErrorMessage: String?
+    @Published private(set) var mediaErrorMessage: String? {
+        didSet { mediaErrorOpensSettings = false }
+    }
+    /// Vrai quand l'erreur affichée se règle dans les Réglages d'iOS (micro ou caméra refusés) ; tout
+    /// nouveau message le remet à faux.
+    @Published private(set) var mediaErrorOpensSettings = false
     @Published private(set) var isPictureInPictureActive = false
     @Published private(set) var canStartPictureInPicture = false
     /// True only after every expected LiveKit track cryptor reports `.ok`.
@@ -563,7 +607,7 @@ final class LiveKitClient: ObservableObject {
             }
             if didE2EEFailDuringConnect {
                 await liveRoom.disconnect()
-                state = .failed("La vérification du chiffrement média a échoué.")
+                state = .failed(String(localized: "La vérification du chiffrement média a échoué."))
                 return
             }
             // Un raccrochage est survenu pendant le connect : fermer la room orpheline
@@ -659,8 +703,8 @@ final class LiveKitClient: ObservableObject {
                     .store(in: &mediaCancellables)
                 media.$error
                     .receive(on: DispatchQueue.main)
-                    .compactMap { $0?.localizedDescription }
-                    .sink { [weak self] message in self?.mediaErrorMessage = message }
+                    .compactMap { $0 }
+                    .sink { [weak self] _ in self?.showDeviceError() }
                     .store(in: &mediaCancellables)
             } else {
                 isMicMuted = false
@@ -670,7 +714,7 @@ final class LiveKitClient: ObservableObject {
             refreshRemoteMedia()
             if didE2EEFailDuringConnect {
                 await liveRoom.disconnect()
-                state = .failed("La vérification du chiffrement média a échoué.")
+                state = .failed(String(localized: "La vérification du chiffrement média a échoué."))
                 return
             }
             state = .connected
@@ -837,8 +881,14 @@ final class LiveKitClient: ObservableObject {
                 try await publishEncrypted(track, in: room, session: session)
             }
         } catch {
-            mediaErrorMessage = LocalMedia.Error.mediaDevice(error).localizedDescription
+            showDeviceError()
         }
+    }
+
+    private func showDeviceError() {
+        let message = CallMediaErrorText.currentDeviceError(video: callHasVideo)
+        mediaErrorMessage = message.text
+        mediaErrorOpensSettings = message.opensSettings
     }
 
     /// Le SDK lance la capture et la négociation avant d'attacher le chiffreur,
@@ -1004,7 +1054,7 @@ final class LiveKitClient: ObservableObject {
         // Raccrocher vide la room, et le SDK le lit comme un échec : l'appel se termine déjà.
         guard activeE2eeSession != nil, !isTearingDown else { return }
         isE2EEVerified = false
-        mediaErrorMessage = "La vérification du chiffrement média a échoué."
+        mediaErrorMessage = String(localized: "La vérification du chiffrement média a échoué.")
         switch state {
         case .connecting:
             didE2EEFailDuringConnect = true
@@ -1387,7 +1437,7 @@ final class LiveKitClient: ObservableObject {
             }
             isSpeakerOn = session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
         } catch {
-            mediaErrorMessage = "Sortie audio indisponible : \(error.userFacingMessage)"
+            mediaErrorMessage = String(localized: "Sortie audio indisponible : \(error.userFacingMessage)")
             logger.error("Speaker route failed: \(error.localizedDescription, privacy: .public)")
         }
     }

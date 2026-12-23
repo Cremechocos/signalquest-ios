@@ -453,7 +453,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Affiche ton dernier test de débit SignalQuest."
+            "value" : "Le dernier test de débit SignalQuest."
           }
         }
       }
@@ -517,7 +517,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lance un Drive Test"
+            "value" : "Lancer un Drive Test"
           }
         }
       }
@@ -533,7 +533,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lance un test pour voir ton réseau"
+            "value" : "Lancer un test pour voir le réseau"
           }
         }
       }
@@ -549,7 +549,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lance un speedtest"
+            "value" : "Lancer un speedtest"
           }
         }
       }
@@ -581,7 +581,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvre SignalQuest pour lancer un test de débit."
+            "value" : "Ouvrir SignalQuest pour lancer un test de débit."
           }
         }
       }
@@ -703,7 +703,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "THROUGHPUT TREND"
+            "value" : "SPEED TREND"
           }
         },
         "fr" : {
@@ -719,7 +719,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Throughput trend"
+            "value" : "Speed trend"
           }
         },
         "fr" : {
@@ -741,7 +741,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tes derniers tests de débit en un coup d'œil."
+            "value" : "Les derniers tests de débit en un coup d’œil."
           }
         }
       }
@@ -751,13 +751,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your carrier, the nearest antenna and your latest throughput."
+            "value" : "Your operator, the nearest antenna and your latest speed."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ton opérateur, l'antenne la plus proche et ton dernier débit."
+            "value" : "L’opérateur, l’antenne la plus proche et le dernier débit."
           }
         }
       }
@@ -866,7 +866,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Throughput %1$@ %2$@, %3$@"
+            "value" : "Speed %1$@ %2$@, %3$@"
           }
         },
         "fr" : {
@@ -900,6 +900,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Test interrupted"
+          }
+        }
+      }
+    },
+    "À l'instant" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Just now"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À l'instant"
+          }
+        }
+      }
+    },
+    "il y a %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ago"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "il y a %@"
           }
         }
       }

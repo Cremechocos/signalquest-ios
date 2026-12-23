@@ -847,6 +847,12 @@ final class MapExplorerViewModel: ObservableObject {
         MarketRegistryEntry.operatorLabel(key, in: currentMarketEntry)
     }
 
+    /// Nom complet lu par VoiceOver : « Bouygues Telecom », jamais la clé « BOUYGUES ».
+    func spokenOperatorName(_ key: String) -> String {
+        if currentMarketEntry?.operatorEntry(forKey: key) != nil { return operatorLabel(key) }
+        return SQBrand.operatorName(key) ?? SQBrand.operatorDisplayLabel(key)
+    }
+
     func operatorAccent(_ key: String) -> Color {
         if key.uppercased() == "ALL", currentMarketEntry?.operatorEntry(forKey: key) == nil {
             return SQColor.labelSecondary
@@ -3468,6 +3474,7 @@ struct MapExplorerView: View {
                 .padding(.vertical, SQSpace.sm2)
                 .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous))
                 .sqHaloShadowCard()
+                .sqAnnounce(notice)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -4917,7 +4924,7 @@ struct MapExplorerView: View {
                 return MapAnnotationPayload(
                     id: "antenna-\(site.id)",
                     kind: .antenna,
-                    title: String(localized: "Site \(site.siteId ?? site.id)"),
+                    title: Self.antennaPinTitle(address: site.address, siteId: site.siteId ?? site.id),
                     subtitle: [site.operators.joined(separator: "/"), mapVocabulary.labels(Array(site.technologies.prefix(3))).joined(separator: "/")]
                         .filter { !$0.isEmpty }
                         .joined(separator: " · "),
@@ -4946,7 +4953,10 @@ struct MapExplorerView: View {
                     fiveGTintIndices: fiveGTintIndices(for: site),
                     azimuthBeams: azimuthBeams(for: site),
                     communityOutage: outageMarks[site.siteId ?? site.id],
-                    operatorIncident: incidentMarks[site.id]
+                    operatorIncident: incidentMarks[site.id],
+                    spokenSubtitle: [site.operators.map(model.spokenOperatorName).joined(separator: ", "), mapVocabulary.labels(Array(site.technologies.prefix(3))).joined(separator: "/")]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " · ")
                 )
             }
             payloads += clusteredPayloads(from: antennaPayloads, kind: .antenna, idPrefix: "antenna", minCount: 160, label: { String(localized: "\($0) antennes") })
@@ -5069,7 +5079,8 @@ struct MapExplorerView: View {
             return MapAnnotationPayload(
                 id: "community-outage-\(outage.id)",
                 kind: .communityOutage,
-                title: [outage.siteName, outage.targetId]
+                // Jamais l'identifiant du site : il serait lu à voix haute.
+                title: [outage.siteName]
                     .compactMap { $0 }
                     .first { !$0.isEmpty } ?? String(localized: "Panne signalée"),
                 subtitle: Self.communityOutageSubtitle(
@@ -5146,7 +5157,8 @@ struct MapExplorerView: View {
                 showsAzimuths: false,
                 tint: Self.plannedStatusColor(status),
                 plannedStatus: status,
-                glyphOverride: Self.plannedStatusGlyph(status)
+                glyphOverride: Self.plannedStatusGlyph(status),
+                spokenSubtitle: [site.operator.map(model.spokenOperatorName), site.commune.map(ANFRText.city)].compactMap { $0 }.joined(separator: " · ")
             )
         }
         return clusteredPayloads(from: individual, kind: .planned, idPrefix: "planned", minCount: 40, label: { String(localized: "\($0) prévisionnels") })
@@ -5185,7 +5197,12 @@ struct MapExplorerView: View {
                 stepsAside: filters.contains(.antenna),
                 operatorDot: site.operator.flatMap(outageOperatorDot),
                 pairNudge: pairs.incidents.contains(site.id) ? -SQMapKitMarkerView.outagePairNudge : 0,
-                carriesCommunity: merged.carriers.contains(site.id)
+                carriesCommunity: merged.carriers.contains(site.id),
+                spokenLabel: Self.incidentSpokenLabel(
+                    issueType: kindKey,
+                    operatorName: site.operator.map(model.spokenOperatorName),
+                    city: site.commune.map(ANFRText.city)
+                )
             )
         }
         return clusteredPayloads(from: individual, kind: .outage, idPrefix: "outage", minCount: 30, label: { String(localized: "\($0) sites HS") })
@@ -5318,6 +5335,26 @@ struct MapExplorerView: View {
     /// communauté, sur la carte comme dans la fiche antenne.
     static func outageGlyph(for issueType: String) -> String {
         OperatorIncidentCard.glyph(for: issueType)
+    }
+
+    /// Titre du repère d'antenne : l'adresse quand elle est connue, sinon le numéro du site.
+    static func antennaPinTitle(address: String?, siteId: String) -> String {
+        if let address = address?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty { return address }
+        return String(localized: "Site \(siteId)")
+    }
+
+    /// Incident opérateur lu par VoiceOver : « Panne, Free Mobile, Lyon » (ni identifiant, ni code du flux).
+    static func incidentSpokenLabel(issueType: String, operatorName: String?, city: String?) -> String {
+        let word: String
+        switch issueType.lowercased() {
+        case "maintenance": word = String(localized: "Maintenance")
+        case "degraded": word = String(localized: "Service dégradé")
+        default: word = String(localized: "Panne")
+        }
+        return [word, operatorName, city]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
     }
 
     /// « Orange · Internet, Voix · 4G, 5G » — le sous-titre du marqueur d'une panne signalée.
@@ -5469,7 +5506,12 @@ struct MapExplorerView: View {
                 azimuths: [],
                 showsAzimuths: false,
                 tint: model.operatorAccent(marker.operatorKey ?? "ALL"),
-                communityObserved: !isProbable
+                communityObserved: !isProbable,
+                spokenSubtitle: [
+                    marker.operatorKey.map(model.spokenOperatorName),
+                    marker.radioNodeType,
+                    marker.confidenceLevel.map { String(localized: "confiance \(ObservedCellSheet.confidenceLabel($0).lowercased())") }
+                ].compactMap { $0 }.joined(separator: " · ")
             )
         }
         // Sans regroupement, le Luxembourg affiche ses cellules et ses 693 sites
@@ -5580,7 +5622,8 @@ struct MapExplorerView: View {
                 clusterCount: nil,
                 azimuths: [],
                 showsAzimuths: false,
-                thumbnailURL: photo.thumbnailUrl
+                thumbnailURL: photo.thumbnailUrl,
+                spokenSubtitle: photo.operator.map(model.spokenOperatorName)
             )
         }
         return clusteredPhotoPayloads(from: individual)
@@ -6158,7 +6201,7 @@ struct MapExplorerView: View {
                 title: friend.name ?? String(localized: "Ami"),
                 subtitle: subtitle,
                 coordinate: CLLocationCoordinate2D(latitude: location.lat, longitude: location.lng),
-                metric: friend.radio?.operator,
+                metric: friend.radio?.operator.map(model.spokenOperatorName),
                 backendId: friend.id,
                 details: nil,
                 antennaId: nil,
@@ -6685,6 +6728,31 @@ struct MapItemSheet: View {
         return SpeedtestAccountHistory.knownOperatorName(local)
     }
 
+    /// Le réseau d'une mesure dans la langue de l'app : le serveur sert des mots bruts
+    /// (« CELLULAR », « 5G SA »). `nil` quand rien ne se dit (type inconnu).
+    static func speedtestNetworkName(connectionKind: String?, connectionType: String?,
+                                     networkType: String?, marketCode: String?) -> String? {
+        let technology = SpeedtestAccountHistory.technology(kind: connectionKind, networkType: networkType, connectionType: connectionType)
+        let kind: NetworkConnectionKind = connectionKind == "UNKNOWN" ? .other
+            : SpeedtestAccountHistory.connectionKind(served: connectionKind)
+                ?? SpeedtestAccountHistory.connectionKind(connectionType ?? networkType, technology: technology)
+        let vocabulary = NetworkVocabulary(marketCode: marketCode)
+        switch kind {
+        case .wifi: return "Wi‑Fi"
+        case .wired: return "Ethernet"
+        case .other where connectionKind == "UNKNOWN": return nil
+        case .cellular, .other:
+            if let technology { return technology.displayName(in: vocabulary) }
+            // Le serveur a corrigé la génération : le mot brut (« 4G ») ne revient pas.
+            if connectionKind == "CELLULAR_5G" { return vocabulary.label("5G") }
+            // Génération seule (« 5G » sans NSA ni SA) : dite dans les mots du pays.
+            let generation = [networkType, connectionType].compactMap { $0 }.first {
+                [.fiveG, .fourG, .threeG, .twoG].contains(SQQualityScale.Generation(technology: $0))
+            }
+            return generation.map(vocabulary.label) ?? (kind == .cellular ? String(localized: "Cellulaire") : nil)
+        }
+    }
+
     private var speedtestContent: some View {
         let detail = speedtestDetail
         let local = item.details
@@ -6694,8 +6762,11 @@ struct MapItemSheet: View {
         let uploadMax = detail?.uploadMax ?? detail?.uploadPeakMbps ?? detail?.uploadSpeed ?? local?.uploadMbps
         let pingMin = detail?.pingMin ?? detail?.ping ?? local?.pingMs
         let pingAverage = detail?.pingAvg ?? detail?.ping ?? local?.pingMs
-        let tech = detail?.networkType ?? local?.tech
-        let network = [detail?.connectionType, detail?.networkType].compactMap { $0 }.joined(separator: " / ")
+        let tech = Self.speedtestNetworkName(
+            connectionKind: detail?.connectionKind, connectionType: detail?.connectionType ?? local?.tech,
+            networkType: detail?.networkType ?? local?.tech, marketCode: detail?.marketCode
+        )
+        let network = detail == nil ? "" : (tech ?? "")
         return VStack(alignment: .leading, spacing: SQSpace.lg) {
             header(
                 kicker: [String(localized: "Speedtest"), operatorKicker(detail: detail, local: local?.operatorName), tech],

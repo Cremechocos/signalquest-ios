@@ -523,6 +523,15 @@ struct ANFRTerritoryMetric: Decodable, Sendable, Identifiable {
     /// Sites comptés : en service, ou avec le projeté.
     func count(projected: Bool) -> Int { projected ? total : operational }
 
+    /// Nom dans la langue de l'app : le serveur sert le libellé français, le code est dans `key`.
+    func displayName(in market: ANFRStatsMarket) -> String {
+        switch market {
+        case .ca: return ISEDProvince.name(key) ?? label
+        case .drom: return DromRegion(rawValue: key)?.displayName ?? label
+        case .fr: return label
+        }
+    }
+
     enum CodingKeys: String, CodingKey {
         case key, label, band, technology, operational, total
         case operatorKey = "operator"

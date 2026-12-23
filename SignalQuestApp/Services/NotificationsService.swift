@@ -200,7 +200,9 @@ struct NotificationTextKey: Equatable {
                 ? String(localized: "\(actor) et 1 autre personne t’ont mentionné.")
                 : String(localized: "\(actor) et \(others) autres personnes t’ont mentionné.")
         case "notif.social.follow": return String(localized: "\(actor) suit maintenant ton profil public.")
-        case "notif.progress.badge": return String(localized: "Badge « \(string("badgeName")) » obtenu.")
+        case "notif.progress.badge":
+            let name = GamificationCopy.badgeName(id: string("badgeId"), served: string("badgeName")) ?? ""
+            return String(localized: "Badge « \(name) » obtenu.")
         case "notif.progress.level": return String(localized: "Tu passes au niveau \(count("newLevel")).")
         case "notif.recap.ready":
             let month = MonthlyRecapPresentation.monthOf(string("month"))

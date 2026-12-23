@@ -22,8 +22,8 @@ enum APIError: Error, LocalizedError, Equatable {
             if isTimeout { return String(localized: "Le réseau est absent ou trop lent. Réessaie quand tu as du réseau.") }
             if isServerUnreachable { return SQOfflineText.serverUnreachable }
             return String(localized: "Connexion impossible. Vérifie ta connexion puis réessaie.")
-        case .http(let status, let code, let message, _, _):
-            return APIError.userFacingMessage(status: status, code: code, serverMessage: message)
+        case .http(let status, let code, let message, _, let retryAfter):
+            return APIError.userFacingMessage(status: status, code: code, serverMessage: message, retryAfter: retryAfter)
         case .decoding:
             return String(localized: "Réponse inattendue du serveur. Réessaie plus tard.")
         case .missingAuthToken:
@@ -95,9 +95,20 @@ enum APIError: Error, LocalizedError, Equatable {
     /// Construit le message utilisateur : code connu → libellé localisé ; sinon le
     /// message serveur s'il est lisible (déjà FR) ; sinon repli par statut.
     static func userFacingMessage(status: Int, code: String?, serverMessage: String,
-                                  appIsFrench: Bool = appLanguageIsFrench) -> String {
+                                  appIsFrench: Bool = appLanguageIsFrench, retryAfter: Int? = nil) -> String {
         if let code, code.uppercased() == "ACCOUNT_SUSPENDED", let dated = suspensionMessage(serverMessage: serverMessage) {
             return dated
+        }
+        // Trop de requêtes : l'attente servie par le serveur (`Retry-After`), jamais un « instant » inventé.
+        if status == 429, let wait = retryAfter, code == nil || code?.uppercased() == "RATE_LIMITED" {
+            return String(localized: "Trop de requêtes. Réessaie dans \(waitText(seconds: wait)).")
+        }
+        // Secteur hors borne : le plus grand numéro permis est servi, dans la numérotation de la requête.
+        if let code, code.uppercased() == "SECTORS_OUT_OF_RANGE" {
+            if serverMessage.hasPrefix(maxSectorMarker), let max = Int(serverMessage.dropFirst(maxSectorMarker.count)) {
+                return String(localized: "Ce support n’a pas ce secteur. Le plus grand secteur possible est le \(max).")
+            }
+            return String(localized: "Ce support n’a pas ce secteur. Choisis un numéro plus petit.")
         }
         if let code, let mapped = localizedMessages[code.uppercased()] {
             return mapped
@@ -124,6 +135,20 @@ enum APIError: Error, LocalizedError, Equatable {
     /// l'échéance (`details.suspendedUntil`, ISO 8601) ou `none` pour une suspension sans fin,
     /// car `.http` ne porte que le message. Le texte français du serveur n'est jamais montré.
     static let suspensionMarker = "suspendedUntil="
+
+    /// Préfixe du message d'un `SECTORS_OUT_OF_RANGE` : `BackendErrorResponse` y range le plus
+    /// grand secteur permis (`details.maxSector`), car `.http` ne porte que le message.
+    static let maxSectorMarker = "maxSector="
+
+    /// Attente lisible : « 30 s », « 5 min », « environ 1 h ». Arrondie au-dessus, à cinq minutes
+    /// près pour les heures : jamais une attente nettement plus courte que la vraie.
+    static func waitText(seconds: Int) -> String {
+        let seconds = max(1, seconds)
+        if seconds < 90 { return String(localized: "\(seconds) s") }
+        if seconds < 55 * 60 { return String(localized: "\((seconds + 59) / 60) min") }
+        let hours = max(1, Int((Double(seconds - 300) / 3600).rounded(.up)))
+        return String(localized: "environ \(hours) h")
+    }
 
     /// Message d'une suspension de connexion : la date de fin dans la langue et le fuseau de
     /// l'iPhone, ou « sans date de fin ». `nil` si le serveur n'a rien dit de l'échéance.
@@ -217,6 +242,28 @@ enum APIError: Error, LocalizedError, Equatable {
         "EMAIL_NOT_VERIFIED": String(localized: "Confirme ton adresse e-mail pour publier ou contacter la communauté. Ouvre le lien reçu ou demande-en un nouveau depuis Profil."),
         // Post écrit par le serveur (lot F) : seule sa visibilité change.
         "GENERATED_POST_READ_ONLY": String(localized: "Cette publication est créée automatiquement : son contenu ne se modifie pas."),
+
+        // Connexion avec Apple (`/api/auth/apple`, `/link`) : le serveur n'écrit qu'en français.
+        "APPLE_LINK_REQUIRES_VERIFIED_ACCOUNT": String(localized: "Un compte existe déjà avec cette adresse, mais elle n’a pas été confirmée. Connecte-toi avec ton mot de passe, puis associe Apple dans Réglages."),
+        "APPLE_EMAIL_UNVERIFIED": String(localized: "Apple n’a pas confirmé ton adresse e-mail. Connecte-toi avec ton mot de passe, puis associe Apple dans Réglages."),
+        "APPLE_EMAIL_MISSING": String(localized: "Apple n’a pas transmis ton adresse e-mail. Crée ton compte avec ton adresse e-mail et un mot de passe."),
+        "APPLE_TOKEN_INVALID": String(localized: "Apple n’a pas validé la demande. Recommence ; si le refus se répète, utilise une autre méthode."),
+        "APPLE_ALREADY_LINKED": String(localized: "Cet identifiant Apple est déjà associé à un autre compte SignalQuest. Connecte-toi avec ce compte, ou utilise un autre identifiant Apple."),
+        "APPLE_IDENTITY_MISMATCH": String(localized: "Ce n’est pas l’identifiant Apple associé à ce compte. Recommence avec le bon identifiant Apple."),
+        "APPLE_NOT_LINKED": String(localized: "Aucun identifiant Apple n’est associé à ce compte. Choisis une autre méthode de vérification."),
+        // Mot de passe, double authentification et suppression du compte.
+        "CURRENT_PASSWORD_INVALID": String(localized: "Ton mot de passe actuel est incorrect. Vérifie-le puis réessaie."),
+        "PASSWORD_INVALID": String(localized: "Mot de passe incorrect. Vérifie-le puis réessaie."),
+        "PASSWORD_UNAVAILABLE": String(localized: "Ce compte n’a pas de mot de passe. Choisis une autre méthode de vérification."),
+        "EMAIL_CODE_INVALID": String(localized: "Ce code est incorrect ou a expiré. Demande un nouveau code par e-mail."),
+        "EMAIL_REAUTH_UNAVAILABLE": String(localized: "La vérification par e-mail est momentanément indisponible. Réessaie dans quelques minutes."),
+        "EMAIL_SEND_FAILED": String(localized: "Le code n’a pas pu être envoyé par e-mail. Réessaie dans quelques minutes."),
+        "REAUTH_CHALLENGE_FAILED": String(localized: "La vérification n’a pas pu démarrer. Réessaie dans quelques minutes."),
+        "TWO_FACTOR_NOT_ENABLED": String(localized: "La double authentification n’est pas activée sur ce compte. Reconnecte-toi pour continuer."),
+        // Photos : envoi suspendu par la modération.
+        "PHOTO_BANNED": String(localized: "Ton compte ne peut plus envoyer de photos pour le moment. Dans Réglages, « Décisions de modération » donne la date de fin et le recours."),
+        // Corrections d'identifications (`/api/android/map/identify/*`).
+        "IDENTIFY_PROXIMITY_NEEDS_POSITION": String(localized: "Pour rattacher cette cellule à ce site, la position de la mesure est nécessaire. Active la localisation pour SignalQuest dans Réglages, puis réessaie."),
 
         // Identification d'un site (`/api/android/map/identify/direct`). Le serveur
         // renvoie déjà un message FR pour la plupart ; ceux-ci n'en portent qu'un
@@ -329,6 +376,8 @@ struct BackendErrorResponse: Codable {
             case .null: error = APIError.suspensionMarker + "none"
             default: error = message
             }
+        } else if code?.uppercased() == "SECTORS_OUT_OF_RANGE", case .number(let max)? = details?["maxSector"] {
+            error = APIError.maxSectorMarker + String(Int(max))
         } else {
             error = message
         }
