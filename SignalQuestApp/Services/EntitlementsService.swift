@@ -670,6 +670,24 @@ extension EntitlementSnapshot {
     }
 }
 
+/// Derniers droits servis à un compte. Hors ligne, ils ne valent pas pour
+/// toujours : jusqu'à la date de fin que le serveur a envoyée, et au plus
+/// `offlineWindow` après la lecture.
+struct LastServedEntitlements: Equatable, Sendable {
+    /// Au-delà, des droits non relus ne sont plus présentés comme actuels.
+    static let offlineWindow: TimeInterval = 3 * 24 * 3600
+
+    let snapshot: EntitlementSnapshot
+    let session: LocalAccountSession
+    let readAt: Date
+
+    func isUsable(at now: Date) -> Bool {
+        if now.timeIntervalSince(readAt) > Self.offlineWindow { return false }
+        if let end = snapshot.expiresAt, end <= now { return false }
+        return true
+    }
+}
+
 enum ServerEntitlementState: Equatable, Sendable {
     case idle
     case loading
@@ -894,6 +912,9 @@ final class EntitlementsStore: ObservableObject {
     @Published private(set) var localEntitlementTier: SupporterTier = .free
     @Published private var storedOperation: StoreKitOperationState = .idle
     private var serverStateSession: LocalAccountSession?
+    /// Derniers droits servis à CE compte, avec l'heure de lecture : ils restent
+    /// valables pendant une relecture et si elle échoue (voir `serverState`).
+    private var lastServed: LastServedEntitlements?
     private var operationSession: LocalAccountSession?
     /// 404 reçu sur le §3 pendant ce lancement : l'ancienne route suffit
     /// jusqu'au prochain lancement, sans un appel perdu à chaque lecture.
@@ -906,10 +927,40 @@ final class EntitlementsStore: ObservableObject {
 
     /// Un snapshot du compte A ne doit jamais être présenté comme le droit de B
     /// après une déconnexion, même si le store survit au changement de session.
+    /// Pendant une relecture, ou si elle échoue, les derniers droits servis à ce
+    /// compte restent lus (dans la limite de `LastServedEntitlements.isUsable`) :
+    /// un abonné ne passe pas « gratuit » sur une coupure. Un palier servi par le
+    /// serveur, lui, remplace toujours les anciens droits.
     var serverState: ServerEntitlementState {
         guard let session = LocalAccountScope.sessionSnapshot(),
               session == serverStateSession else { return .idle }
+        return Self.visibleState(stored: storedServerState, lastServed: lastServed,
+                                 session: session, now: now())
+    }
+
+    /// État réel de la dernière lecture, sans repli : l'éligibilité à l'achat s'y
+    /// fie, pour ne jamais proposer un achat sans avoir pu vérifier les droits.
+    private var rawServerState: ServerEntitlementState {
+        guard let session = LocalAccountScope.sessionSnapshot(),
+              session == serverStateSession else { return .idle }
         return storedServerState
+    }
+
+    static func visibleState(
+        stored: ServerEntitlementState,
+        lastServed: LastServedEntitlements?,
+        session: LocalAccountSession,
+        now: Date
+    ) -> ServerEntitlementState {
+        switch stored {
+        case .loading, .unavailable:
+            if let lastServed, lastServed.session == session, lastServed.isUsable(at: now) {
+                return .available(lastServed.snapshot)
+            }
+            return stored
+        case .idle, .available:
+            return stored
+        }
     }
 
     var operation: StoreKitOperationState {
@@ -919,6 +970,7 @@ final class EntitlementsStore: ObservableObject {
     }
 
     private let api: APIClientProtocol
+    private let now: @Sendable () -> Date
     private let purchasesEnabled: Bool
     private let serverVerificationEnabled: Bool
     private let synchronizer: AppStoreTransactionSyncing?
@@ -930,9 +982,11 @@ final class EntitlementsStore: ObservableObject {
         purchasesEnabled: Bool = SQFeatures.storeKitPurchasesEnabled,
         serverVerificationEnabled: Bool = SQFeatures.storeKitServerVerificationEnabled,
         synchronizer: AppStoreTransactionSyncing? = nil,
-        observesTransactions: Bool = true
+        observesTransactions: Bool = true,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.api = api
+        self.now = now
         self.purchasesEnabled = purchasesEnabled
         self.serverVerificationEnabled = serverVerificationEnabled
         self.synchronizer = synchronizer
@@ -955,7 +1009,7 @@ final class EntitlementsStore: ObservableObject {
 
     var eligibility: PurchaseEligibility {
         PurchaseEligibilityPolicy.evaluate(
-            serverState: serverState,
+            serverState: rawServerState,
             localTier: localEntitlementTier,
             purchasesEnabled: purchasesEnabled,
             serverVerificationReady: serverVerificationReady
@@ -1012,13 +1066,14 @@ final class EntitlementsStore: ObservableObject {
         guard let session = LocalAccountScope.sessionSnapshot() else {
             serverStateSession = nil
             storedServerState = .idle
+            lastServed = nil
             return
         }
         let previous: ServerEntitlementState = serverStateSession == session ? storedServerState : .idle
         publishServerState(.loading, for: session)
         do {
             let response = try await fetchEntitlements()
-            publishServerState(.available(EntitlementSnapshot(response: response)), for: session)
+            publishServed(EntitlementSnapshot(response: response), for: session)
         } catch where error.isCancellation {
             // Une lecture interrompue (« tirer pour actualiser » que SwiftUI
             // annule, écran quitté) ne dit rien du serveur : l'état d'avant
@@ -1055,6 +1110,14 @@ final class EntitlementsStore: ObservableObject {
         guard LocalAccountScope.sessionSnapshot() == session else { return }
         serverStateSession = session
         storedServerState = state
+    }
+
+    /// Droits que le serveur vient d'envoyer. Eux seuls datent la fenêtre hors ligne : remettre l'état
+    /// d'avant après une lecture annulée ne la fait pas repartir.
+    private func publishServed(_ snapshot: EntitlementSnapshot, for session: LocalAccountSession) {
+        guard LocalAccountScope.sessionSnapshot() == session else { return }
+        lastServed = LastServedEntitlements(snapshot: snapshot, session: session, readAt: now())
+        publishServerState(.available(snapshot), for: session)
     }
 
     private func publishOperation(_ state: StoreKitOperationState, for session: LocalAccountSession) {
@@ -1180,8 +1243,8 @@ final class EntitlementsStore: ObservableObject {
     /// sera retenté au prochain lancement. Vrai si les droits ont été relus.
     @discardableResult
     func reconcileAppStoreTransactions() async -> Bool {
-        guard serverVerificationReady, !isReconciling,
-              let session = LocalAccountScope.sessionSnapshot() else { return false }
+        guard let session = LocalAccountScope.sessionSnapshot(), !isReconciling else { return false }
+        guard serverVerificationReady else { return await readEntitlementsIfNotServed(session) }
         isReconciling = true
         defer { isReconciling = false }
 
@@ -1192,7 +1255,11 @@ final class EntitlementsStore: ObservableObject {
             return !reconciledThisLaunch.contains(
                 Self.reconciliationKey(session, transaction, renewals[transaction.originalID]))
         }
-        guard !candidates.isEmpty, LocalAccountScope.sessionSnapshot() == session else { return false }
+        guard LocalAccountScope.sessionSnapshot() == session else { return false }
+        // Sans achat Apple sur cet appareil (abonnement pris sur le site ou sur
+        // Android), les droits se lisent quand même : une fois, tant qu'ils ne
+        // sont pas servis, et pas à chaque retour au premier plan.
+        guard !candidates.isEmpty else { return await readEntitlementsIfNotServed(session) }
 
         await refreshBackendSnapshot()
         guard LocalAccountScope.sessionSnapshot() == session else { return true }
@@ -1215,6 +1282,15 @@ final class EntitlementsStore: ObservableObject {
             }
         }
         await refreshLocalEntitlements()
+        return true
+    }
+
+    /// Lit les droits quand le serveur ne les a pas encore servis à ce compte
+    /// (lancement, connexion, lecture précédente en échec). Vrai si lus.
+    private func readEntitlementsIfNotServed(_ session: LocalAccountSession) async -> Bool {
+        if serverStateSession == session, case .available = storedServerState { return false }
+        if serverStateSession == session, storedServerState == .loading { return false }
+        await refreshBackendSnapshot()
         return true
     }
 
@@ -1337,7 +1413,7 @@ final class EntitlementsStore: ObservableObject {
                 Self.proof(for: result, transaction: transaction, renewal: renewal))
             // Le serveur a enregistré l'achat : il est terminé même si la session
             // a changé entre-temps ; seul l'affichage suit la session.
-            publishServerState(.available(snapshot), for: session)
+            publishServed(snapshot, for: session)
             await Self.finish(transaction, unfinished)
             return .delivered(snapshot)
         } catch {

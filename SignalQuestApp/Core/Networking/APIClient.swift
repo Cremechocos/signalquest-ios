@@ -20,8 +20,10 @@ struct AuthSessionExpiration: Sendable {
     let credentials: CredentialStore
     let snapshot: CredentialStore.Snapshot
     let localSession: LocalAccountSession?
-    /// Le serveur a refusé le compte (403 `ACCOUNT_SUSPENDED`), pas seulement le jeton.
-    var accountSuspended = false
+    /// Le serveur a refusé le compte (403 `ACCOUNT_SUSPENDED`), pas seulement le jeton : le message à
+    /// montrer, avec la date de fin quand il l'a donnée.
+    var suspensionMessage: String?
+    var accountSuspended: Bool { suspensionMessage != nil }
 
     var isCurrent: Bool {
         credentials.isCurrent(snapshot, matchingRevision: true)
@@ -677,7 +679,7 @@ final class APIClient: APIClientProtocol, @unchecked Sendable {
                 if case APIError.http(let refreshStatus, let refreshCode, _, _, _) = error,
                    refreshStatus == 401 || refreshStatus == 403 {
                     guard credentials.isCurrent(sent, matchingRevision: true) else { throw APIError.cancelled }
-                    notifySessionExpired(for: sent, accountSuspended: refreshCode == Self.accountSuspendedCode)
+                    notifySessionExpired(for: sent, suspension: refreshCode == Self.accountSuspendedCode ? error : nil)
                 }
                 throw error
             }
@@ -695,7 +697,8 @@ final class APIClient: APIClientProtocol, @unchecked Sendable {
             // Un compte suspendu est refusé partout : on ramène à la connexion
             // au lieu d'afficher un refus sur chaque écran.
             if credentials.isCurrent(sent, matchingRevision: true) {
-                notifySessionExpired(for: sent, accountSuspended: true)
+                notifySessionExpired(for: sent, suspension: APIError.http(status: status, code: code, message: message,
+                                                                          requestId: requestId, retryAfter: retryAfter))
             }
             throw APIError.http(status: status, code: code, message: message, requestId: requestId, retryAfter: retryAfter)
         } catch APIError.http(let status, let code, let message, let requestId, let retryAfter)
@@ -723,21 +726,22 @@ final class APIClient: APIClientProtocol, @unchecked Sendable {
         let snapshot = credentials.snapshot()
         do {
             try await ensureRefreshed(after: snapshot)
-        } catch APIError.http(let status, let code, _, _, _) where status == 401 || status == 403 {
+        } catch let error as APIError {
+            guard case .http(let status, let code, _, _, _) = error, status == 401 || status == 403 else { return }
             // Un flux temps réel ne doit pas relancer un refresh toutes les 30 s sur
             // une session morte : le refus du refresh annonce l'expiration (CORE-14).
             guard credentials.isCurrent(snapshot, matchingRevision: true) else { return }
-            notifySessionExpired(for: snapshot, accountSuspended: code == Self.accountSuspendedCode)
+            notifySessionExpired(for: snapshot, suspension: code == Self.accountSuspendedCode ? error : nil)
         } catch {}
     }
 
     /// Diffuse « session expirée » (ROB-02). `NotificationCenter` est thread-safe ;
     /// l'observateur (AuthSessionViewModel) rebascule sur le main actor. Idempotent :
     /// plusieurs posts rapprochés se résolvent en un seul passage `.loggedOut`.
-    private func notifySessionExpired(for snapshot: CredentialStore.Snapshot, accountSuspended: Bool = false) {
+    private func notifySessionExpired(for snapshot: CredentialStore.Snapshot, suspension: Error? = nil) {
         guard snapshot.accessToken != nil else { return }
         let expiration = AuthSessionExpiration(credentials: credentials, snapshot: snapshot,
-            localSession: LocalAccountScope.sessionSnapshot(), accountSuspended: accountSuspended)
+            localSession: LocalAccountScope.sessionSnapshot(), suspensionMessage: suspension?.userFacingMessage)
         guard expiration.isCurrent else { return }
         NotificationCenter.default.post(name: .sqAuthSessionExpired, object: expiration)
     }

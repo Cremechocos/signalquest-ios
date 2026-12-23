@@ -166,9 +166,7 @@ struct NetworkPulseHero: View {
     }
 
     private func formatRadius(_ meters: Int) -> String {
-        if meters < 1_000 { return "\(meters) m" }
-        if meters % 1_000 == 0 { return "\(meters / 1_000) km" }
-        return "\((Double(meters) / 1_000).formatted(.number.precision(.fractionLength(1)))) km"
+        SQUnits.distanceCompact(meters: Double(meters))
     }
 
     /// `nil` si le serveur n'a pas renvoyé la date : on n'affiche alors rien plutôt

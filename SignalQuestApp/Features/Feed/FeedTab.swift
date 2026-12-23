@@ -88,13 +88,22 @@ enum FeedTab: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Rayon d'« Autour » tant que le serveur ne l'a pas donné.
+    static let nearbyDefaultRadiusKm = 30
+
+    /// Rayon écrit dans l'unité du membre (« 30 km », « 18,6 mi »), comme les autres distances de l'app.
+    static func nearbyRadiusText(kilometers: Int = nearbyDefaultRadiusKm, system: SQUnitsSystem = SQUnits.current) -> String {
+        SQUnits.radius(kilometers: kilometers, system: system)
+    }
+
     /// Message d'état vide propre à l'onglet — « Ton fil est encore vide » est
     /// faux et décourageant sur « Amis » quand on n'a simplement pas d'amis.
     var emptyMessage: String {
         switch self {
         case .forYou: return "Lance quelques speedtests et suis des membres : les recommandations arrivent vite."
         case .following: return "Les publications des profils que tu suis arriveront ici, de la plus récente à la plus ancienne."
-        case .nearby: return "Rien n’a été partagé à moins de 30 km ces derniers temps."
+        case .nearby:
+            return String(localized: "Rien n’a été partagé à moins de \(Self.nearbyRadiusText()) ces derniers temps.")
         case .photos: return "Aucune photo partagée pour l'instant. Ajoute-en une depuis une antenne ou une publication."
         case .saved: return "Enregistre une publication pour la retrouver ici."
         }

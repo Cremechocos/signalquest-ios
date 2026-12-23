@@ -108,6 +108,17 @@ actor FeedSignalsCollector {
         flush()
     }
 
+    /// Changement ou fin de compte : les signaux et les posts « déjà vus » de l'ancien compte
+    /// ne comptent pas pour le suivant (son premier passage doit émettre ses propres vues).
+    func reset() {
+        flushTask?.cancel()
+        flushTask = nil
+        buffer.removeAll()
+        seenViews.removeAll()
+        dwellStart.removeAll()
+        dwellSent.removeAll()
+    }
+
     private func ensureFlushLoop() {
         guard flushTask == nil else { return }
         flushTask = Task { [weak self] in

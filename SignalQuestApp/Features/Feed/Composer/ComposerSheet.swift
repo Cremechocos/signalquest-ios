@@ -85,6 +85,12 @@ final class ComposerViewModel: ObservableObject {
         )
     }
 
+    /// Sondage activé mais pas envoyable (moins de deux options différentes) :
+    /// sans ce blocage, la publication partait en simple texte, sans sondage.
+    var hasIncompletePoll: Bool {
+        !isEditing && pollEnabled && preparedPoll == nil
+    }
+
     /// Post en cours d'édition. `nil` = création.
     ///
     /// Le composer sert les deux cas plutôt qu'un second écran : la saisie, la
@@ -516,7 +522,7 @@ final class ComposerViewModel: ObservableObject {
     }
 
     var canPublish: Bool {
-        guard !isLoadingPhoto, !isLoadingSpeedtest else { return false }
+        guard !isLoadingPhoto, !isLoadingSpeedtest, !hasIncompletePoll else { return false }
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Un sondage seul suffit, comme dans `publish()` : le bouton restait
         // désactivé alors que l'envoi l'acceptait (SOC-18).
@@ -750,7 +756,7 @@ final class ComposerViewModel: ObservableObject {
     }
 
     func publish() async {
-        guard !isBusy, !isLoadingPhoto, !isLoadingSpeedtest else { return }
+        guard !isBusy, !isLoadingPhoto, !isLoadingSpeedtest, !hasIncompletePoll else { return }
         if let quoted = quotedPost {
             await publishQuote(of: quoted)
             return
@@ -969,6 +975,15 @@ struct ComposerSheet: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
+            }
+
+            if model.hasIncompletePoll {
+                // Une consigne tant que rien n'est écrit, une erreur ensuite.
+                Text("Il faut au moins deux options différentes.")
+                    .font(SQType.caption(.medium))
+                    .foregroundStyle(model.pollOptions.allSatisfy { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                                     ? SQColor.labelSecondary : SQColor.dangerInk)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Toggle("Choix multiples", isOn: $model.pollAllowMultiple)
@@ -1342,7 +1357,8 @@ struct ComposerSheet: View {
     /// Avant la croix : brouillon à vider, « Aperçu » et « Publier » (ou « Enregistrer »).
     @ViewBuilder
     private var sheetActions: some View {
-        if !model.isQuoting, !model.text.isEmpty {
+        // En modification, le brouillon d'une autre publication n'est pas concerné.
+        if !model.isQuoting, !model.isEditing, !model.text.isEmpty {
             SQIconButton("trash", label: "Supprimer le brouillon", identifier: "composer.clearDraft") {
                 confirmsClearDraft = true
             }

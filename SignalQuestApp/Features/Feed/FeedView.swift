@@ -1231,7 +1231,9 @@ struct FeedView: View {
                 onCommentDeleted: { model.commentDeleted(on: item) }
             )
         case .report(let item):
-            ReportSheet(post: item, service: services.reports)
+            ReportSheet(post: item, service: services.reports, hideOffer: ReportHideOffer(
+                    label: String(localized: "Mettre en sourdine")
+                ) { muteAuthor(item.author) })
         case .share(let item):
             PostShareSheet(
                 post: item,
@@ -2248,8 +2250,8 @@ struct FeedView: View {
                 followingEmptyState
             case .nearby:
                 // Le rayon vient de la réponse du serveur ; 30 km tant qu'il ne l'a pas dit.
-                let radius = model.nearRadiusKm ?? 30
-                EmptyStateView(title: String(localized: "Rien de publié à moins de \(radius) km"),
+                let radius = FeedTab.nearbyRadiusText(kilometers: model.nearRadiusKm ?? FeedTab.nearbyDefaultRadiusKm)
+                EmptyStateView(title: String(localized: "Rien de publié à moins de \(radius)"),
                                message: String(localized: "Sois le premier à partager une mesure ici."),
                                systemImage: "location")
                     .padding(.top, SQSpace.xxl)
@@ -2598,7 +2600,7 @@ struct FeedView: View {
         case .needsPermission:
             EmptyStateView(
                 title: String(localized: "Ce qui se passe autour de toi"),
-                message: String(localized: "Autorise la localisation pour voir les publications partagées à moins de 30 km. Ta position est arrondie à environ 1 km avant d’être envoyée."),
+                message: String(localized: "Autorise la localisation pour voir les publications partagées à moins de \(FeedTab.nearbyRadiusText()). Ta position est arrondie à environ \(SQUnits.distanceCompact(meters: 1_000)) avant d’être envoyée."),
                 systemImage: "location"
             )
             .padding(.top, SQSpace.xxl)

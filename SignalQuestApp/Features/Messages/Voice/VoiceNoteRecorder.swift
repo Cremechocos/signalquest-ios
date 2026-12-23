@@ -54,6 +54,10 @@ final class VoiceNoteRecorder: NSObject, ObservableObject {
 
     var isRecording: Bool { state == .recording }
 
+    /// Le micro n'a qu'un enregistrement à la fois : dit si une note est en cours, sans tenir son écran.
+    static var isRecordingNow: Bool { current?.isRecording == true }
+    private static weak var current: VoiceNoteRecorder?
+
     /// Demande l'autorisation micro. Séparé du démarrage : l'appel système
     /// affiche une alerte, et l'enchaîner avec l'enregistrement ferait perdre
     /// les premières secondes du message.
@@ -109,6 +113,7 @@ final class VoiceNoteRecorder: NSObject, ObservableObject {
                 return
             }
             self.recorder = recorder
+            Self.current = self
             startedAt = Date()
             duration = 0
             levels = []

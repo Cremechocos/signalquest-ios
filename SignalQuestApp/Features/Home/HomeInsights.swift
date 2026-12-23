@@ -317,7 +317,8 @@ struct HomeWeek: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         } else {
-            Text(week == nil ? "Classement de tes amis" : "Invite des amis pour te comparer")
+            // L'invitation seulement pour un membre sans ami : un ami inactif cette semaine n'est pas une absence d'amis.
+            Text(week?.hasFriends == false ? "Invite des amis pour te comparer" : "Classement de tes amis")
                 .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

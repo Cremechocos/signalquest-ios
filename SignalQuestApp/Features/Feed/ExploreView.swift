@@ -99,6 +99,11 @@ final class ExploreViewModel: ObservableObject {
         update(item.id) { var copy = $0; copy.commentsCount += 1; return copy }
     }
 
+    /// Un commentaire supprimé depuis la feuille se retire aussi du compteur de la carte.
+    func commentDeleted(on item: UnifiedSocialFeedItem) {
+        update(item.id) { var copy = $0; copy.commentsCount = max(0, $0.commentsCount - 1); return copy }
+    }
+
     private func update(_ id: String, _ transform: (UnifiedSocialFeedItem) -> UnifiedSocialFeedItem) {
         searchPosts = searchPosts.map { $0.id == id ? transform($0) : $0 }
         hashtagItems = hashtagItems.map { $0.id == id ? transform($0) : $0 }
@@ -107,6 +112,116 @@ final class ExploreViewModel: ObservableObject {
 
     // Mêmes actions que le fil principal (`FeedViewModel`) : les boutons des
     // cartes d'Explorer ne faisaient rien (AF-FIL-01).
+
+    /// Bascules en cours, par publication et par geste (« 42|react|❤️ ») : un second toucher
+    /// pendant la requête ne part pas, sinon deux réponses se croisaient (comme le fil, COM-03).
+    private var interactionsInFlight: Set<String> = []
+
+    func react(_ item: UnifiedSocialFeedItem, emoji: String = "❤️") {
+        interact(item, key: "react|\(emoji)", toggle: { current in
+            var copy = current
+            // État propre à chaque emoji : `likedByMe` ne suit que le ❤️.
+            let selected = !current.hasReacted(with: emoji)
+            if emoji == "❤️" { copy.likedByMe = selected }
+            copy.reactions = Self.updatedReactions(current.reactions, emoji: emoji, selected: selected)
+            return copy
+        }, rollback: { current, previous in
+            // Seuls les champs de ce geste reviennent : une autre action faite entre-temps reste.
+            var copy = current
+            copy.likedByMe = previous.likedByMe
+            copy.reactions = previous.reactions
+            return copy
+        }, request: { [service] in try await service.react(postId: item.backendPostId, emoji: emoji) })
+    }
+
+    func repost(_ item: UnifiedSocialFeedItem) {
+        guard item.allowsRepost else { return }
+        interact(item, key: "repost", toggle: { current in
+            var copy = current
+            copy.repostedByMe.toggle()
+            copy.repostsCount = max(0, current.repostsCount + (copy.repostedByMe ? 1 : -1))
+            return copy
+        }, rollback: { current, previous in
+            var copy = current
+            copy.repostedByMe = previous.repostedByMe
+            copy.repostsCount = previous.repostsCount
+            return copy
+        }, request: { [service] in try await service.repost(postId: item.backendPostId) })
+    }
+
+    func favorite(_ item: UnifiedSocialFeedItem) {
+        interact(item, key: "favorite", toggle: { current in
+            var copy = current
+            copy.favoritedByMe.toggle()
+            copy.favoritesCount = max(0, current.favoritesCount + (copy.favoritedByMe ? 1 : -1))
+            return copy
+        }, rollback: { current, previous in
+            var copy = current
+            copy.favoritedByMe = previous.favoritedByMe
+            copy.favoritesCount = previous.favoritesCount
+            return copy
+        }, request: { [service] in try await service.favorite(postId: item.backendPostId) })
+    }
+
+    /// Bascule optimiste : l'état change tout de suite, la réponse du serveur fait foi, et un
+    /// échec ne remet que les champs de ce geste (SOC-17, IOS-113).
+    private func interact(
+        _ item: UnifiedSocialFeedItem,
+        key: String,
+        toggle: (UnifiedSocialFeedItem) -> UnifiedSocialFeedItem,
+        rollback: @escaping @MainActor (UnifiedSocialFeedItem, UnifiedSocialFeedItem) -> UnifiedSocialFeedItem,
+        request: @escaping @MainActor () async throws -> ReactionResponse
+    ) {
+        // Par post, pas par carte : un post et son repartage partagent le même geste en cours.
+        let flightKey = "\(item.backendPostId)|\(key)"
+        guard interactionsInFlight.insert(flightKey).inserted else { return }
+        let previous = currentItem(item)
+        update(item.id, toggle)
+        Task {
+            defer { interactionsInFlight.remove(flightKey) }
+            do {
+                let response = try await request()
+                update(item.id) { $0.applying(response) }
+            } catch {
+                update(item.id) { rollback($0, previous) }
+                if !error.isCancellation { actionError = error.userFacingMessage }
+            }
+        }
+    }
+
+    nonisolated private static func updatedReactions(_ reactions: [SocialReactionSummary], emoji: String, selected: Bool) -> [SocialReactionSummary] {
+        var result = reactions
+        if let index = result.firstIndex(where: { $0.emoji == emoji }) {
+            let count = max(0, result[index].count + (selected ? 1 : -1))
+            result[index] = SocialReactionSummary(emoji: emoji, count: count, reactedByMe: selected)
+        } else if selected {
+            result.append(SocialReactionSummary(emoji: emoji, count: 1, reactedByMe: true))
+        }
+        return result
+    }
+
+    /// Lit une publication hors des listes pour l'ouvrir ; le modèle la garde, pour que sa fiche
+    /// suive les actions qu'on y fait (IOS-113). Quand elle ne s'ouvre pas, l'écran dit pourquoi.
+    func openablePost(id: String) async -> UnifiedSocialFeedItem? {
+        do {
+            if let post = try await service.post(id: id) {
+                remember(post)
+                return post
+            }
+            actionError = String(localized: "Publication introuvable ou supprimée.")
+        } catch {
+            if !error.isCancellation { actionError = Self.openFailureMessage(for: error) }
+        }
+        return nil
+    }
+
+    /// Une publication absente (404) ne se dit pas comme un réseau coupé.
+    nonisolated static func openFailureMessage(for error: Error) -> String {
+        if case .http(let status, _, _, _, _)? = error as? APIError, status == 404 || status == 410 {
+            return String(localized: "Publication introuvable ou supprimée.")
+        }
+        return error.userFacingMessage
+    }
 
     func votePoll(_ item: UnifiedSocialFeedItem, option: FeedPoll.Option) {
         guard let poll = item.poll, poll.isOpen else { return }
@@ -379,10 +494,19 @@ final class ExploreViewModel: ObservableObject {
         // Comme la recherche de Messages : trois caractères au moins, et jamais un message chiffré.
         guard query.count >= 3 else { return (named, []) }
         let found = (try? await messages.searchMessages(query: query, filters: .empty, take: 10)) ?? []
-        let hits = found.filter {
-            !$0.message.isEncrypted && $0.message.deletedAt == nil && $0.conversation?.id.isEmpty == false
-        }
-        return (named, Array(hits.prefix(5)))
+        return (named, Self.searchableHits(found))
+    }
+
+    /// Les messages montrables, cinq au plus. Comme dans la recherche de Messages : jamais un message
+    /// chiffré ou supprimé, ni une conversation protégée par Face ID, dont le texte se lirait sans
+    /// déverrouiller (FIN-14).
+    nonisolated static func searchableHits(
+        _ found: [MessageSearchResult], isProtected: (String) -> Bool = { ProtectedConversationList.contains($0) }
+    ) -> [MessageSearchResult] {
+        Array(found.filter { hit in
+            guard let id = hit.conversation?.id, !id.isEmpty else { return false }
+            return !hit.message.isEncrypted && hit.message.deletedAt == nil && !isProtected(id)
+        }.prefix(5))
     }
 
     /// Les conversations dont le nom contient le mot, sans tenir compte des accents ni de la casse ;
@@ -727,9 +851,9 @@ struct ExploreView: View {
                 let item = model.currentItem(opened)
                 SignalDetailSheet(
                     item: item,
-                    onLike: { interact(with: item) { try await service.react(postId: $0, emoji: "❤️") } },
-                    onRepost: { interact(with: item) { try await service.repost(postId: $0) } },
-                    onFavorite: { interact(with: item) { try await service.favorite(postId: $0) } },
+                    onLike: { model.react(item) },
+                    onRepost: { model.repost(item) },
+                    onFavorite: { model.favorite(item) },
                     onComment: { presentedSheet = .comments(item) },
                     onShare: { presentedSheet = .share(item) },
                     onMute: { model.muteNotifications(item) },
@@ -760,15 +884,19 @@ struct ExploreView: View {
                             blockingAuthor = item.author
                         }
                     },
-                    onReact: { emoji in interact(with: item) { try await service.react(postId: $0, emoji: emoji) } }
+                    onReact: { emoji in model.react(item, emoji: emoji) }
                 )
             case .comments(let item):
                 CommentsSheet(service: services.comments, postId: item.backendPostId,
                               profileService: services.feed, reports: services.reports,
                               commentsCount: item.commentsCount, post: item,
-                              onCommentPosted: { model.commentPosted(on: item) })
+                              onCommentPosted: { model.commentPosted(on: item) },
+                              onCommentDeleted: { model.commentDeleted(on: item) })
             case .report(let item):
-                ReportSheet(post: item, service: services.reports)
+                // Après l'envoi, la bannière propose de masquer l'auteur par la sourdine.
+                ReportSheet(post: item, service: services.reports, hideOffer: ReportHideOffer(
+                    label: String(localized: "Mettre en sourdine")
+                ) { muteAuthor(item.author) })
             case .share(let item):
                 PostShareSheet(
                     post: item,
@@ -780,26 +908,6 @@ struct ExploreView: View {
             case .quote(let item):
                 ComposerSheet(service: services.feed, userService: services.users, quoting: item)
             }
-        }
-    }
-
-    /// La feuille gardait l'état d'ouverture et le fil de l'écran ne bougeait
-    /// pas : la réponse du serveur est appliquée aux deux (SOC-17).
-    private func interact(
-        with item: UnifiedSocialFeedItem,
-        _ action: @escaping @MainActor (String) async throws -> ReactionResponse
-    ) {
-        Task { @MainActor in
-            let response: ReactionResponse
-            do {
-                response = try await action(item.backendPostId)
-            } catch {
-                // L'échec d'un « j'aime » se disait nulle part.
-                if !error.isCancellation { model.actionError = error.userFacingMessage }
-                return
-            }
-            let updated = item.applying(response)
-            model.accept(updated)
         }
     }
 
@@ -1060,8 +1168,7 @@ struct ExploreView: View {
     /// pour que sa fiche suive les actions qu'on y fait (IOS-113).
     private func openPost(id: String) {
         Task {
-            guard let post = try? await service.post(id: id) else { return }
-            model.remember(post)
+            guard let post = await model.openablePost(id: id) else { return }
             presentedSheet = .detail(post)
         }
     }
@@ -1313,13 +1420,13 @@ struct ExploreView: View {
         FeedItemCard(
             item: item,
             onTap: { presentedSheet = .detail(item) },
-            onLike: { interact(with: item) { try await service.react(postId: $0, emoji: "❤️") } },
-            onRepost: { interact(with: item) { try await service.repost(postId: $0) } },
+            onLike: { model.react(item) },
+            onRepost: { model.repost(item) },
             onComment: { presentedSheet = .comments(item) },
-            onFavorite: { interact(with: item) { try await service.favorite(postId: $0) } },
+            onFavorite: { model.favorite(item) },
             onShare: { presentedSheet = .share(item) },
             onAuthorTap: { profileAuthor = item.author },
-            onReact: { emoji in interact(with: item) { try await service.react(postId: $0, emoji: emoji) } },
+            onReact: { emoji in model.react(item, emoji: emoji) },
             onPollVote: { option in model.votePoll(item, option: option) },
             fullBleed: true
         )
@@ -1473,7 +1580,10 @@ final class RoomsHomeModel: ObservableObject {
     }
 
     /// `market` nil : celui du dernier salon ouvert, sinon la France métropolitaine.
-    func load(_ services: AppServices, market requested: String? = nil) async {
+    /// Renvoie le message à dire quand la lecture échoue alors que des salons sont déjà
+    /// affichés : la sélection reste sur le marché affiché, et l'échec ne passe plus sous silence.
+    @discardableResult
+    func load(_ services: AppServices, market requested: String? = nil) async -> String? {
         if rooms.isEmpty { phase = .loading }
         let last = RoomLastOpenedStore.read()
         lastOpenedId = last?.id
@@ -1482,14 +1592,20 @@ final class RoomsHomeModel: ObservableObject {
             rooms = try await services.rooms.rooms(market: target)
             market = target
             phase = .loaded
+            return nil
         } catch {
-            guard !error.isCancellation else { return }
-            guard rooms.isEmpty else { return }
+            guard !error.isCancellation else { return nil }
             // Réseau : le message dit quoi faire. Réponse du serveur : sa phrase
             // ne parle pas des salons, une phrase fixe le fait.
             var isNetwork = error is URLError
             if case .transport? = error as? APIError { isNetwork = true }
-            phase = .failed(isNetwork ? error.userFacingMessage : String(localized: "Salons indisponibles pour le moment."))
+            let message = isNetwork ? error.userFacingMessage : String(localized: "Salons indisponibles pour le moment.")
+            // Des salons sont affichés : ils restent, avec leur marché.
+            guard rooms.isEmpty else { return message }
+            // Rien à montrer : « Réessayer » reprend le marché demandé.
+            market = target
+            phase = .failed(message)
+            return nil
         }
     }
 }
@@ -1658,6 +1774,7 @@ enum RoomsRoute: Hashable {
 /// Tous les salons : France ou outre-mer, filtre par opérateur, le dernier salon ouvert en tête.
 struct RoomsListView: View {
     @EnvironmentObject private var services: AppServices
+    @EnvironmentObject private var inAppNotifications: SQInAppNotificationCenter
     @StateObject private var model = RoomsHomeModel()
     @State private var openedRoom: RoomSummary?
     @State private var operatorFilter: String?
@@ -1684,7 +1801,11 @@ struct RoomsListView: View {
         .task { await model.load(services) }
         // Le chargement part dans sa propre tâche : SwiftUI annule celle du geste, et la
         // réponse reçue était jetée sans bruit (IOS-090, comme le fil).
-        .refreshable { await Task { await model.load(services, market: model.market) }.value }
+        .refreshable {
+            if let message = await Task { await model.load(services, market: model.market) }.value {
+                inAppNotifications.showError(message)
+            }
+        }
         .onAppear {
             seenTick += 1
             model.refreshLastOpened()
@@ -1699,7 +1820,12 @@ struct RoomsListView: View {
             get: { model.market },
             set: { market in
                 operatorFilter = nil
-                Task { await model.load(services, market: market) }
+                Task {
+                    // Le marché reste celui qui est affiché ; l'échec se dit.
+                    if let message = await model.load(services, market: market) {
+                        inAppNotifications.showError(message)
+                    }
+                }
             }
         ), options: [("FR", "France"), ("DROM", "Outre-mer")], identifier: "rooms.market")
     }
@@ -1967,6 +2093,13 @@ final class RoomThreadModel: ObservableObject {
         }
     }
 
+    /// Membre bloqué : ce qu'il a écrit quitte l'écran, sans attendre la relecture.
+    func removeAuthor(_ userId: String) {
+        messages.removeAll { $0.author.id == userId }
+        pending?.removeAll { $0.author.id == userId }
+        live.removeAll { $0.author.id == userId }
+    }
+
     func delete(_ message: RoomMessage) async {
         deletingId = message.id
         actionError = nil
@@ -1986,12 +2119,17 @@ struct RoomThreadView: View {
     let room: RoomSummary
 
     @EnvironmentObject private var services: AppServices
+    @EnvironmentObject private var inAppNotifications: SQInAppNotificationCenter
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model: RoomThreadModel
     @State private var draft = ""
     @State private var atTop = true
     @State private var pendingDelete: RoomMessage?
     @State private var reportTarget: RoomMessage?
+    /// Membre à bloquer depuis le menu d'un de ses messages, en attente de l'alerte.
+    @State private var blockingAuthor: SocialFeedAuthor?
+    /// Vrai après un passage de l'app hors du premier plan : la relecture part sans attendre.
+    @State private var leftTheApp = false
 
     private static let textLimit = 1000
     private static let topAnchor = "rooms.thread.top"
@@ -2054,7 +2192,16 @@ struct RoomThreadView: View {
         // Relecture toutes les 15 s tant que l'écran est affiché et l'app active : `task(id:)` annule
         // la boucle quand l'écran disparaît ou que l'app passe en arrière-plan.
         .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
+            guard scenePhase == .active else {
+                leftTheApp = true
+                return
+            }
+            // Au retour dans l'app, le salon se relit tout de suite, puis toutes les 15 s.
+            if leftTheApp {
+                leftTheApp = false
+                await model.refresh(isAtTop: atTop)
+                if isSignedIn { await model.refreshLive() }
+            }
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: RoomThreadModel.refreshInterval)
                 guard !Task.isCancelled else { return }
@@ -2077,6 +2224,11 @@ struct RoomThreadView: View {
         }
         .sqPresent(item: $reportTarget) { message in
             ReportSheet(target: .roomMessage(message.id), service: services.reports)
+        }
+        .blockAuthorAlert($blockingAuthor, friends: services.friends, notifications: inAppNotifications)
+        // Un blocage, d'ici ou d'ailleurs : ses messages quittent le salon aussitôt.
+        .onReceive(NotificationCenter.default.publisher(for: .sqMemberBlocked)) { note in
+            if let userId = note.userInfo?["userId"] as? String { model.removeAuthor(userId) }
         }
     }
 
@@ -2226,6 +2378,13 @@ struct RoomThreadView: View {
                     SQAction("Supprimer", systemImage: "trash", role: .destructive) { pendingDelete = message }
                 } else {
                     SQAction("Signaler", systemImage: "flag") { reportTarget = message }
+                }
+            }
+            // Jamais sur soi-même ; le blocage passe par la même alerte que partout ailleurs.
+            if isSignedIn && !message.own {
+                SQActionSection {
+                    SQAction(Text("Bloquer \(message.author.displayName)"), subtitle: Text("Masque ses publications et son profil"),
+                             systemImage: "hand.raised", role: .destructive) { blockingAuthor = message.author }
                 }
             }
         } label: {

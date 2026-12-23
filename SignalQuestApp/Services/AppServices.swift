@@ -771,6 +771,7 @@ final class AppServices: ObservableObject {
         stopMeasurementSessions()
         inboxBadgeState.reset()
         Task { await deliveryAcks.reset() }
+        Task { [feedSignals] in await feedSignals.reset() }
         unreadConversations = 0
         recentConversations = []
         notificationBadgeState.reset()

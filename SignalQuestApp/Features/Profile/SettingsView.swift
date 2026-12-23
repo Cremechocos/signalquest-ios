@@ -231,6 +231,9 @@ struct SettingsView: View {
     @State private var backupCodeStatus: TwoFactorBackupCodeStatus?
     @State private var backupCodesUnconfirmed = false
     @State private var backupCodesReads = 0
+    /// Lecture de l'état de la double authentification : relance et échec.
+    @State private var twoFactorReadAttempt = 0
+    @State private var twoFactorReadFailed = false
     @State private var showDeleteConfirm = false
     @AppStorage(MapBackdrop.storageKey) private var mapBackdropRaw = MapBackdrop.applePlan.rawValue
     @AppStorage(AppLockSettings.enabledKey) private var appLockEnabled = false
@@ -683,13 +686,28 @@ struct SettingsView: View {
     /// à la désactivation (code demandé) ; désactivée, à l'activation.
     @ViewBuilder
     private var twoFactorRow: some View {
-        if twoFactorStateUnknown {
+        if twoFactorStateUnknown, twoFactorReadFailed {
+            // Profil injoignable : l'état reste inconnu, le membre peut relancer la lecture.
+            Button {
+                twoFactorReadFailed = false
+                twoFactorReadAttempt += 1
+            } label: {
+                SQSettingsRowLabel("Double authentification", systemImage: "checkmark.shield",
+                                   subtitle: String(localized: "Réessayer"),
+                                   value: String(localized: "Indisponible"))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.twoFactor.retry")
+        } else if twoFactorStateUnknown {
             HStack(spacing: SQSpace.sm) {
                 SQSettingsRowLabel("Double authentification", systemImage: "checkmark.shield")
                 SQSpinner()
                     .accessibilityLabel(Text("Vérification de la double authentification"))
             }
-            .task { await session.refreshUser() }
+            .task(id: twoFactorReadAttempt) {
+                await session.refreshUser()
+                if !Task.isCancelled, twoFactorStateUnknown { twoFactorReadFailed = true }
+            }
         } else {
             Button {
                 guard case .authenticated(let user) = session.state,

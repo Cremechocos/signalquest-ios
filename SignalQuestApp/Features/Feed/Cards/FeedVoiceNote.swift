@@ -56,6 +56,54 @@ struct FeedVoiceNote: Equatable, Sendable {
     }
 }
 
+/// Mémoire des notes du fil, hors des cartes : le fil recycle ses cartes en défilant, et une carte
+/// recréée doit retrouver sa note (et son état réel) au lieu de se montrer au repos pendant que le
+/// son joue encore.
+@MainActor
+enum FeedVoiceNoteSession {
+    /// Délai avant de couper une note dont la carte a quitté l'écran : un va-et-vient de quelques
+    /// points au bord de l'écran ne l'interrompt pas.
+    static let stopDelay: Duration = .milliseconds(800)
+
+    private static var files: [String: VoiceNoteFile] = [:]
+    private static var pendingStops: [String: Task<Void, Never>] = [:]
+
+    static func remember(_ file: VoiceNoteFile, for key: String) { files[key] = file }
+    /// Le fichier n'est rendu que s'il existe encore (cache vidé, autre compte).
+    static func file(for key: String) -> VoiceNoteFile? {
+        guard let file = files[key] else { return nil }
+        guard FileManager.default.fileExists(atPath: file.url.path) else {
+            files[key] = nil
+            return nil
+        }
+        return file
+    }
+
+    /// Le lecteur joue (ou garde en pause) la note de cette carte, pas une autre.
+    static func owns(key: String, playingURL: URL?) -> Bool {
+        guard let playingURL, let file = files[key] else { return false }
+        return file.url == playingURL
+    }
+
+    /// La carte quitte l'écran : la note qui lui appartient s'arrête après le délai, sauf retour.
+    static func scheduleStop(key: String, player: VoiceNotePlayer = .shared) {
+        guard owns(key: key, playingURL: player.playingURL) else { return }
+        pendingStops[key]?.cancel()
+        pendingStops[key] = Task {
+            try? await Task.sleep(for: stopDelay)
+            guard !Task.isCancelled else { return }
+            pendingStops[key] = nil
+            if owns(key: key, playingURL: player.playingURL) { player.stop() }
+        }
+    }
+
+    /// La carte est revenue à l'écran à temps.
+    static func cancelStop(key: String) {
+        pendingStops[key]?.cancel()
+        pendingStops[key] = nil
+    }
+}
+
 /// Le lecteur dans la carte : au repos, le bouton, des barres et la durée servie ; au premier
 /// toucher, le fichier est téléchargé puis lu par le lecteur de la messagerie.
 struct FeedVoiceNoteView: View {
@@ -65,6 +113,12 @@ struct FeedVoiceNoteView: View {
     @State private var prepared: VoiceNoteFile?
     @State private var isLoading = false
     @State private var failed = false
+    @State private var isOnScreen = true
+
+    init(note: FeedVoiceNote) {
+        self.note = note
+        _prepared = State(initialValue: FeedVoiceNoteSession.file(for: note.key))
+    }
 
     var body: some View {
         Group {
@@ -80,6 +134,14 @@ struct FeedVoiceNoteView: View {
         .sqAnimation(SQMotion.snappy, value: isLoading)
         .sqAnimation(SQMotion.standard, value: prepared != nil)
         .accessibilityIdentifier("feed.voiceNote")
+        .onAppear {
+            isOnScreen = true
+            FeedVoiceNoteSession.cancelStop(key: note.key)
+        }
+        .onDisappear {
+            isOnScreen = false
+            FeedVoiceNoteSession.scheduleStop(key: note.key)
+        }
     }
 
     private var idle: some View {
@@ -152,7 +214,11 @@ struct FeedVoiceNoteView: View {
         do {
             let file = try await VoiceNoteCache.shared.file(for: note.url, key: note.key)
             prepared = file
-            VoiceNotePlayer.shared.toggle(url: file.url)
+            FeedVoiceNoteSession.remember(file, for: note.key)
+            // La carte a quitté l'écran pendant le téléchargement : la note attend un nouveau toucher.
+            guard isOnScreen else { return }
+            // Déjà en lecture (carte recréée entre-temps) : un toucher de plus la mettrait en pause.
+            if !VoiceNotePlayer.shared.isPlaying(file.url) { VoiceNotePlayer.shared.toggle(url: file.url) }
         } catch {
             if !error.isCancellation { failed = true }
         }

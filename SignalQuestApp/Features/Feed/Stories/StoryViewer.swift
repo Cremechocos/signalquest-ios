@@ -63,6 +63,11 @@ struct StoryViewer: View {
     /// (SOC-34). Un simple tap ne pause pas : le délai filtre les touchers brefs.
     @State private var isHolding = false
     @State private var holdTask: Task<Void, Never>?
+    /// Une pause vient de se terminer : le toucher qui la termine ne change pas de story.
+    @State private var holdJustEnded = false
+    @State private var blockingAuthor: SocialFeedAuthor?
+    @EnvironmentObject private var services: AppServices
+    @EnvironmentObject private var inAppNotifications: SQInAppNotificationCenter
     /// Largeur réelle de la vue : les zones de tap se calculaient sur l'écran
     /// entier, faux en Split View ou Stage Manager sur iPad (SOC-27).
     @State private var viewWidth: CGFloat = 0
@@ -82,6 +87,10 @@ struct StoryViewer: View {
                     .onTapGesture(coordinateSpace: .local) { location in
                         if replyFocused { replyFocused = false; return }
                         guard !waitingForVideo, !replySubmission.isSending else { return }
+                        guard StoryHoldTap.allowsNavigation(isHolding: isHolding, holdJustEnded: holdJustEnded) else {
+                            holdJustEnded = false
+                            return
+                        }
                         if viewWidth > 0, location.x < viewWidth / 2 { back() } else { forward() }
                     }
                     .transition(.opacity)
@@ -130,9 +139,22 @@ struct StoryViewer: View {
                 Task { await loadViewers() }
             }
         }
+        .blockAuthorAlert($blockingAuthor, friends: services.friends, notifications: inAppNotifications)
+        // Auteur bloqué : on passe à la story d'une autre personne, ou on ferme.
+        .onReceive(NotificationCenter.default.publisher(for: .sqMemberBlocked)) { note in
+            guard let userId = note.userInfo?["userId"] as? String,
+                  userId == currentStory?.author.id else { return }
+            if let next = StoryBlockNavigation.nextStoryID(afterBlocking: userId, in: stories, currentID: currentStory?.id) {
+                selectedID = next
+            } else {
+                dismiss()
+            }
+        }
         .sqPresent(item: $reportedStory) { story in
             if let reports {
-                ReportSheet(target: .story(story.id), service: reports)
+                ReportSheet(target: .story(story.id), service: reports, hideOffer: onHideAuthor.map { hide in
+                    ReportHideOffer(label: String(localized: "Masquer")) { hide(story) }
+                })
             }
         }
         .background {
@@ -148,6 +170,7 @@ struct StoryViewer: View {
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in
                     guard holdTask == nil, !isHolding else { return }
+                    holdJustEnded = false
                     holdTask = Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 250_000_000)
                         guard !Task.isCancelled else { return }
@@ -155,6 +178,7 @@ struct StoryViewer: View {
                     }
                 }
                 .onEnded { _ in
+                    holdJustEnded = isHolding
                     holdTask?.cancel()
                     holdTask = nil
                     isHolding = false
@@ -380,6 +404,10 @@ struct StoryViewer: View {
                                 SQActionSection {
                                     SQAction(SQElision.apply(String(localized: "Masquer les stories de \(story.author.displayName)"), name: story.author.displayName), systemImage: "eye.slash") { onHideAuthor(story) }
                                 }
+                            }
+                            SQActionSection {
+                                SQAction(Text("Bloquer \(story.author.displayName)"), subtitle: Text("Masque ses publications et son profil"),
+                                         systemImage: "hand.raised", role: .destructive) { blockingAuthor = story.author }
                             }
                             if reports != nil {
                                 SQActionSection {
@@ -677,7 +705,7 @@ struct StoryViewer: View {
         scenePhase != .active || manuallyPaused || reading || replyFocused || replySubmission.isSending
             || replySubmission.failedStoryID == currentStory?.id
             || showViewers
-            || isHolding || reportedStory != nil || showStoryActions
+            || isHolding || reportedStory != nil || showStoryActions || blockingAuthor != nil
     }
 
     /// Secondes écoulées sur la story courante à l'instant `now`.
@@ -740,6 +768,24 @@ struct StoryViewer: View {
     }
     private func back() {
         if index > 0 { selectedID = stories[index - 1].id }
+    }
+}
+
+/// Règle du toucher qui suit une pause : lever le doigt après une pause ne change pas de story.
+enum StoryHoldTap {
+    static func allowsNavigation(isHolding: Bool, holdJustEnded: Bool) -> Bool {
+        !isHolding && !holdJustEnded
+    }
+}
+
+/// Après le blocage d'un auteur : la story d'une autre personne (la suivante, sinon la précédente).
+enum StoryBlockNavigation {
+    static func nextStoryID(afterBlocking userId: String, in stories: [SocialStory], currentID: String?) -> String? {
+        guard let currentID, let current = stories.firstIndex(where: { $0.id == currentID }) else {
+            return stories.first(where: { $0.author.id != userId })?.id
+        }
+        if let next = stories[(current + 1)...].first(where: { $0.author.id != userId }) { return next.id }
+        return stories[..<current].last(where: { $0.author.id != userId })?.id
     }
 }
 

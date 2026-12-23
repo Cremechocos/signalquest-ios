@@ -31,7 +31,21 @@ final class PhotosViewModel: ObservableObject {
     private var commentKey = DraftIdempotencyKey()
     /// Galerie affichée : `pending` montre les photos de l'utilisateur encore
     /// en vérification, que la galerie publique ne montre jamais (AF-FIL-10).
-    @Published var filter: GalleryFilter = .approved
+    @Published var filter: GalleryFilter = .approved {
+        didSet {
+            guard filter != oldValue else { return }
+            // Le titre change, la liste ne doit pas rester celle de l'ancien filtre : on repart de
+            // zéro, et une réponse encore en route pour l'ancien filtre est écartée.
+            galleryRequest = UUID()
+            photos = []
+            totalCount = nil
+            hasMore = false
+            page = 1
+            errorMessage = nil
+            retryPagination = false
+            isLoadingMore = false
+        }
+    }
 
     enum GalleryFilter: String, CaseIterable, Identifiable {
         case approved, mine, pending
@@ -55,6 +69,11 @@ final class PhotosViewModel: ObservableObject {
 
     init(service: PhotoServicing) {
         self.service = service
+    }
+
+    /// Membre bloqué : ses commentaires quittent la fiche ouverte, sans attendre une relecture.
+    func removeAuthor(_ userId: String) {
+        comments.removeAll { $0.userId == userId }
     }
 
     /// Retire son propre commentaire (le serveur refuse celui d'un autre).
@@ -446,6 +465,9 @@ struct PhotosView: View {
             guard resetPersonalFilterIfSignedOut() else { return }
             Task { await model.load() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .sqMemberBlocked)) { note in
+            if let userId = note.userInfo?["userId"] as? String { model.removeAuthor(userId) }
+        }
         .onAppear(perform: consumePhotoLink)
         .onChangeCompat(of: router.openPhotoId) { _, _ in consumePhotoLink() }
         .alert(
@@ -832,9 +854,12 @@ struct PhotoDetailView: View {
 
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var session: AuthSessionViewModel
+    @EnvironmentObject private var inAppNotifications: SQInAppNotificationCenter
     @Environment(\.dismiss) private var dismiss
     @State private var showReport = false
     @State private var reportedComment: PhotoComment?
+    /// Auteur d'un commentaire à bloquer, en attente de l'alerte.
+    @State private var blockingAuthor: SocialFeedAuthor?
     @State private var showShareSheet = false
     @State private var showNativeShare = false
     @State private var showAntennaDetail = false
@@ -880,6 +905,7 @@ struct PhotoDetailView: View {
             .sqPresent(item: $reportedComment) { comment in
                 ReportSheet(target: .photoComment(comment.id), service: services.reports)
             }
+            .blockAuthorAlert($blockingAuthor, friends: services.friends, notifications: inAppNotifications)
             .sqPresent(isPresented: $showShareSheet) {
                 PhotoShareSheet(
                     photo: photo, messagesService: services.messages,
@@ -1024,10 +1050,9 @@ struct PhotoDetailView: View {
                 .foregroundStyle(SQColor.label)
                 .sqHeader()
 
-            // Site + adresse
-            let metaParts = [photo.siteAddress, photo.siteId].compactMap { $0 }.filter { !$0.isEmpty }
-            if !metaParts.isEmpty {
-                Label(metaParts.joined(separator: " · "), systemImage: "mappin")
+            // Adresse seule : l'identifiant du support se lit dans la fiche de l'antenne.
+            if let address = Self.addressLine(of: photo) {
+                Label(address, systemImage: "mappin")
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.labelSecondary)
                     .lineLimit(2)
@@ -1123,10 +1148,12 @@ struct PhotoDetailView: View {
                     Text("Voir l'antenne")
                         .font(SQType.subhead)
                         .foregroundStyle(SQColor.label)
-                    Text([photo.siteAddress, photo.siteId].compactMap { $0 }.first ?? "")
-                        .font(SQType.caption)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .lineLimit(2)
+                    if let address = Self.addressLine(of: photo) {
+                        Text(address)
+                            .font(SQType.caption)
+                            .foregroundStyle(SQColor.labelSecondary)
+                            .lineLimit(2)
+                    }
                     if photoMarketCode == nil {
                         Text("Marché non renseigné · attribution automatique désactivée")
                             .font(SQType.micro)
@@ -1207,8 +1234,26 @@ struct PhotoDetailView: View {
                 Button(role: .destructive) { reportedComment = comment } label: {
                     Label("Signaler le commentaire", systemImage: "flag")
                 }
+                if let author = Self.author(of: comment) {
+                    Button(role: .destructive) { blockingAuthor = author } label: {
+                        Label("Bloquer", systemImage: "hand.raised")
+                    }
+                }
             }
         }
+    }
+
+    /// L'adresse du site, sans l'identifiant du support ; nil si elle est absente ou vide.
+    static func addressLine(of photo: Photo) -> String? {
+        let address = photo.siteAddress?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return address?.isEmpty == false ? address : nil
+    }
+
+    /// L'auteur d'un commentaire, pour l'alerte de blocage ; nil sans identifiant.
+    static func author(of comment: PhotoComment) -> SocialFeedAuthor? {
+        guard let id = comment.userId, !id.isEmpty else { return nil }
+        return SocialFeedAuthor(id: id, name: comment.userName, handle: nil, avatarUrl: comment.avatarUrl,
+                                isFriend: nil, isFollowing: nil, liveRadio: nil)
     }
 
     private func isMine(_ comment: PhotoComment) -> Bool {

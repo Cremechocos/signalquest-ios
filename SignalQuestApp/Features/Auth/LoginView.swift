@@ -404,6 +404,14 @@ struct LoginView: View {
         if case .app(let value) = proof { submittedCode = value }
         Task {
             await session.verify2FA(proof: proof)
+            // Vérification expirée : retour à la première étape, la prochaine saisie repart vide.
+            if !isTwoFactor {
+                submittedCode = nil
+                code = ""
+                backupCode = ""
+                usesBackupCode = false
+                return
+            }
             guard case .app = proof else { return }
             submittedCode = nil
             // Toute erreur (code faux, 429, réseau, session expirée) : les six cases se vident

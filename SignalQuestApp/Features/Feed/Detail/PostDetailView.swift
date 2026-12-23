@@ -7,6 +7,8 @@ struct PostDetailView: View {
     let commentsService: CommentsServicing
     let reportsService: ReportsServicing
 
+    /// Un vote à la fois : deux touchers rapides partaient calculés sur le même état.
+    @State private var isVoting = false
     @State private var showSignalSheet = false
     @State private var nextAfterDetail: (@MainActor () -> Void)?
     @State private var showCommentsSheet = false
@@ -215,7 +217,8 @@ struct PostDetailView: View {
             if note.userInfo?["userId"] as? String == actions.item.author.id { dismiss() }
         }
         .sqPresent(isPresented: $showReportSheet) {
-            ReportSheet(target: .post(actions.item.backendPostId), service: reportsService)
+            ReportSheet(target: .post(actions.item.backendPostId), service: reportsService,
+                        hideOffer: ReportHideOffer(label: String(localized: "Mettre en sourdine")) { muteAuthor() })
         }
         .sqPushes([
             .item("author", $profileAuthor) { author in
@@ -252,7 +255,9 @@ struct PostDetailView: View {
     }
 
     private func vote(_ option: FeedPoll.Option) async {
-        guard actions.item.poll?.isOpen == true else { return }
+        guard actions.item.poll?.isOpen == true, !isVoting else { return }
+        isVoting = true
+        defer { isVoting = false }
         do {
             if let poll = try await feedService.votePoll(
                 postId: actions.item.backendPostId, optionId: option.id, removing: option.votedByMe

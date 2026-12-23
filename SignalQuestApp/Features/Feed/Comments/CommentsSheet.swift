@@ -27,6 +27,12 @@ final class CommentsViewModel: ObservableObject {
     private var deletionsInFlight: Set<String> = []
     @Published var draft: String = ""
     @Published var isSending = false
+    /// Borne du serveur (`max(1200)` sur le texte rogné) ; il compte en unités UTF-16.
+    nonisolated static let maxLength = 1200
+    nonisolated static func remainingCharacters(for draft: String) -> Int {
+        maxLength - draft.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count
+    }
+    var remainingCharacters: Int { Self.remainingCharacters(for: draft) }
     /// Clé anti-doublon du brouillon : la même à chaque nouvel essai du même texte, pour qu'une
     /// réponse perdue puis un renvoi ne publient pas deux fois.
     private var sendKey = DraftIdempotencyKey()
@@ -175,7 +181,7 @@ final class CommentsViewModel: ObservableObject {
     func send() async {
         let submittedDraft = draft
         let text = submittedDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isSending else { return }
+        guard !text.isEmpty, !isSending, Self.remainingCharacters(for: text) >= 0 else { return }
         let parentID = replyTo?.id
         isSending = true
         actionErrorMessage = nil
@@ -214,7 +220,8 @@ final class CommentsViewModel: ObservableObject {
             guard !error.isCancellation else { return }
             sendKey.release(after: error)
             // Même si le brouillon a changé entre-temps : l'échec se dit toujours (COM-09).
-            actionErrorMessage = String(localized: "Échec de l'envoi. Réessaie.")
+            // La vraie raison (hors ligne, trop long, limite atteinte), le texte reste dans le champ.
+            actionErrorMessage = error.userFacingMessage
             Haptics.error()
         }
     }
@@ -813,11 +820,34 @@ struct CommentsSheet: View {
     }
 
     private var composer: some View {
+        let remaining = model.remainingCharacters
         let disabled = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isSending
+            || remaining < 0
         return VStack(spacing: 0) {
             if let reply = model.replyTo {
                 replyPreview(reply)
                     .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .bottom)))
+            }
+            if remaining <= 200 {
+                if remaining < 0 {
+                    Text("Ce commentaire est trop long : 1 200 caractères au plus.")
+                        .font(SQType.caption(.medium))
+                        .foregroundStyle(SQColor.dangerInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, SQSpace.md)
+                        .padding(.top, SQSpace.xs)
+                        .accessibilityIdentifier("comments.tooLong")
+                } else {
+                    Text(verbatim: remaining.formatted())
+                        .font(SQType.caption(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(remaining <= 50 ? SQColor.accentInk : SQColor.labelSecondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, SQSpace.md)
+                        .padding(.top, SQSpace.xs)
+                        .accessibilityLabel(Text("\(remaining) caractères restants"))
+                        .accessibilityIdentifier("comments.remaining")
+                }
             }
             HStack(alignment: .bottom, spacing: SQSpace.sm) {
                 if !typeSize.isAccessibilitySize {

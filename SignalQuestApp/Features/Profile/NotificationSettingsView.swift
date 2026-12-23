@@ -118,7 +118,8 @@ struct NotificationSettingsView: View {
     @StateObject private var model: NotificationSettingsModel
     /// Autorisation iOS réelle : refusée, aucun interrupteur ne sert (UXP-02).
     @State private var authorization: UNAuthorizationStatus?
-    @State private var e2eeNotificationPrivacy: E2EEV2NotificationPrivacy = .full
+    // Valeur gardée sur l'iPhone : lue d'emblée, sans attendre le réseau.
+    @State private var e2eeNotificationPrivacy: E2EEV2NotificationPrivacy = E2EEV2NotificationPrivacyStore.get()
     @State private var pushed: NotificationSettingsDestination?
 
     private func push(_ destination: NotificationSettingsDestination) {
@@ -279,8 +280,8 @@ struct NotificationSettingsView: View {
         }
         .sqRefreshable { await model.load() }
         .task(id: PushOwnerScope.current) {
-            await model.load()
             e2eeNotificationPrivacy = E2EEV2NotificationPrivacyStore.get()
+            await model.load()
         }
         .task { await refreshAuthorization() }
         // Retour des Réglages iOS : l'autorisation a pu changer.

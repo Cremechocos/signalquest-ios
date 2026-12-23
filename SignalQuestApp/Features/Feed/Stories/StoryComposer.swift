@@ -1,5 +1,29 @@
+import Combine
 import SwiftUI
 import PhotosUI
+
+/// Ce que le serveur joindra à une story « Réseau » : le dernier relevé de moins de 3 minutes,
+/// et seulement si « Mes données radio » est activé.
+enum StoryRadioAvailability: Equatable {
+    case ready
+    case sharingOff
+    case noRecentReading
+}
+
+/// Source du relevé réseau joignable (le service de présence).
+@MainActor
+protocol StoryRadioSharing: AnyObject {
+    func storyRadioAvailability() -> StoryRadioAvailability
+    /// Envoie un relevé frais si besoin, puis dit ce qui est joignable.
+    func refreshRadioForStory() async -> StoryRadioAvailability
+}
+
+/// Cadenas des durées réservées à Premium : jamais tant que les droits ne sont pas lus.
+enum StoryTTLPolicy {
+    static func showsLock(hours: Int, isPremium: Bool, rightsKnown: Bool) -> Bool {
+        hours != 24 && rightsKnown && !isPremium
+    }
+}
 
 /// Audience d'une story (parité Android). Mappe sur la `visibility` backend.
 enum StoryAudience: String, CaseIterable, Identifiable, Hashable {
@@ -139,6 +163,9 @@ final class StoryComposerViewModel: ObservableObject {
     /// Le serveur accepte alors une story SANS texte ni image — exactement le
     /// cas d'usage, partager sa couverture.
     @Published var attachRadio = false
+    /// Vérifie le relevé réseau avant de l'annoncer ; sans source, l'outil joint comme avant.
+    var radioSource: StoryRadioSharing?
+    @Published private(set) var checkingRadio = false
     @Published var closeFriendIds: Set<String> = []
     /// Fond d'une story sans photo ; ignoré dès qu'une photo est choisie.
     @Published var background: StoryBackground = .brand
@@ -276,6 +303,38 @@ final class StoryComposerViewModel: ObservableObject {
         } catch { if !error.isCancellation { errorMessage = error.userFacingMessage } }
     }
 
+    /// Quelque chose se perdrait en quittant : photo, texte ou retouche.
+    var hasDraft: Bool {
+        pickedImageData != nil || !photoEdits.isIdentity
+            || text.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty != nil
+    }
+
+    nonisolated static func radioMessage(for availability: StoryRadioAvailability) -> String? {
+        switch availability {
+        case .ready: return nil
+        case .sharingOff:
+            return String(localized: "Ton relevé réseau ne peut pas être joint : « Mes données radio » est désactivé. Active-le dans Confidentialité, puis réessaie.")
+        case .noRecentReading:
+            return String(localized: "Aucun relevé réseau récent. Vérifie que tu es sur le réseau mobile, attends quelques secondes, puis réessaie.")
+        }
+    }
+
+    /// Outil « Réseau » : il ne s'allume que si un relevé est vraiment joignable.
+    func toggleRadio() async {
+        if attachRadio { attachRadio = false; return }
+        guard let radioSource else { attachRadio = true; return }
+        guard !checkingRadio else { return }
+        checkingRadio = true
+        defer { checkingRadio = false }
+        let availability = await radioSource.refreshRadioForStory()
+        if let message = Self.radioMessage(for: availability) {
+            errorMessage = message
+        } else {
+            errorMessage = nil
+            attachRadio = true
+        }
+    }
+
     /// Un texte, une photo ou un relevé réseau suffit à faire une story, comme côté serveur.
     var canPublish: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty != nil || pickedImageData != nil || attachRadio
@@ -287,6 +346,16 @@ final class StoryComposerViewModel: ObservableObject {
         isSending = true
         errorMessage = nil
         defer { isSending = false }
+        // Le relevé annoncé peut avoir vieilli pendant la rédaction : on ne l'envoie pas sans lui.
+        if attachRadio, let radioSource {
+            let availability = await radioSource.refreshRadioForStory()
+            if let message = Self.radioMessage(for: availability) {
+                attachRadio = false
+                errorMessage = message
+                Haptics.error()
+                return
+            }
+        }
         do {
             var mediaUrl: URL?
             var thumbnailUrl: URL?
@@ -356,6 +425,8 @@ struct StoryComposer: View {
     @State private var showPremiumPaywall = false
     @State private var showPhotoEditor = false
     @State private var showsCamera = false
+    @State private var confirmsDiscard = false
+    @State private var entitlementsTick = 0
     @FocusState private var captionFocused: Bool
 
     private let author: AuthUser?
@@ -401,9 +472,20 @@ struct StoryComposer: View {
                 .ignoresSafeArea()
         }
         .task {
+            model.radioSource = services.livePresence
             await model.loadAudience()
             await services.entitlements.refreshBackendSnapshot()
         }
+        // Les durées lisent les droits du magasin : la vue se relit quand ils changent.
+        .onReceive(services.entitlements.objectWillChange.receive(on: DispatchQueue.main)) { _ in entitlementsTick += 1 }
+        // Alerte plutôt que feuille d'actions : « Continuer » doit rester lisible à côté d'« Abandonner ».
+        .alert("Abandonner cette story ?", isPresented: $confirmsDiscard) {
+            Button("Abandonner", role: .destructive) { dismiss() }
+            Button("photoEditor.keepEditing", role: .cancel) {}
+        } message: {
+            Text("Ta photo, ton texte et tes retouches seront perdus.")
+        }
+        .interactiveDismissDisabled(model.hasDraft)
         .sqPresent(isPresented: $model.showHideEditor) {
             FriendMultiSelectSheet(title: "Masquer à…", friends: model.friends, selected: $model.hiddenUserIds)
         }
@@ -482,7 +564,9 @@ struct StoryComposer: View {
 
     private var canvasTopBar: some View {
         HStack(spacing: SQSpace.sm) {
-            SQIconButton("xmark", label: "Annuler", identifier: "story.composer.close") { dismiss() }
+            SQIconButton("xmark", label: "Annuler", identifier: "story.composer.close") {
+                if model.hasDraft { confirmsDiscard = true } else { dismiss() }
+            }
             Text("Ta story")
                 .font(SQType.title)
                 .foregroundStyle(SQColor.label)
@@ -576,13 +660,14 @@ struct StoryComposer: View {
 
         Button {
             Haptics.selection()
-            model.attachRadio.toggle()
+            Task { await model.toggleRadio() }
         } label: {
             StoryToolLabel(title: String(localized: "Réseau"), systemImage: "antenna.radiowaves.left.and.right", isOn: model.attachRadio)
         }
         .buttonStyle(SQPressButtonStyle())
         .accessibilityHint(Text("Joint l’opérateur et la technologie de ton dernier relevé"))
         .accessibilityAddTraits(model.attachRadio ? .isSelected : [])
+        .disabled(model.checkingRadio)
         .accessibilityIdentifier("story.radio")
     }
 
@@ -769,7 +854,7 @@ struct StoryComposer: View {
             SQActionSection {
                 ForEach([24, 12, 6, 1, 48, 72], id: \.self) { hours in
                     // 24 h pour tous ; un cadenas devant les durées réservées à Premium.
-                    SQActionCheck(ttlLabel(hours), systemImage: hours != 24 && !isPremium ? "lock.fill" : nil,
+                    SQActionCheck(ttlLabel(hours), systemImage: ttlLocked(hours) ? "lock.fill" : nil,
                                   isOn: model.ttlHours == hours) {
                         selectTTL(hours)
                     }
@@ -823,8 +908,19 @@ struct StoryComposer: View {
 
     private var isPremium: Bool { services.entitlements.confirmedServerTier == .premium }
 
+    /// Les droits sont connus seulement une fois lus (ou gardés d'une lecture précédente).
+    private var rightsKnown: Bool {
+        _ = entitlementsTick
+        if case .available = services.entitlements.serverState { return true }
+        return false
+    }
+
+    private func ttlLocked(_ hours: Int) -> Bool {
+        StoryTTLPolicy.showsLock(hours: hours, isPremium: isPremium, rightsKnown: rightsKnown)
+    }
+
     private func selectTTL(_ hours: Int) {
-        if hours == 24 || isPremium {
+        if !ttlLocked(hours) {
             Haptics.selection()
             model.ttlHours = hours
         } else {

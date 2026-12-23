@@ -1,6 +1,14 @@
 import SwiftUI
 import CoreLocation
 
+/// Relecture des amis en direct : un échec garde la dernière liste, signalée comme pas à jour.
+enum HomeLiveFriendsRefresh {
+    static func apply(fetched: [SocialFriendLive]?, current: [SocialFriendLive]?)
+        -> (friends: [SocialFriendLive]?, failed: Bool) {
+        (fetched ?? current, fetched == nil)
+    }
+}
+
 /// Accueil Halo modulable : une suite de modules que chaque compte choisit, range et
 /// dimensionne (« Modifier l’accueil »). La carte, les pannes et les nouveautés ouvrent la
 /// disposition par défaut. Une disposition personnalisée reste propre à chaque compte.
@@ -101,11 +109,24 @@ struct SignalQuestHomeView: View {
     struct WeekSummary: Equatable {
         let points: Int?
         let rank: Int?
+        /// Membres actifs cette semaine dans le classement (le membre compris).
         let friendsCount: Int
+        /// Le membre a des amis (liste lue). `nil` = inconnu : l'invitation ne s'affiche pas.
+        var hasFriends: Bool? = nil
+
+        /// Une semaine servie sans le membre = zéro point, pas un tiret : le serveur
+        /// ne liste que les membres actifs sur la période.
+        static func make(result: PointsLeaderboardResult, userId: String, friendCount: Int?) -> WeekSummary {
+            let mine = result.entries.first { $0.userId == userId }
+            return WeekSummary(points: mine?.periodPoints ?? mine?.points ?? 0,
+                               rank: result.currentUserRank ?? mine?.rank,
+                               friendsCount: result.entries.count,
+                               hasFriends: friendCount.map { $0 > 0 })
+        }
     }
 
     /// Rayon des mesures, du verdict et de la comparaison (1 km).
-    private static let nearbyRadiusMeters = 1000
+    static let nearbyRadiusMeters = 1000
     /// Posts demandés pour le module Communauté : les siens écartés, il en reste assez.
     private static let feedPreviewFetch = 6
     /// Demi-fenêtre englobant le cercle de 1 km (le filtrage distance affine ensuite).
@@ -113,7 +134,7 @@ struct SignalQuestHomeView: View {
     private static let nearbyHalfSpanLng = 0.016
     /// Rayon des pannes et des évolutions : une coupure porte sur une CELLULE, et on peut être
     /// servi par un pylône à plusieurs kilomètres.
-    private static let wideRadiusMeters = 5000.0
+    static let wideRadiusMeters = 5000.0
 
     private struct QuickEdit {
         let id = UUID()
@@ -1102,7 +1123,7 @@ struct SignalQuestHomeView: View {
     // MARK: Pannes près de toi
 
     private var quietOutages: some View {
-        Label("Aucune panne signalée dans un rayon de 5 km", systemImage: "checkmark.circle.fill")
+        Label("Aucune panne signalée dans un rayon de \(SQUnits.distanceCompact(meters: Self.wideRadiusMeters))", systemImage: "checkmark.circle.fill")
             .font(SQType.subhead(.semibold))
             .foregroundStyle(OutageTint.resolvedInk)
             .fixedSize(horizontal: false, vertical: true)
@@ -1138,7 +1159,7 @@ struct SignalQuestHomeView: View {
                                 Text(verbatim: distance).font(SQType.caption).foregroundStyle(SQColor.ink2)
                             }
                         } else {
-                            Text("Aucune panne signalée dans un rayon de 5 km").font(SQType.callout)
+                            Text("Aucune panne signalée dans un rayon de \(SQUnits.distanceCompact(meters: Self.wideRadiusMeters))").font(SQType.callout)
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1630,6 +1651,11 @@ struct SignalQuestHomeView: View {
                         .accessibilityValue(Text(located.count, format: .number))
                 }
             }
+            if friendsFailed && liveFriends != nil {
+                Text("Pas à jour : l’actualisation a échoué.")
+                    .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if friendsFailed && liveFriends == nil {
                 moduleMessage("Indisponible pour l’instant")
             } else if liveFriends == nil {
@@ -1861,6 +1887,15 @@ struct SignalQuestHomeView: View {
         }
     }
 
+    /// « Ma semaine » entre amis. La liste d'amis n'est lue que si personne d'autre n'a joué : elle seule
+    /// distingue « pas d'ami » de « des amis inactifs ». `nil` : classement illisible.
+    private func loadWeek(userId: String) async -> WeekSummary? {
+        guard let result = try? await services.leaderboards.pointsLeaderboard(period: "week", scope: "friends") else { return nil }
+        let active = result.entries.filter { $0.userId != userId }.count
+        let friendCount = active > 0 ? active : (try? await services.friends.list())?.count
+        return WeekSummary.make(result: result, userId: userId, friendCount: friendCount)
+    }
+
     /// Stories, tendances, semaine et amis en direct : seulement pour les modules affichés.
     private func refreshSocial(forceFresh: Bool) async {
         guard let user else { return }
@@ -1893,25 +1928,21 @@ struct SignalQuestHomeView: View {
         // Posts et tendances en une seule requête.
         async let previewTask: SocialFeedPage? = wantsCommunity
             ? try? await services.feed.homePreview(limit: Self.feedPreviewFetch) : nil
-        async let weekTask: PointsLeaderboardResult? = wantsWeek
-            ? try? await services.leaderboards.pointsLeaderboard(period: "week", scope: "friends") : nil
+        async let weekTask: WeekSummary? = wantsWeek ? loadWeek(userId: user.id) : nil
         async let friendsTask: [SocialFriendLive]? = wantsFriends ? try? await services.map.friendsSnapshot() : nil
-        let (value, page, result, friends) = await (storiesTask, previewTask, weekTask, friendsTask)
+        let (value, page, freshWeek, friends) = await (storiesTask, previewTask, weekTask, friendsTask)
         guard owner == layoutOwner, owner == LocalAccountScope.currentOwnerScopeId else { return }
         if let value { stories = value }
         if let page {
             trending = page.trendingHashtags
             feedPreview = HomeFeedPreview.others(in: page.items)
         }
-        if let result {
-            let mine = result.entries.first { $0.userId == user.id }
-            week = WeekSummary(points: mine?.periodPoints ?? mine?.points,
-                               rank: result.currentUserRank ?? mine?.rank,
-                               friendsCount: result.entries.count)
-        }
+        if let freshWeek { week = freshWeek }
         if wantsFriends {
-            friendsFailed = friends == nil
-            liveFriends = friends
+            // Un échec garde la dernière liste, signalée comme peut-être périmée.
+            let refreshed = HomeLiveFriendsRefresh.apply(fetched: friends, current: liveFriends)
+            friendsFailed = refreshed.failed
+            liveFriends = refreshed.friends
         }
         if wantsCommunity { communityFailed = page == nil && value == nil }
     }

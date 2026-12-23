@@ -1413,11 +1413,19 @@ struct MainTabView: View {
         }
     }
 
+    /// Un test, un trajet ou une note vocale est en cours : revenir à la racine de l'onglet le couperait,
+    /// et un trajet ne s'arrête qu'après confirmation (TRB-1).
+    private var isWorkInProgress: Bool {
+        services.speedtest.isRunning || services.driveTest.isRunning
+            || services.experienceSessionIfCreated?.running == true || VoiceNoteRecorder.isRecordingNow
+    }
+
     private var speedtestTab: some View {
         NavigationStack {
             SpeedtestTabRoot(user: user, showGuestReceipts: $showGuestReceipts)
                 .sqAccountSpaceSwipe()
                 .sqDockNavigationReserve(!router.isDockHidden)
+                .sqTabReselection(.speed, isBusy: { isWorkInProgress })
         }
     }
 
@@ -1442,6 +1450,7 @@ struct MainTabView: View {
             NavigationStack {
                 MessagesTabRoot().sqAccountSpaceSwipe(rowsHaveSwipeActions: true)
                     .sqDockNavigationReserve(!router.isDockHidden)
+                    .sqTabReselection(.messages, isBusy: { isWorkInProgress })
             }
         } else {
             SignedOutTabRoot(context: .messages)
@@ -1522,6 +1531,7 @@ struct MainTabView: View {
             NavigationStack {
                 HomeTabRoot(user: user).toolbar(.hidden, for: .tabBar).sqAccountSpaceSwipe()
                     .sqDockNavigationReserve(!router.isDockHidden)
+                    .sqTabReselection(.home, isBusy: { isWorkInProgress })
             }
                 .environment(\.sqHasDock, false)
                 .tag(AppRouter.AppTab.home)
@@ -1529,6 +1539,7 @@ struct MainTabView: View {
             NavigationStack {
                 MapTabRoot()
                     .toolbar(.hidden, for: .tabBar)
+                    .sqTabReselection(.map, isBusy: { isWorkInProgress })
 #if DEBUG
                     .sqPushes([
                         .page("anfrMap", isPresented: .constant(AppEnvironment.opensANFRMap)) {

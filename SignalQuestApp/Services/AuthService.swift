@@ -192,6 +192,8 @@ protocol AuthServicing: Sendable {
     func credentialsAreUnreadable() -> Bool
     /// Identité de la connexion HTTP, indépendante des rotations de son token.
     func credentialSessionID() -> UUID?
+    /// Jeton de cette connexion, pour reconnaître la révocation qui la concerne.
+    func storedAccessToken() -> String?
     func installAuthTokenForDebugQA(_ token: String)
     /// QA `--reset-auth` : efface la session LOCALE (credentials + clés E2EE)
     /// sans révoquer le token côté serveur — contrairement à `logout()`.
@@ -216,6 +218,7 @@ protocol AuthServicing: Sendable {
 extension AuthServicing {
     func logout(serverReachable: Bool) async throws { try await logout() }
     func credentialSessionID() -> UUID? { nil }
+    func storedAccessToken() -> String? { nil }
     func installAuthTokenForDebugQA(_ token: String) {}
     func clearLocalSessionForDebugQA() async {}
     func clearLocalSession() async {}
@@ -594,6 +597,8 @@ final class AuthService: AuthServicing {
 
     func credentialSessionID() -> UUID? { api.credentials.snapshot().sessionID }
 
+    func storedAccessToken() -> String? { api.credentials.accessToken() }
+
     func hasStoredCredentials() -> Bool {
         api.credentials.accessToken() != nil
     }
@@ -710,17 +715,10 @@ final class AuthSessionViewModel: ObservableObject {
         guard case .authenticated = state else { return }
         guard !isSigningOutOnPurpose else { return }
         state = .loggedOut
-        // Appareil retiré à distance : l'écran de connexion le dit, avec la raison connue.
-        let removal = expiration.localSession.flatMap { session in
-            E2EEAutoRevocationMarker.read(
-                store: KeychainStore(service: "fr.signalquest.ios.e2ee"),
-                ownerNamespace: session.ownerNamespace, authToken: expiration.credentials.accessToken()
-            )
-        }.flatMap { E2EEAutoRemovedDevice.isRemoval($0.reason) ? $0 : nil }
-        infoMessage = expiration.accountSuspended
-            ? String(localized: "Ton compte est suspendu. Contacte le support SignalQuest pour en savoir plus.")
-            : removal.map { E2EEAutoRemovedDevice.loginMessage(reason: $0.reason) }
-                ?? String(localized: "Ta session a expiré. Reconnecte-toi pour continuer.")
+        infoMessage = Self.sessionEndedMessage(
+            suspended: expiration.suspensionMessage,
+            removal: Self.deviceRemoval(in: expiration.localSession, accessToken: expiration.credentials.accessToken())
+        )
         Task {
             guard expiration.isCurrent else { return }
             // La session HTTP est peut-être déjà invalide, mais le secret de révocation
@@ -802,9 +800,7 @@ final class AuthSessionViewModel: ObservableObject {
         } catch let error as APIError {
             switch error {
             case .http(let status, _, _, _, _) where status == 401 || status == 403:
-                state = .loggedOut
-                await AppDelegate.sharedPush?.unregister()
-                await service.clearLocalSession()
+                await closeRefusedSession(error)
             case .transport, .cancelled:
                 // Network problem at launch — keep the session and offer a retry
                 // instead of bouncing a logged-in user to the login screen.
@@ -836,14 +832,43 @@ final class AuthSessionViewModel: ObservableObject {
         } catch let error as APIError {
             guard profileRevision == revision else { return }
             if case .http(let status, _, _, _, _) = error, status == 401 || status == 403 {
-                state = .loggedOut
-                await AppDelegate.sharedPush?.unregister()
-                await service.clearLocalSession()
+                await closeRefusedSession(error)
             }
             // transport / 5xx / annulation : garder l'affichage optimiste.
         } catch {
             // garder l'affichage optimiste.
         }
+    }
+
+    /// Le serveur a refusé la session à la lecture du compte (401 ou 403).
+    private func closeRefusedSession(_ error: APIError) async {
+        // Se déconnecter soi-même révoque aussi la session : ce refus-là ne s'explique pas.
+        if !isSigningOutOnPurpose {
+            var suspended: String?
+            if case .http(_, "ACCOUNT_SUSPENDED", _, _, _) = error { suspended = error.userFacingMessage }
+            infoMessage = Self.sessionEndedMessage(
+                suspended: suspended,
+                removal: Self.deviceRemoval(in: LocalAccountScope.sessionSnapshot(), accessToken: service.storedAccessToken())
+            )
+        }
+        state = .loggedOut
+        await AppDelegate.sharedPush?.unregister()
+        await service.clearLocalSession()
+    }
+
+    /// Appareil retiré à distance de ce compte, avec la raison connue.
+    private static func deviceRemoval(in session: LocalAccountSession?, accessToken: String?) -> E2EEAutoEnrollment.Revocation? {
+        session.flatMap {
+            E2EEAutoRevocationMarker.read(store: KeychainStore(service: "fr.signalquest.ios.e2ee"),
+                                          ownerNamespace: $0.ownerNamespace, authToken: accessToken)
+        }.flatMap { E2EEAutoRemovedDevice.isRemoval($0.reason) ? $0 : nil }
+    }
+
+    /// Raison affichée sur la connexion quand le serveur a fermé la session, au lancement comme en
+    /// cours d'usage : compte suspendu (avec sa date), appareil retiré, sinon session expirée.
+    static func sessionEndedMessage(suspended: String?, removal: E2EEAutoEnrollment.Revocation?) -> String {
+        suspended ?? removal.map { E2EEAutoRemovedDevice.loginMessage(reason: $0.reason) }
+            ?? String(localized: "Ta session a expiré. Reconnecte-toi pour continuer.")
     }
 
     /// Le dernier amorçage a échoué faute de pouvoir lire le jeton.
@@ -1092,6 +1117,10 @@ final class AuthSessionViewModel: ObservableObject {
             } else {
                 errorMessage = String(localized: "Code 2FA accepté mais utilisateur absent")
             }
+        } catch APIError.http(401, "INVALID_TEMP_TOKEN", _, _, _) {
+            // Le jeton de la première étape dure 5 minutes : retour à la connexion, adresse gardée.
+            state = .loggedOut
+            errorMessage = String(localized: "Ta vérification a expiré. Reconnecte-toi.")
         } catch {
             errorMessage = error.userFacingMessage
         }

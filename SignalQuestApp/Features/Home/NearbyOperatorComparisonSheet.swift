@@ -219,7 +219,7 @@ private struct ZoneRadiusPicker: View {
         let modelIndex = Double(steps.firstIndex(of: model.radius.kilometers) ?? 0)
         let shownKilometers = steps[min(max(Int(sliderIndex ?? modelIndex), 0), steps.count - 1)]
         return VStack(alignment: .leading, spacing: SQSpace.xs) {
-            Text("Rayon · \(shownKilometers)\u{00A0}km")
+            Text("Rayon · \(SQUnits.radius(kilometers: shownKilometers))")
                 .font(SQType.caption(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(SQColor.labelSecondary)
@@ -234,7 +234,7 @@ private struct ZoneRadiusPicker: View {
                 if !editing { commitRadius() }
             }
             .accessibilityLabel(Text("Rayon"))
-            .accessibilityValue(Text(verbatim: "\(shownKilometers)\u{00A0}km"))
+            .accessibilityValue(Text(verbatim: SQUnits.radius(kilometers: shownKilometers)))
             .accessibilityIdentifier("home.compare.radius.slider")
             .onChange(of: sliderIndex) { index in
                 if let index { onRadiusPreview(steps[min(max(Int(index), 0), steps.count - 1)]) }
@@ -527,13 +527,13 @@ private struct ZoneMetricsSection: View {
     }
 
     private func intro(_ data: ZoneMetrics) -> String {
-        let radius = data.radiusKm > 0 ? data.radiusKm : 1
+        let radius = SQUnits.radius(kilometers: data.radiusKm > 0 ? data.radiusKm : 1)
         let period = ZoneMetricsPeriod(rawValue: data.period)?.phrase ?? model.period.phrase
         switch metric {
         case .download:
-            return String(localized: "Débit médian en réception, mesuré par la communauté à moins de \(radius) km, \(period).")
+            return String(localized: "Débit médian en réception, mesuré par la communauté à moins de \(radius), \(period).")
         case .signal:
-            return String(localized: "Signal 4G et 5G médian capté, mesuré par la communauté à moins de \(radius) km, \(period).")
+            return String(localized: "Signal 4G et 5G médian capté, mesuré par la communauté à moins de \(radius), \(period).")
         }
     }
 
@@ -660,8 +660,8 @@ private struct ZoneLegacyRanking: View {
             let best = Double(stats.map(\.value).max() ?? 1)
             VStack(alignment: .leading, spacing: SQSpace.md) {
                 Text(metric == .download
-                     ? LocalizedStringKey("Débit médian en réception, mesuré par la communauté à moins de 1 km, sur tout l’historique.")
-                     : LocalizedStringKey("Signal médian capté, mesuré par la communauté à moins de 1 km, sur tout l’historique."))
+                     ? LocalizedStringKey("Débit médian en réception, mesuré par la communauté à moins de \(SQUnits.radius(kilometers: 1)), sur tout l’historique.")
+                     : LocalizedStringKey("Signal médian capté, mesuré par la communauté à moins de \(SQUnits.radius(kilometers: 1)), sur tout l’historique."))
                     .font(SQType.callout)
                     .foregroundStyle(SQColor.ink2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -731,7 +731,7 @@ private struct ZoneOperatorDetailSheet: View {
 
     private var kicker: String {
         let what = metric == .signal ? String(localized: "Signal") : String(localized: "Débit")
-        return "\(what) · \(radiusKm)\u{00A0}km · \(period.label)"
+        return "\(what) · \(SQUnits.radius(kilometers: radiusKm)) · \(period.label)"
     }
 
     @ViewBuilder
@@ -1236,10 +1236,10 @@ private struct ZoneAntennasSection: View {
     // MARK: Total de la zone
 
     private func summary(_ data: ANFRZoneCompare) -> some View {
-        let radius = data.radiusKm > 0 ? data.radiusKm : model.radius.kilometers
+        let radius = SQUnits.radius(kilometers: data.radiusKm > 0 ? data.radiusKm : model.radius.kilometers)
         return VStack(alignment: .leading, spacing: SQSpace.sm) {
             HStack(spacing: SQSpace.sm) {
-                Text("Sites en service dans \(radius) km")
+                Text("Sites en service à moins de \(radius)")
                     .font(SQType.callout)
                     .foregroundStyle(SQColor.ink2)
                 if model.isRefreshing { SQSpinner() }
@@ -1269,8 +1269,8 @@ private struct ZoneAntennasSection: View {
         .accessibilityLabel(summaryAccessibility(data, radius: radius))
     }
 
-    private func summaryAccessibility(_ data: ANFRZoneCompare, radius: Int) -> String {
-        var parts = [String(localized: "Sites en service dans \(radius) km : \(data.totalActive)")]
+    private func summaryAccessibility(_ data: ANFRZoneCompare, radius: String) -> String {
+        var parts = [String(localized: "Sites en service à moins de \(radius) : \(data.totalActive)")]
         if data.capabilities.planned { parts.append(String(localized: "en projet : \(data.totalPlanned)")) }
         if data.capabilities.generations {
             parts.append(data.totalByGeneration.ordered.map { "\($0.label) \($0.count)" }.joined(separator: ", "))

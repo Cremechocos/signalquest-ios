@@ -150,75 +150,90 @@ final class UserProfileViewModel: ObservableObject {
 
     // MARK: Actions sur les posts (miroir de FeedViewModel)
 
+    /// Gestes en cours, par publication (« post-1|react|❤️ ») : un second toucher pendant la
+    /// requête ne part pas, et un échec ne remet que les champs de son geste (même règle que le fil).
+    private var interactionsInFlight: Set<String> = []
+
     func react(_ item: UnifiedSocialFeedItem, emoji: String = "❤️") {
-        let previous = item
-        updateItem(id: item.id) { current in
+        interact(item, key: "react|\(emoji)", toggle: { current in
             var copy = current
             // État propre à chaque emoji : `likedByMe` ne suit que le ❤️.
             let selected = !current.hasReacted(with: emoji)
             if emoji == "❤️" { copy.likedByMe = selected }
             copy.reactions = Self.updatedReactions(current.reactions, emoji: emoji, selected: selected)
             return copy
-        }
-        guard !AppEnvironment.usesDemoData else { Haptics.light(); return }
-        Task {
-            do {
-                let response = try await service.react(postId: item.backendPostId, emoji: emoji)
-                applyReactionResponse(itemId: item.id, response: response)
-            } catch {
-                restore(previous)
-                actionError = error.userFacingMessage
-            }
-        }
+        }, rollback: { current, previous in
+            var copy = current
+            copy.likedByMe = previous.likedByMe
+            copy.reactions = previous.reactions
+            return copy
+        }, request: { [service] in try await service.react(postId: item.backendPostId, emoji: emoji) })
         Haptics.light()
     }
 
     func repost(_ item: UnifiedSocialFeedItem) {
         guard item.allowsRepost else { return }
-        let previous = item
-        updateItem(id: item.id) { current in
+        interact(item, key: "repost", toggle: { current in
             var copy = current
             copy.repostedByMe.toggle()
             copy.repostsCount = max(0, current.repostsCount + (copy.repostedByMe ? 1 : -1))
             return copy
-        }
-        guard !AppEnvironment.usesDemoData else { Haptics.medium(); return }
-        Task {
-            do {
-                let response = try await service.repost(postId: item.backendPostId)
-                applyReactionResponse(itemId: item.id, response: response)
-            } catch {
-                restore(previous)
-                actionError = error.userFacingMessage
-            }
-        }
+        }, rollback: { current, previous in
+            var copy = current
+            copy.repostedByMe = previous.repostedByMe
+            copy.repostsCount = previous.repostsCount
+            return copy
+        }, request: { [service] in try await service.repost(postId: item.backendPostId) })
         Haptics.medium()
     }
 
     func favorite(_ item: UnifiedSocialFeedItem) {
-        let previous = item
-        updateItem(id: item.id) { current in
+        interact(item, key: "favorite", toggle: { current in
             var copy = current
             copy.favoritedByMe.toggle()
             copy.favoritesCount = max(0, current.favoritesCount + (copy.favoritedByMe ? 1 : -1))
             return copy
-        }
+        }, rollback: { current, previous in
+            var copy = current
+            copy.favoritedByMe = previous.favoritedByMe
+            copy.favoritesCount = previous.favoritesCount
+            return copy
+        }, request: { [service] in try await service.favorite(postId: item.backendPostId) })
+    }
+
+    private func interact(
+        _ item: UnifiedSocialFeedItem,
+        key: String,
+        toggle: (UnifiedSocialFeedItem) -> UnifiedSocialFeedItem,
+        rollback: @escaping (UnifiedSocialFeedItem, UnifiedSocialFeedItem) -> UnifiedSocialFeedItem,
+        request: @escaping @MainActor () async throws -> ReactionResponse
+    ) {
+        // Par post, pas par carte : un post et son repartage partagent le même geste en cours.
+        let flightKey = "\(item.backendPostId)|\(key)"
+        guard !interactionsInFlight.contains(flightKey) else { return }
+        let previous = currentItem(item)
+        updateItem(id: item.id, toggle)
         guard !AppEnvironment.usesDemoData else { return }
+        interactionsInFlight.insert(flightKey)
         Task {
+            defer { interactionsInFlight.remove(flightKey) }
             do {
-                let response = try await service.favorite(postId: item.backendPostId)
-                applyReactionResponse(itemId: item.id, response: response)
+                applyReactionResponse(itemId: item.id, response: try await request())
             } catch {
-                restore(previous)
-                actionError = error.userFacingMessage
+                updateItem(id: item.id) { rollback($0, previous) }
+                if !error.isCancellation { actionError = error.userFacingMessage }
             }
         }
     }
 
     func votePoll(_ item: UnifiedSocialFeedItem, option: FeedPoll.Option) {
         guard let poll = item.poll, poll.isOpen else { return }
+        // Un vote à la fois par sondage : deux touchers rapides partaient calculés sur le même état.
+        let flightKey = "\(item.backendPostId)|poll"
+        guard interactionsInFlight.insert(flightKey).inserted else { return }
         let removing = option.votedByMe
         Task {
+            defer { interactionsInFlight.remove(flightKey) }
             do {
                 guard let updated = try await service.votePoll(postId: item.backendPostId, optionId: option.id, removing: removing) else { return }
                 updateItem(id: item.id) { current in var copy = current; copy.poll = updated; return copy }
@@ -346,6 +361,23 @@ final class UserProfileViewModel: ObservableObject {
             copy.commentsCount = max(0, copy.commentsCount - 1)
             return copy
         }
+    }
+
+    /// Récupère un post cité. Un échec dit sa cause (hors ligne, supprimée) au lieu de ne rien faire.
+    func fetchPost(id: String) async -> UnifiedSocialFeedItem? {
+        do {
+            if let post = try await service.post(id: id) { return post }
+            actionError = String(localized: "Publication introuvable ou supprimée.")
+        } catch {
+            guard !error.isCancellation else { return nil }
+            if case .http(let status, _, _, _, _)? = error as? APIError, status == 404 || status == 410 {
+                actionError = String(localized: "Publication introuvable ou supprimée.")
+            } else {
+                actionError = error.userFacingMessage
+            }
+        }
+        Haptics.error()
+        return nil
     }
 
     /// Garde une publication ouverte hors de la liste (les 20 dernières).
@@ -657,7 +689,9 @@ struct UserProfileView: View {
                               onCommentPosted: { model.commentPosted(on: item) },
                               onCommentDeleted: { model.commentDeleted(on: item) })
             case .report(let item):
-                ReportSheet(post: item, service: services.reports)
+                ReportSheet(post: item, service: services.reports, hideOffer: ReportHideOffer(
+                    label: String(localized: "Mettre en sourdine")
+                ) { AuthorModeration.mute(item.author, friends: services.friends, notifications: inAppNotifications) {} })
             case .share(let item):
                 PostShareSheet(
                     post: item,
@@ -673,7 +707,7 @@ struct UserProfileView: View {
     /// Ouvre un post cité ; le modèle le garde, pour que sa fiche suive les actions (IOS-113).
     private func openPost(id: String) {
         Task {
-            guard let post = try? await services.feed.post(id: id) else { return }
+            guard let post = await model.fetchPost(id: id) else { return }
             model.remember(post)
             presentedSheet = .detail(post)
         }
@@ -1727,8 +1761,11 @@ final class FollowListViewModel: ObservableObject {
         listing.isLoadingMore = true
         listing.loadMoreFailed = false
         listings[kind] = listing
+        // Même jeton que `load` : une page demandée avant un rafraîchissement est écartée.
+        let token = loadTokens[kind]
         do {
             let page = try await service.followList(kind, userId: route.userId, cursor: cursor, limit: Self.pageSize)
+            guard loadTokens[kind] == token else { return }
             var updated = listings[kind] ?? listing
             let known = Set(updated.people.map(\.id))
             updated.people.append(contentsOf: Self.unique(page.people).filter { !known.contains($0.id) })
@@ -1736,6 +1773,7 @@ final class FollowListViewModel: ObservableObject {
             updated.isLoadingMore = false
             listings[kind] = updated
         } catch {
+            guard loadTokens[kind] == token else { return }
             var failed = listings[kind] ?? listing
             failed.isLoadingMore = false
             // Une annulation (changement de segment) n'est pas un échec à montrer.

@@ -166,6 +166,10 @@ struct E2EEAutoNewDeviceAlertView: View {
                 .font(SQType.caption)
                 .foregroundStyle(SQColor.labelSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            // Le temps de vérifier l'empreinte sur l'autre appareil : rien n'est décidé, l'alerte revient.
+            GradientButton("Plus tard", style: .ghost) { onClose(false) }
+                .disabled(model.isActing)
+                .accessibilityIdentifier("e2eeAuto.newDevice.later")
         } else if model.revokesOthersByEmail {
             // Téléphone perdu (révision 21) : le code e-mail remplace l'attente des 24 h.
             GradientButton("Ce n’est pas moi", isBusy: model.isActing, style: .destructive) {

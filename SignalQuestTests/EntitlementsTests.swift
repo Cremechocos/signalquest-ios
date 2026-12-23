@@ -559,7 +559,9 @@ final class EntitlementsTests: XCTestCase {
         let api = SequencedEntitlementsAPIStub(replies: [
             EntitlementsTests.contractPayload, SequencedEntitlementsAPIStub.cancelled, nil,
         ])
-        let store = EntitlementsStore(api: api, observesTransactions: false)
+        // Avant la fin de période écrite dans l'exemple : passée, elle ne garderait plus les droits.
+        let readAt = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-20T12:00:00Z"))
+        let store = EntitlementsStore(api: api, observesTransactions: false, now: { readAt })
         await store.refreshBackendSnapshot()
         let before = try XCTUnwrap(store.serverState.snapshot)
 
@@ -568,7 +570,9 @@ final class EntitlementsTests: XCTestCase {
         if case .managedByAppStore = store.eligibility {} else { XCTFail("\(store.eligibility)") }
 
         await store.refreshBackendSnapshot()
-        if case .unavailable = store.serverState {} else { XCTFail("Une vraie panne : \(store.serverState)") }
+        // Une vraie panne bloque l'achat, mais les derniers droits du compte restent lus.
+        XCTAssertEqual(store.eligibility, .backendUnavailable)
+        XCTAssertEqual(store.serverState, .available(before))
         XCTAssertEqual(api.reads, 3)
     }
 

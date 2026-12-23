@@ -173,9 +173,18 @@ struct ModerationDecisionsView: View {
     @State private var loadError: String?
     @State private var loaded = false
 
+    /// Seule une session absente dit « Connecte-toi » : pendant la vérification ou hors ligne,
+    /// le membre a un compte et la liste attend la session.
     private var isSignedOut: Bool {
-        if case .authenticated = session.state { return false }
-        return true
+        switch session.state {
+        case .loggedOut, .requires2FA: return true
+        case .checking, .offline, .authenticated: return false
+        }
+    }
+
+    private var isAuthenticated: Bool {
+        if case .authenticated = session.state { return true }
+        return false
     }
 
     var body: some View {
@@ -207,16 +216,27 @@ struct ModerationDecisionsView: View {
         .signalQuestBackground()
         .navigationTitle("Décisions de modération")
         .sqPageBar(title: "Décisions de modération", backIdentifier: "moderation.back")
-        .task { if !isSignedOut, !loaded { await load() } }
+        .task(id: isAuthenticated) { if isAuthenticated, !loaded { await load() } }
         .sqRefreshable { await load() }
     }
 
     @ViewBuilder
     private var content: some View {
-        if isLoading && decisions.isEmpty {
+        if !isAuthenticated {
+            if case .offline = session.state {
+                ErrorStateView(title: "Décisions indisponibles", message: SQOfflineText.message) {
+                    Task { await session.retryBootstrap() }
+                }
+            } else {
+                SQSpinner().tint(SQColor.brandRed).frame(maxWidth: .infinity).padding(.top, SQSpace.xl)
+            }
+        } else if isLoading && decisions.isEmpty {
             SQSpinner().tint(SQColor.brandRed).frame(maxWidth: .infinity).padding(.top, SQSpace.xl)
         } else if let loadError, decisions.isEmpty {
             ErrorStateView(title: "Décisions indisponibles", message: loadError) { Task { await load() } }
+        } else if !loaded {
+            // Rien n'a encore été lu : ce n'est pas « aucune décision ».
+            SQSpinner().tint(SQColor.brandRed).frame(maxWidth: .infinity).padding(.top, SQSpace.xl)
         } else if decisions.isEmpty {
             EmptyStateView(title: "Aucune décision sur ton compte",
                            message: "Si l’équipe retire ou masque un de tes contenus, tu verras ici le motif, la règle concernée et comment contester.",

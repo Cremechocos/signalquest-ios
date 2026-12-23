@@ -5,6 +5,10 @@ final class GamificationViewModel: ObservableObject {
     @Published var profile: GamificationProfile?
     @Published var events: [GamificationEvent] = []
     @Published var catalog: [GamificationBadge] = []
+    /// Le catalogue a été lu au moins une fois : sans lui, le total et la barre des badges seraient faux.
+    @Published private(set) var catalogLoaded = false
+    /// La dernière lecture du catalogue a échoué : la page le dit et propose de réessayer.
+    @Published private(set) var catalogFailed = false
     @Published var errorMessage: String?
     @Published private(set) var isLoadingProfile = true
 
@@ -42,13 +46,30 @@ final class GamificationViewModel: ObservableObject {
             profile = try await p
             // Catalogue tolérant, lu avant l'activité : un échec d'`events` ne doit pas
             // laisser le catalogue sans valeur, et un échec ici garde le précédent.
-            if let freshCatalog = try? await c { catalog = freshCatalog }
+            if let freshCatalog = try? await c {
+                catalog = freshCatalog
+                catalogLoaded = true
+                catalogFailed = false
+            } else if !catalogLoaded {
+                catalogFailed = true
+            }
             events = try await e
             errorMessage = nil
         } catch {
             // Un rafraîchissement interrompu n'est pas un échec à afficher.
             if error.isCancellation { return }
             errorMessage = error.userFacingMessage
+        }
+    }
+
+    /// Relit seulement le catalogue des badges, depuis « Réessayer ».
+    func reloadCatalog() async {
+        if let freshCatalog = try? await service.catalog() {
+            catalog = freshCatalog
+            catalogLoaded = true
+            catalogFailed = false
+        } else if !catalogLoaded {
+            catalogFailed = true
         }
     }
 
@@ -135,7 +156,7 @@ struct GamificationView: View {
                 levelBlock
                     .sqFadeUp()
                 questsBlock
-                if !badgeList.isEmpty || !lockedBadges.isEmpty { badgesSection }
+                if !badgeList.isEmpty || !lockedBadges.isEmpty || model.catalogFailed { badgesSection }
                 if !model.events.isEmpty { eventsSection }
                 if model.profile != nil, model.errorMessage != nil {
                     SQInlineError(message: String(localized: "Actualisation impossible. Tire vers le bas pour réessayer."))
@@ -441,13 +462,29 @@ struct GamificationView: View {
         let showsLocked = badgeFilter == .locked && !lockedBadges.isEmpty
         return VStack(alignment: .leading, spacing: SQSpace.sm2) {
             SQSectionHeader("Badges") {
-                Text("\(badgeList.count) / \(totalBadges)")
-                    .font(SQType.subhead(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .accessibilityLabel(Text("Badges débloqués : \(badgeList.count) sur \(totalBadges)"))
+                // Sans le catalogue, aucun total : « 3 / 3 » et une barre pleine feraient croire que tout est gagné.
+                if model.catalogLoaded {
+                    Text("\(badgeList.count) / \(totalBadges)")
+                        .font(SQType.subhead(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .accessibilityLabel(Text("Badges débloqués : \(badgeList.count) sur \(totalBadges)"))
+                } else {
+                    Text("\(badgeList.count) badges")
+                        .font(SQType.subhead(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(SQColor.labelSecondary)
+                }
             }
-            progressBar(totalBadges > 0 ? Double(badgeList.count) / Double(totalBadges) : 0, height: 6)
+            if model.catalogLoaded {
+                progressBar(totalBadges > 0 ? Double(badgeList.count) / Double(totalBadges) : 0, height: 6)
+            } else if model.catalogFailed {
+                SQInlineError(message: String(localized: "Les badges à débloquer n’ont pas pu être chargés."))
+                GradientButton("Réessayer", systemImage: "arrow.clockwise", style: .secondary) {
+                    Task { await model.reloadCatalog() }
+                }
+                .accessibilityIdentifier("rewards.badges.retry")
+            }
             if !lockedBadges.isEmpty {
                 MapSegmented(
                     selection: $badgeFilter,

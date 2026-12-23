@@ -38,6 +38,8 @@ final class LivePresenceService: ObservableObject {
     private var shareLocation = false
     private var shareRadio = false
     private var settingsLoaded = false
+    /// Dernier relevé radio confirmé par le serveur (pour joindre le réseau à une story).
+    private var lastRadioSnapshotAt: Date?
     private var settingsOwner: UUID?
     private var settingsRevision = UUID()
     private var presenceRevision = UUID()
@@ -126,9 +128,7 @@ final class LivePresenceService: ObservableObject {
            let serverStatus = presence.status {
             presenceRevision = UUID()
             status = serverStatus == .offline ? .online : serverStatus
-            customStatus = presence.customStatus.map {
-                String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
-            }?.nilIfBlank
+            customStatus = Self.normalizedCustomStatus(presence.customStatus)
             presenceLoaded = true
             preferences.saveStatus(status, customStatus)
         }
@@ -148,7 +148,7 @@ final class LivePresenceService: ObservableObject {
 
     private func updateSharingFlags(shareLocation: Bool, shareRadio: Bool) {
         if self.shareLocation != shareLocation { telemetryDelivery.reset(.location) }
-        if self.shareRadio != shareRadio { telemetryDelivery.reset(.radio) }
+        if self.shareRadio != shareRadio { telemetryDelivery.reset(.radio); lastRadioSnapshotAt = nil }
         settingsRevision = UUID()
         self.shareLocation = shareLocation
         self.shareRadio = shareRadio
@@ -164,6 +164,14 @@ final class LivePresenceService: ObservableObject {
         customStatus = preferences.loadCustomStatus()
     }
 
+    /// Borne du serveur (100 caractères) ; les espaces ne sont rognés qu'à l'enregistrement,
+    /// jamais pendant la saisie.
+    nonisolated static let customStatusMaxLength = 100
+
+    nonisolated static func normalizedCustomStatus(_ raw: String?) -> String? {
+        (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).sqPrefix(utf16: customStatusMaxLength).nilIfBlank
+    }
+
     /// Met à jour le statut propre de l'utilisateur. L'envoi est débouncé pour ne
     /// pas publier chaque frappe du statut personnalisé.
     func setPresence(status newStatus: SocialPresenceStatus, customStatus newCustomStatus: String?) {
@@ -175,9 +183,7 @@ final class LivePresenceService: ObservableObject {
         guard presenceLoaded else { return }
         presenceRevision = UUID()
         status = newStatus == .offline ? .online : newStatus
-        customStatus = String(
-            (newCustomStatus ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(100)
-        ).nilIfBlank
+        customStatus = Self.normalizedCustomStatus(newCustomStatus)
         preferences.saveStatus(status, customStatus)
         presenceUpdateTask?.cancel()
         reevaluate()
@@ -201,6 +207,7 @@ final class LivePresenceService: ObservableObject {
         customStatus = nil
         shareLocation = false
         shareRadio = false
+        lastRadioSnapshotAt = nil
         presenceUpdateTask?.cancel()
         presenceUpdateTask = nil
         stopLoop()
@@ -461,10 +468,39 @@ final class LivePresenceService: ObservableObject {
             guard !Task.isCancelled, api.credentials.snapshot().sessionID == owner else { return false }
             // Les anciens backends peuvent confirmer par 204. Le nouveau contrat
             // distingue un 200 reçu d'un échantillon effectivement accepté.
-            if data.isEmpty { return true }
+            if data.isEmpty { lastRadioSnapshotAt = Date(); return true }
             let ack = try JSONDecoder.signalQuest.decode(RadioSnapshotAck.self, from: data)
-            return ack.ok == true && ack.accepted != false
+            let accepted = ack.ok == true && ack.accepted != false
+            if accepted { lastRadioSnapshotAt = Date() }
+            return accepted
         } catch { return false }
+    }
+
+    // MARK: - Story « Réseau »
+
+    /// Le serveur ne joint à une story que le relevé de moins de 180 s : marge de sécurité.
+    nonisolated static let storyRadioFreshness: TimeInterval = 150
+
+    nonisolated static func radioAvailability(settingsLoaded: Bool, sharesRadio: Bool,
+                                              lastAcceptedAt: Date?, now: Date) -> StoryRadioAvailability {
+        guard settingsLoaded else { return .noRecentReading }
+        guard sharesRadio else { return .sharingOff }
+        guard let lastAcceptedAt, now.timeIntervalSince(lastAcceptedAt) < storyRadioFreshness else {
+            return .noRecentReading
+        }
+        return .ready
+    }
+
+    func storyRadioAvailability() -> StoryRadioAvailability {
+        Self.radioAvailability(settingsLoaded: settingsLoaded, sharesRadio: shareRadio,
+                               lastAcceptedAt: lastRadioSnapshotAt, now: Date())
+    }
+
+    func refreshRadioForStory() async -> StoryRadioAvailability {
+        let current = storyRadioAvailability()
+        guard current == .noRecentReading, shouldBroadcast else { return current }
+        _ = await publishRadio(at: location.cachedLocation())
+        return storyRadioAvailability()
     }
     private func validateTransmission(owner: UUID, runtime: UUID, privacyVersion: UUID,
                                       presenceVersion: UUID, offline: Bool, fix: CLLocation?, radio: Bool) throws {
@@ -518,3 +554,5 @@ struct LivePresencePreferences {
         SocialPresencePreferenceStore.save(status: $0, customStatus: $1)
     }
 }
+
+extension LivePresenceService: StoryRadioSharing {}

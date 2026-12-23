@@ -39,8 +39,13 @@ final class MockAuthService: AuthServicing, @unchecked Sendable {
     private(set) var cacheUserCalls: [AuthUser] = []
     private(set) var meCallCount = 0
 
+    /// Retient une réponse le temps qu'un test fasse passer autre chose avant.
+    var beforeMeReturns: (@Sendable () async -> Void)?
+    var beforeLogoutReturns: (@Sendable () async -> Void)?
+
     func me() async throws -> AuthUser {
         meCallCount += 1
+        await beforeMeReturns?()
         return try meResult.get()
     }
     func hasStoredCredentials() -> Bool { storedCredentials }
@@ -85,7 +90,10 @@ final class MockAuthService: AuthServicing, @unchecked Sendable {
     func refresh() async throws { throw Unused.notImplemented }
     func logout() async throws { throw Unused.notImplemented }
     private(set) var logoutReachability: [Bool] = []
-    func logout(serverReachable: Bool) async throws { logoutReachability.append(serverReachable) }
+    func logout(serverReachable: Bool) async throws {
+        logoutReachability.append(serverReachable)
+        await beforeLogoutReturns?()
+    }
 }
 
 /// Keychain en mémoire dont les lectures ou les suppressions peuvent échouer.

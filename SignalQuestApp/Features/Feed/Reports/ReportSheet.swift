@@ -4,6 +4,23 @@ import CoreTransferable
 import AVKit
 @preconcurrency import AVFoundation
 
+/// Ce que propose la bannière après un signalement réussi : masquer ce qui vient d'être
+/// signalé, par un masquage qui existe déjà (sourdine…). Sans proposition, rien de plus.
+struct ReportHideOffer {
+    let label: String
+    let perform: @MainActor () -> Void
+}
+
+/// « Précisions » d'un signalement : le serveur refuse au-delà de 1 000 caractères, comptés
+/// comme JavaScript, en unités UTF-16.
+enum ReportDetails {
+    nonisolated static let maxLength = 1_000
+    /// À partir de là, le compteur s'affiche.
+    nonisolated static let counterThreshold = 900
+
+    nonisolated static func clamped(_ value: String) -> String { value.sqPrefix(utf16: maxLength) }
+}
+
 struct ReportSheet: View {
     private let reasons: [ReportReason]
     private let notice: String?
@@ -11,6 +28,8 @@ struct ReportSheet: View {
     /// son motif en clair (§11, D.10).
     private let allowsComment: Bool
     private let submit: @MainActor (ReportReason, String?) async throws -> Void
+    /// Proposé dans la bannière de confirmation (voir `ReportHideOffer`).
+    private let hideOffer: ReportHideOffer?
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var inAppNotifications: SQInAppNotificationCenter
     /// Aucun motif d'avance : « Spam » présélectionné partait sur un simple appui (F-38).
@@ -21,8 +40,8 @@ struct ReportSheet: View {
     @State private var isBusy = false
     @State private var error: String?
 
-    init(target: ReportTarget, service: ReportsServicing) {
-        self.init(reasons: ReportReason.allCases) { reason, comment in
+    init(target: ReportTarget, service: ReportsServicing, hideOffer: ReportHideOffer? = nil) {
+        self.init(reasons: ReportReason.allCases, hideOffer: hideOffer) { reason, comment in
             try await service.report(target, reason: reason, comment: comment)
         }
     }
@@ -31,7 +50,7 @@ struct ReportSheet: View {
     /// validation…) se trompe plutôt qu'il n'offense : son motif le plus
     /// probable vient en tête, sous un libellé qui parle de mesure. Le serveur
     /// ne connaît que six motifs : c'est `misleading` qui part (F-38).
-    init(post item: UnifiedSocialFeedItem, service: ReportsServicing) {
+    init(post item: UnifiedSocialFeedItem, service: ReportsServicing, hideOffer: ReportHideOffer? = nil) {
         let target = ReportTarget.post(item.backendPostId)
         let isAutomatic = item.generated == true || item.kind.lowercased() != "post"
         let reasons: [ReportReason] = isAutomatic
@@ -39,7 +58,8 @@ struct ReportSheet: View {
             : ReportReason.allCases
         self.init(
             reasons: reasons,
-            labels: isAutomatic ? [.misleading: String(localized: "Mesure ou information erronée")] : [:]
+            labels: isAutomatic ? [.misleading: String(localized: "Mesure ou information erronée")] : [:],
+            hideOffer: hideOffer
         ) { reason, comment in
             try await service.report(target, reason: reason, comment: comment)
         }
@@ -52,8 +72,10 @@ struct ReportSheet: View {
         notice: String? = nil,
         allowsComment: Bool = true,
         labels: [ReportReason: String] = [:],
+        hideOffer: ReportHideOffer? = nil,
         submit: @escaping @MainActor (ReportReason, String?) async throws -> Void
     ) {
+        self.hideOffer = hideOffer
         self.reasons = reasons
         self.notice = notice
         self.allowsComment = allowsComment
@@ -89,6 +111,18 @@ struct ReportSheet: View {
                             .padding(SQSpace.md)
                             .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
                             .accessibilityIdentifier("report.comment")
+                            .onChangeCompat(of: note) { _, value in
+                                let clamped = ReportDetails.clamped(value)
+                                if clamped != value { note = clamped }
+                            }
+                        if note.utf16.count >= ReportDetails.counterThreshold {
+                            Text(verbatim: "\(note.utf16.count) / \(ReportDetails.maxLength)")
+                                .font(SQType.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(note.utf16.count >= ReportDetails.maxLength ? SQColor.dangerInk : SQColor.labelSecondary)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .accessibilityLabel(Text("\(note.utf16.count) caractères sur \(ReportDetails.maxLength)"))
+                        }
                     }
                 }
 
@@ -156,7 +190,11 @@ struct ReportSheet: View {
             // La feuille se ferme : sans ce message, rien ne dit que le signalement est parti.
             inAppNotifications.show(SQInAppNotificationItem(
                 body: String(localized: "Signalement envoyé. Merci, nous allons l'examiner."),
-                variant: .success
+                variant: .success,
+                // Le temps de lire la proposition de masquer.
+                duration: hideOffer == nil ? .seconds(3) : .seconds(8),
+                actionLabel: hideOffer?.label,
+                action: hideOffer?.perform
             ))
         } catch {
             self.error = error.userFacingMessage
@@ -928,6 +966,8 @@ struct BugReportComposerSheet: View {
     /// Créée une fois par formulaire : un renvoi reste un seul signalement.
     @State private var submissionID = UUID()
     @State private var restoredAttachments = false
+    /// « Abandonner ce signalement ? » : demandé par la croix quand il y a du texte ou une capture.
+    @State private var confirmDiscard = false
 
     init(resume: BugReportOutboxStore.Record? = nil,
          onSent: @escaping (BugReport) -> Void, onOpen: @escaping (BugReport) -> Void) {
@@ -968,6 +1008,11 @@ struct BugReportComposerSheet: View {
         }
         .sqSheet(background: SQColor.bg)
         .interactiveDismissDisabled(sent == nil && !queued && hasDraft)
+        // Alerte plutôt que feuille d'actions, comme l'éditeur de photo : « Continuer » reste visible.
+        .alert("Abandonner ce signalement ?", isPresented: $confirmDiscard) {
+            Button("Abandonner", role: .destructive) { dismiss() }
+            Button("photoEditor.keepEditing", role: .cancel) {}
+        }
         .task {
             if let resume, !restoredAttachments {
                 restoredAttachments = true
@@ -1047,7 +1092,8 @@ struct BugReportComposerSheet: View {
             .background { SQPageSurface() }
         }
         .disabled(isSending)
-        .sqSheetBar("Nouveau signalement", closeIdentifier: "bugs.composer.close", closeDisabled: isSending)
+        .sqSheetBar("Nouveau signalement", closeIdentifier: "bugs.composer.close",
+                    onClose: { if hasDraft { confirmDiscard = true } else { dismiss() } }, closeDisabled: isSending)
     }
 
     private func fieldTitle(_ title: LocalizedStringKey, note: String? = nil) -> some View {

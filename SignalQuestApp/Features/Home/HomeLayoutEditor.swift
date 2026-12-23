@@ -798,12 +798,12 @@ private extension HomeModule {
     var summary: String {
         switch self {
         case .localMap: return String(localized: "Les événements du quartier sur la carte.")
-        case .outages: return String(localized: "Les signalements ouverts à moins de 5 km.")
+        case .outages: return String(localized: "Les signalements ouverts à moins de \(SQUnits.distanceCompact(meters: SignalQuestHomeView.wideRadiusMeters)).")
         case .evolutions: return String(localized: "Les dernières évolutions du réseau local.")
         case .network: return String(localized: "Ta connexion et le bouton de test.")
         case .latestTest: return String(localized: "Débits et latence de ton dernier test.")
         case .week: return String(localized: "Tes points et ton classement entre amis.")
-        case .operators: return String(localized: "Les débits médians dans un rayon de 1 km.")
+        case .operators: return String(localized: "Les débits médians dans un rayon de \(SQUnits.distanceCompact(meters: Double(SignalQuestHomeView.nearbyRadiusMeters))).")
         case .nearbyMeasures: return String(localized: "Les derniers tests partagés près de toi.")
         case .followedSites: return String(localized: "Retrouve les sites que tu as mis de côté.")
         case .community: return String(localized: "Les publications et tendances de la communauté.")

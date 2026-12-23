@@ -96,6 +96,9 @@ enum APIError: Error, LocalizedError, Equatable {
     /// message serveur s'il est lisible (déjà FR) ; sinon repli par statut.
     static func userFacingMessage(status: Int, code: String?, serverMessage: String,
                                   appIsFrench: Bool = appLanguageIsFrench) -> String {
+        if let code, code.uppercased() == "ACCOUNT_SUSPENDED", let dated = suspensionMessage(serverMessage: serverMessage) {
+            return dated
+        }
         if let code, let mapped = localizedMessages[code.uppercased()] {
             return mapped
         }
@@ -115,6 +118,45 @@ enum APIError: Error, LocalizedError, Equatable {
             return trimmed
         }
         return statusFallback(status)
+    }
+
+    /// Préfixe du message d'un `ACCOUNT_SUSPENDED` de connexion : `BackendErrorResponse` y range
+    /// l'échéance (`details.suspendedUntil`, ISO 8601) ou `none` pour une suspension sans fin,
+    /// car `.http` ne porte que le message. Le texte français du serveur n'est jamais montré.
+    static let suspensionMarker = "suspendedUntil="
+
+    /// Message d'une suspension de connexion : la date de fin dans la langue et le fuseau de
+    /// l'iPhone, ou « sans date de fin ». `nil` si le serveur n'a rien dit de l'échéance.
+    static func suspensionMessage(serverMessage: String, locale: Locale = appLocale,
+                                  timeZone: TimeZone = .current) -> String? {
+        guard serverMessage.hasPrefix(suspensionMarker) else { return nil }
+        let value = String(serverMessage.dropFirst(suspensionMarker.count))
+        guard let until = parseSuspensionDate(value) else {
+            return String(localized: "Ton compte est suspendu, sans date de fin pour le moment. Contacte le support SignalQuest pour en savoir plus.")
+        }
+        let formatted = suspensionDeadlineText(until, locale: locale, timeZone: timeZone)
+        return String(localized: "Ton compte est suspendu jusqu’au \(formatted). Tu pourras te reconnecter ensuite.")
+    }
+
+    static func suspensionDeadlineText(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.dateStyle = .long
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    static func parseSuspensionDate(_ value: String) -> Date? {
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = precise.date(from: value) { return date }
+        return ISO8601DateFormatter().date(from: value)
+    }
+
+    /// Locale de la langue retenue pour l'app (pas celle de la région).
+    static var appLocale: Locale {
+        Locale(identifier: Bundle.main.preferredLocalizations.first ?? "fr")
     }
 
     /// Langue retenue pour l'app, pas celle de la région.
@@ -162,6 +204,9 @@ enum APIError: Error, LocalizedError, Equatable {
         "RESET_LINK_EXPIRED": String(localized: "Ce lien a expiré. Demande un nouveau lien."),
         "INVALID_2FA_CODE": String(localized: "Le code est incorrect. Saisis les six chiffres affichés dans ton application d’authentification."),
         "INVALID_BACKUP_CODE": String(localized: "Ce code de secours n’est pas valide."),
+        // Deuxième étape de la connexion : le serveur dit « Attendez le suivant » et « Token expiré ».
+        "TWO_FACTOR_CODE_REUSED": String(localized: "Ce code a déjà été utilisé. Attends le suivant, puis saisis-le."),
+        "INVALID_TEMP_TOKEN": String(localized: "Ta vérification a expiré. Reconnecte-toi."),
         "EMAIL_ALREADY_USED": String(localized: "Cette adresse est déjà utilisée. Connecte-toi ou réinitialise ton mot de passe."),
         "ACCOUNT_SUSPENDED": String(localized: "Ton compte est suspendu. Contacte le support SignalQuest pour en savoir plus."),
         // Demandes de message (DM-REQ-1).
@@ -255,6 +300,8 @@ enum APIError: Error, LocalizedError, Equatable {
 }
 
 struct BackendErrorResponse: Codable {
+    private enum CodingKeys: String, CodingKey { case error, code, requestId, details, reason, feature }
+
     let error: String?
     let code: String?
     let requestId: String?
@@ -264,6 +311,28 @@ struct BackendErrorResponse: Codable {
     /// Fonction refusée d'un `403 SUPPORTED_NETWORK_REQUIRED`
     /// (`contracts/errors/supported-network-required-v1.json`).
     let feature: String?
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let message = try container.decodeIfPresent(String.self, forKey: .error)
+        code = try container.decodeIfPresent(String.self, forKey: .code)
+        requestId = try container.decodeIfPresent(String.self, forKey: .requestId)
+        details = try container.decodeIfPresent([String: JSONValue].self, forKey: .details)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason)
+        feature = try container.decodeIfPresent(String.self, forKey: .feature)
+        // Suspension de connexion : `details.suspendedUntil` est la seule donnée utile, le texte du
+        // serveur est en français et daté à l'heure de Paris. Sans cette clé (refus d'une autre
+        // route), le message reste celui du serveur.
+        if code?.uppercased() == "ACCOUNT_SUSPENDED", let until = details?["suspendedUntil"] {
+            switch until {
+            case .string(let iso): error = APIError.suspensionMarker + iso
+            case .null: error = APIError.suspensionMarker + "none"
+            default: error = message
+            }
+        } else {
+            error = message
+        }
+    }
 
     /// Code retenu par l'app. Un refus « réseau non pris en charge » porte la
     /// fonction concernée (`SUPPORTED_NETWORK_REQUIRED.LIVE_SHARE`) pour que le

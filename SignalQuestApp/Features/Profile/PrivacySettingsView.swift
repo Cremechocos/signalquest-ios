@@ -473,6 +473,14 @@ private struct DefaultPostVisibilitySettingsSection: View {
 private struct PresencePreferenceControls: View {
     @ObservedObject var service: LivePresenceService
     @State private var isRetrying = false
+    @State private var draftCustomStatus = ""
+    @FocusState private var customStatusFocused: Bool
+
+    private func commitCustomStatus() {
+        guard service.presenceLoaded,
+              LivePresenceService.normalizedCustomStatus(draftCustomStatus) != service.customStatus else { return }
+        service.setPresence(status: service.status, customStatus: draftCustomStatus)
+    }
 
     var body: some View {
         if service.presenceLoaded {
@@ -491,14 +499,25 @@ private struct PresencePreferenceControls: View {
                 Text(status.label).tag(status)
             }
         }
-        TextField(
-            "Statut personnalisé (facultatif)",
-            text: Binding(
-                get: { service.customStatus ?? "" },
-                set: { service.setPresence(status: service.status, customStatus: $0) }
-            )
-        )
-        .textInputAutocapitalization(.sentences)
+        // Texte tapé gardé tel quel : le service rogne les espaces à l'enregistrement,
+        // donc relire sa valeur effacerait l'espace saisi entre deux mots.
+        TextField("Statut personnalisé (facultatif)", text: $draftCustomStatus)
+            .textInputAutocapitalization(.sentences)
+            .focused($customStatusFocused)
+            .submitLabel(.done)
+            .onSubmit { commitCustomStatus() }
+            .onChange(of: draftCustomStatus) { value in
+                let clamped = value.sqPrefix(utf16: LivePresenceService.customStatusMaxLength)
+                if clamped != value { draftCustomStatus = clamped }
+            }
+            .onChange(of: customStatusFocused) { focused in
+                if !focused { commitCustomStatus() }
+            }
+            .onChange(of: service.customStatus) { value in
+                if !customStatusFocused { draftCustomStatus = value ?? "" }
+            }
+            .onAppear { draftCustomStatus = service.customStatus ?? "" }
+            .onDisappear { commitCustomStatus() }
         } else {
             Text("Le statut de présence n’est pas encore chargé.")
                 .font(SQType.caption)

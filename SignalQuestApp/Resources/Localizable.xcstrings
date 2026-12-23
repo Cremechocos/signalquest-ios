@@ -1478,23 +1478,6 @@
         }
       }
     },
-    "Aucune panne signalée dans un rayon de 5 km" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune panne signalée dans un rayon de 5 km"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No outages reported within 5 km"
-          }
-        }
-      }
-    },
     "Autour de moi" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1750,23 +1733,6 @@
         }
       }
     },
-    "Les débits médians dans un rayon de 1 km." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les débits médians dans un rayon de 1 km."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Median speeds within 1 km."
-          }
-        }
-      }
-    },
     "Les publications et tendances de la communauté." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1780,23 +1746,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Community posts and trends."
-          }
-        }
-      }
-    },
-    "Les signalements ouverts à moins de 5 km." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les signalements ouverts à moins de 5 km."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open reports within 5 km."
           }
         }
       }
@@ -33194,22 +33143,6 @@
         }
       }
     },
-    "Rayon · %lld km" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Radius · %lld km"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rayon · %lld km"
-          }
-        }
-      }
-    },
     "Recommandé · le plus proche à chaque test" : {
       "localizations" : {
         "en" : {
@@ -34573,38 +34506,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sites au statut « En service » ; « Techniquement opérationnel » et « Projet approuvé » comptent en projet."
-          }
-        }
-      }
-    },
-    "Sites en service dans %lld km" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sites in service within %lld km"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sites en service dans %lld km"
-          }
-        }
-      }
-    },
-    "Sites en service dans %lld km : %lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sites in service within %lld km: %lld"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sites en service dans %lld km : %lld"
           }
         }
       }
@@ -89011,15 +88912,39 @@
     "Sur %lld tests où un réseau a été détecté." : {
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Across %lld tests where a network was detected."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Across %lld test where a network was detected."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Across %lld tests where a network was detected."
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sur %lld tests où un réseau a été détecté."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sur %lld test où un réseau a été détecté."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sur %lld tests où un réseau a été détecté."
+                }
+              }
+            }
           }
         }
       }
@@ -104799,38 +104724,6 @@
         }
       }
     },
-    "Débit médian en réception, mesuré par la communauté à moins de %lld km, %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Median download speed, measured by the community within %lld km, %@."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Débit médian en réception, mesuré par la communauté à moins de %lld km, %@."
-          }
-        }
-      }
-    },
-    "Signal 4G et 5G médian capté, mesuré par la communauté à moins de %lld km, %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Median 4G and 5G signal, measured by the community within %lld km, %@."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Signal 4G et 5G médian capté, mesuré par la communauté à moins de %lld km, %@."
-          }
-        }
-      }
-    },
     "Une mesure de signal = la médiane d’un membre sur environ 100 m pour une journée : un trajet répété ne compte qu’une fois par jour." : {
       "localizations" : {
         "en" : {
@@ -104939,38 +104832,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ouvre le détail de l’opérateur"
-          }
-        }
-      }
-    },
-    "Débit médian en réception, mesuré par la communauté à moins de 1 km, sur tout l’historique." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Median download speed, measured by the community within 1 km, over all time."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Débit médian en réception, mesuré par la communauté à moins de 1 km, sur tout l’historique."
-          }
-        }
-      }
-    },
-    "Signal médian capté, mesuré par la communauté à moins de 1 km, sur tout l’historique." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Median signal, measured by the community within 1 km, over all time."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Signal médian capté, mesuré par la communauté à moins de 1 km, sur tout l’historique."
           }
         }
       }
@@ -121443,22 +121304,6 @@
         }
       }
     },
-    "Rien n’a été partagé à moins de 30 km ces derniers temps." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing has been shared within 30 km lately."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rien n’a été partagé à moins de 30 km ces derniers temps."
-          }
-        }
-      }
-    },
     "Ce qui se passe autour de toi" : {
       "localizations" : {
         "en" : {
@@ -121482,34 +121327,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ce qui se passe autour de vous"
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
-    "Autorise la localisation pour voir les publications partagées à moins de 30 km. Ta position est arrondie à environ 1 km avant d’être envoyée." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow location to see posts shared within 30 km. Your position is rounded to about 1 km before it is sent."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Autorise la localisation pour voir les publications partagées à moins de 30 km. Ta position est arrondie à environ 1 km avant d’être envoyée."
-          }
-        }
-      }
-    },
-    "SQFormal|Autorise la localisation pour voir les publications partagées à moins de 30 km. Ta position est arrondie à environ 1 km avant d’être envoyée." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Autorisez la localisation pour voir les publications partagées à moins de 30 km. Votre position est arrondie à environ 1 km avant d’être envoyée."
           }
         }
       },
@@ -122010,23 +121827,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucune photo pour l’instant"
-          }
-        }
-      }
-    },
-    "Rien de publié à moins de %lld km" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing posted within %lld km"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rien de publié à moins de %lld km"
           }
         }
       }
@@ -133703,6 +133503,434 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "Il faut au moins deux options différentes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A poll needs at least two different options."
+          }
+        }
+      }
+    },
+    "Ce commentaire est trop long : 1 200 caractères au plus." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This comment is too long: 1,200 characters at most."
+          }
+        }
+      }
+    },
+    "Rien de publié à moins de %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing posted within %@"
+          }
+        }
+      }
+    },
+    "Rien n’a été partagé à moins de %@ ces derniers temps." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing has been shared within %@ lately."
+          }
+        }
+      }
+    },
+    "Autorise la localisation pour voir les publications partagées à moins de %@. Ta position est arrondie à environ %@ avant d’être envoyée." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow location access to see posts shared within %@. Your location is rounded to about %@ before it is sent."
+          }
+        }
+      }
+    },
+    "SQFormal|Autorise la localisation pour voir les publications partagées à moins de %@. Ta position est arrondie à environ %@ avant d’être envoyée." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisez la localisation pour voir les publications partagées à moins de %@. Votre position est arrondie à environ %@ avant d’être envoyée."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Abandonner cette story ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard this story?"
+          }
+        }
+      }
+    },
+    "Ta photo, ton texte et tes retouches seront perdus." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your photo, text and edits will be lost."
+          }
+        }
+      }
+    },
+    "SQFormal|Ta photo, ton texte et tes retouches seront perdus." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre photo, votre texte et vos retouches seront perdus."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton relevé réseau ne peut pas être joint : « Mes données radio » est désactivé. Active-le dans Confidentialité, puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your network reading can’t be attached: “My radio data” is turned off. Turn it on in Privacy, then try again."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton relevé réseau ne peut pas être joint : « Mes données radio » est désactivé. Active-le dans Confidentialité, puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre relevé réseau ne peut pas être joint : « Mes données radio » est désactivé. Activez-le dans Confidentialité, puis réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Aucun relevé réseau récent. Vérifie que tu es sur le réseau mobile, attends quelques secondes, puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recent network reading. Check that you’re on the mobile network, wait a few seconds, then try again."
+          }
+        }
+      }
+    },
+    "SQFormal|Aucun relevé réseau récent. Vérifie que tu es sur le réseau mobile, attends quelques secondes, puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun relevé réseau récent. Vérifiez que vous êtes sur le réseau mobile, attendez quelques secondes, puis réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton compte est suspendu jusqu’au %@. Tu pourras te reconnecter ensuite." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account is suspended until %@. You will be able to sign in again afterwards."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton compte est suspendu jusqu’au %@. Tu pourras te reconnecter ensuite." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre compte est suspendu jusqu’au %@. Vous pourrez vous reconnecter ensuite."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton compte est suspendu, sans date de fin pour le moment. Contacte le support SignalQuest pour en savoir plus." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account is suspended, with no end date for now. Contact SignalQuest support to find out more."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton compte est suspendu, sans date de fin pour le moment. Contacte le support SignalQuest pour en savoir plus." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre compte est suspendu, sans date de fin pour le moment. Contactez le support SignalQuest pour en savoir plus."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce code a déjà été utilisé. Attends le suivant, puis saisis-le." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This code has already been used. Wait for the next one, then enter it."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce code a déjà été utilisé. Attends le suivant, puis saisis-le." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce code a déjà été utilisé. Attendez le suivant, puis saisissez-le."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ta vérification a expiré. Reconnecte-toi." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your verification has expired. Sign in again."
+          }
+        }
+      }
+    },
+    "SQFormal|Ta vérification a expiré. Reconnecte-toi." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre vérification a expiré. Reconnectez-vous."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Abandonner ce signalement ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard this report?"
+          }
+        }
+      }
+    },
+    "Ton nom affiché dépasse %lld caractères. Raccourcis-le pour enregistrer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your display name is longer than %lld characters. Shorten it to save."
+          }
+        }
+      }
+    },
+    "SQFormal|Ton nom affiché dépasse %lld caractères. Raccourcis-le pour enregistrer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre nom affiché dépasse %lld caractères. Raccourcissez-le pour enregistrer."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ta bio dépasse %lld caractères. Raccourcis-la pour enregistrer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your bio is longer than %lld characters. Shorten it to save."
+          }
+        }
+      }
+    },
+    "SQFormal|Ta bio dépasse %lld caractères. Raccourcis-la pour enregistrer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre bio dépasse %lld caractères. Raccourcissez-la pour enregistrer."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Aucune panne signalée dans un rayon de %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No outages reported within %@"
+          }
+        }
+      }
+    },
+    "Les signalements ouverts à moins de %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open reports within %@."
+          }
+        }
+      }
+    },
+    "Les débits médians dans un rayon de %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Median speeds within %@."
+          }
+        }
+      }
+    },
+    "Pas à jour : l’actualisation a échoué." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not up to date: the refresh failed."
+          }
+        }
+      }
+    },
+    "Les badges à débloquer n’ont pas pu être chargés." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The badges still to unlock could not be loaded."
+          }
+        }
+      }
+    },
+    "Rayon · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Radius · %@"
+          }
+        }
+      }
+    },
+    "Débit médian en réception, mesuré par la communauté à moins de %@, %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Median download speed, measured by the community within %@, %@."
+          }
+        }
+      }
+    },
+    "Signal 4G et 5G médian capté, mesuré par la communauté à moins de %@, %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Median 4G and 5G signal, measured by the community within %@, %@."
+          }
+        }
+      }
+    },
+    "Débit médian en réception, mesuré par la communauté à moins de %@, sur tout l’historique." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Median download speed, measured by the community within %@, over all time."
+          }
+        }
+      }
+    },
+    "Signal médian capté, mesuré par la communauté à moins de %@, sur tout l’historique." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Median signal, measured by the community within %@, over all time."
+          }
+        }
+      }
+    },
+    "Sites en service à moins de %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites in service within %@"
+          }
+        }
+      }
+    },
+    "Sites en service à moins de %@ : %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sites in service within %@: %lld"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

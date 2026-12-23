@@ -225,18 +225,37 @@ private struct SQPushesModifier: ViewModifier {
     }
 }
 
+/// Suit la valeur d'avant pour le repli iOS 16 : elle part de la valeur à la création,
+/// comme `onChange(of:initial: false)` sous iOS 17.
+struct SQPreviousValue<V> {
+    private(set) var previous: V
+
+    init(startingAt value: V) { previous = value }
+
+    /// Rend l'ancienne valeur et retient la nouvelle.
+    mutating func advance(to newValue: V) -> V {
+        defer { previous = newValue }
+        return previous
+    }
+}
+
 private struct OnChangeCompatModifier<V: Equatable>: ViewModifier {
     let value: V
     let action: (V, V) -> Void
-    @State private var previous: V?
+    @State private var tracker: SQPreviousValue<V>
+
+    init(value: V, action: @escaping (V, V) -> Void) {
+        self.value = value
+        self.action = action
+        _tracker = State(initialValue: SQPreviousValue(startingAt: value))
+    }
 
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
             content.onChange(of: value) { oldValue, newValue in action(oldValue, newValue) }
         } else {
             content.onChange(of: value) { newValue in
-                action(previous ?? newValue, newValue)
-                previous = newValue
+                action(tracker.advance(to: newValue), newValue)
             }
         }
     }

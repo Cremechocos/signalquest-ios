@@ -105,6 +105,11 @@ enum SQUnits {
         }
     }
 
+    /// Rayon entier de recherche ou de zone (« 5 km », « 3,1 mi »), pour les phrases qui en citent un.
+    static func radius(kilometers: Int, system: SQUnitsSystem = current) -> String {
+        distanceCompact(meters: Double(kilometers) * 1000, system: system)
+    }
+
     /// Distance depuis des KILOMÈTRES — la forme que renvoient les sessions.
     static func distance(kilometers: Double, system: SQUnitsSystem = current) -> String {
         distance(meters: kilometers * 1000, system: system)

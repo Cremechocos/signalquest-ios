@@ -59,6 +59,8 @@ struct OutageThreadSection: View {
     @State private var likeError: String?
     /// `nil` quand on écrit au fil, sinon le commentaire auquel on répond.
     @State private var replyTarget: SocialComment?
+    /// Mention écrite par « Répondre » au début du brouillon, pour la retirer si la réponse est annulée.
+    @State private var prefilledMention: String?
     /// Curseur de la page suivante des réponses, par commentaire parent. Une clé absente veut dire
     /// « plus rien à descendre » ; `laterReplyPages` garde les pages déjà ajoutées lors d'une relecture.
     @State private var replyCursors: [String: String] = [:]
@@ -205,6 +207,8 @@ struct OutageThreadSection: View {
                         .sqSingleLine()
                     Spacer()
                     Button {
+                        draft = Self.draftRemovingMention(draft, prefilled: prefilledMention)
+                        prefilledMention = nil
                         replyTarget = nil
                     } label: {
                         Image(systemName: "xmark")
@@ -283,12 +287,17 @@ struct OutageThreadSection: View {
                     // ouverte à tous, sans effet sur l'état de la panne. En texte et non en
                     // bouton plein, pour ne rien disputer aux boutons d'arbitrage, plus haut.
                     Button {
+                        // Une autre cible remplace la mention de la précédente, elle ne s'y ajoute pas.
+                        draft = Self.draftRemovingMention(draft, prefilled: prefilledMention)
+                        prefilledMention = nil
                         replyTarget = comment
                         // La mention est PRÉ-ÉCRITE : c'est elle qui prévient la personne même si
                         // le fil est lu ailleurs, et la retaper à la main est le genre de geste
                         // qu'on n'accomplit pas debout dans la rue.
                         if let handle = comment.author.handle, !draft.hasPrefix("@\(handle)") {
-                            draft = "@\(handle) " + draft
+                            let mention = "@\(handle) "
+                            draft = mention + draft
+                            prefilledMention = mention
                         }
                     } label: {
                         Text(String(localized: "Répondre"))
@@ -553,6 +562,12 @@ struct OutageThreadSection: View {
         }
     }
 
+    /// Brouillon sans la mention que « Répondre » a écrite, tant que le membre ne l'a pas modifiée.
+    static func draftRemovingMention(_ draft: String, prefilled: String?) -> String {
+        guard let prefilled, !prefilled.isEmpty, draft.hasPrefix(prefilled) else { return draft }
+        return String(draft.dropFirst(prefilled.count))
+    }
+
     private func post() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -577,6 +592,7 @@ struct OutageThreadSection: View {
         }
         if sent {
             draft = ""
+            prefilledMention = nil
             replyTarget = nil
             await load()
             // Une réponse envoyée déplie le fil où elle atterrit : sans cela, elle disparaissait

@@ -1166,6 +1166,137 @@ private struct SQDockNavigationReserve: ViewModifier {
     }
 }
 
+/// Ce que fait un nouveau toucher sur l'onglet déjà affiché (Accueil, Carte, Tester, Messages ;
+/// Communauté a son propre geste). Ne perd jamais ce qui est en cours : un test, un texte en
+/// train d'être écrit, une feuille ouverte.
+enum SQTabReselectionAction: Equatable {
+    case nothing
+    case popToRoot
+    case scrollToTop
+
+    static func resolve(
+        tab: AppRouter.AppTab,
+        stackDepth: Int,
+        hasModal: Bool,
+        hasTextInProgress: Bool,
+        hasWorkInProgress: Bool
+    ) -> SQTabReselectionAction {
+        guard tab != .community, !hasModal else { return .nothing }
+        if stackDepth > 1 {
+            // Retour à la racine : les écrans empilés se ferment, donc rien d'en cours ne doit s'y perdre.
+            return hasTextInProgress || hasWorkInProgress ? .nothing : .popToRoot
+        }
+        // À la racine, la carte ne bouge pas.
+        return tab == .map ? .nothing : .scrollToTop
+    }
+}
+
+extension View {
+    /// Toucher l'onglet déjà ouvert : retour à la racine de sa pile, ou remontée en haut.
+    /// À poser sur la RACINE, à l'intérieur de la pile. `isBusy` dit si un test, un trajet ou une
+    /// note vocale est en cours.
+    func sqTabReselection(_ tab: AppRouter.AppTab, isBusy: @escaping () -> Bool) -> some View {
+        modifier(SQTabReselectionModifier(tab: tab, isBusy: isBusy))
+    }
+}
+
+@MainActor
+final class SQTabReselectionHandle {
+    weak var controller: SQTabReselectionAnchor.Controller?
+}
+
+private struct SQTabReselectionModifier: ViewModifier {
+    let tab: AppRouter.AppTab
+    let isBusy: () -> Bool
+    @EnvironmentObject private var router: AppRouter
+    @State private var handle = SQTabReselectionHandle()
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                SQTabReselectionAnchor(handle: handle)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            )
+            .onChangeCompat(of: router.tabReselection) { _, reselection in
+                guard reselection?.tab == tab else { return }
+                handle.controller?.perform(tab: tab, hasWorkInProgress: isBusy())
+            }
+    }
+}
+
+struct SQTabReselectionAnchor: UIViewControllerRepresentable {
+    let handle: SQTabReselectionHandle
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        handle.controller = controller
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        handle.controller = controller
+    }
+
+    final class Controller: UIViewController {
+        func perform(tab: AppRouter.AppTab, hasWorkInProgress: Bool) {
+            guard let navigation = navigationController else { return }
+            let top = navigation.topViewController?.view
+            let action = SQTabReselectionAction.resolve(
+                tab: tab,
+                stackDepth: navigation.viewControllers.count,
+                hasModal: hasModal,
+                hasTextInProgress: top.map(Self.hasTextInProgress) ?? false,
+                hasWorkInProgress: hasWorkInProgress
+            )
+            let animated = !UIAccessibility.isReduceMotionEnabled
+            switch action {
+            case .nothing:
+                break
+            case .popToRoot:
+                navigation.popToRootViewController(animated: animated)
+            case .scrollToTop:
+                guard let top, let scroll = Self.primaryScrollView(in: top, leading: tab == .messages) else { return }
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: -scroll.adjustedContentInset.top),
+                                        animated: animated)
+            }
+        }
+
+        /// Une feuille, un plein écran ou une alerte est par-dessus la pile.
+        private var hasModal: Bool {
+            guard let root = view.window?.rootViewController else { return false }
+            return root.presentedViewController != nil
+        }
+
+        /// Un champ de saisie du reste de l'écran contient du texte.
+        private static func hasTextInProgress(in root: UIView) -> Bool {
+            if let field = root as? UITextField, field.text?.isEmpty == false { return true }
+            if let editor = root as? UITextView, editor.isEditable, editor.text?.isEmpty == false { return true }
+            return root.subviews.contains { hasTextInProgress(in: $0) }
+        }
+
+        /// Le défilement vertical de la page : le plus grand, hors carrousels horizontaux et champs.
+        /// `leading` : sur iPad, Messages a deux colonnes ; c'est la liste, à gauche, qui remonte,
+        /// jamais la conversation ouverte.
+        static func primaryScrollView(in root: UIView, leading: Bool = false) -> UIScrollView? {
+            var found: [UIScrollView] = []
+            func visit(_ view: UIView) {
+                if let scroll = view as? UIScrollView, !(scroll is UITextView), scroll.isScrollEnabled,
+                   scroll.bounds.height > 0, scroll.contentSize.width <= scroll.bounds.width + 1 {
+                    found.append(scroll)
+                }
+                view.subviews.forEach(visit)
+            }
+            visit(root)
+            let area = { (scroll: UIScrollView) in scroll.bounds.width * scroll.bounds.height }
+            guard leading, let edge = found.map({ $0.convert($0.bounds, to: root).minX }).min() else {
+                return found.max { area($0) < area($1) }
+            }
+            return found.filter { $0.convert($0.bounds, to: root).minX < edge + 1 }.max { area($0) < area($1) }
+        }
+    }
+}
+
 /// Pose `bottom` dans la marge sûre additionnelle de la pile de navigation qui l'héberge.
 private struct SQNavigationBottomInset: UIViewControllerRepresentable {
     let bottom: CGFloat

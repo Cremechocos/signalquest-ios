@@ -7,8 +7,22 @@ struct EditProfileView: View {
     @Environment(\.dismiss) private var dismiss
     let user: AuthUser
 
-    /// Limite de caractères de la bio, alignée sur une valeur serveur raisonnable.
-    static let bioCharacterLimit = 300
+    /// Limites du serveur (`PUT /api/user/profile`) : bio 200, nom affiché 100, comptés en unités
+    /// UTF-16 et sans les espaces de début et de fin.
+    static let bioCharacterLimit = 200
+    static let nameCharacterLimit = 100
+
+    /// Saisie bornée : un texte qui dépasse déjà la limite reste entier (visible, modifiable en
+    /// l'effaçant) ; seul l'ajout au-delà est refusé. `loaded` : la valeur du compte, jamais coupée.
+    static func clamped(_ newValue: String, previous: String, limit: Int, loaded: String) -> String {
+        let size = newValue.utf16.count
+        guard size > limit, size > previous.utf16.count, newValue != loaded else { return newValue }
+        return previous.utf16.count > limit ? previous : newValue.sqPrefix(utf16: limit)
+    }
+
+    static func exceedsLimit(_ value: String, limit: Int) -> Bool {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count > limit
+    }
 
     @State private var name: String
     @State private var currentHandle: String
@@ -49,6 +63,9 @@ struct EditProfileView: View {
                             .onSubmit { focus = .bio }
                             .accessibilityLabel("Nom affiché")
                             .accessibilityIdentifier("profile.edit.name")
+                            .onChangeCompat(of: name) { oldValue, newValue in
+                                name = Self.clamped(newValue, previous: oldValue, limit: Self.nameCharacterLimit, loaded: user.name ?? "")
+                            }
                     } onTap: { focus = .name }
                     AuthFieldDivider()
                     Button { showHandleSheet = true } label: {
@@ -77,20 +94,18 @@ struct EditProfileView: View {
                     .accessibilityIdentifier("profile.edit.handle")
                     AuthFieldDivider()
                     AuthFieldRow("Bio", isFocused: focus == .bio,
-                                 accessory: Text(verbatim: "\(bio.count) / \(Self.bioCharacterLimit)")) {
+                                 accessory: Text(verbatim: "\(bio.utf16.count) / \(Self.bioCharacterLimit)")) {
                         TextField("Bio", text: $bio, prompt: SQFormPrompt.text("Quelques mots sur toi"), axis: .vertical)
                             .lineLimit(2...5)
                             .focused($focus, equals: .bio)
                             .accessibilityLabel("Bio")
-                            .accessibilityValue(Text("\(bio.count) caractères sur \(Self.bioCharacterLimit)"))
+                            .accessibilityValue(Text("\(bio.utf16.count) caractères sur \(Self.bioCharacterLimit)"))
                             .accessibilityIdentifier("profile.edit.bio")
                             // Limite + compteur côté client (EDITPROFILE-AVATAR-BIO-07) :
                             // évite qu'une bio trop longue soit rejetée par le serveur
                             // sans indication.
-                            .onChangeCompat(of: bio) { _, newValue in
-                                if newValue.count > Self.bioCharacterLimit {
-                                    bio = String(newValue.prefix(Self.bioCharacterLimit))
-                                }
+                            .onChangeCompat(of: bio) { oldValue, newValue in
+                                bio = Self.clamped(newValue, previous: oldValue, limit: Self.bioCharacterLimit, loaded: loadedBio)
                             }
                     } onTap: { focus = .bio }
                 }
@@ -109,11 +124,14 @@ struct EditProfileView: View {
                 if let error {
                     SQNotice(message: error, systemImage: "exclamationmark.triangle", tone: .danger)
                 }
+                if let overLimit = overLimitMessage {
+                    SQNotice(message: overLimit, systemImage: "exclamationmark.triangle", tone: .danger)
+                }
 
                 GradientButton("Enregistrer", isBusy: isBusy) {
                     Task { await save() }
                 }
-                .disabled(!hasChanges || isBusy)
+                .disabled(!hasChanges || isBusy || overLimitMessage != nil)
                 .accessibilityIdentifier("profile.edit.save")
             }
             .padding(.horizontal, SQSpace.lg)
@@ -203,6 +221,19 @@ struct EditProfileView: View {
         .accessibilityIdentifier("profile.edit.spotlight")
     }
 
+    /// Texte déjà trop long (écrit avant les limites) : « Enregistrer » attend qu'il soit raccourci.
+    /// La bio n'est envoyée que modifiée, donc une bio inchangée ne bloque rien.
+    private var overLimitMessage: String? {
+        if Self.exceedsLimit(name, limit: Self.nameCharacterLimit) {
+            return String(localized: "Ton nom affiché dépasse \(Self.nameCharacterLimit) caractères. Raccourcis-le pour enregistrer.")
+        }
+        let bioChanged = bio.trimmingCharacters(in: .whitespacesAndNewlines) != loadedBio.trimmingCharacters(in: .whitespacesAndNewlines)
+        if bioChanged, Self.exceedsLimit(bio, limit: Self.bioCharacterLimit) {
+            return String(localized: "Ta bio dépasse \(Self.bioCharacterLimit) caractères. Raccourcis-la pour enregistrer.")
+        }
+        return nil
+    }
+
     /// Le nom d'utilisateur s'enregistre dans sa propre feuille : seuls le nom affiché, la bio
     /// et la photo attendent « Enregistrer ».
     private var hasChanges: Bool {
@@ -216,8 +247,10 @@ struct EditProfileView: View {
     private func loadProfileBio() async {
         guard let fresh = try? await services.users.profile() else { return }
         await MainActor.run {
-            if bio == loadedBio { bio = fresh.bio ?? bio }
+            // La valeur du compte d'abord : la borne la reconnaît, et une ancienne bio trop longue reste entière.
+            let untouched = bio == loadedBio
             loadedBio = fresh.bio ?? loadedBio
+            if untouched { bio = loadedBio }
         }
     }
 
