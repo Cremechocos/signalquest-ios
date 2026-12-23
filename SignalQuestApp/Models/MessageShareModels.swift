@@ -38,6 +38,13 @@ enum ShareCardLinks {
         return URL(string: link)
     }
 
+    /// L'id d'une publication part dans le chemin de l'API, sans son préfixe « post- » : c'est ce reste
+    /// qui est contrôlé. Au moins une lettre ou un chiffre, sinon « .. » viserait une autre route.
+    static func isSafePostId(_ id: String) -> Bool {
+        let bare = id.hasPrefix("post-") ? String(id.dropFirst("post-".count)) : id
+        return bare.range(of: #"\A(?=[._:-]*[A-Za-z0-9])[A-Za-z0-9._:-]{1,64}\z"#, options: .regularExpression) != nil
+    }
+
     /// En Staging, l'app écrit des liens vers sa propre origine : lus comme ceux de la production.
     private static func canonical(_ link: String) -> String {
         var own = AppConfig.current.appBaseURL.absoluteString
@@ -154,9 +161,11 @@ struct ShareCardData: Equatable {
         }
     }
 
-    /// Domaine SignalQuest (site, API, médias) ou hôte de l'environnement courant.
+    /// Domaine SignalQuest (site, API, médias) ou hôte de l'environnement courant, sur le port
+    /// habituel et sans identifiants dans l'adresse.
     static func isSignalQuestURL(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else { return false }
+        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased(),
+              url.port == nil || url.port == 443, url.user == nil, url.password == nil else { return false }
         if host == "signalquest.fr" || host.hasSuffix(".signalquest.fr") { return true }
         let config = AppConfig.current
         return [config.appBaseURL.host, config.apiBaseURL.host]
@@ -175,13 +184,13 @@ struct ShareCardData: Equatable {
     /// du post réel dans la conversation. Nil pour les autres kinds ou les
     /// anciens partages sans id.
     var socialPostId: String? {
-        guard kind.lowercased() == "social_post" else { return nil }
+        guard kind.lowercased() == "social_post", let targetId, ShareCardLinks.isSafePostId(targetId) else { return nil }
         return targetId
     }
 
     /// Décode la carte depuis la chaîne JSON `message.metadata`. Renvoie nil si la
-    /// clé `shareCard` est absente/invalide, ou si un lien mène à un autre site : le
-    /// message s'affiche alors en simple texte.
+    /// clé `shareCard` est absente/invalide, si un lien mène à un autre site ou si l'id
+    /// d'une publication est mal formé : le message s'affiche alors en simple texte.
     static func parse(fromMetadataJSON json: String?) -> ShareCardData? {
         guard
             let json,
@@ -194,6 +203,8 @@ struct ShareCardData: Equatable {
         let title = (card["title"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
         guard !kind.isEmpty, !title.isEmpty else { return nil }
         if let url = ShareCardData.optString(card["url"]), ShareCardLinks.hasForeignLink(url) { return nil }
+        let targetId = ShareCardData.optString(card["id"])
+        if kind.lowercased() == "social_post", let targetId, !ShareCardLinks.isSafePostId(targetId) { return nil }
 
         // Lignes génériques : metadata.shareCard.metrics = { label: value }.
         // JSONSerialization ne préserve pas l'ordre des clés → tri stable par label.
@@ -254,7 +265,7 @@ struct ShareCardData: Equatable {
 
         return ShareCardData(
             kind: kind,
-            targetId: ShareCardData.optString(card["id"]),
+            targetId: targetId,
             title: title,
             subtitle: ShareCardData.optString(card["subtitle"]),
             url: ShareCardData.optString(card["url"]),

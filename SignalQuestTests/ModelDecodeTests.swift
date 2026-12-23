@@ -1149,6 +1149,37 @@ final class ModelDecodeTests: XCTestCase {
         }
     }
 
+    /// L'id d'une publication part dans le chemin de l'API : mal formé, il n'y a pas de carte.
+    func testASharedPostCardNeedsAWellFormedId() throws {
+        func card(_ id: String) -> ShareCardData? {
+            ShareCardData.parse(fromMetadataJSON: #"{"shareCard":{"version":1,"kind":"social_post","id":"\#(id)","title":"Partage"}}"#)
+        }
+        for id in ["cmxugip2f0rpi01nqt1kts26s", "post-cmxugip2f0rpi01nqt1kts26s", "speedtest:st_1.a", String(repeating: "a", count: 64)] {
+            XCTAssertEqual(card(id)?.socialPostId, id)
+        }
+        for id in ["..", ".", "post-..", "post-", "a/b", "../admin", "a?b=1", "a#b", "a%2Fb", "a b", "é", "\u{212A}", "a\\nb", String(repeating: "a", count: 65)] {
+            XCTAssertNil(card(id), id)
+        }
+        // Ancien partage sans id : la carte reste, sans charger la publication.
+        let old = try XCTUnwrap(ShareCardData.parse(fromMetadataJSON: #"{"shareCard":{"kind":"social_post","title":"Partage"}}"#))
+        XCTAssertNil(old.socialPostId)
+    }
+
+    /// Image et avatar d'une carte : nos domaines, le port habituel, aucun identifiant dans l'adresse.
+    func testAShareCardImageLoadsOnlyFromOurOrigin() throws {
+        func image(_ url: String) -> URL? {
+            ShareCardData.parse(fromMetadataJSON: #"{"shareCard":{"kind":"social_post","title":"Partage","image":"\#(url)","author":{"name":"Léa","avatarUrl":"\#(url)"}}}"#)
+                .flatMap { $0.imageUrl == $0.author?.avatarUrl ? $0.imageUrl : nil }
+        }
+        for url in ["https://s3.signalquest.fr/a.jpg", "https://signalquest.fr:443/a.jpg", "https://api.signalquest.fr/a.jpg?w=2"] {
+            XCTAssertEqual(image(url)?.absoluteString, url)
+        }
+        for url in ["https://s3.signalquest.fr:8443/a.jpg", "https://moi@s3.signalquest.fr/a.jpg", "https://moi:mdp@s3.signalquest.fr/a.jpg",
+                    "https://@s3.signalquest.fr/a.jpg", "http://s3.signalquest.fr/a.jpg", "https://exemple.test/a.jpg", "https://signalquest.fr@exemple.test/a.jpg"] {
+            XCTAssertNil(image(url), url)
+        }
+    }
+
     func testSiteShareOldWebFormatKeepsTheENBAndNoOperator() throws {
         let card = try XCTUnwrap(SiteShareCard.parse(
             "Antenne SFR (eNB 812345)\nSupport: 1234567\nAdresse: 12 rue X, 69007 Lyon\nLien: https://signalquest.fr/?search=1234567"
