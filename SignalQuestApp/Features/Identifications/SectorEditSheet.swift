@@ -393,14 +393,14 @@ struct SectorEditSheet: View {
         } else if let index = model.selectedIndex, index < model.azimuths.count {
             HStack(spacing: SQSpace.xs) {
                 Image(systemName: "dot.radiowaves.right").accessibilityHidden(true)
-                Text("Secteur \(model.sectorLabel(forIndex: index)) · \(Int(model.azimuths[index].rounded()))°")
+                Text("Secteur \(model.sectorLabel(forIndex: index)) · \(AntennaAzimuth.degrees(model.azimuths[index]))°")
                     .monospacedDigit()
             }
             .font(SQFont.body(14, .semibold))
-            .foregroundStyle(SQColor.accentInk)
+            .foregroundStyle(SQColor.ink2)
             .padding(.horizontal, SQSpace.md)
             .padding(.vertical, SQSpace.xs2)
-            .background(SQColor.accentSoft, in: Capsule(style: .continuous))
+            .background(SQColor.chip, in: Capsule(style: .continuous))
             .accessibilityIdentifier("sector.selection")
         } else {
             Text("Aucun secteur sélectionné")
@@ -540,7 +540,7 @@ struct SectorEditSheet: View {
             VStack(spacing: SQSpace.xs) {
                 Label {
                     if reference < model.azimuths.count {
-                        Text("Le numéro de cellule indique le secteur \(model.sectorLabel(forIndex: reference)) · \(Int(model.azimuths[reference].rounded()))°")
+                        Text("Le numéro de cellule indique le secteur \(model.sectorLabel(forIndex: reference)) · \(AntennaAzimuth.degrees(model.azimuths[reference]))°")
                             .monospacedDigit()
                     } else {
                         Text("Le numéro de cellule indique le secteur \(model.sectorLabel(forIndex: reference))")
@@ -643,7 +643,6 @@ struct SectorEditSheet: View {
                 Task { await model.submit() }
             }
             .disabled(model.selectedIndex == nil || model.isSubmitting)
-            .opacity(model.selectedIndex == nil ? 0.5 : 1)
             .accessibilityIdentifier("sector.save")
         }
     }
@@ -703,8 +702,8 @@ struct SelectableSectorRadar: View {
                         // sélectionnable (le radar tactile est sinon invisible à VoiceOver).
                         .accessibilityElement()
                         .accessibilityLabel(index == referenceIndex
-                            ? Text("Secteur \(displayNumber(index)), azimut \(Int(azimuth.rounded())) degrés, indiqué par le numéro de cellule")
-                            : Text("Secteur \(displayNumber(index)), azimut \(Int(azimuth.rounded())) degrés"))
+                            ? Text("Secteur \(displayNumber(index)), azimut \(AntennaAzimuth.degrees(azimuth)) degrés, indiqué par le numéro de cellule")
+                            : Text("Secteur \(displayNumber(index)), azimut \(AntennaAzimuth.degrees(azimuth)) degrés"))
                         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
                         .accessibilityAction {
                             selectedIndex = index

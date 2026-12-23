@@ -967,9 +967,9 @@ struct UserProfileView: View {
         VStack(spacing: SQSpace.xs) {
             Image(systemName: "hand.wave")
                 .font(SQType.heading)
-                .foregroundStyle(SQColor.accentInk)
+                .foregroundStyle(SQColor.ink2)
                 .frame(width: 40, height: 40)
-                .background(SQColor.accentSoft, in: Circle())
+                .background(SQColor.chip, in: Circle())
                 .accessibilityHidden(true)
             Text("Nouveau sur SignalQuest")
                 .font(SQType.heading)
@@ -2046,10 +2046,10 @@ struct MemberFollowListView: View {
                 if person.friend { Text("Ami") } else { Text("Te suit") }
             }
                 .font(SQType.micro)
-                .foregroundStyle(person.friend ? SQColor.accentInk : SQColor.chipInk)
+                .foregroundStyle(person.friend ? SQColor.label : SQColor.chipInk)
                 .padding(.horizontal, SQSpace.sm)
                 .padding(.vertical, SQSpace.xxs)
-                .background(person.friend ? SQColor.accentSoft : SQColor.chip, in: Capsule(style: .continuous))
+                .background(person.friend ? SQColor.chip : SQColor.chip, in: Capsule(style: .continuous))
         }
     }
 

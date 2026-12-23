@@ -89,6 +89,9 @@ struct MapAnnotationPayload: Identifiable, Equatable {
     /// Vignette à afficher directement sur la carte (couche Photos) : le marqueur
     /// devient une mini-photo « polaroïd » au lieu d'une pastille.
     var thumbnailURL: URL? = nil
+    /// Couche Photos dézoomée : un petit rond blanc avec un appareil photo, sans vignette.
+    /// Les vignettes ne reviennent qu'au zoom où elles ne couvrent plus les antennes.
+    var showsPhotoDot: Bool = false
     /// Statut d'activation d'un site prévisionnel : pilote l'anneau + le badge
     /// (actif ✓ / upgrade ↑ / déclaré / prévu).
     var plannedStatus: PlannedActivationStatus? = nil
@@ -189,6 +192,7 @@ struct MapAnnotationPayload: Identifiable, Equatable {
         lhs.tint == rhs.tint &&
         lhs.communityObserved == rhs.communityObserved &&
         lhs.thumbnailURL == rhs.thumbnailURL &&
+        lhs.showsPhotoDot == rhs.showsPhotoDot &&
         lhs.plannedStatus == rhs.plannedStatus &&
         lhs.glyphOverride == rhs.glyphOverride &&
         lhs.isTripSpeedDot == rhs.isTripSpeedDot &&

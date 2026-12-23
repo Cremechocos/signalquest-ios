@@ -557,7 +557,7 @@ private struct LiveLocationDisclosureSheet: View {
                     VStack(alignment: .leading, spacing: SQSpace.sm) {
                         Image(systemName: "location.fill.viewfinder")
                             .font(.system(size: 30, weight: .semibold))
-                            .foregroundStyle(SQColor.brandRed)
+                            .foregroundStyle(SQColor.ink2)
                         Text("Partager ta position en direct")
                             .font(SQType.title)
                             .sqHeader()
@@ -622,10 +622,10 @@ private struct LiveLocationDisclosureSheet: View {
         HStack(alignment: .top, spacing: SQSpace.md) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(SQColor.brandRed)
+                .foregroundStyle(SQColor.ink2)
                 .frame(width: 30, height: 30)
                 .background(
-                    SQColor.accentSoft,
+                    SQColor.chip,
                     in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous)
                 )
             VStack(alignment: .leading, spacing: SQSpace.xxs) {

@@ -852,7 +852,7 @@ struct MyIdentificationsView: View {
     private var restartNote: some View {
         HStack(spacing: SQSpace.sm) {
             Image(systemName: "arrow.clockwise.circle")
-                .foregroundStyle(SQColor.accentInk)
+                .foregroundStyle(SQColor.ink2)
                 .accessibilityHidden(true)
             Text("Ta liste a changé pendant le chargement. Recharge-la pour tout voir.")
                 .font(SQType.caption)
@@ -1078,9 +1078,9 @@ private struct IdentificationCellRow: View {
             if !dynamicTypeSize.isAccessibilitySize {
                 Image(systemName: "dot.radiowaves.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(SQColor.accentInk)
+                    .foregroundStyle(SQColor.ink2)
                     .frame(width: 30, height: 30)
-                    .background(SQColor.accentSoft, in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
+                    .background(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -1424,7 +1424,7 @@ private struct IdentificationDetailSheet: View {
                 ForEach(notes, id: \.self) { text in
                     HStack(alignment: .top, spacing: SQSpace.sm) {
                         Image(systemName: "info.circle")
-                            .foregroundStyle(SQColor.accentInk)
+                            .foregroundStyle(SQColor.ink2)
                             .accessibilityHidden(true)
                         Text(verbatim: text)
                             .font(SQType.caption)

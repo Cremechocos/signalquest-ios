@@ -2158,7 +2158,7 @@ struct DriveTestView: View {
 
     private func lastTripTile(_ recap: DriveTestViewModel.SessionRecap) -> some View {
         HStack(spacing: SQSpace.sm2) {
-            SQIconPastille(systemImage: "flag.checkered", size: 36, tint: SQColor.accentInk, fill: SQColor.accentSoft)
+            SQIconPastille(systemImage: "flag.checkered", size: 36, tint: SQColor.ink2, fill: SQColor.chip)
             VStack(alignment: .leading, spacing: 2) {
                 // Conservé d'une visite à l'autre : la date dit de quel trajet il s'agit.
                 Text("Dernier trajet · \(recap.endedAt.formatted(.relative(presentation: .named)))")

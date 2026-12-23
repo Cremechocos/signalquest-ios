@@ -480,7 +480,7 @@ struct RadioLogCandidateCard: View {
                     Haptics.selection()
                 } label: {
                     HStack(spacing: SQSpace.md) {
-                        SQIconPastille(systemImage: "map", size: 30, tint: SQColor.accentInk, fill: SQColor.accentSoft)
+                        SQIconPastille(systemImage: "map", size: 30, tint: SQColor.ink2, fill: SQColor.chip)
                             .accessibilityHidden(true)
                         Text(mapLabel)
                             .font(SQFont.body(15, .semibold))
@@ -548,10 +548,10 @@ struct RadioLogCandidateRow: View {
                         if candidate.isServerHypothesis {
                             Text("Proposé")
                                 .font(SQFont.body(11, .bold))
-                                .foregroundStyle(P.accentInk)
+                                .foregroundStyle(SQColor.ink2)
                                 .padding(.horizontal, M.techPaddingH)
                                 .padding(.vertical, M.techPaddingV)
-                                .background(P.accentSoft, in: Capsule(style: .continuous))
+                                .background(P.chip, in: Capsule(style: .continuous))
                         } else if isSelected, candidate.needsVerification {
                             // Texte réel, pas une icône : VoiceOver le lit avec la rangée.
                             Text("Proximité, à vérifier")

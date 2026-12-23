@@ -137,13 +137,13 @@ struct RadioLogCellPciTag: View {
     var body: some View {
         Text(label)
             .font(.sqTechnical(M.cellPciSize, .bold))
-            .foregroundStyle(P.accentInk)
+            .foregroundStyle(P.ink)
             .multilineTextAlignment(.center)
             .sqSingleLine()
             .frame(minWidth: M.cellPciMinWidth)
             .padding(.horizontal, M.cellPciPaddingH)
             .padding(.vertical, M.cellPciPaddingV)
-            .background(P.accentSoft, in: RoundedRectangle(cornerRadius: M.cellPciRadius, style: .continuous))
+            .background(P.chip, in: RoundedRectangle(cornerRadius: M.cellPciRadius, style: .continuous))
     }
 }
 
@@ -364,7 +364,7 @@ struct RadioLogSiteCard: View {
         let style: (symbol: String, ink: Color, fill: Color) = {
             switch state {
             case .identified: return ("checkmark", P.okInk, P.okSoft)
-            case .unidentified, .estimated: return ("antenna.radiowaves.left.and.right", P.accentInk, P.accentSoft)
+            case .unidentified, .estimated: return ("antenna.radiowaves.left.and.right", P.chipInk, P.chip)
             case .unchecked:
                 return site.isCheckable
                     ? ("ellipsis", P.muted, P.chip)

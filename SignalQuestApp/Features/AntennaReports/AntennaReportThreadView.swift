@@ -548,10 +548,10 @@ struct AntennaReportThreadView: View {
                 } label: {
                     Image(systemName: model.isSending ? "ellipsis" : "paperplane.fill")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(SQColor.onAccent)
+                        .foregroundStyle(model.canSend ? SQColor.onAccent : GradientButton.inactiveInk)
                         .frame(width: 44, height: 44)
-                        .background(SQColor.brandRed, in: Circle())
-                        .opacity(model.canSend ? 1 : 0.45)
+                        .background(model.canSend ? SQColor.brandRed : GradientButton.inactiveFill, in: Circle())
+                        .overlay { if !model.canSend { Circle().strokeBorder(GradientButton.inactiveLine, lineWidth: 1) } }
                         .sqAnimation(SQMotion.fast, value: model.canSend)
                 }
                 .buttonStyle(SQPressButtonStyle())

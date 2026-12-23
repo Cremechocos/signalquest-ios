@@ -203,7 +203,7 @@ struct OutageThreadSection: View {
                 HStack(spacing: SQSpace.sm) {
                     Text(String(localized: "Réponse à @\(target.author.handle ?? target.author.displayName)"))
                         .font(SQFont.body(13, .semibold, relativeTo: .caption))
-                        .foregroundStyle(SQColor.brandRed)
+                        .foregroundStyle(SQColor.labelSecondary)
                         .sqSingleLine()
                     Spacer()
                     Button {
@@ -270,8 +270,8 @@ struct OutageThreadSection: View {
             Text(String(comment.author.displayName.prefix(2)).uppercased())
                 .font(SQFont.body(12, .semibold, relativeTo: .caption))
                 .frame(width: 34, height: 34)
-                .background(SQColor.accentSoft, in: Circle())
-                .foregroundStyle(SQColor.brandRed)
+                .background(SQColor.chip, in: Circle())
+                .foregroundStyle(SQColor.ink2)
 
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 Text(comment.author.displayName)
@@ -438,8 +438,8 @@ struct OutageThreadSection: View {
                 .font(SQType.micro)
                 .minimumScaleFactor(0.8)
                 .frame(width: 27, height: 27)
-                .background(SQColor.accentSoft, in: Circle())
-                .foregroundStyle(SQColor.brandRed)
+                .background(SQColor.chip, in: Circle())
+                .foregroundStyle(SQColor.ink2)
 
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 Text(reply.author.displayName)
@@ -896,7 +896,7 @@ struct SiteThreadSection: View {
                             .padding(highlightedId == comment.id ? SQSpace.sm : 0)
                             .background(
                                 RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous)
-                                    .fill(highlightedId == comment.id ? SQColor.accentSoft : .clear)
+                                    .fill(highlightedId == comment.id ? SQColor.chip : .clear)
                             )
                             .id(Self.rowId(comment.id))
                     }
@@ -918,7 +918,7 @@ struct SiteThreadSection: View {
                 HStack(spacing: SQSpace.sm) {
                     Text(Self.replyBanner(for: target))
                         .font(SQFont.body(13, .semibold, relativeTo: .caption))
-                        .foregroundStyle(SQColor.brandRed)
+                        .foregroundStyle(SQColor.labelSecondary)
                         .sqSingleLine()
                     Spacer()
                     Button {
@@ -1026,8 +1026,8 @@ struct SiteThreadSection: View {
             }
             .font(SQFont.body(isReply ? 11 : 12, .semibold, relativeTo: .caption))
             .frame(width: isReply ? 27 : 34, height: isReply ? 27 : 34)
-            .background(comment.author == nil ? SQColor.fill : SQColor.accentSoft, in: Circle())
-            .foregroundStyle(comment.author == nil ? SQColor.labelSecondary : SQColor.brandRed)
+            .background(comment.author == nil ? SQColor.fill : SQColor.chip, in: Circle())
+            .foregroundStyle(comment.author == nil ? SQColor.labelSecondary : SQColor.ink2)
             .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: SQSpace.xs) {
@@ -1052,7 +1052,7 @@ struct SiteThreadSection: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Label("Demande d'aide", systemImage: "lifepreserver")
                             .font(SQFont.body(12, .semibold, relativeTo: .caption))
-                            .foregroundStyle(SQColor.accentInk)
+                            .foregroundStyle(SQColor.ink2)
                         if let summary = comment.radio?.summary, !summary.isEmpty {
                             Text(summary)
                                 .font(SQType.caption)
@@ -1091,7 +1091,7 @@ struct SiteThreadSection: View {
             ForEach(1...5, id: \.self) { index in
                 Image(systemName: index <= count ? "star.fill" : "star")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(index <= count ? SQColor.accentInk : SQColor.labelSecondary)
+                    .foregroundStyle(index <= count ? SQColor.label : SQColor.labelSecondary)
             }
         }
         .accessibilityElement()
@@ -1151,7 +1151,7 @@ struct SiteThreadSection: View {
                             .padding(highlightedId == reply.id ? SQSpace.sm : 0)
                             .background(
                                 RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous)
-                                    .fill(highlightedId == reply.id ? SQColor.accentSoft : .clear)
+                                    .fill(highlightedId == reply.id ? SQColor.chip : .clear)
                             )
                             .id(Self.rowId(reply.id))
                     }

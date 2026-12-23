@@ -381,6 +381,8 @@ private struct AntennaPickerMapView: UIViewRepresentable {
         let map = MKMapView()
         map.delegate = context.coordinator
         map.pointOfInterestFilter = .excludingAll
+        // Ta position est bleue, comme sur la Carte et l'Accueil.
+        map.tintColor = .systemBlue
         map.showsUserLocation = true
         let region = MKCoordinateRegion(center: initialCenter, latitudinalMeters: initialSpanMeters, longitudinalMeters: initialSpanMeters)
         map.setRegion(region, animated: false)

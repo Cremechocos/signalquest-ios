@@ -2061,6 +2061,8 @@ struct MapExplorerView: View {
     @State private var livePresenceMapID = UUID().uuidString
     /// L'avis de position approximative ne se montre qu'une fois par ouverture de la carte.
     @State private var approximateLocationNoticeShown = false
+    /// Messages de la carte refermés par leur croix, tant que leur cause dure.
+    @State private var dismissedMapMessages: Set<String> = []
     /// Demande de position arrivée à échéance pendant la fenêtre d'autorisation :
     /// le recentrage reprend dès que l'accès est accordé, sans message d'échec.
     @State private var recentersWhenAuthorized = false
@@ -2261,7 +2263,6 @@ struct MapExplorerView: View {
                 friend: model.liveFriends.first(where: { $0.id == friend.id }) ?? friend,
                 userLocation: services.location.cachedLocation()
             )
-                .presentationDetents([.medium, .large])
                 .presentationBackgroundCompat(SQColor.bg)
         }
         // iPhone : la fiche en feuille. iPad : en panneau à gauche (`antennaSidePanel`).
@@ -3263,23 +3264,15 @@ struct MapExplorerView: View {
     private var mapBottomControls: some View {
         VStack(spacing: SQSpace.sm) {
             Spacer()
-            marketSwitchNotice
             if sessionFocus != nil {
                 sessionFocusBanner
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
-                if showsDeducedCountry {
-                    deducedCountryBanner
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                if showsZoneCompareTip {
-                    zoneCompareTip
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
                 if showsCoverageKey { coverageFocusBanner }
                 MapContextControls(limitMessages: showsDisplayLimit ? limitMessages : [])
-                mapStatusToast
             }
+            // Un seul message à la fois, juste au-dessus des commandes.
+            mapMessageBar
             // L'échelle ouverte se pose au-dessus de la rangée, alignée à droite.
             if let source = colorScaleSource, colorScaleOpen {
                 MapColorScaleCard(source: source, marketCode: model.marketFilter) { selectColorScale($0) }
@@ -3316,74 +3309,21 @@ struct MapExplorerView: View {
         .animation(SQMotion.resolve(SQMotion.standard, reduceMotion), value: showsCoverageKey)
         .animation(SQMotion.resolve(SQMotion.standard, reduceMotion), value: sessionFocus?.id)
         .animation(SQMotion.resolve(SQMotion.standard, reduceMotion), value: showsDisplayLimit)
-        .animation(SQMotion.resolve(SQMotion.standard, reduceMotion), value: showsZoneCompareTip)
-        .animation(SQMotion.resolve(SQMotion.standard, reduceMotion), value: showsDeducedCountry)
+        .animation(SQMotion.resolve(SQMotion.standard, reduceMotion), value: mapMessageBarKey)
+        .onChangeCompat(of: mapMessageCandidates.map(\.id)) { _, _ in
+            dismissedMapMessages = MapMessageQueue.prunedDismissals(dismissedMapMessages, present: mapMessageCandidates)
+        }
     }
 
     private var showsDeducedCountry: Bool {
         model.countryDeduced && model.currentMarketEntry != nil && !searchIsActive && !model.registryMarkets.isEmpty
     }
 
-    /// Pays choisi sans position ni réglage (SIM, région de l'iPhone ou France) :
-    /// on le dit, et on propose de le changer sans passer par les filtres.
-    private var deducedCountryBanner: some View {
-        let name = model.currentMarketEntry.map(MapMarketNaming.name) ?? model.marketFilter
-        return HStack(spacing: SQSpace.sm) {
-            Image(systemName: "globe.europe.africa")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(SQColor.accentInk)
-                .accessibilityHidden(true)
-            Text("Pays déduit : \(name)")
-                // Relative au texte système : la taille fixe ignorait le réglage (audit du 25/11).
-                .font(SQFont.body(14, .semibold, relativeTo: .subheadline))
-                .foregroundStyle(SQColor.label)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Menu {
-                ForEach(model.registryMarkets) { entry in
-                    Button(MapMarketNaming.title(entry)) {
-                        var next = filterSelection
-                        next.market = entry.marketCode.isEmpty ? entry.code : entry.marketCode
-                        _ = applyFilterSelection(next)
-                    }
-                }
-            } label: {
-                Text("Changer")
-                    .font(SQType.chip)
-                    .foregroundStyle(SQColor.accentInk)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityHint(Text("Choisit le pays affiché sur la carte."))
-            .accessibilityIdentifier("map.deducedCountry.change")
-            Button {
-                model.keepDeducedCountry()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Garder ce pays"))
-            .accessibilityIdentifier("map.deducedCountry.keep")
-        }
-        .padding(.leading, SQSpace.md)
-        .padding(.vertical, SQSpace.xxs)
-        .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
-        .sqHaloShadowCard()
-        // Comme les bandeaux de l'app : sur iPad, il s'étirait sur toute la carte (IOS-089).
-        .frame(maxWidth: 520)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("map.deducedCountry")
-    }
-
     /// Rien ne signale l'appui long sur la carte : une astuce, une seule fois, dans tout pays
     /// suivi (le comparatif y répond), jamais dans les tests UI.
     private var showsZoneCompareTip: Bool {
         // Un message d'état passe d'abord : l'astuce attend au lieu de s'empiler dessus.
-        guard statusNotice == nil else { return false }
+        guard statusNotices.isEmpty else { return false }
         // Le comparatif exige une session sur iOS : un invité n'est pas invité à l'« Essayer »
         // (un appui long lui ouvre l'invitation à créer un compte). La démo n'a pas de jeton.
         guard AppEnvironment.usesDemoData || services.auth.hasStoredCredentials() else { return false }
@@ -3393,51 +3333,6 @@ struct MapExplorerView: View {
         return !zoneCompareTipDone && zoneCompareTipVisits >= 2 && zoneCompareTarget == nil
             && !searchIsActive && !AppEnvironment.usesDemoData && !AppEnvironment.resetsMapOnLaunch
             && ANFRZoneMarket.apiCode(forMarket: model.marketFilter) != nil
-    }
-
-    private var zoneCompareTip: some View {
-        HStack(spacing: SQSpace.sm) {
-            Image(systemName: "hand.tap")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(SQColor.accentInk)
-                .accessibilityHidden(true)
-            Text("Appui long sur la carte : compare les opérateurs autour d’un point.")
-                .font(SQFont.body(14, .semibold))
-                .foregroundStyle(SQColor.label)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, SQSpace.sm)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-                Haptics.light()
-                openZoneCompare(at: mapCenter)
-            } label: {
-                Text("Essayer")
-                    .font(SQType.chip)
-                    .foregroundStyle(SQColor.accentInk)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("map.zoneCompareTip.try")
-            Button {
-                zoneCompareTipDone = true
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Masquer l’astuce"))
-            .accessibilityIdentifier("map.zoneCompareTip.close")
-        }
-        .padding(.leading, SQSpace.md)
-        .padding(.vertical, SQSpace.xxs)
-        .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
-        .sqHaloShadowCard()
-        .frame(maxWidth: 520)
-        .accessibilityElement(children: .contain)
     }
 
     private var showsCoverageKey: Bool {
@@ -3456,31 +3351,6 @@ struct MapExplorerView: View {
     }
 
     private var limitMessages: [String] { model.displayLimitMessages + [siteFilterClusterNotice].compactMap { $0 } }
-
-    /// Notice transitoire dans la même pile : elle ne masque aucun contrôle.
-    private var marketSwitchNotice: some View {
-        VStack {
-            if let notice = model.marketSwitchNotice {
-                HStack(spacing: SQSpace.sm) {
-                    Circle()
-                        .fill(SQColor.brandRed)
-                        .frame(width: 8, height: 8)
-                    Text(notice)
-                        .font(SQFont.body(14, .semibold))
-                        .foregroundStyle(SQColor.label)
-                        .lineLimit(2)
-                }
-                .padding(.horizontal, SQSpace.lg)
-                .padding(.vertical, SQSpace.sm2)
-                .sqGlassSurface(SQColor.surface, in: Capsule(style: .continuous))
-                .sqHaloShadowCard()
-                .sqAnnounce(notice)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(SQMotion.resolve(SQMotion.standard, reduceMotion), value: model.marketSwitchNotice)
-        .allowsHitTesting(false)
-    }
 
     /// Haut de la carte, piste A (validée par Alexandre le 30/11, comme Android c79ddcab3) : plus de
     /// barre pleine largeur au repos, une capsule loupe · filtres à droite. Le champ revient pendant
@@ -3510,7 +3380,7 @@ struct MapExplorerView: View {
                     if model.isLoading {
                         SQSpinner()
                             .scaleEffect(0.7)
-                            .tint(SQColor.brandRed)
+                            .tint(SQColor.label)
                     } else {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 17, weight: .semibold))
@@ -3596,7 +3466,7 @@ struct MapExplorerView: View {
                 if model.isLoading || model.isSearching {
                     SQSpinner()
                         .scaleEffect(0.7)
-                        .tint(SQColor.brandRed)
+                        .tint(SQColor.label)
                 } else {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 15, weight: .medium))
@@ -4029,36 +3899,41 @@ struct MapExplorerView: View {
         case location(MapLocationIssue)
         case error(String)
         case info(String, icon: String)
+        case interrupted
         case empty
     }
 
-    private var statusNotice: MapStatusNotice? {
-        if let issue = locationIssue, issue != .approximate { return .location(issue) }
-        if let error = model.errorMessage {
-            // L'échec des amis a son propre petit message : pas de second bandeau par-dessus.
-            return friendsPanelOwnsFailure ? nil : .error(error)
-        }
-        // Une simple précision : elle ne cache jamais une erreur et son « Réessayer ».
-        if let issue = locationIssue { return .location(issue) }
-        // Le contrôle « Vue partielle » porte cet état et son explication.
-        if !limitMessages.isEmpty { return nil }
-        if viewportGate.admitted == nil {
-            return .info(String(localized: "Préparation de la carte…"), icon: "map")
-        }
-        if filters.contains(.coverage), model.operatorFilter.uppercased() == "ALL" {
-            return .info(String(localized: "Choisis un opérateur pour afficher la couverture."), icon: "line.3.horizontal.decrease.circle")
-        }
+    /// Une entrée par cause réelle, chacune avec sa propre condition : fermer l'une laisse voir
+    /// les autres (une erreur ne reste jamais cachée derrière un message fermé).
+    private var statusNotices: [MapStatusNotice] {
         let nothingShown = !model.isLoading && model.hasCurrentResponse && renderedAnnotations.isEmpty
             && renderedCoverageFeatures.isEmpty && renderedSpeedtestFeatures.isEmpty
-        // Cellules vide : la couche le dit elle-même, même quand une autre couche a des résultats.
-        if showsEmptyCellsNotice && (!nothingShown || shownLayers == [.communitySite]) {
-            return .info(String(localized: "Aucune cellule repérée par la communauté ici pour l’instant."), icon: "scope")
+        let facts = MapStatusFacts(
+            hasLocationIssue: locationIssue != nil,
+            errorMessage: model.errorMessage,
+            friendsPanelOwnsFailure: friendsPanelOwnsFailure,
+            hasLimitMessages: !limitMessages.isEmpty,
+            viewportAdmitted: viewportGate.admitted != nil,
+            coverageNeedsOperator: filters.contains(.coverage) && model.operatorFilter.uppercased() == "ALL",
+            isLoading: model.isLoading,
+            hasCurrentResponse: model.hasCurrentResponse,
+            nothingShown: nothingShown,
+            showsEmptyCellsNotice: showsEmptyCellsNotice,
+            onlyCommunitySiteLayerShown: shownLayers == [.communitySite]
+        )
+        return MapStatusCause.causes(facts).compactMap { cause in
+            switch cause {
+            case .location: return locationIssue.map { .location($0) }
+            case .error: return model.errorMessage.map { .error($0) }
+            case .preparing: return .info(String(localized: "Préparation de la carte…"), icon: "map")
+            case .coverageNeedsOperator:
+                return .info(String(localized: "Choisis un opérateur pour afficher la couverture."), icon: "line.3.horizontal.decrease.circle")
+            case .emptyCells:
+                return .info(String(localized: "Aucune cellule repérée par la communauté ici pour l’instant."), icon: "scope")
+            case .empty: return .empty
+            case .interrupted: return .interrupted
+            }
         }
-        if nothingShown { return .empty }
-        if !model.isLoading && !model.hasCurrentResponse {
-            return .info(String(localized: "Chargement interrompu. Déplace la carte pour réessayer."), icon: "arrow.clockwise")
-        }
-        return nil
     }
 
     /// Couche Cellules allumée, réponse complète, aucune cellule. En France, le serveur
@@ -4071,79 +3946,214 @@ struct MapExplorerView: View {
             && model.communitySiteTiles.allSatisfy { $0.markers.isEmpty }
     }
 
-    @ViewBuilder
-    private var mapStatusToast: some View {
-        switch statusNotice {
-        case .location(let issue)?:
-            VStack(spacing: SQSpace.xs) {
-                mapToast(issue.message, icon: "location.slash", tint: SQColor.warning)
-                Button(issue.actionTitle) {
-                    switch issue {
-                    case .denied, .approximate:
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    case .unavailable:
-                        centerOnCurrentLocation()
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(SQColor.brandRed)
-                .foregroundStyle(SQColor.onAccent)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("map.location.action")
-            }
-        case .error(let error)?:
-            VStack(spacing: SQSpace.xs) {
-                mapToast(error, icon: "exclamationmark.triangle.fill", tint: SQColor.warning)
-                GradientButton("Réessayer", systemImage: "arrow.clockwise", style: .secondary) {
-                    fetchTask = Task { await reloadCurrentRegion() }
-                }
-                .frame(maxWidth: 240)
-                .accessibilityIdentifier("map.status.retry")
-            }
-        case .info(let text, let icon)?:
-            mapToast(text, icon: icon, tint: SQColor.labelSecondary)
-        case .empty?:
-            VStack(spacing: SQSpace.xs) {
-                mapToast(String(localized: "Rien à afficher ici."), icon: "map", tint: SQColor.labelSecondary)
+    /// Tout ce que la carte a à dire, avant tri : `MapMessageQueue` choisit celui qu'on voit.
+    private var mapMessageCandidates: [MapMessage] {
+        var list: [MapMessage] = []
+        if let notice = model.marketSwitchNotice {
+            list.append(MapMessage(id: "notice:\(notice)", severity: .confirmation, icon: "info.circle", tone: .accent, title: notice))
+        }
+        // Un trajet vu seul a son propre bandeau : seuls les retours de gestes passent.
+        if sessionFocus != nil { return list }
+        for notice in statusNotices {
+            switch notice {
+            case .location(let issue):
+                list.append(MapMessage(id: "location:\(issue)", severity: .location, icon: "location.slash", tone: .warning,
+                                       title: issue.message,
+                                       action: issue == .unavailable ? .recenter : .openSettings, actionTitle: issue.actionTitle))
+            case .error(let error):
+                list.append(MapMessage(id: "error:\(error)", severity: .error, icon: "exclamationmark.triangle.fill", tone: .warning,
+                                       title: error, action: .retry, actionTitle: String(localized: "Réessayer")))
+            case .interrupted:
+                list.append(MapMessage(id: "interrupted", severity: .interrupted, icon: "exclamationmark.circle", tone: .warning,
+                                       title: String(localized: "Chargement interrompu"),
+                                       detail: String(localized: "Déplace la carte pour réessayer")))
+            case .info(let text, let icon):
+                list.append(MapMessage(id: "info:\(text)", severity: .info, icon: icon, tone: .neutral, title: text))
+            case .empty:
                 // Un geste utile : retirer les filtres s'il y en a, sinon voir plus large.
-                if activeFilterCount > 0 {
-                    GradientButton("Réinitialiser les filtres", systemImage: "arrow.counterclockwise", style: .secondary) {
-                        clearRefinementFilters()
-                    }
-                    .frame(maxWidth: 240)
-                    .accessibilityIdentifier("map.status.clearFilters")
-                } else if mapZoom > 3 {
-                    GradientButton("Dézoomer", systemImage: "minus.magnifyingglass", style: .secondary) {
-                        requestCamera(center: mapCenter, zoom: max(mapZoom - 2, 3))
-                    }
-                    .frame(maxWidth: 240)
-                    .accessibilityIdentifier("map.status.zoomOut")
-                }
+                let action: (MapMessage.Action, String)? = activeFilterCount > 0
+                    ? (.clearFilters, String(localized: "Réinitialiser les filtres"))
+                    : (mapZoom > 3 ? (.zoomOut, String(localized: "Dézoomer")) : nil)
+                list.append(MapMessage(id: "empty", severity: .info, icon: "map", tone: .neutral,
+                                       title: String(localized: "Rien à afficher ici."),
+                                       action: action?.0, actionTitle: action?.1))
             }
-        case nil:
-            EmptyView()
+        }
+        if showsDeducedCountry {
+            let name = model.currentMarketEntry.map(MapMarketNaming.name) ?? model.marketFilter
+            list.append(MapMessage(id: "deducedCountry", severity: .tip, icon: "globe.europe.africa", tone: .accent,
+                                   title: String(localized: "Pays déduit : \(name)"),
+                                   action: .changeCountry, actionTitle: String(localized: "Changer")))
+        }
+        if showsZoneCompareTip {
+            list.append(MapMessage(id: "zoneCompareTip", severity: .tip, icon: "hand.tap", tone: .accent,
+                                   title: String(localized: "Appui long sur la carte : compare les opérateurs autour d’un point."),
+                                   action: .tryZoneCompare, actionTitle: String(localized: "Essayer")))
+        }
+        return list
+    }
+
+    private var visibleMapMessages: [MapMessage] {
+        MapMessageQueue.arranged(mapMessageCandidates, dismissed: dismissedMapMessages)
+    }
+
+    /// Change quand le message visible ou le nombre de messages en attente change : anime l'apparition.
+    private var mapMessageBarKey: String {
+        let messages = visibleMapMessages
+        return "\(messages.first?.id ?? "")|\(messages.count)"
+    }
+
+    @ViewBuilder
+    private var mapMessageBar: some View {
+        let messages = visibleMapMessages
+        if let message = messages.first {
+            mapMessageRow(message, others: messages.count - 1)
+                .id(message.id)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
         }
     }
 
-    private func mapToast(_ text: String, icon: String, tint: Color) -> some View {
-        HStack(spacing: SQSpace.sm - 1) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(tint)
-            Text(text)
-                .font(SQFont.body(14, .semibold))
-                .foregroundStyle(SQColor.label)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("map.status.text")
+    private func mapMessageTint(_ tone: MapMessage.Tone) -> Color {
+        switch tone {
+        case .warning: return SQColor.warning
+        case .neutral: return SQColor.labelSecondary
+        case .accent: return SQColor.ink2
         }
-        .padding(.horizontal, SQSpace.md2)
-        .padding(.vertical, SQSpace.sm2)
-        .modifier(SQGlassCardBackground(cornerRadius: SQRadius.md))
-        // Bornée à 280 (repli 2 lignes pour les erreurs longues) et CENTRÉE dans la
-        // colonne bas-centre (alignement centré par défaut du `.frame`) — plus
-        // d'alignement `.leading` hérité de l'ancienne position bas-gauche.
-        .frame(maxWidth: 340)
-        .accessibilityElement(children: .combine)
+    }
+
+    private func mapMessageRow(_ message: MapMessage, others: Int) -> some View {
+        // En très grand texte, l'action passe sous le message : le titre garde sa largeur.
+        let stacksAction = dynamicTypeSize.isAccessibilitySize
+        return HStack(spacing: SQSpace.sm) {
+            Image(systemName: message.icon)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(mapMessageTint(message.tone))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(message.title)
+                    .font(SQFont.body(14, .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(SQColor.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("map.status.text")
+                if let detail = message.detail {
+                    Text(detail)
+                        .font(SQFont.body(13, .regular, relativeTo: .footnote))
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if stacksAction, let action = message.action, let title = message.actionTitle {
+                    mapMessageAction(action, title: title)
+                }
+            }
+            .padding(.vertical, SQSpace.sm)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !stacksAction, let action = message.action, let title = message.actionTitle {
+                mapMessageAction(action, title: title)
+            }
+            if others > 0 {
+                Text(verbatim: "+\(others)")
+                    .font(SQFont.body(12, .bold, relativeTo: .caption2))
+                    .foregroundStyle(SQColor.onInk)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(SQColor.label, in: Capsule())
+                    .accessibilityLabel(Text("Autres messages en attente : \(others)"))
+            }
+            Button {
+                dismissMapMessage(message)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Fermer"))
+            .accessibilityIdentifier("map.message.close")
+        }
+        .padding(.leading, SQSpace.md)
+        .padding(.vertical, SQSpace.xxs)
+        .sqGlassSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.xxl, style: .continuous))
+        .sqHaloShadowCard()
+        // Comme les bandeaux de l'app : sur iPad, il s'étirait sur toute la carte (IOS-089).
+        .frame(maxWidth: 520)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(message.id == "deducedCountry" ? "map.deducedCountry" : "map.message")
+        // Annoncé une fois à VoiceOver, quand il apparaît.
+        .sqAnnounce([message.title, message.detail].compactMap { $0 }.joined(separator: ". "))
+    }
+
+    @ViewBuilder
+    private func mapMessageAction(_ action: MapMessage.Action, title: String) -> some View {
+        let label = Text(title)
+            .font(SQType.chip)
+            .foregroundStyle(SQColor.accentInk)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        switch action {
+        case .changeCountry:
+            Menu {
+                ForEach(model.registryMarkets) { entry in
+                    Button(MapMarketNaming.title(entry)) {
+                        var next = filterSelection
+                        next.market = entry.marketCode.isEmpty ? entry.code : entry.marketCode
+                        _ = applyFilterSelection(next)
+                    }
+                }
+            } label: { label }
+                .accessibilityHint(Text("Choisit le pays affiché sur la carte."))
+                .accessibilityIdentifier("map.deducedCountry.change")
+        default:
+            Button {
+                performMapMessageAction(action)
+            } label: { label }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(Self.mapMessageActionIdentifier(action))
+        }
+    }
+
+    private static func mapMessageActionIdentifier(_ action: MapMessage.Action) -> String {
+        switch action {
+        case .retry: return "map.status.retry"
+        case .openSettings, .recenter: return "map.location.action"
+        case .clearFilters: return "map.status.clearFilters"
+        case .zoomOut: return "map.status.zoomOut"
+        case .tryZoneCompare: return "map.zoneCompareTip.try"
+        case .changeCountry: return "map.deducedCountry.change"
+        }
+    }
+
+    private func performMapMessageAction(_ action: MapMessage.Action) {
+        switch action {
+        case .retry:
+            fetchTask = Task { await reloadCurrentRegion() }
+        case .openSettings:
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        case .recenter:
+            centerOnCurrentLocation()
+        case .clearFilters:
+            clearRefinementFilters()
+        case .zoomOut:
+            requestCamera(center: mapCenter, zoom: max(mapZoom - 2, 3))
+        case .tryZoneCompare:
+            Haptics.light()
+            openZoneCompare(at: mapCenter)
+        case .changeCountry:
+            break
+        }
+    }
+
+    /// La croix referme le message : ceux qui ont leur propre mémoire (pays gardé, astuce lue,
+    /// retour de geste) la mettent à jour, les autres sont masqués tant que leur cause dure.
+    private func dismissMapMessage(_ message: MapMessage) {
+        switch message.id {
+        case "deducedCountry": model.keepDeducedCountry()
+        case "zoneCompareTip": zoneCompareTipDone = true
+        default:
+            if message.severity == .confirmation { model.marketSwitchNotice = nil }
+            dismissedMapMessages.insert(message.id)
+        }
     }
 
     private var filterSelection: MapFilterSelection { model.filterSelection(layers: filters) }
@@ -4475,7 +4485,7 @@ struct MapExplorerView: View {
                 case .antenna(let site):
                     // L'adresse d'abord, le numéro ensuite : « 37199 40 av leclerc
                     // 69007 » accolait les deux sur une ligne (UI-10).
-                    Text(site.address ?? String(localized: "Site \(site.siteId ?? site.id)"))
+                    Text(AntennaAddress.readable(site.address, market: model.marketFilter) ?? String(localized: "Site \(site.siteId ?? site.id)"))
                         .font(SQType.callout(.semibold))
                         .foregroundStyle(SQColor.label)
                         .lineLimit(2)
@@ -4555,7 +4565,7 @@ struct MapExplorerView: View {
         var parts: [String]
         switch result {
         case .antenna(let site):
-            parts = [site.address ?? String(localized: "Site \(site.siteId ?? site.id)"), antennaSearchSubtitle(site)]
+            parts = [AntennaAddress.readable(site.address, market: model.marketFilter) ?? String(localized: "Site \(site.siteId ?? site.id)"), antennaSearchSubtitle(site)]
             parts.append(contentsOf: Array(Set(site.technologies.map { $0.uppercased() })).sorted(by: >).map(mapVocabulary.label))
         case .place(let place):
             parts = [place.name, place.subtitle ?? ""]
@@ -4924,7 +4934,7 @@ struct MapExplorerView: View {
                 return MapAnnotationPayload(
                     id: "antenna-\(site.id)",
                     kind: .antenna,
-                    title: Self.antennaPinTitle(address: site.address, siteId: site.siteId ?? site.id),
+                    title: Self.antennaPinTitle(address: site.address, siteId: site.siteId ?? site.id, market: model.marketFilter),
                     subtitle: [site.operators.joined(separator: "/"), mapVocabulary.labels(Array(site.technologies.prefix(3))).joined(separator: "/")]
                         .filter { !$0.isEmpty }
                         .joined(separator: " · "),
@@ -5337,9 +5347,10 @@ struct MapExplorerView: View {
         OperatorIncidentCard.glyph(for: issueType)
     }
 
-    /// Titre du repère d'antenne : l'adresse quand elle est connue, sinon le numéro du site.
-    static func antennaPinTitle(address: String?, siteId: String) -> String {
-        if let address = address?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty { return address }
+    /// Titre du repère d'antenne : la voie, remise en forme comme dans la fiche, sinon le numéro du site.
+    static func antennaPinTitle(address: String?, siteId: String, market: String = "FR") -> String {
+        let french = AntennaAddress.usesFrenchStreetRules(market: market)
+        if let title = AntennaAddress.parse(address, french: french)?.title { return title }
         return String(localized: "Site \(siteId)")
     }
 
@@ -5601,6 +5612,12 @@ struct MapExplorerView: View {
     /// Couche Photos : vignettes des photos de TOUS les membres (`publicPhotos`),
     /// clusterisées pour rester fluide (vignettes individuelles seulement quand
     /// elles sont peu nombreuses / zoom élevé ; sinon bulle « N photos »).
+    /// Zoom d'où reviennent les vignettes (frontière de `zoomRenderBucket`). Une vignette
+    /// fait 52 pt : à z15, soit environ 3,4 m par point à nos latitudes, elle couvre
+    /// 175 m et laisse voir les sites voisins, qu'elle ne recouvre de toute façon plus
+    /// (elle passe sous leurs repères). Dessous, elle masquerait un quartier entier.
+    static let photoThumbnailZoom: Double = 15
+
     private var photoPayloads: [MapAnnotationPayload] {
         guard filters.contains(.photo) else { return [] }
         var seen = Set<String>()
@@ -5623,6 +5640,8 @@ struct MapExplorerView: View {
                 azimuths: [],
                 showsAzimuths: false,
                 thumbnailURL: photo.thumbnailUrl,
+                showsPhotoDot: mapZoom < Self.photoThumbnailZoom,
+                stepsAside: filters.contains(.antenna),
                 spokenSubtitle: photo.operator.map(model.spokenOperatorName)
             )
         }
@@ -5634,7 +5653,7 @@ struct MapExplorerView: View {
     /// Les bulles de cluster n'ont PAS de vignette (rendu en pastille « N photos »
     /// rose) ; les photos isolées gardent leur vignette polaroïd.
     private func clusteredPhotoPayloads(from payloads: [MapAnnotationPayload]) -> [MapAnnotationPayload] {
-        let shouldCluster = mapZoom < 13 || payloads.count > 120
+        let shouldCluster = mapZoom < Self.photoThumbnailZoom || payloads.count > 120
         guard shouldCluster, payloads.count > 1 else { return payloads }
         let cellSize: Double
         switch mapZoom {
@@ -6299,7 +6318,7 @@ struct MapExplorerView: View {
         let number = site.siteId.flatMap { $0.isEmpty ? nil : String(localized: "Support \($0)") }
         return MapPhotoSite(
             kicker: number,
-            title: site.address.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Site \(site.siteId ?? site.id)"),
+            title: AntennaAddress.readable(site.address, market: model.marketFilter) ?? String(localized: "Site \(site.siteId ?? site.id)"),
             caption: distance,
             operators: site.operators.map { MapPhotoSite.Operator(label: model.operatorLabel($0), color: model.operatorAccent($0)) },
             technologies: site.technologies,

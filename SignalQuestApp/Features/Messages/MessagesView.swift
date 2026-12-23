@@ -1769,7 +1769,7 @@ struct MessagesView: View {
         HStack(spacing: SQSpace.sm) {
             Image(systemName: "scope")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(SQColor.accentInk)
+                .foregroundStyle(SQColor.ink2)
                 .accessibilityHidden(true)
             Group {
                 if let endsAt = focus.endsAt {
@@ -1779,7 +1779,7 @@ struct MessagesView: View {
                 }
             }
             .font(SQType.subhead(.semibold))
-            .foregroundStyle(SQColor.accentInk)
+            .foregroundStyle(SQColor.label)
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 Task { await endFocus() }
@@ -1795,7 +1795,7 @@ struct MessagesView: View {
         }
         .padding(.leading, SQSpace.md)
         .padding(.trailing, SQSpace.sm)
-        .background(SQColor.accentSoft, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+        .background(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("messages.focus.banner")
     }
@@ -2165,7 +2165,7 @@ struct MessagesView: View {
     /// « Brouillon · … » à la place du dernier message, comme dans les
     /// messageries courantes : on retrouve ce qu'on avait commencé.
     private func draftPreview(_ draft: String) -> some View {
-        (Text("Brouillon").foregroundColor(SQColor.accentInk)
+        (Text("Brouillon").foregroundColor(SQColor.label)
             + Text(verbatim: " · " + draft.replacingOccurrences(of: "\n", with: " ")))
             .font(SQType.subhead(.regular))
             .foregroundStyle(SQColor.labelSecondary)
@@ -2179,11 +2179,11 @@ struct MessagesView: View {
     }
 
     private func rowDate(_ date: Date, unread: Bool) -> some View {
-        // `accentInk` : la brique n'est garantie que pour le grand texte.
+        // Date à l'encre : le non-lu se lit à la graisse et à la pastille de la rangée.
         Text(verbatim: ConversationListDate.label(for: date))
             .font(SQType.micro(unread ? .bold : .medium))
             .monospacedDigit()
-            .foregroundStyle(unread ? SQColor.accentInk : SQColor.labelSecondary)
+            .foregroundStyle(unread ? SQColor.label : SQColor.labelSecondary)
             .fixedSize()
             .accessibilityIdentifier("messages.row.date")
     }
@@ -3718,7 +3718,7 @@ struct ReceivedShareSheet: View {
                             .foregroundStyle(SQColor.labelSecondary)
                     }
                 } icon: {
-                    Image(systemName: file.kind == .video ? "film" : "doc").foregroundStyle(SQColor.accentInk)
+                    Image(systemName: file.kind == .video ? "film" : "doc").foregroundStyle(SQColor.ink2)
                 }
                 .frame(minHeight: 44, alignment: .leading)
                 .accessibilityElement(children: .combine)

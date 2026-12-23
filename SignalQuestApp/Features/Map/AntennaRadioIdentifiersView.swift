@@ -223,7 +223,7 @@ struct AntennaRadioIdentifiersView: View {
 
         var title: String {
             guard let azimuth else { return String(localized: "Secteur \(id)") }
-            return String(localized: "Secteur \(id) · \(Int(azimuth.rounded()))°")
+            return String(localized: "Secteur \(id) · \(AntennaAzimuth.degrees(azimuth))°")
         }
     }
 

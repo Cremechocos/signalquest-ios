@@ -1194,7 +1194,7 @@ struct ComposerSheet: View {
                                 let isStale = Date().timeIntervalSince(date) > 6 * 3600
                                 Text("Speedtest du \(date.sqFormatted(date: .medium))")
                                     .font(SQType.caption(isStale ? .semibold : .regular))
-                                    .foregroundStyle(isStale ? SQColor.accentInk : SQColor.labelSecondary)
+                                    .foregroundStyle(isStale ? SQColor.label : SQColor.labelSecondary)
                                     .accessibilityIdentifier("composer.speedtest.date")
                                 if isStale {
                                     Text("Cette mesure n'est pas récente. Lance un nouveau speedtest si tu veux partager l'état actuel de ton réseau.")
@@ -1600,12 +1600,20 @@ struct ComposerSheet: View {
     private var characterCounter: some View {
         let limit = 500
         let remaining = limit - model.text.count
-        return Text(verbatim: remaining.formatted())
+        let ink = remaining < 0 ? SQColor.dangerInk : (remaining <= 100 ? SQColor.label : SQColor.labelSecondary)
+        // Près de la limite, une icône s'ajoute à l'encre : l'alerte ne tient pas qu'à la couleur.
+        return HStack(spacing: SQSpace.xs) {
+            if remaining <= 100 {
+                Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
+            }
+            Text(verbatim: remaining.formatted())
+                .monospacedDigit()
+                .contentTransition(.numericText())
+        }
             .font(SQType.caption(.semibold))
-            .monospacedDigit()
-            .foregroundStyle(remaining < 0 ? SQColor.dangerInk : (remaining <= 100 ? SQColor.accentInk : SQColor.labelSecondary))
-            .contentTransition(.numericText())
+            .foregroundStyle(ink)
             .sqAnimation(SQMotion.snappy, value: remaining)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text("\(remaining) caractères restants"))
             .accessibilityIdentifier("composer.remaining")
     }

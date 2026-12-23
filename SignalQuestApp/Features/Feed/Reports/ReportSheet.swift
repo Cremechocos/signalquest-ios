@@ -793,7 +793,7 @@ struct BugReportsListView: View {
                 if report.adminResponse?.isEmpty == false, !report.status.isFinished {
                     Label("Réponse de l'équipe", systemImage: "bubble.left.fill")
                         .font(SQFont.body(12, .semibold, relativeTo: .caption))
-                        .foregroundStyle(SQColor.accentInk)
+                        .foregroundStyle(SQColor.ink2)
                 }
                 if dynamicTypeSize.isAccessibilitySize {
                     BugStatusPill(status: report.status)
@@ -1607,7 +1607,7 @@ struct BugReportDetailView: View {
         VStack(alignment: .leading, spacing: 5) {
             Label("Réponse de l'équipe", systemImage: "checkmark.seal.fill")
                 .font(SQFont.body(12, .semibold, relativeTo: .caption))
-                .foregroundStyle(SQColor.accentInk)
+                .foregroundStyle(SQColor.ink2)
             Text(verbatim: response)
                 .font(SQType.body)
                 .foregroundStyle(SQColor.label)
@@ -1615,7 +1615,7 @@ struct BugReportDetailView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SQColor.accentSoft, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(SQColor.chip, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("bugs.detail.reply")
     }
@@ -1761,11 +1761,11 @@ struct BugReportDetailView: View {
                         .labelStyle(.titleAndIcon)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
-                        .background(SQColor.accentSoft, in: Capsule())
+                        .background(SQColor.chip, in: Capsule())
                 }
             }
             .font(SQFont.body(11, .bold, relativeTo: .caption2))
-            .foregroundStyle(SQColor.accentInk)
+            .foregroundStyle(SQColor.ink2)
         } else if !name.isEmpty {
             Text(verbatim: name)
                 .font(SQFont.body(11, .bold, relativeTo: .caption2))
@@ -1794,12 +1794,7 @@ struct BugReportDetailView: View {
                         .accessibilityIdentifier("bugs.detail.reply.field")
                         .disabled(model.isSending)
                     Button { Task { await model.send(attachments: attachments) } } label: {
-                        Image(systemName: model.isSending ? "ellipsis" : "paperplane.fill")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(SQColor.onInk)
-                            .frame(width: 44, height: 44)
-                            .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
-                            .opacity(model.canSend && attachments.ready ? 1 : 0.45)
+                        ReportSendDisc(isSending: model.isSending, isActive: model.canSend && attachments.ready)
                     }
                     .buttonStyle(SQPressButtonStyle())
                     .disabled(!model.canSend || !attachments.ready)
@@ -2700,7 +2695,7 @@ struct AdminBugDetailView: View {
         let comment = item.comment
         let kind: (label: String, icon: String, ink: Color, fill: Color?) =
             item.isInternal ? (String(localized: "Note interne"), "lock.fill", SQColor.ink2, SQColor.warningSoft)
-            : comment.isAdmin ? (String(localized: "Réponse publique"), "checkmark.seal.fill", SQColor.accentInk, SQColor.accentSoft)
+            : comment.isAdmin ? (String(localized: "Réponse publique"), "checkmark.seal.fill", SQColor.ink2, SQColor.chip)
             : (String(localized: "Signaleur"), "person.fill", SQColor.ink2, nil)
         let name = item.authorName?.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(alignment: .leading, spacing: SQSpace.xs) {
@@ -2769,12 +2764,7 @@ struct AdminBugDetailView: View {
                     scrollsToLatest = true
                     Task { await model.send() }
                 } label: {
-                    Image(systemName: model.isSending ? "ellipsis" : "paperplane.fill")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(SQColor.onInk)
-                        .frame(width: 44, height: 44)
-                        .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
-                        .opacity(model.canSend ? 1 : 0.45)
+                    ReportSendDisc(isSending: model.isSending, isActive: model.canSend)
                 }
                 .buttonStyle(SQPressButtonStyle())
                 .disabled(!model.canSend)
@@ -2836,5 +2826,23 @@ private struct AdminBugResponseSheet: View {
         .sqSheetBar("Réponse affichée", closeIdentifier: "admin.response.close")
         .presentationBackgroundCompat(SQColor.bg)
         .onAppear { text = initial }
+    }
+}
+
+/// Rond d'envoi (papier-avion) : encre pleine, ou, quand l'envoi est impossible, le dessin
+/// crème des boutons inactifs (fond, filet et glyphe gris pleins) au lieu d'une opacité.
+private struct ReportSendDisc: View {
+    let isSending: Bool
+    let isActive: Bool
+
+    var body: some View {
+        Image(systemName: isSending ? "ellipsis" : "paperplane.fill")
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(isActive ? SQColor.onInk : GradientButton.inactiveInk)
+            .frame(width: 44, height: 44)
+            .sqGlassFill(isActive ? SQColor.label : GradientButton.inactiveFill,
+                         tint: isActive ? SQColor.label : nil,
+                         outline: isActive ? nil : GradientButton.inactiveLine,
+                         in: Circle(), interactive: false, glassWhenEnabled: isActive)
     }
 }

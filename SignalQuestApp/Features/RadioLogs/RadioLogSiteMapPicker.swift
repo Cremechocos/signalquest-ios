@@ -418,7 +418,7 @@ struct RadioLogSiteMapPicker: View {
             Spacer(minLength: 0)
             Text(operatorLabel)
                 .font(SQFont.body(12.5, .semibold))
-                .foregroundStyle(P.accentInk)
+                .foregroundStyle(P.ink)
                 .padding(.horizontal, SQSpace.md)
                 .frame(minHeight: 32)
                 .sqSurface(P.card, in: Capsule(style: .continuous))

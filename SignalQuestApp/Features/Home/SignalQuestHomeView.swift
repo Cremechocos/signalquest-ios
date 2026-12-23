@@ -10,8 +10,8 @@ enum HomeLiveFriendsRefresh {
 }
 
 /// Accueil Halo modulable : une suite de modules que chaque compte choisit, range et
-/// dimensionne (« Modifier l’accueil »). La carte, les pannes et les nouveautés ouvrent la
-/// disposition par défaut. Une disposition personnalisée reste propre à chaque compte.
+/// dimensionne (« Modifier l’accueil »). La panne la plus proche, le dernier test en vedette et la
+/// carte locale ouvrent la disposition par défaut. Une disposition personnalisée reste propre à chaque compte.
 ///
 /// « Mon réseau » ne montre que ce qu'iOS sait vraiment : le type de connexion, la
 /// génération et l'opérateur, signalé comme estimé. Aucune valeur radio ici ; l'avis de la
@@ -88,6 +88,9 @@ struct SignalQuestHomeView: View {
     /// Le dernier test du compte n'a pas pu être lu : sans test local, la tuile le dit
     /// au lieu d'inviter à un « premier test » (IOS-042).
     @State private var accountLatestFailed = false
+    /// Le serveur a répondu (même « aucun test ») : avant, la carte du dernier test attend au lieu
+    /// d'inviter à un premier test.
+    @State private var accountLatestLoaded = false
     @State private var lastAccountRefreshAt: Date = .distantPast
     @State private var stories: [SocialStory] = []
     @State private var trending: [TrendingHashtag] = []
@@ -267,6 +270,7 @@ struct SignalQuestHomeView: View {
             showOperatorComparison = false
             showQualityDetail = false
             accountLatestFailed = false
+            accountLatestLoaded = false
             friendsFailed = false
             communityFailed = false
             deviceMarket = nil
@@ -614,11 +618,9 @@ struct SignalQuestHomeView: View {
                 ForEach(HomeDashboardRow.columns(rest), id: \.id) { group in
                     GridRow(alignment: .top) {
                         homeRow(group.first, source: source, preview: preview, derived: derived)
-                            .gridCellColumns(group.fullWidth ? 2 : 1)
+                            .gridCellColumns(group.spansBothColumns ? 2 : 1)
                         if let second = group.second {
                             homeRow(second, source: source, preview: preview, derived: derived)
-                        } else if !group.fullWidth {
-                            Color.clear.frame(height: 1)
                         }
                     }
                 }
@@ -668,18 +670,31 @@ struct SignalQuestHomeView: View {
                                news: source == layout ? content.news : news(layout))
                         .clipShape(RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
                         .sqCardBackground()
-                case .network: networkModule(size: entry.size, showDetails: details)
+                case .network:
+                    networkModule(size: entry.size, showDetails: details,
+                                  hidesTestButton: source.showsInkTest)
                 case .outages:
                     if nearbyOutages?.isEmpty == true && !outagesFailed && entry.size != .small {
                         quietOutages
+                    } else if entry.size == .medium {
+                        // La panne la plus proche tient en une ligne ; « +N » ouvre les autres.
+                        outageContent(size: .medium, showDetails: details)
+                            .padding(.horizontal, SQSpace.cardPadding)
+                            .padding(.vertical, SQSpace.sm)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .sqCardBackground()
+                            .accessibilityIdentifier("home.module.outages")
                     } else {
                         moduleCard { outageContent(size: entry.size, showDetails: details) }
                             .accessibilityIdentifier("home.module.outages")
                     }
                 case .latestTest:
-                    HomeLatestTest(size: entry.size, showDetails: details, measurement: displayedMeasurement,
-                                   history: testHistory, failed: accountLatestFailed, isOnline: isOnline,
-                                   onTest: { router.selectedTab = .speed })
+                    let latest = displayedMeasurement
+                    HomeLatestTest(size: entry.size, showDetails: details, measurement: latest,
+                                   failed: accountLatestFailed, isOnline: isOnline,
+                                   onTest: { router.selectedTab = .speed },
+                                   loading: latest == nil && !accountLatestLoaded && !accountLatestFailed,
+                                   onRetry: { Task { await refreshAccountLatest(forceFresh: true) } })
                 case .week:
                     HomeWeek(size: entry.size, showDetails: details, week: week, onOpen: { showLeaderboards = true })
                 case .evolutions:
@@ -735,7 +750,8 @@ struct SignalQuestHomeView: View {
                          news: news(), measures: nearbyMeasures ?? [])
                 .accessibilityIdentifier("home.module.localMap")
         } else {
-            moduleCard { loadingRows(size == .small ? 1 : 2) }
+            // Sans carte propre : le module (ou la carte commune avec la panne) la fournit déjà.
+            HomeLocalMapPlaceholder(size: size)
         }
     }
 
@@ -902,23 +918,23 @@ struct SignalQuestHomeView: View {
     }
 
     @ViewBuilder
-    private func networkModule(size: HomeModuleSize, showDetails: Bool = true) -> some View {
+    private func networkModule(size: HomeModuleSize, showDetails: Bool = true, hidesTestButton: Bool = false) -> some View {
         if size == .small {
             moduleCard {
                 HStack(spacing: SQSpace.sm) {
                     Image(systemName: !isOnline ? "wifi.slash" : networkStatus.connection == .cellular
                           ? "antenna.radiowaves.left.and.right" : "wifi")
-                        .foregroundStyle(isOnline ? SQColor.accentInk : SQColor.dangerInk)
+                        .foregroundStyle(isOnline ? SQColor.ink2 : SQColor.dangerInk)
                         .accessibilityHidden(true)
                     Text(verbatim: networkTitle)
                         .font(SQType.callout(.bold)).foregroundStyle(SQColor.label)
                         .accessibilityIdentifier("home.network.title")
                 }
                 Text(verbatim: networkSubtitle).font(SQType.caption).foregroundStyle(SQColor.ink2)
-                if showDetails { testButton }
+                if showDetails && !hidesTestButton { testButton }
             }
         } else {
-            regularNetwork(size: size, showDetails: showDetails)
+            regularNetwork(size: size, showDetails: showDetails && !hidesTestButton)
         }
     }
 
@@ -1017,12 +1033,15 @@ struct SignalQuestHomeView: View {
         } label: {
             Label("Tester", systemImage: "speedometer")
                 .font(SQType.button)
-                .foregroundStyle(SQColor.onInk)
+                .foregroundStyle(isOnline ? SQColor.onInk : GradientButton.inactiveInk)
                 .padding(.horizontal, SQSpace.lg)
                 .frame(minHeight: 44)
                 .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil)
-                .sqGlassFill(SQColor.label, tint: SQColor.label, in: Capsule(style: .continuous), interactive: false)
-                .opacity(isOnline ? 1 : 0.46)
+                // Hors connexion : le dessin inactif crème des boutons maison, sans atténuer par l'opacité.
+                .sqGlassFill(isOnline ? SQColor.label : GradientButton.inactiveFill,
+                             tint: isOnline ? SQColor.label : nil,
+                             outline: isOnline ? nil : GradientButton.inactiveLine,
+                             in: Capsule(style: .continuous), interactive: false, glassWhenEnabled: isOnline)
         }
         .buttonStyle(SQPressButtonStyle(scale: 0.97))
         .disabled(!isOnline)
@@ -1176,10 +1195,14 @@ struct SignalQuestHomeView: View {
                             if compactCount {
                                 Button { showNearbyReports = true } label: {
                                     Text(verbatim: "+" + (outages.count - 1).formatted())
-                                        .font(SQType.callout(.bold))
+                                        .font(SQType.subhead(.bold))
                                         .foregroundStyle(SQColor.accentInk)
-                                        .frame(minWidth: 44, minHeight: 44)
+                                        .padding(.horizontal, SQSpace.sm)
+                                        .frame(minWidth: 36, minHeight: 30)
                                         .sqSurface(SQColor.accentSoft, in: Capsule())
+                                        // La pastille reste fine ; la zone touchable fait 44 pt.
+                                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Voir les \(outages.count) pannes")
@@ -1235,9 +1258,13 @@ struct SignalQuestHomeView: View {
                 .frame(width: 38, height: 38)
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: title)
-                        .font(SQType.callout(.bold))
-                        .foregroundStyle(SQColor.label)
+                    // Une seule ligne quand elle tient : la panne reste une ligne au-dessus du test.
+                    ViewThatFits(in: .horizontal) {
+                        Text(verbatim: title).font(SQType.callout(.bold)).lineLimit(1)
+                        Text(verbatim: title).font(SQType.subhead(.bold)).lineLimit(1)
+                        Text(verbatim: title).font(SQType.callout(.bold))
+                    }
+                    .foregroundStyle(SQColor.label)
                     Text(verbatim: subtitle)
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.ink2)
@@ -1471,9 +1498,9 @@ struct SignalQuestHomeView: View {
                     let isTest = item.cardKind == "speedtest"
                     Image(systemName: preview.symbol)
                         .font(SQType.body(.semibold))
-                        .foregroundStyle(isTest ? SQColor.success : SQColor.accentInk)
+                        .foregroundStyle(isTest ? SQColor.success : SQColor.ink2)
                         .frame(width: 36, height: 36)
-                        .background(isTest ? SQColor.successSoft : SQColor.accentSoft, in: Circle())
+                        .background(isTest ? SQColor.successSoft : SQColor.chip, in: Circle())
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: SQSpace.xxs) {
@@ -1525,7 +1552,7 @@ struct SignalQuestHomeView: View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
             HStack(spacing: SQSpace.xs) {
                 if size == .small {
-                    Image(systemName: "mappin.and.ellipse").foregroundStyle(SQColor.accentInk)
+                    Image(systemName: "mappin.and.ellipse").foregroundStyle(SQColor.ink2)
                         .accessibilityHidden(true)
                 }
                 Text("Mesures locales").foregroundStyle(SQColor.label)
@@ -1633,7 +1660,7 @@ struct SignalQuestHomeView: View {
             HStack(spacing: SQSpace.sm) {
                 Image(systemName: "person.2")
                     .font(SQType.body(.semibold))
-                    .foregroundStyle(SQColor.accentInk)
+                    .foregroundStyle(SQColor.ink2)
                     .accessibilityHidden(true)
                 Text("Amis en direct")
                     .font(size == .small ? SQType.caption(.semibold) : SQType.heading)
@@ -1863,12 +1890,14 @@ struct SignalQuestHomeView: View {
                     guard let detail = SpeedtestDemoHistory.detail(id: test.id, now: now) else { return nil }
                     return SpeedtestAccountHistory.runResult(from: detail)
                 }
+                accountLatestLoaded = true
                 return
             }
             #endif
             accountLatest = SocialShareableSpeedtest(
                 id: "demo", downloadSpeed: 214.6, uploadSpeed: 48.2, ping: 18,
                 networkType: "5G", mobileOperator: "Orange", timestamp: Date().addingTimeInterval(-3_600))
+            accountLatestLoaded = true
             return
         }
         let owner = layoutOwner
@@ -1882,8 +1911,15 @@ struct SignalQuestHomeView: View {
                 SpeedtestAccountHistory.refreshWidget(with: latest)
             }
             accountLatestFailed = false
+            accountLatestLoaded = true
         } catch {
-            if owner == layoutOwner && !error.isCancellation { accountLatestFailed = true }
+            guard owner == layoutOwner else { return }
+            if error.isCancellation {
+                // Interrompue : la prochaine ouverture relit au lieu de rester en attente.
+                lastAccountRefreshAt = .distantPast
+            } else {
+                accountLatestFailed = true
+            }
         }
     }
 

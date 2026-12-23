@@ -6,6 +6,8 @@ struct HomeFigure: View {
     let value: String
     let unit: String?
     var large = false
+    /// Le chiffre de la carte encre du dernier test : plus grand, sur fond d'encre.
+    var hero = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -18,30 +20,55 @@ struct HomeFigure: View {
                 suffix
             }
         }
+        // Déjà très grand : au-delà, le chiffre ne ferait que déborder de la carte.
+        .dynamicTypeSize(...(hero ? DynamicTypeSize.xxxLarge : DynamicTypeSize.accessibility5))
         .accessibilityElement(children: .combine)
     }
 
     private var figure: some View {
         Text(verbatim: value)
-            .font(large ? SQType.metricLarge : SQFont.display(24, .bold, relativeTo: .title2))
+            .font(hero ? SQFont.display(72, .bold, relativeTo: .largeTitle)
+                  : large ? SQType.metricLarge : SQFont.display(24, .bold, relativeTo: .title2))
             .monospacedDigit()
-            .foregroundStyle(SQColor.label)
+            .foregroundStyle(hero ? HomeInk.paper : SQColor.label)
             .lineLimit(1)
     }
 
     @ViewBuilder private var suffix: some View {
         if let unit {
             Text(verbatim: unit)
-                .font(large ? SQType.body(.semibold) : SQType.subhead(.semibold))
-                .foregroundStyle(SQColor.ink2)
+                .font(hero ? SQFont.display(22, .semibold, relativeTo: .title2)
+                      : large ? SQType.body(.semibold) : SQType.subhead(.semibold))
+                .foregroundStyle(hero ? HomeInk.secondary : SQColor.ink2)
                 .fixedSize()
         }
     }
 
-    static func rate(_ mbps: Double, large: Bool = false) -> Self {
-        guard mbps.isFinite, mbps > 0 else { return Self(value: "—", unit: nil, large: large) }
+    static func rate(_ mbps: Double, large: Bool = false, hero: Bool = false) -> Self {
+        guard mbps.isFinite, mbps > 0 else { return Self(value: "—", unit: nil, large: large, hero: hero) }
         return Self(value: SQUnits.throughputValue(mbps: mbps),
-                    unit: SQUnits.throughputUnit(mbps: mbps), large: large)
+                    unit: SQUnits.throughputUnit(mbps: mbps), large: large, hero: hero)
+    }
+}
+
+/// Couleurs de la carte encre. En clair, l'encre pleine (`SQColor.label`) ; en sombre, la plus
+/// haute surface, et non le papier : une grande carte claire éblouirait la nuit. Le texte est
+/// donc clair dans les deux apparences, le secondaire à 80 % (contrastes : `Wave8HomeTests`).
+enum HomeInk {
+    static let secondaryOpacity = 0.8
+    static var card: Color { adaptive(light: SQColor.label, dark: SQColor.fill) }
+    static var paper: Color { adaptive(light: SQColor.onInk, dark: SQColor.label) }
+    static var secondary: Color { paper.opacity(secondaryOpacity) }
+    /// Libellé du bouton papier.
+    static var onPaper: Color { adaptive(light: SQColor.label, dark: SQColor.onInk) }
+    /// Vert de succès de l'apparence sombre : la carte est sombre dans les deux.
+    static let success = Color(uiColor: UIColor(red: 0x7B / 255, green: 0xD8 / 255, blue: 0x9A / 255, alpha: 1))
+
+    private static func adaptive(light: Color, dark: Color) -> Color {
+        let (light, dark) = (UIColor(light), UIColor(dark))
+        return Color(uiColor: UIColor { traits in
+            (traits.userInterfaceStyle == .dark ? dark : light).resolvedColor(with: traits)
+        })
     }
 }
 
@@ -49,6 +76,8 @@ private struct HomeInsightCard<Content: View>: View {
     let module: HomeModule
     let size: HomeModuleSize
     var stamp: String? = nil
+    var title: String? = nil
+    var symbol: String? = nil
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -78,16 +107,18 @@ private struct HomeInsightCard<Content: View>: View {
     private var heading: some View {
         HStack(spacing: SQSpace.xs2) {
             if size != .large {
-                Image(systemName: module == .week ? "chart.bar" : module.systemImage)
+                Image(systemName: symbol ?? (module == .week ? "chart.bar" : module.systemImage))
                     .font(SQType.body(.semibold))
-                    .foregroundStyle(module == .week ? SQColor.accentInk : SQColor.success)
+                    .foregroundStyle(module == .week ? SQColor.ink2 : SQColor.success)
                     .accessibilityHidden(true)
             }
-            Text(verbatim: module == .operators ? String(localized: "Opérateurs ici") : module.title)
+            Text(verbatim: title ?? (module == .operators ? String(localized: "Opérateurs ici") : module.title))
                 .font(size == .small ? SQType.caption(.semibold) : SQType.heading)
                 .foregroundStyle(size == .small ? SQColor.ink2 : SQColor.label)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        // Deux pictogrammes de hauteurs différentes : les titres de deux tuiles voisines s'alignent.
+        .frame(minHeight: 20)
     }
 
     private func timestamp(_ text: String) -> some View {
@@ -99,32 +130,38 @@ struct HomeLatestTest: View {
     let size: HomeModuleSize
     let showDetails: Bool
     let measurement: SignalQuestHomeView.DisplayedMeasurement?
-    let history: [SpeedtestRunResult]
     let failed: Bool
     let isOnline: Bool
     let onTest: () -> Void
+    /// Le dernier test n'est pas encore lu (ni ici ni sur le compte) : une attente, pas « aucun test ».
+    var loading = false
+    var onRetry: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        if size == .large {
+            inkCard
+        } else {
+            compactCard
+        }
+    }
+
+    private var compactCard: some View {
         Button {
             Haptics.selection()
             onTest()
         } label: {
-            HomeInsightCard(module: .latestTest, size: size, stamp: size == .large ? timestamp : nil) {
+            HomeInsightCard(module: .latestTest, size: size) {
                 if let measurement {
-                    if size == .large {
-                        largeResult(measurement)
-                    } else {
-                        HomeFigure.rate(measurement.downloadMbps)
-                        if showDetails {
-                            if size == .medium { secondary(measurement) }
-                            if let timestamp {
-                                Text(verbatim: timestamp)
-                                    .font(SQType.caption)
-                                    .foregroundStyle(SQColor.labelSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
+                    HomeFigure.rate(measurement.downloadMbps)
+                    if showDetails {
+                        if size == .medium { secondary(measurement) }
+                        if let timestamp {
+                            Text(verbatim: timestamp)
+                                .font(SQType.caption)
+                                .foregroundStyle(SQColor.labelSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 } else {
@@ -133,19 +170,9 @@ struct HomeLatestTest: View {
                         .foregroundStyle(SQColor.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if size == .large {
-                    Label(isOnline ? "Tester ma connexion" : "Test indisponible", systemImage: "speedometer")
-                        .font(SQType.button)
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(isOnline ? SQColor.onInk : SQColor.labelSecondary)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .padding(.horizontal, SQSpace.md)
-                        .background(isOnline ? SQColor.label : SQColor.fill, in: Capsule())
-                }
             }
         }
         .buttonStyle(SQPressButtonStyle())
-        .disabled(!isOnline && size == .large)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Ouvre le Speedtest")
         .accessibilityIdentifier("home.latestMeasurement")
@@ -159,40 +186,158 @@ struct HomeLatestTest: View {
         return date.formatted(date: .abbreviated, time: .shortened)
     }
 
-    @ViewBuilder
-    private func largeResult(_ test: SignalQuestHomeView.DisplayedMeasurement) -> some View {
-        let series = Self.downloads(history: history, endingAt: test)
-        let axis = typeSize >= .xxLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
-            : AnyLayout(HStackLayout(spacing: SQSpace.md))
-        axis {
-            VStack(alignment: .leading, spacing: SQSpace.xxs) {
-                Label("Réception", systemImage: "arrow.down")
-                    .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
-                HomeFigure.rate(test.downloadMbps, large: true)
-            }.layoutPriority(1)
-            if series.count > 1 {
-                HomeTestTrace(values: series)
-                    .frame(minWidth: 70, maxWidth: .infinity)
-                    .transition(.opacity)
+    // MARK: Carte encre (grande taille)
+
+    /// Le dernier test en vedette : le débit en très grand et « Tester » dans la même carte.
+    private var inkCard: some View {
+        VStack(alignment: .leading, spacing: SQSpace.md) {
+            VStack(alignment: .leading, spacing: SQSpace.md) {
+                inkHeader
+                ZStack(alignment: .topLeading) {
+                    // La place du résultat, à toute taille de texte : attente, « aucun test » et
+                    // résultat se relaient sans que la carte saute.
+                    if loading || measurement == nil { inkReserve.hidden().accessibilityHidden(true) }
+                    inkBody
+                }
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("home.latestMeasurement")
+            if !loading, measurement == nil, failed {
+                Button(action: onRetry) {
+                    Text("Réessayer")
+                        .font(SQType.callout(.bold))
+                        .foregroundStyle(HomeInk.paper)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+            }
+            testButton
         }
-        .sqAnimation(SQMotion.standard, value: series)
-        let hasUpload = test.uploadMbps.map { $0.isFinite && $0 > 0 } ?? false
-        let hasLatency = test.latencyMs.map { $0 >= 0 && Int(exactly: $0.rounded()) != nil } ?? false
-        if showDetails && (hasUpload || hasLatency) {
-            Divider().overlay(SQColor.separator)
-            secondary(test)
+        .padding(.horizontal, SQSpace.xl)
+        .padding(.vertical, SQSpace.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sqCardBackground(HomeInk.card, cornerRadius: SQRadius.xxl)
+    }
+
+    private var pillText: String? {
+        guard !loading, let measurement else { return nil }
+        let text = [measurement.technology, measurement.operatorName]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return text.isEmpty ? nil : text
+    }
+
+    private var inkHeader: some View {
+        let title = Label {
+            Text("Dernier test")
+        } icon: {
+            Image(systemName: "speedometer").foregroundStyle(HomeInk.success)
+        }
+        .font(SQType.body(.semibold))
+        .foregroundStyle(HomeInk.secondary)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: SQSpace.sm) {
+                title.fixedSize()
+                if let pillText {
+                    Spacer(minLength: SQSpace.sm)
+                    pill(pillText).fixedSize()
+                }
+            }
+            VStack(alignment: .leading, spacing: SQSpace.xs) {
+                title
+                if let pillText { pill(pillText) }
+            }
         }
     }
 
-    /// L'historique local arrive du plus récent au plus ancien. Un résultat
-    /// de compte plus récent ne doit pas recevoir la courbe de cet appareil.
-    static func downloads(history: [SpeedtestRunResult], endingAt test: SignalQuestHomeView.DisplayedMeasurement) -> [Double] {
-        guard let latest = history.first, latest.createdAt == test.date,
-              latest.downloadAverageMbps == test.downloadMbps, test.downloadMbps > 0,
-              test.downloadMbps.isFinite else { return [] }
-        return history.prefix(12).reversed().map(\.downloadAverageMbps).filter { $0.isFinite && $0 > 0 }
+    private func pill(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(SQType.subhead(.bold))
+            .foregroundStyle(HomeInk.paper)
+            .padding(.horizontal, SQSpace.md).padding(.vertical, SQSpace.xs2)
+            .background(HomeInk.paper.opacity(0.14), in: Capsule())
+    }
+
+    @ViewBuilder private var inkBody: some View {
+        if loading {
+            VStack(alignment: .leading, spacing: SQSpace.sm) {
+                RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous)
+                    .fill(HomeInk.paper.opacity(0.16)).frame(width: 160, height: 72)
+                RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous)
+                    .fill(HomeInk.paper.opacity(0.16)).frame(width: 120, height: 12)
+                if showDetails {
+                    RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous)
+                        .fill(HomeInk.paper.opacity(0.16)).frame(width: 140, height: 12)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Chargement…")
+        } else if let measurement {
+            VStack(alignment: .leading, spacing: SQSpace.xs) {
+                HomeFigure.rate(measurement.downloadMbps, hero: true)
+                if let timestamp { inkLine(timestamp) }
+                if showDetails, let extra = extraDetails(measurement) { inkLine(extra) }
+            }
+        } else {
+            Text(failed ? "Indisponible pour l’instant" : "Lance un premier test pour créer ton repère.")
+                .font(SQType.body)
+                .foregroundStyle(HomeInk.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var inkReserve: some View {
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            HomeFigure.rate(100, hero: true)
+            inkLine(" ")
+            if showDetails { inkLine(" ") }
+        }
+    }
+
+    private func inkLine(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(SQType.callout)
+            .foregroundStyle(HomeInk.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// « Envoi 48 Mb/s · Latence 18 ms », seulement avec des valeurs réellement mesurées.
+    private func extraDetails(_ test: SignalQuestHomeView.DisplayedMeasurement) -> String? {
+        var parts: [String] = []
+        if let up = test.uploadMbps, up.isFinite, up > 0 {
+            parts.append(String(localized: "Envoi") + " " + SQUnits.throughput(mbps: up))
+        }
+        if let ms = test.latencyMs, ms >= 0, Int(exactly: ms.rounded()) != nil {
+            parts.append(String(localized: "Latence") + " " + SQUnits.milliseconds(ms))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Même action que le bouton « Tester » de la carte réseau : ouvrir l'onglet Tester.
+    private var testButton: some View {
+        Button {
+            Haptics.medium()
+            onTest()
+        } label: {
+            Label(isOnline ? "Tester" : "Test indisponible", systemImage: "speedometer")
+                .font(SQType.title)
+                .foregroundStyle(isOnline ? HomeInk.onPaper : GradientButton.inactiveInk)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .padding(.horizontal, SQSpace.md)
+                // Hors connexion : le dessin inactif crème, lisible sur l'encre, sans opacité.
+                .background(isOnline ? HomeInk.paper : GradientButton.inactiveFill, in: Capsule())
+                .overlay {
+                    if !isOnline {
+                        Capsule().strokeBorder(GradientButton.inactiveLine, lineWidth: 1).allowsHitTesting(false)
+                    }
+                }
+        }
+        .buttonStyle(SQPressButtonStyle(scale: 0.97))
+        .disabled(!isOnline)
+        .accessibilityLabel(isOnline ? Text("Tester mon débit") : Text("Test indisponible"))
+        .accessibilityHint("Ouvre le Speedtest")
+        // Ancre STABLE des tests UI : le libellé change avec la langue, pas l'identifiant.
+        .accessibilityIdentifier("home.action.speedtest")
     }
 
     private func secondary(_ test: SignalQuestHomeView.DisplayedMeasurement) -> some View {
@@ -223,54 +368,6 @@ struct HomeLatestTest: View {
         }
         .foregroundStyle(SQColor.label)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// Une position par test, dans l'ordre des mesures. La ligne relie les
-/// observations sans interpolation lissée ni bruit ajouté à une série stable.
-private struct HomeTestTrace: View {
-    let values: [Double]
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var revealed = false
-
-    var body: some View {
-        Canvas { context, size in
-            guard values.count > 1, let peak = values.max(), peak > 0 else { return }
-            let plot = CGRect(origin: .zero, size: size).insetBy(dx: 6, dy: 7)
-            let ink = SQColor.accentInk
-            var grid = Path()
-            for y in [plot.minY, plot.midY, plot.maxY] {
-                grid.move(to: CGPoint(x: plot.minX, y: y))
-                grid.addLine(to: CGPoint(x: plot.maxX, y: y))
-            }
-            context.stroke(grid, with: .color(SQColor.separator), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            var line = Path()
-            for (index, value) in values.enumerated() {
-                let x = plot.minX + plot.width * CGFloat(index) / CGFloat(values.count - 1)
-                let y = plot.maxY - plot.height * CGFloat(value / peak)
-                if index == 0 { line.move(to: CGPoint(x: x, y: y)) }
-                else { line.addLine(to: CGPoint(x: x, y: y)) }
-            }
-            var fill = line
-            fill.addLine(to: CGPoint(x: plot.maxX, y: plot.maxY))
-            fill.addLine(to: CGPoint(x: plot.minX, y: plot.maxY))
-            fill.closeSubpath()
-            context.fill(fill, with: .linearGradient(Gradient(colors: [ink.opacity(0.20), .clear]),
-                startPoint: .zero, endPoint: CGPoint(x: 0, y: plot.maxY)))
-            context.stroke(line, with: .color(ink), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            if let tip = line.currentPoint {
-                let dot = CGRect(x: tip.x - 3, y: tip.y - 3, width: 6, height: 6)
-                context.fill(Path(ellipseIn: dot.insetBy(dx: -3, dy: -3)), with: .color(ink.opacity(0.14)))
-                context.fill(Path(ellipseIn: dot), with: .color(ink))
-            }
-        }
-        .frame(height: 62)
-        .mask(Rectangle().scaleEffect(x: revealed || reduceMotion ? 1 : 0, anchor: .leading))
-        .sqAnimation(SQMotion.smooth, value: revealed)
-        .onAppear { revealed = true }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Débits descendants des derniers tests sur cet appareil")
-        .accessibilityValue(Text(verbatim: values.map { SQUnits.throughput(mbps: $0) }.joined(separator: ", ")))
     }
 }
 
@@ -347,24 +444,28 @@ struct HomeOperators: View {
     @ScaledMetric(relativeTo: .subheadline) private var nameWidth: CGFloat = 94
 
     var body: some View {
+        if size == .small {
+            smallTile
+        } else {
+            wideBody
+        }
+    }
+
+    private var wideBody: some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
-            if size != .small || failed || stats?.first == nil { heading }
+            heading
             if failed {
                 Text("Indisponible pour l’instant").font(SQType.callout)
                 Button("Réessayer", action: onRetry)
                     .font(SQType.callout(.bold)).foregroundStyle(SQColor.accentInk)
                     .frame(minHeight: 44)
             } else if let stats {
-                if let first = stats.first {
+                if stats.first != nil {
                     Button {
                         Haptics.selection()
                         onCompare()
                     } label: {
-                        if size == .small {
-                            small(first)
-                        } else {
-                            chart(stats)
-                        }
+                        chart(stats)
                     }
                     .buttonStyle(SQPressButtonStyle())
                     .accessibilityHint("Compare les opérateurs autour de toi")
@@ -378,8 +479,8 @@ struct HomeOperators: View {
             }
         }
         .foregroundStyle(SQColor.labelSecondary)
-        .padding(.horizontal, size == .small ? 0 : SQSpace.xs)
-        .padding(.vertical, size == .small ? 0 : SQSpace.sm)
+        .padding(.horizontal, SQSpace.xs)
+        .padding(.vertical, SQSpace.sm)
         .accessibilityIdentifier("home.module.operators")
     }
 
@@ -392,7 +493,7 @@ struct HomeOperators: View {
                 .foregroundStyle(SQColor.label)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .sqHeader()
-            Text(verbatim: SQUnits.distanceCompact(meters: 1_000))
+            Text(verbatim: SQUnits.distanceCompact(meters: Double(SignalQuestHomeView.nearbyRadiusMeters)))
                 .font(SQType.caption(.semibold))
                 .foregroundStyle(SQColor.ink2)
                 .padding(.horizontal, SQSpace.sm2).padding(.vertical, SQSpace.xs)
@@ -400,15 +501,73 @@ struct HomeOperators: View {
         }
     }
 
+    /// « Ici, le plus rapide » : toujours une carte, même en attente ou en échec, pour que la
+    /// demi-rangée avec « Ma semaine » garde ses deux tuiles.
+    @ViewBuilder private var smallTile: some View {
+        Group {
+            if failed {
+                tile {
+                    Text("Indisponible pour l’instant").font(SQType.subhead).foregroundStyle(SQColor.ink2)
+                    Button("Réessayer", action: onRetry)
+                        .font(SQType.callout(.bold)).foregroundStyle(SQColor.accentInk)
+                        .frame(minHeight: 44)
+                }
+            } else if let stats {
+                if let first = stats.first {
+                    Button {
+                        Haptics.selection()
+                        onCompare()
+                    } label: {
+                        small(first)
+                    }
+                    .buttonStyle(SQPressButtonStyle())
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Compare les opérateurs autour de toi")
+                } else {
+                    tile {
+                        Text("Pas encore assez de mesures autour de toi pour comparer les opérateurs.")
+                            .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } else {
+                tile {
+                    SkeletonBlock(width: 90, height: 18, radius: 5)
+                    SkeletonBlock(width: 110, height: 12, radius: 4)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Chargement…")
+            }
+        }
+        .accessibilityIdentifier("home.module.operators")
+    }
+
+    private func tile<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> some View {
+        HomeInsightCard(module: .operators, size: .small, title: String(localized: "Ici, le plus rapide"),
+                        symbol: "bolt") { content() }
+    }
+
     private func small(_ stat: OperatorMetricStat) -> some View {
         let carrier = identity(for: stat)
-        return HomeInsightCard(module: .operators, size: size) {
+        return tile {
+            HStack(spacing: SQSpace.xs2) {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(carrier.color)
+                    .frame(width: 4, height: 18)
+                    .accessibilityHidden(true)
+                Text(verbatim: carrier.name)
+                    .font(SQType.metricSmall)
+                    .foregroundStyle(SQColor.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if showDetails {
-                HomeFigure.rate(Double(stat.value))
-                Text(verbatim: carrier.name + " · " + String(localized: "Débit médian"))
-                    .font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
+                (Text(verbatim: SQUnits.throughputValue(mbps: Double(stat.value)))
+                    .font(SQType.callout(.bold)).foregroundColor(SQColor.label)
+                 + Text(verbatim: " " + SQUnits.throughputUnit(mbps: Double(stat.value)) + " · "
+                        + SQUnits.distanceCompact(meters: Double(SignalQuestHomeView.nearbyRadiusMeters)))
+                    .font(SQType.caption).foregroundColor(SQColor.labelSecondary))
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text(verbatim: carrier.name).font(SQType.heading).foregroundStyle(SQColor.label)
                 Text("Comparer").font(SQType.caption(.semibold)).foregroundStyle(SQColor.accentInk)
             }
         }

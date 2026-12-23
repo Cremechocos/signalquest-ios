@@ -335,7 +335,7 @@ struct CallHistoryView: View {
             if let arrow { return (arrow, SQColor.success, SQColor.successSoft, false) }
             return ("phone.fill", SQColor.success, SQColor.successSoft, false)
         default:
-            return (arrow ?? "phone.fill", SQColor.accentInk, SQColor.accentSoft, false)
+            return (arrow ?? "phone.fill", SQColor.ink2, SQColor.chip, false)
         }
     }
 

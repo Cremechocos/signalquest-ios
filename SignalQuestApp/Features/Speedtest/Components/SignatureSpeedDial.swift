@@ -651,7 +651,7 @@ struct SpeedtestRunRing: View {
             HStack(spacing: 10) {
                 if number != nil && (phase == .download || phase == .upload) {
                     Image(systemName: phase == .upload ? "arrow.up" : "arrow.down")
-                        .foregroundStyle(SQColor.brandRed)
+                        .foregroundStyle(SQColor.ink2)
                 }
                 Text(label)
                     .foregroundStyle(SQColor.labelSecondary)
@@ -700,13 +700,13 @@ struct SpeedtestRunSteps: View {
                 VStack(spacing: 6) {
                     Text(verbatim: step.title)
                         .font(SQFont.body(12.5, .semibold, relativeTo: .caption))
-                        .foregroundStyle(step.state == .active ? SQColor.brandRed : SQColor.labelSecondary)
+                        .foregroundStyle(step.state == .active ? SQColor.label : SQColor.labelSecondary)
                     Text(verbatim: step.value ?? "—")
                         .font(SQFont.body(17, .bold, relativeTo: .callout))
                         .monospacedDigit()
                         .foregroundStyle(SQColor.label)
                     Capsule()
-                        .fill(SQColor.brandRed)
+                        .fill(SQColor.label)
                         .frame(width: 20, height: 3)
                         .opacity(step.state == .active ? 1 : 0)
                         .accessibilityHidden(true)

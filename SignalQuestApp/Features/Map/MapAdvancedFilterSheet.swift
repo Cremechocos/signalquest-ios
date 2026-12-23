@@ -117,7 +117,8 @@ struct MapAdvancedFilterSheet: View {
                 .accessibilityIdentifier("map.filters.content")
                 footer
             }
-            .background { SQPageSurface() }
+            // Le fond court jusqu'au bord bas : sous le bouton, la zone sûre gardait une autre teinte.
+            .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
             // En-tête fixe : titre à gauche, « Effacer » puis la croix à droite (maquette v2 du 16/12).
             .sqSheetBar(Text(verbatim: title), closeIdentifier: "map.filters.cancel", background: SQColor.bg) {
                 Button { resetDraft() } label: {
@@ -364,7 +365,7 @@ struct MapAdvancedFilterSheet: View {
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.md)
         .padding(.bottom, SQSpace.sm)
-        .background { SQPageSurface() }
+        .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
         .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
     }
 
@@ -886,7 +887,7 @@ struct MapSheetSubpage<Content: View>: View {
                 .padding(.bottom, SQSpace.xl)
         }
         .sqSheetSubpageBar(title, subtitle: subtitle, backIdentifier: backIdentifier, background: SQColor.bg) { dismiss() }
-        .background { SQPageSurface() }
+        .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
     }
@@ -964,11 +965,13 @@ struct MapTechTag: View {
     let technology: String
     let label: String
     @Environment(\.networkVocabulary) private var vocabulary
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Text(vocabulary.label(label))
             .font(SQFont.body(11, .heavy, relativeTo: .caption2))
-            .foregroundStyle(Color(hex: 0x0F1312))
+            // Blanc sur le violet de la 5G et le bleu de la 4G, où l'encre se lisait mal.
+            .foregroundStyle(SQBrand.operatorBadgeForeground(for: SQBrand.techColor(technology), colorScheme: colorScheme))
             .padding(.horizontal, 7)
             .frame(minHeight: 22)
             .background(SQBrand.techColor(technology), in: RoundedRectangle(cornerRadius: 7, style: .continuous))

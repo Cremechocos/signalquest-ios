@@ -69,7 +69,7 @@ struct SpeedtestCardView: View {
             place: item.visibleFeedPlace,
             createdAt: item.createdAt,
             kindBadge: nil,
-            kindColor: SQColor.brandRed,
+            kindColor: SQColor.ink2,
             onAuthorTap: onAuthorTap,
             isPinned: item.isPinned,
             isEdited: item.editedAt != nil,
@@ -184,9 +184,9 @@ struct SpeedtestCardView: View {
         HStack(spacing: SQSpace.md) {
             Image(systemName: isWiFi ? "wifi" : "speedometer")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(SQColor.accentInk)
+                .foregroundStyle(SQColor.ink2)
                 .frame(width: 32, height: 32)
-                .background(SQColor.accentSoft, in: Circle())
+                .background(SQColor.chip, in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: SQSpace.xs) {
                 if let download = measuredDownload {

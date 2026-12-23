@@ -202,7 +202,7 @@ struct AntennaSightCard: View {
                 .frame(width: 52, height: 52)
                 VStack(alignment: .leading, spacing: 2) {
                     (Text(SQUnits.distance(meters: distanceMeters)) + Text(verbatim: " · ")
-                        + Text("cap \(Int(bearing.rounded()))° \(AntennaSightGeometry.cardinal(for: bearing))"))
+                        + Text("cap \(AntennaAzimuth.degrees(bearing))° \(AntennaSightGeometry.cardinal(for: bearing))"))
                         .font(SQType.callout(.bold))
                         .foregroundStyle(SQColor.label)
                     summaryCaption
@@ -344,7 +344,7 @@ struct AntennaSightCard: View {
     }
 
     private func bearingLine(_ bearing: Double) -> Text {
-        let heading = Text("cap \(Int(bearing.rounded()))° \(AntennaSightGeometry.cardinal(for: bearing))")
+        let heading = Text("cap \(AntennaAzimuth.degrees(bearing))° \(AntennaSightGeometry.cardinal(for: bearing))")
         guard let elevationAngle else { return heading }
         return heading + Text(verbatim: " · ") + Text(elevationLabel(elevationAngle))
     }
@@ -537,8 +537,8 @@ struct AntennaSightCard: View {
         if let sector = alignedSector {
             SQNotice(
                 message: sector.inSector
-                    ? String(localized: "Le point de départ est dans le lobe du secteur \(Int(sector.azimuth.rounded()))° (écart \(Int(sector.offset.rounded()))°)")
-                    : String(localized: "Hors lobe — le secteur le plus proche pointe à \(Int(sector.azimuth.rounded()))° (écart \(Int(sector.offset.rounded()))°)"),
+                    ? String(localized: "Le point de départ est dans le lobe du secteur \(AntennaAzimuth.degrees(sector.azimuth))° (écart \(Int(sector.offset.rounded()))°)")
+                    : String(localized: "Hors lobe — le secteur le plus proche pointe à \(AntennaAzimuth.degrees(sector.azimuth))° (écart \(Int(sector.offset.rounded()))°)"),
                 systemImage: sector.inSector ? "checkmark.circle" : "circle.dashed",
                 tone: sector.inSector ? .success : .warning
             )
@@ -733,8 +733,8 @@ struct AntennaCompassDial: View {
             )
         }
         .accessibilityLabel(deviceHeading == nil
-            ? String(localized: "Relèvement de l'antenne : \(Int(bearing.rounded())) degrés")
-            : String(localized: "Boussole pointant l'antenne, relèvement \(Int(bearing.rounded())) degrés"))
+            ? String(localized: "Relèvement de l'antenne : \(AntennaAzimuth.degrees(bearing)) degrés")
+            : String(localized: "Boussole pointant l'antenne, relèvement \(AntennaAzimuth.degrees(bearing)) degrés"))
     }
 
     /// Repère écran : 0° = nord = vers le haut, sens horaire.

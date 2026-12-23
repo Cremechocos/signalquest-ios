@@ -15,7 +15,7 @@ struct DriveTestDisclosureView: View {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
                     SQIconPastille(systemImage: "point.topleft.down.to.point.bottomright.curvepath", size: 48,
-                                   tint: SQColor.accentInk, fill: SQColor.accentSoft,
+                                   tint: SQColor.ink2, fill: SQColor.chip,
                                    font: .system(size: 20, weight: .semibold))
                     Text("Le Drive Test enchaîne des tests de débit pendant ton trajet, selon la distance et le plafond de données choisis.")
                         .font(SQType.callout)

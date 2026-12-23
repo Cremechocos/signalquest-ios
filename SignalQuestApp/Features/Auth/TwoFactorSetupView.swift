@@ -96,7 +96,7 @@ struct TwoFactorSetupView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
-            SQIconPastille(systemImage: "lock.shield", size: 46, tint: SQColor.accentInk, font: Font.title3.weight(.semibold))
+            SQIconPastille(systemImage: "lock.shield", size: 46, tint: SQColor.ink2, font: Font.title3.weight(.semibold))
             Text("Double authentification")
                 .font(SQType.title)
                 .sqHeader()

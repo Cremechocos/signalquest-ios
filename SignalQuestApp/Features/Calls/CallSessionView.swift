@@ -406,7 +406,7 @@ struct CallScreen: View {
                 .accessibilityHidden(true)
         } else {
             Image(systemName: (callManager.activeCall?.hasVideo ?? false) ? "video.fill" : "phone.fill")
-                .foregroundStyle(SQColor.brandRed)
+                .foregroundStyle(SQColor.ink2)
                 .accessibilityHidden(true)
         }
     }

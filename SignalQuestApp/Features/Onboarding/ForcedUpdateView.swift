@@ -54,7 +54,7 @@ struct ForcedUpdateView: View {
         VStack(spacing: SQSpace.lg) {
             Image(systemName: "arrow.down.circle")
                 .font(.system(size: 52))
-                .foregroundStyle(SQColor.brandRed)
+                .foregroundStyle(SQColor.ink2)
                 .accessibilityHidden(true)
             Text("Mise à jour requise")
                 .font(SQType.title)

@@ -88,7 +88,11 @@ components:
 
 Le fond papier, les chiffres lisibles et les formes continues donnent son identité à Halo. Sora suit Dynamic Type. Le corps mesure 15 pt à la taille standard, les légendes au moins 12 pt. Le titre d’onglet s’adapte à la largeur disponible. Les en-têtes de section peuvent utiliser les petites capitales de SQKicker.
 
-La couleur carmin indique une sélection, un lien ou une notification. Le bouton principal utilise les encres SQColor.label et onInk. Sur les aplats de couleur, associer onAccent, accentInk ou dangerInk au fond prévu. Conserver les couleurs des opérateurs et les échelles métier, avec une indication textuelle ou graphique indépendante de la couleur.
+Le carmin ne marque que ce qui se touche (lien, action, hashtag, choix ouvrable, crayon, étoile active, sélection d’un contrôle) ou ce qui est nouveau (point ou pastille de non-lu, anneau d’une story pas vue).
+Tout le reste passe à l’encre (SQColor.label) ou à l’encre secondaire (SQColor.ink2, labelSecondary) : chiffres, dates, points, niveaux, icônes décoratives, en-têtes de section, valeurs d’une fiche, fond des pastilles (SQColor.chip).
+Restent inchangés : le rouge d’alerte (danger, dangerInk), les couleurs d’opérateur, de génération, de signal et de débit, les courbes, tracés et barres de progression. Un élément qui était carmin et seul porteur de l’information garde un autre signe (graisse, pastille).
+
+Le bouton principal utilise les encres SQColor.label et onInk. Sur les aplats de couleur, associer onAccent, accentInk ou dangerInk au fond prévu. Conserver les couleurs des opérateurs et les échelles métier, avec une indication textuelle ou graphique indépendante de la couleur.
 
 ## Surfaces
 

@@ -1422,18 +1422,115 @@ enum ANFRText {
     static func city(_ raw: String) -> String {
         let words = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             .split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        return words.enumerated().map { wordIndex, word -> String in
-            if wordIndex > 0, lowercaseWords.contains(word) { return word }
+        return casing(words, startsSentence: true, keepsUppercase: []).joined(separator: " ")
+    }
+
+    /// Remet des mots en casse française : les petits mots restent en minuscules, sauf en tête
+    /// quand `startsSentence`, et `keepsUppercase` liste les sigles et chiffres romains.
+    private static func casing(_ words: [String], startsSentence: Bool, keepsUppercase: Set<String>) -> [String] {
+        words.enumerated().map { wordIndex, word -> String in
+            let leads = startsSentence && wordIndex == 0
+            if keepsUppercase.contains(word) { return word.uppercased() }
+            if !leads, lowercaseWords.contains(word) { return word }
             return word.split(separator: "-", omittingEmptySubsequences: false).enumerated().map { segmentIndex, segment -> String in
                 let text = String(segment)
-                let first = wordIndex == 0 && segmentIndex == 0
+                let first = leads && segmentIndex == 0
                 if text.count > 2, let elided = elision(text) {
                     return (first ? elided.head.uppercased() : elided.head) + capitalized(elided.rest)
                 }
                 if !first, lowercaseWords.contains(text) { return text }
                 return capitalized(text)
             }.joined(separator: "-")
-        }.joined(separator: " ")
+        }
+    }
+
+    // MARK: Voie et localité d'une adresse
+
+    /// Types de voie que l'ANFR abrège : développés seulement en tête de voie, devant un nom.
+    private static let streetTypes = [
+        "r": "rue", "av": "avenue", "bd": "boulevard", "imp": "impasse",
+        "pl": "place", "rte": "route", "chem": "chemin", "che": "chemin", "all": "allée", "sq": "square",
+    ]
+    /// Types de voie écrits en entier. « 10 r montée X » : le code « r » double le vrai type.
+    private static let fullStreetTypes: Set<String> = [
+        "rue", "avenue", "boulevard", "impasse", "place", "route", "chemin", "allée", "allee", "allées", "allees",
+        "montée", "montee", "quai", "cours", "square", "passage", "sentier", "esplanade", "promenade", "faubourg",
+    ]
+    private static let numberSuffixes: Set<String> = ["bis", "ter", "quater"]
+    private static let numberLetters: Set<String> = ["a", "b", "c", "d", "e", "f", "g", "h", "t", "q"]
+    private static let streetUppercase: Set<String> = [
+        "zi", "za", "zac", "zae", "zup", "rn", "rd", "cd", "vc",
+        "ii", "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xii", "xiii", "xiv", "xv", "xvi",
+        "xvii", "xviii", "xix", "xx", "xxi", "xxii", "xxiii",
+    ]
+
+    /// « 10 b  r girié » devient « 10 B rue Girié ». Un texte déjà en casse mixte garde celle du
+    /// serveur : seuls le type de voie abrégé (« 190 Av St Exupery ») et un nom tout en capitales
+    /// (« rue Sylvain SIMONDAN ») sont repris. Les accents ne se devinent pas.
+    /// `french` faux (hors ANFR) : seulement les espaces, rien n'est développé ni recasé.
+    static func street(_ raw: String, french: Bool = true) -> String {
+        let tokens = raw.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        let served = tokens.joined(separator: " ")
+        guard french else { return served }
+        let letters = served.filter(\.isLetter)
+        guard !letters.isEmpty else { return served }
+        let uniform = letters == letters.lowercased() || letters == letters.uppercased()
+        let words = uniform ? tokens.map { $0.lowercased() } : tokens
+        func key(_ word: String) -> String {
+            let lower = word.lowercased()
+            return lower.hasSuffix(".") ? String(lower.dropLast()) : lower
+        }
+        var result: [String] = []
+        var index = 0
+        if let number = words.first, number.first?.isNumber == true, number.allSatisfy({ $0.isNumber || $0 == "-" || $0 == "/" }) {
+            result.append(number)
+            index = 1
+            // « bis », « ter » ou une lettre (« 10 b ») : l'indice de répétition du numéro.
+            if index < words.count {
+                let suffix = words[index].lowercased()
+                if numberSuffixes.contains(suffix) {
+                    result.append(suffix)
+                    index += 1
+                } else if numberLetters.contains(suffix), index < words.count - 1 {
+                    result.append(suffix.uppercased())
+                    index += 1
+                }
+            }
+        }
+        var startsSentence = result.isEmpty
+        // Le type de voie, abrégé ou non, s'écrit en minuscules après un numéro.
+        if index < words.count - 1 {
+            let next = index < words.count - 2 ? key(words[index + 1]) : ""
+            if key(words[index]) == "r", fullStreetTypes.contains(next) { index += 1 }
+            let type = key(words[index])
+            if let full = streetTypes[type] ?? (uniform && fullStreetTypes.contains(type) ? type : nil) {
+                result.append(startsSentence ? capitalized(full) : full)
+                index += 1
+                startsSentence = false
+            }
+        }
+        let rest = Array(words[index...])
+        result += uniform
+            ? casing(rest, startsSentence: startsSentence, keepsUppercase: streetUppercase)
+            : rest.map { word in
+                guard word.count >= 5, word == word.uppercased(), !word.contains(where: \.isNumber),
+                      word.contains(where: \.isLetter), !streetUppercase.contains(word.lowercased()) else { return word }
+                return casing([word.lowercased()], startsSentence: true, keepsUppercase: []).joined()
+            }
+        return result.joined(separator: " ")
+    }
+
+    /// « 69003 Lyon 3e » : code postal et commune, la commune remise en casse si le serveur l'a
+    /// écrite en capitales (ou tout en minuscules).
+    static func locality(postalCode: String?, commune: String?, french: Bool = true) -> String? {
+        let code = postalCode?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") ?? ""
+        let words = (commune ?? "").split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        let served = words.joined(separator: " ")
+        let letters = served.filter(\.isLetter)
+        let name = french && !letters.isEmpty && (letters == letters.lowercased() || letters == letters.uppercased())
+            ? city(served) : served
+        let parts = [code, name].filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
     /// « d'abeau » → ("d’", "abeau") : l'élision d'un nom, apostrophe typographique.

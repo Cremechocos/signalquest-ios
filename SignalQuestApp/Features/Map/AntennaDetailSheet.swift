@@ -180,6 +180,16 @@ struct AntennaDetailSheet: View {
     }
     @State private var showPhotoOperatorPicker = false
     @State private var tab: AntennaDetailTab = .essential
+    /// La photo en tête de la fiche est montrée : les boutons épinglés passent en blanc dessus.
+    @State private var heroShown = false
+    /// Hauteur de la barre « Sa couverture » / « Itinéraire », réservée sous le contenu.
+    @State private var bottomBarHeight: CGFloat = 0
+    /// Page « Discussion » de l'opérateur affiché, poussée depuis sa ligne de l'Essentiel.
+    @State private var showsDiscussion = false
+    /// Messages du fil de l'opérateur ; `nil` tant qu'il n'est pas lu, ou si la lecture a échoué.
+    @State private var discussionCount: Int?
+    /// Le message notifié ouvre la discussion une seule fois, pas à chaque retour sur la fiche.
+    @State private var openedFocusedThread = false
     /// Position du titre sous la barre épinglée (lot 1e). Gardé en `@State` et observé par la
     /// barre seule : la fiche entière ne se redessine pas quand la barre se condense.
     @State private var headerBarState = SQPageBarState()
@@ -202,7 +212,7 @@ struct AntennaDetailSheet: View {
     @State private var showsAnfrHistory = false
     /// Champ de la fiche copié à l'instant (coche 2 s) : n° du support, code ANFR, n° ARCEP, coordonnées.
     @State private var copiedField: String?
-    /// Message notifié, montré une fois chargé dans l'onglet Discussion.
+    /// Message notifié, montré une fois chargé dans la page Discussion.
     private let focusCommentId: String?
     @State private var showReportSheet = false
     /// Texte du site à envoyer dans une conversation (P2-47) ; non nil = sélecteur ouvert.
@@ -277,10 +287,9 @@ struct AntennaDetailSheet: View {
             $0.caseInsensitiveCompare(requested) == .orderedSame
         } ?? site.operators.first ?? (requested.isEmpty ? "ALL" : requested)
         _selectedOperator = State(initialValue: resolved)
-        // Notification d'un message : la fiche s'ouvre sur sa discussion.
+        // Notification d'un message : la fiche ouvre sa discussion (`scrollContent`).
         let opensThread = focusCommentId != nil && resolved.uppercased() != "ALL"
         self.focusCommentId = opensThread ? focusCommentId : nil
-        _tab = State(initialValue: opensThread ? .discussion : .essential)
         _model = StateObject(wrappedValue: AntennaDetailViewModel(service: service))
     }
 
@@ -291,13 +300,9 @@ struct AntennaDetailSheet: View {
             // type de la fiche est surveillée (plantage iPhone de la 174), le corps ne s'allonge pas.
             ZStack(alignment: .top) {
                 // Déclarée d'abord : VoiceOver lit suivre, partager et fermer avant le contenu.
-                AntennaPinnedBar(title: shownTitle, state: headerBarState) { headerActions }
+                AntennaPinnedBar(title: shownTitle, state: headerBarState) { AnyView(headerActions(onPhoto: heroShown)) }
                     .zIndex(1)
                 AnyView(scrollContent)
-            }
-            .onChangeCompat(of: selectedOperator) { _, op in
-                // « ALL » n'a pas de fil : l'onglet disparaît, on revient à l'Essentiel.
-                if op.uppercased() == "ALL", tab == .discussion { tab = .essential }
             }
             .background { SQPageSurface().ignoresSafeArea() }
             .navigationTitle(headerTitle)
@@ -309,6 +314,7 @@ struct AntennaDetailSheet: View {
                 // Les pannes sont scopées à l'opérateur : si leur relecture échoue, celles de la
                 // facette précédente ne doivent pas rester affichées sous la nouvelle.
                 outages = []
+                discussionCount = nil
                 operatorIncidents = []
                 // L'opérateur qu'on quitte garde ses bandes et son n° ARCEP : sa ligne
                 // affichait « Bandes non publiées » juste après la bascule, la tuile de
@@ -323,6 +329,7 @@ struct AntennaDetailSheet: View {
                 // registre n'attendent la fiche (audit perf, C7).
                 async let favoritesLoad: Void = services.favoriteAntennas.load()
                 async let marketLoad: Void = loadMarketEntry()
+                async let discussionLoad: Void = loadDiscussionCount()
                 await model.show(id: detailsSiteId, market: market, operatorName: selectedOperator, anfrCode: site.anfrCode)
                 if let facets = model.details?.core?.operatorFacets {
                     supportFacets = Self.supportOperators(site: supportFacets, facets: facets)
@@ -333,6 +340,7 @@ struct AntennaDetailSheet: View {
                 await outagesLoad
                 await favoritesLoad
                 await historyLoad
+                await discussionLoad
             }
             // Relancé quand la fiche ajoute un opérateur absent de la tuile.
             .task(id: supportOperators) { await loadOtherOperatorBands() }
@@ -395,7 +403,7 @@ struct AntennaDetailSheet: View {
                 // technique. La feuille affichait donc « cmpo873aw0jnx2fll7pthh8ii » là où la
                 // fiche qui l'ouvre écrit « Château d'eau de Vouillé ». Une même antenne doit se
                 // nommer pareil d'un écran à l'autre.
-                siteLabel: headerTitle,
+                siteLabel: outgoingTitle,
                 marketCode: market,
                 operatorKey: selectedOperator,
                 // Le nom du registre, jamais la clé : la feuille écrivait « BOUYGUES_TELECOM »
@@ -581,24 +589,10 @@ struct AntennaDetailSheet: View {
         )
     }
 
-    /// Deux gestes qu'on veut faire une fois sur place — ou avant d'y aller :
-    /// s'y rendre, et voir ce que la communauté a mesuré sur CE site.
+    /// Envoyer le site dans une conversation. S'y rendre et voir sa couverture sont dans la barre du
+    /// bas (`AntennaBottomBar`), toujours visibles.
     @ViewBuilder
     private var siteActions: some View {
-        if let coordinate = siteCoordinate {
-            HStack(spacing: SQSpace.sm) {
-                if let onIsolateCoverage, let focus = coverageFocus {
-                    GradientButton("Sa couverture", systemImage: "dot.radiowaves.left.and.right") {
-                        onIsolateCoverage(focus)
-                        close()
-                    }
-                }
-                GradientButton("Itinéraire", systemImage: "car.fill",
-                               style: onIsolateCoverage != nil && coverageFocus != nil ? .secondary : .primary) {
-                    openRoute(to: coordinate)
-                }
-            }
-        }
         if !isCustomSite {
             GradientButton("Envoyer dans une conversation", systemImage: "paperplane",
                            style: .secondary, allowsMultiline: true) {
@@ -607,6 +601,21 @@ struct AntennaDetailSheet: View {
             }
             .accessibilityIdentifier("antenna.detail.sendToConversation")
         }
+    }
+
+    /// Les deux gestes qu'on veut faire une fois sur place — ou avant d'y aller : voir ce que la
+    /// communauté a mesuré sur CE site, et s'y rendre. Chacun n'est offert que s'il existe.
+    private var coverageAction: (() -> Void)? {
+        guard siteCoordinate != nil, let onIsolateCoverage, let focus = coverageFocus else { return nil }
+        return {
+            onIsolateCoverage(focus)
+            close()
+        }
+    }
+
+    private var routeAction: (() -> Void)? {
+        guard let coordinate = siteCoordinate else { return nil }
+        return { openRoute(to: coordinate) }
     }
 
     /// Le site tel qu'on l'écrit dans une conversation (P2-47, format commun au web, à iOS
@@ -660,7 +669,7 @@ struct AntennaDetailSheet: View {
         let gnb = identifiers?.gnb.first ?? customSite?.radio?.gnb
         guard enb != nil || gnb != nil else { return nil }
         return AntennaCoverageFocus(
-            siteLabel: headerTitle,
+            siteLabel: outgoingTitle,
             operatorKey: selectedOperator,
             enb: enb,
             gnb: gnb
@@ -675,7 +684,7 @@ struct AntennaDetailSheet: View {
         Haptics.light()
         let placemark = MKPlacemark(coordinate: coordinate)
         let item = MKMapItem(placemark: placemark)
-        item.name = headerTitle
+        item.name = outgoingTitle
         item.openInMaps(launchOptions: [
             MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
         ])
@@ -691,7 +700,7 @@ struct AntennaDetailSheet: View {
     /// Azimuts connus (degrés arrondis) proposés comme « secteur concerné » dans
     /// le formulaire de signalement.
     private var reportSectors: [Int] {
-        Array(Set(displayedAzimuths.map { Int($0.rounded()) })).sorted()
+        Array(Set(displayedAzimuths.map { AntennaAzimuth.degrees($0) })).sorted()
     }
 
     /// Les bandes du site, converties au vocabulaire du signalement (`b28`, `n78`).
@@ -738,7 +747,7 @@ struct AntennaDetailSheet: View {
         let core = model.details?.core
         return MapPhotoSite(
             kicker: supportLine,
-            title: headerTitle,
+            title: outgoingTitle,
             caption: headerCaption,
             status: core?.displayStatus,
             statusColor: core.map { $0.isInService ? SQColor.success : $0.isPendingStatus ? SQColor.warning : SQColor.labelSecondary }
@@ -751,89 +760,152 @@ struct AntennaDetailSheet: View {
 
     // MARK: En-tête et onglets
 
-    /// En-tête Halo : n° du support en petites capitales, le nom du site, son
-    /// adresse et sa distance, puis Suivre, Partager et Fermer en boutons ronds.
-    /// Le défilement de la fiche : en-tête, onglets et contenu. Les boutons de l'en-tête sont
+    /// Le défilement de la fiche : en-tête (photo en tête quand il y en a une), onglets et contenu,
+    /// avec la barre « Sa couverture » / « Itinéraire » par-dessus. Les boutons de l'en-tête sont
     /// épinglés à part (`AntennaPinnedBar`) ; l'identifiant reste sur le défilement lui-même.
     private var scrollContent: some View {
-        ScrollViewReader { proxy in
-        ScrollView {
-            // Cinq onglets, comme sur le web : ce qui sert sur le terrain
-            // d'abord (Essentiel), le registre, les mesures, les photos et la
-            // discussion ensuite, chacun à un appui au lieu de sections repliées.
-            VStack(alignment: .leading, spacing: SQSpace.md) {
-                header
-                MapSegmented(selection: $tab,
-                             options: visibleTabs.map { ($0, tabLabel($0)) },
-                             identifier: "antenna.detail.tab")
-                    .id(Self.tabsAnchor)
-                switch tab {
-                case .essential: essentialTab(proxy)
-                case .identifiers: detailsTab { identifiersTab($0) }
-                case .measures: detailsTab { measuresTab($0) }
-                case .photos: detailsTab { photosContent($0) }
-                case .discussion: discussionTab(proxy)
-                }
-            }
-            .padding(.horizontal, SQSpace.lg)
-            .padding(.top, SQSpace.lg)
-            .padding(.bottom, SQSpace.xl)
-        }
-        }
-        .accessibilityIdentifier("antenna.detail.scroll")
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: SQSpace.sm2) {
-            HStack(alignment: .top, spacing: SQSpace.sm) {
-                VStack(alignment: .leading, spacing: SQSpace.xs) {
-                    if let supportLine {
-                        Text(supportLine).sqKicker()
-                    }
-                    Text(shownTitle)
-                        .font(SQType.title)
-                        .foregroundStyle(SQColor.label)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let subtitle = shownCaption {
-                        Text(subtitle)
-                            .font(SQType.subhead)
-                            .foregroundStyle(SQColor.labelSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                // Dit à la barre épinglée quand le titre passe dessous.
-                .background(GeometryReader { geo in
-                    Color.clear
-                        .onAppear { headerBarState.update(titleBottom: geo.frame(in: .global).maxY) }
-                        .onChangeCompat(of: geo.frame(in: .global).maxY) { _, bottom in
-                            headerBarState.update(titleBottom: bottom)
+        ZStack(alignment: .bottom) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        AntennaDetailHeader(
+                            content: headerContent,
+                            showsPhoto: $heroShown,
+                            barState: headerBarState,
+                            onOpenPhotos: { show(.photos, proxy) }
+                        ) { headerActions(onPhoto: false) }
+                        // Quatre onglets qui tiennent sans défiler sur un iPhone de 375 pt ; la
+                        // discussion de l'opérateur est une ligne de l'Essentiel.
+                        VStack(alignment: .leading, spacing: SQSpace.md) {
+                            contributionBanner
+                            MapSegmented(selection: $tab,
+                                         options: AntennaDetailTab.allCases.map { ($0, tabLabel($0)) },
+                                         identifier: "antenna.detail.tab")
+                                .id(Self.tabsAnchor)
+                            tabContent(proxy)
                         }
-                })
-                // La place des boutons épinglés (`AntennaPinnedBar`), pour que le titre ne passe pas
-                // dessous : leur copie masquée, ni visible, ni touchable, ni lue par VoiceOver.
-                headerActions.hidden()
-            }
-            if hasStatusTags {
-                HStack(spacing: SQSpace.xs2) {
-                    statusTag
-                    if supportOperators.count > 1 {
-                        SQEditorialTag(
-                            text: String(localized: "Partagé · \(supportOperators.count) opérateurs"),
-                            color: SQColor.labelSecondary
-                        )
+                        .padding(.horizontal, SQSpace.lg)
+                        .padding(.top, SQSpace.md)
+                        // Sous la barre du bas : le dernier élément reste atteignable.
+                        .padding(.bottom, SQSpace.xl + reservedBottom)
                     }
-                    fhTag
                 }
             }
-            contributionBanner
+            .accessibilityIdentifier("antenna.detail.scroll")
+            if hasBottomBar {
+                AntennaBottomBar(coverage: coverageAction, route: routeAction, height: $bottomBarHeight)
+            }
+        }
+        .sqPushes([
+            SQPush.page("discussion", isPresented: $showsDiscussion) { discussionPage }
+        ])
+        .task(id: focusCommentId) {
+            guard focusCommentId != nil, !openedFocusedThread else { return }
+            openedFocusedThread = true
+            // La pile de navigation doit être montée avant qu'on y pousse la page.
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            showsDiscussion = true
+        }
+        .onChangeCompat(of: showsDiscussion) { _, isOpen in
+            // Un message écrit dans la page change le compteur de la ligne.
+            if !isOpen { Task { await loadDiscussionCount() } }
         }
     }
 
-    /// Suivre, partager, fermer : épinglés en haut de la feuille (`AntennaPinnedBar`).
-    private var headerActions: some View {
+    /// Le contenu de l'onglet choisi. Étage AnyView : la profondeur de type de la fiche est surveillée
+    /// (plantage iPhone de la 174), le défilement ne s'allonge pas du contenu des onglets.
+    private func tabContent(_ proxy: ScrollViewProxy) -> AnyView {
+        switch tab {
+        case .essential: return AnyView(essentialTab(proxy))
+        case .identifiers: return AnyView(detailsTab { identifiersTab($0) })
+        case .measures: return AnyView(detailsTab { measuresTab($0) })
+        case .photos: return AnyView(detailsTab { photosContent($0) })
+        }
+    }
+
+    private var hasBottomBar: Bool { coverageAction != nil || routeAction != nil }
+
+    private var reservedBottom: CGFloat { hasBottomBar ? bottomBarHeight : 0 }
+
+    /// Ouvre un onglet et remonte le défilement à son sélecteur.
+    private func show(_ target: AntennaDetailTab, _ proxy: ScrollViewProxy) {
+        tab = target
+        Task { @MainActor in
+            withAnimation(reduceMotionForScroll ? nil : .easeOut(duration: 0.3)) {
+                proxy.scrollTo(Self.tabsAnchor, anchor: .top)
+            }
+        }
+    }
+
+    /// Ce que l'en-tête montre, calculé ici : lui ne lit aucun état de la fiche.
+    private var headerContent: AntennaHeaderContent {
+        let core = model.details?.core
+        var status: AntennaHeaderContent.Status?
+        if let core, let text = core.displayStatus {
+            status = AntennaHeaderContent.Status(text: text, tone: core.isInService ? .good : core.isPendingStatus ? .pending : .neutral)
+        }
+        let place = canadaBrand != nil
+            // ISED r1 (f) : « nom du site · Montréal, Québec », comme le Web.
+            ? [headerTitle, core?.isedPlace].compactMap { $0 }.joined(separator: " · ")
+            : headerPlace
+        return AntennaHeaderContent(
+            kicker: supportLine,
+            title: shownTitle,
+            place: place,
+            sharedCount: supportOperators.count,
+            distance: distanceText,
+            status: status,
+            hasFhLink: core?.hasFhLink == true,
+            heroURL: model.details.flatMap { AntennaHeroPhoto.url(in: $0.photos) },
+            reservesPhoto: model.details == nil && model.error == nil && site.photoCount > 0
+        )
+    }
+
+    /// La page « Discussion » de l'opérateur affiché. Le message notifié y est cherché et montré.
+    private var discussionPage: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                SiteThreadSection(
+                    market: market.uppercased(),
+                    operatorKey: selectedOperator,
+                    siteId: site.writeSiteId,
+                    operatorLabel: MarketRegistryEntry.operatorLabel(selectedOperator, in: marketEntry),
+                    focusCommentId: focusCommentId,
+                    onFocus: { id in
+                        withAnimation(reduceMotionForScroll ? nil : .easeOut(duration: 0.3)) {
+                            proxy.scrollTo(SiteThreadSection.rowId(id), anchor: .center)
+                        }
+                    }
+                )
+                .padding(SQSpace.md)
+                .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+                .padding(SQSpace.lg)
+            }
+        }
+        .background { SQPageSurface().ignoresSafeArea() }
+        .navigationTitle(Text("antenna.tab.discussion"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Nombre de messages du fil de l'opérateur affiché. Un échec laisse `nil` : la ligne n'écrit pas « 0 ».
+    private func loadDiscussionCount() async {
+        guard selectedOperator.uppercased() != "ALL" else {
+            discussionCount = nil
+            return
+        }
+        let page = try? await services.siteComments.list(
+            market: market.uppercased(), operatorKey: selectedOperator, siteId: site.writeSiteId, cursor: nil
+        )
+        guard !Task.isCancelled else { return }
+        discussionCount = page?.thread.commentCount
+    }
+
+    /// Suivre, partager, fermer : épinglés en haut de la feuille (`AntennaPinnedBar`). Sur la photo,
+    /// en ronds blancs ; sinon, en pastilles de la page.
+    @ViewBuilder
+    private func headerActions(onPhoto: Bool) -> some View {
+        let fill = onPhoto ? SQColor.surface : SQColor.chip
         HStack(spacing: SQSpace.xs2) {
             FavoriteAntennaButton(
                 favorites: services.favoriteAntennas,
@@ -846,24 +918,43 @@ struct AntennaDetailSheet: View {
                 latitude: site.latitude,
                 longitude: site.longitude
             )
-            .sqSurface(SQColor.chip, in: Circle())
+            .sqSurface(fill, in: Circle())
             if let shareURL {
-                ShareLink(item: shareURL, subject: Text(headerTitle)) {
+                ShareLink(item: shareURL, subject: Text(outgoingTitle)) {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(SQColor.label)
                         .frame(width: 44, height: 44)
-                        .sqSurface(SQColor.chip, in: Circle())
+                        .sqSurface(fill, in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(SQPressButtonStyle())
                 .accessibilityLabel("Partager ce site")
                 .accessibilityIdentifier("antenna.detail.share")
             }
-            SQIconButton("xmark", label: "Fermer", identifier: "antenna.detail.close") {
-                close()
+            if onPhoto {
+                Button {
+                    Haptics.light()
+                    close()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(SQColor.label)
+                        .frame(width: 44, height: 44)
+                        .sqSurface(fill, in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(SQPressButtonStyle())
+                .accessibilityLabel("Fermer")
+                .accessibilityIdentifier("antenna.detail.close")
+            } else {
+                SQIconButton("xmark", label: "Fermer", identifier: "antenna.detail.close") {
+                    close()
+                }
             }
         }
+        // Sur la photo, un léger ombrage : le rond blanc ne se perd pas sur un ciel clair.
+        .shadow(color: onPhoto ? SQColor.shadowSoft : .clear, radius: 3, y: 1)
     }
 
     private func close() {
@@ -886,15 +977,13 @@ struct AntennaDetailSheet: View {
 
     private var shownTitle: String { canadaBrand ?? headerTitle }
 
-    private var shownCaption: String? {
-        guard canadaBrand != nil else { return headerCaption }
-        // ISED r1 (f) : « nom du site · Montréal, Québec », comme le Web.
-        return [headerTitle, model.details?.core?.isedPlace, distanceText].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    /// Adresse (ou nature du site) et distance depuis l'origine du repérage.
+    /// Sous le titre, pour la visionneuse de photos : la localité, le partage, la distance.
     private var headerCaption: String? {
-        let parts = [headerSubtitle, distanceText].compactMap { $0 }
+        let shared = supportOperators.count > 1
+            ? String(localized: "Partagée par \(supportOperators.count) opérateurs") : nil
+        // Le titre de la visionneuse porte déjà la commune quand il vient de l'adresse.
+        let place = siteName == nil && addressParts != nil ? nil : headerPlace
+        let parts = [place, shared, distanceText].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -904,11 +993,6 @@ struct AntennaDetailSheet: View {
         let distance = CLLocation(latitude: origin.latitude, longitude: origin.longitude)
             .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
         return SQUnits.distance(meters: distance)
-    }
-
-    private var hasStatusTags: Bool {
-        model.details?.core?.displayStatus != nil || supportOperators.count > 1
-            || model.details?.core?.hasFhLink == true
     }
 
     /// Lien du site sur la carte web, au format de `buildMapLink` côté site :
@@ -936,39 +1020,12 @@ struct AntennaDetailSheet: View {
     /// Le sélecteur d'onglets : un fait de l'Essentiel y remonte en ouvrant son onglet.
     private static let tabsAnchor = "antenna.detail.tabs"
 
-    /// Un fil par opérateur : « ALL » n'en a pas, l'onglet Discussion demande une facette précise.
-    private var visibleTabs: [AntennaDetailTab] {
-        AntennaDetailTab.allCases.filter { $0 != .discussion || selectedOperator.uppercased() != "ALL" }
-    }
-
-    private func discussionTab(_ proxy: ScrollViewProxy) -> some View {
-        SiteThreadSection(
-            market: market.uppercased(),
-            operatorKey: selectedOperator,
-            siteId: site.writeSiteId,
-            operatorLabel: MarketRegistryEntry.operatorLabel(selectedOperator, in: marketEntry),
-            focusCommentId: focusCommentId,
-            onFocus: { id in
-                withAnimation(reduceMotionForScroll ? nil : .easeOut(duration: 0.3)) {
-                    proxy.scrollTo(SiteThreadSection.rowId(id), anchor: .center)
-                }
-            }
-        )
-        .padding(SQSpace.md)
-        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
-    }
-
     private func tabLabel(_ tab: AntennaDetailTab) -> String {
         switch tab {
         case .essential: return String(localized: "Essentiel")
         case .identifiers: return String(localized: "Identifiants")
         case .measures: return String(localized: "Mesures")
-        case .photos:
-            let count = model.details.map { $0.photosCount ?? $0.photos.count } ?? 0
-            return count > 0 ? String(localized: "Photos \(count)") : String(localized: "Photos")
-        // La clé brute : MapSegmented traduit son libellé, et « Discussion » traduit deux fois
-        // deviendrait « Chat » en anglais (la clé de la messagerie).
-        case .discussion: return "antenna.tab.discussion"
+        case .photos: return String(localized: "Photos")
         }
     }
 
@@ -986,7 +1043,7 @@ struct AntennaDetailSheet: View {
                 }
             }
         } else {
-            SQSpinner().tint(SQColor.brandRed).frame(maxWidth: .infinity).padding(.vertical, SQSpace.xl)
+            SQSpinner().tint(SQColor.label).frame(maxWidth: .infinity).padding(.vertical, SQSpace.xl)
         }
     }
 
@@ -1047,7 +1104,7 @@ struct AntennaDetailSheet: View {
                     }
                 }
             } else {
-                SQSpinner().tint(SQColor.brandRed).frame(maxWidth: .infinity)
+                SQSpinner().tint(SQColor.label).frame(maxWidth: .infinity)
             }
             if let latest = Self.latestAnfrChange(anfrHistory) {
                 AntennaLatestChangeCard(text: latest, entryCount: anfrHistory?.entries.count ?? 0) {
@@ -1057,6 +1114,10 @@ struct AntennaDetailSheet: View {
             }
             if let details = model.details {
                 communityBlock(details, proxy)
+            }
+            // La discussion de l'opérateur : une ligne, la page s'ouvre dessus.
+            if selectedOperator.uppercased() != "ALL" {
+                AntennaDiscussionRow(count: discussionCount) { showsDiscussion = true }
             }
             // Les cellules que le membre a placées ici, à corriger sans passer par les logs.
             // Relues sous la clé où elles s'écrivent (au Canada, l'empreinte du site).
@@ -1294,12 +1355,7 @@ struct AntennaDetailSheet: View {
         )
         if !facts.isEmpty {
             AntennaCommunityCard(facts: facts) { target in
-                tab = target.detailTab
-                Task { @MainActor in
-                    withAnimation(reduceMotionForScroll ? nil : .easeOut(duration: 0.3)) {
-                        proxy.scrollTo(Self.tabsAnchor, anchor: .top)
-                    }
-                }
+                show(target.detailTab, proxy)
             }
         }
     }
@@ -1759,26 +1815,40 @@ struct AntennaDetailSheet: View {
         customSite != nil || model.details?.core?.isCustomSite == true
     }
 
-    /// Un site relevé porte un nom donné par son auteur ; un site officiel n'en
-    /// a pas : son adresse le désigne mieux que le numéro du registre, qui reste
-    /// dans le détail (UI-10).
+    /// Un site relevé porte un nom donné par son auteur ; un site officiel n'en a pas : sa voie le
+    /// désigne mieux que le numéro du registre, qui reste dans le détail (UI-10). La voie est remise
+    /// en forme (« 10 b  r girié » devient « 10 B rue Girié ») ; sa localité passe sous le titre.
     private var headerTitle: String {
-        siteName ?? locationLine ?? String(localized: "Site \(site.siteId ?? site.id)")
+        siteName ?? addressParts?.title ?? locationLine ?? String(localized: "Site \(site.siteId ?? site.id)")
+    }
+
+    /// Le titre quand il quitte la fiche (itinéraire, signalement, visionneuse, partage) : seul, « Rue
+    /// Victor Hugo » ne dit pas quelle ville ; la voie est suivie de sa commune.
+    private var outgoingTitle: String {
+        siteName ?? addressParts?.oneLine ?? headerTitle
     }
 
     private var siteName: String? {
         model.details?.core?.displayName ?? customSite?.name
     }
 
-    /// Sous le titre : l'adresse quand le titre est un nom ; sinon ce qu'est le
-    /// site, en mots.
-    private var headerSubtitle: String? {
-        if siteName != nil { return locationLine }
-        if locationLine != nil {
-            return supportOperators.count > 1
-                ? String(localized: "Antenne partagée par \(supportOperators.count) opérateurs")
-                : nil
+    /// Voie et localité de l'adresse, lisibles ; `nil` au Canada, dont l'adresse est déjà une ligne.
+    private var addressParts: AntennaAddress? {
+        guard market.uppercased() != "CA" else { return nil }
+        let french = AntennaAddress.usesFrenchStreetRules(market: market)
+        if let core = model.details?.core,
+           let parts = AntennaAddress.make(street: core.address, postalCode: core.postalCode, commune: core.commune, french: french) {
+            return parts
         }
+        return AntennaAddress.parse(site.address, french: french)
+    }
+
+    /// Sous le titre : la localité quand le titre est la voie, l'adresse quand c'est un nom ; sans
+    /// adresse, ce qu'est le site, en mots.
+    private var headerPlace: String? {
+        if siteName != nil { return addressParts?.oneLine ?? locationLine }
+        if let parts = addressParts { return parts.street == nil ? nil : parts.locality }
+        if locationLine != nil { return nil }
         return site.owner ?? String(localized: "Opérateurs inconnus")
     }
 
@@ -1788,32 +1858,6 @@ struct AntennaDetailSheet: View {
         let candidate = model.details?.core?.fullAddress ?? site.address
         guard let candidate, !candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return candidate
-    }
-
-    /// Un pylône qui relaie en hertzien n'est pas un pylône comme un autre :
-    /// c'est un nœud du réseau, pas seulement un point de desserte. L'info
-    /// existait déjà, mais en « Oui » au fond de la section Technique repliée —
-    /// autant dire nulle part. En pastille neutre : elle se lit avec les autres
-    /// attributs du site sans se faire passer pour une technologie mobile.
-    @ViewBuilder
-    private var fhTag: some View {
-        if model.details?.core?.hasFhLink == true {
-            SQEditorialTag(text: String(localized: "Relais hertzien"), color: SQColor.labelSecondary)
-        }
-    }
-
-    /// Badge de statut ANFR. Un site « Projet approuvé » est déclaré mais éteint :
-    /// sans ce badge, la fiche laissait croire à une antenne en service.
-    @ViewBuilder
-    private var statusTag: some View {
-        if let core = model.details?.core, let status = core.displayStatus {
-            SQEditorialTag(
-                text: status,
-                color: core.isInService ? SQColor.success
-                    : core.isPendingStatus ? SQColor.warning
-                    : SQColor.labelSecondary
-            )
-        }
     }
 
     /// Le repérage tient en une ligne (boussole, distance, cap, verdict de vue)
@@ -2257,7 +2301,7 @@ struct AntennaDetailSheet: View {
                 }
                 // Liste entière : une coupure muette faisait croire à moins de secteurs.
                 detailRow("Azimuts", core.isDistributedSystem ? nil
-                          : core.azimuts.map { "\(Int($0.rounded()))°" }.joined(separator: " · "), term: .azimuth,
+                          : core.azimuts.map { "\(AntennaAzimuth.degrees($0))°" }.joined(separator: " · "), term: .azimuth,
                           corrected: corrected(core, operatorField: "azimuths"))
                 detailRow("Support", core.siteInfo.supportType ?? core.technical.supportType,
                           corrected: core.corrections?.supportField("nature") == true)
@@ -2285,7 +2329,7 @@ struct AntennaDetailSheet: View {
                     "Faisceau hertzien",
                     core.fhBeams.isEmpty
                         ? core.technical.hasFh.map { $0 ? String(localized: "Oui, direction non publiée") : String(localized: "Aucun") }
-                        : core.fhBeams.map { "\(Int($0.azimuth.rounded()))°" }.joined(separator: " · ")
+                        : core.fhBeams.map { "\(AntennaAzimuth.degrees($0.azimuth))°" }.joined(separator: " · ")
                 )
                 detailRow("Statut", core.displayStatus, corrected: corrected(core, operatorField: "status"))
                 ForEach(lifecycleDates(core), id: \.0) { label, value in
@@ -2354,7 +2398,7 @@ struct AntennaDetailSheet: View {
                                 detailRow("Bande passante utile", carrier.effectiveDownlinkBandwidthMhz.map { "\(AntennaRadioCarrier.number($0)) MHz" })
                                 detailRow("Part en réception", carrier.downlinkAllocationPercent.map { "\(Int($0.rounded())) %" })
                                 detailRow("Puissance", carrier.txPowerDbm.map { "\(AntennaRadioCarrier.number($0)) dBm" })
-                                detailRow("Secteur", [carrier.sectorAzimuthDeg.map { "\(Int($0.rounded()))°" }, carrier.sectorBeamwidthDeg.map { String(localized: "ouverture \(Int($0.rounded()))°") }, carrier.antennaType].compactMap { $0 }.joined(separator: " · "))
+                                detailRow("Secteur", [carrier.sectorAzimuthDeg.map { "\(AntennaAzimuth.degrees($0))°" }, carrier.sectorBeamwidthDeg.map { String(localized: "ouverture \(Int($0.rounded()))°") }, carrier.antennaType].compactMap { $0 }.joined(separator: " · "))
                                 detailRow("Identifiants de cellule", carrier.cellIds.joined(separator: " · "), term: .cellIdentifiers)
                                 detailRow("Identifiants physiques (PCI)", carrier.physicalIds.joined(separator: " · "))
                                 detailRow("Mise à jour", SignalFormatters.date(carrier.dateLastChanged))
@@ -2615,7 +2659,7 @@ struct AzimuthFanView: View {
                 ))
                 context.stroke(line, with: .color(color.opacity(0.9)), lineWidth: 1.4)
                 context.draw(
-                    Text("\(Int(azimuth.rounded()))°")
+                    Text("\(AntennaAzimuth.degrees(azimuth))°")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundColor(color),
                     at: CGPoint(
@@ -2666,9 +2710,9 @@ struct AzimuthFanView: View {
     }
 }
 
-/// Les cinq onglets de la fiche antenne ; Discussion seulement sur une facette d'opérateur.
+/// Les quatre onglets de la fiche antenne. La discussion d'un opérateur est une ligne de l'Essentiel.
 private enum AntennaDetailTab: Hashable, CaseIterable {
-    case essential, identifiers, measures, photos, discussion
+    case essential, identifiers, measures, photos
 }
 
 /// Un fait du bloc « Ce que la communauté sait » et l'onglet qu'il ouvre.

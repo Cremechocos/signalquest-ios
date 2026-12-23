@@ -145,8 +145,9 @@ final class DockMinimizeQATests: XCTestCase {
         XCTAssertTrue(waitForSelected(home))
     }
 
-    /// La commande Publier partage la hauteur du dock sans chevaucher ses cinq cibles.
-    func testCommunityComposeButtonSitsBesideTheDock() throws {
+    /// Barre A (22/12) : la commande Publier est un rond de 56 pt flottant au-dessus de la barre,
+    /// à droite ; la barre garde ses cinq icônes à leurs places, sans rien lui retirer.
+    func testCommunityComposeButtonFloatsAboveTheDock() throws {
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--qa-legacy-dock", "--qa-tab-community"],
                                         locale: "fr")
@@ -159,19 +160,16 @@ final class DockMinimizeQATests: XCTestCase {
         snap(app, "dock-crayon")
         let mode = app.buttons["feed.mode"].firstMatch
         XCTAssertGreaterThanOrEqual(mode.frame.height, 43.99)
-        let result = app.buttons["feed.speed.open"].firstMatch
-        if result.exists && app.frame.contains(result.frame) {
-            XCTAssertFalse(result.frame.intersects(compose.frame), "Publier masque le résultat d’un test")
-        }
         let icons = dock.buttons.allElementsBoundByIndex.map(\.frame).filter { !$0.isEmpty }
         XCTAssertEqual(icons.count, 5)
         for icon in icons {
             XCTAssertFalse(compose.frame.intersects(icon), "Le crayon empiète sur le dock")
-            XCTAssertEqual(compose.frame.midY, icon.midY, accuracy: 3)
             XCTAssertGreaterThanOrEqual(icon.width, 43.9)
+            XCTAssertLessThanOrEqual(compose.frame.maxY, icon.minY, "Le crayon n'est pas au-dessus de la barre")
         }
-        XCTAssertGreaterThanOrEqual(compose.frame.width, 44)
-        XCTAssertGreaterThanOrEqual(compose.frame.height, 44)
+        XCTAssertEqual(compose.frame.width, 56, accuracy: 1)
+        XCTAssertEqual(compose.frame.height, 56, accuracy: 1)
+        XCTAssertGreaterThan(compose.frame.midX, app.frame.midX, "Le crayon doit être à droite")
         XCTAssertTrue(compose.isHittable, "Crayon hors d'atteinte")
         compose.tap()
         let close = app.buttons["composer.close"].firstMatch

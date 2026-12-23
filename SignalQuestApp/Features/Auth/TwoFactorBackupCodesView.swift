@@ -170,7 +170,7 @@ struct TwoFactorProofSheet: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: SQSpace.lg) {
             SQIconPastille(systemImage: purpose == .disable ? "lock.open" : "key", size: 46,
-                           tint: purpose == .disable ? SQColor.dangerInk : SQColor.accentInk,
+                           tint: purpose == .disable ? SQColor.dangerInk : SQColor.ink2,
                            font: Font.title3.weight(.semibold))
             if purpose == .regenerate {
                 Text("Les anciens codes ne fonctionneront plus.")

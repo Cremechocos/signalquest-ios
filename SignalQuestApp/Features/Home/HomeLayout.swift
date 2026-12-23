@@ -100,7 +100,7 @@ struct HomeLayout: Equatable, Sendable {
 
         var summary: String {
             switch self {
-            case .nearby: return String(localized: "Carte, pannes et nouveautés")
+            case .nearby: return String(localized: "Pannes, dernier test et carte")
             case .essential: return String(localized: "Connexion et dernier test")
             case .field: return String(localized: "Opérateurs et antennes")
             case .community: return String(localized: "Fil, amis et classement")
@@ -120,8 +120,15 @@ struct HomeLayout: Equatable, Sendable {
     static func preset(_ preset: Preset) -> HomeLayout {
         switch preset {
         case .nearby:
-            let modules: [HomeModule] = [.localMap, .outages, .evolutions, .network, .latestTest, .week, .operators]
-            return HomeLayout(entries: modules.map { HomeModuleEntry(module: $0, size: $0.defaultSize) })
+            // « Dernier test en vedette » (choix du 23/12) : la panne en une ligne, le dernier test en
+            // grande carte, une carte locale basse, puis les deux demi-tuiles. Seul un accueil jamais
+            // personnalisé la reçoit : un accueil déjà modifié est relu tel qu'il a été enregistré.
+            return HomeLayout(entries: [
+                .init(module: .outages, size: .medium), .init(module: .latestTest, size: .large),
+                .init(module: .localMap, size: .medium), .init(module: .operators, size: .small),
+                .init(module: .week, size: .small), .init(module: .evolutions, size: .medium),
+                .init(module: .network, size: .medium),
+            ])
         case .essential:
             return HomeLayout(entries: [
                 .init(module: .network, size: .medium), .init(module: .outages, size: .medium),
@@ -151,6 +158,12 @@ struct HomeLayout: Equatable, Sendable {
 
     var matchingPreset: Preset? {
         Preset.allCases.first { Self.preset($0).entries == entries }
+    }
+
+    /// « Dernier test » en grande taille est la carte encre, qui porte déjà « Tester » : la carte
+    /// réseau ne répète pas ce bouton.
+    var showsInkTest: Bool {
+        entries.contains { $0.module == .latestTest && $0.size == .large }
     }
 
     func showsDetails(_ module: HomeModule) -> Bool {

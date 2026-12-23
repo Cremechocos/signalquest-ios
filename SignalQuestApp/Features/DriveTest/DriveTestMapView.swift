@@ -67,6 +67,8 @@ struct DriveTestMapView: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView(frame: .zero)
         map.delegate = context.coordinator
+        // Ta position est bleue, comme sur la Carte et l'Accueil.
+        map.tintColor = .systemBlue
         map.showsUserLocation = showsUser
         if showsUser { map.userTrackingMode = .follow }
         context.coordinator.lastRecenterToken = recenterToken

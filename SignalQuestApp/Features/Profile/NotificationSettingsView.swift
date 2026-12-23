@@ -347,7 +347,7 @@ struct NotificationSettingsView: View {
         Section {
             VStack(alignment: .leading, spacing: SQSpace.md) {
                 HStack(spacing: SQSpace.sm2) {
-                    ProfileMenuIcon(systemImage: systemImage, tint: SQColor.accentInk, fill: SQColor.surface)
+                    ProfileMenuIcon(systemImage: systemImage, tint: SQColor.ink2, fill: SQColor.surface)
                     Text(title)
                         .font(SQFont.body(16, .bold, relativeTo: .body))
                         .foregroundStyle(SQColor.label)
@@ -363,7 +363,7 @@ struct NotificationSettingsView: View {
             }
             .padding(.vertical, SQSpace.xs)
         }
-        .listRowBackground(SQColor.accentSoft)
+        .listRowBackground(SQColor.chip)
     }
 
     private func preferenceToggle(

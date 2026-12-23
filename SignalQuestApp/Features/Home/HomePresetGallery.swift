@@ -128,9 +128,10 @@ private struct HomePresetMiniature: View {
             symbol("bell", x: 149, y: 27)
             switch preset {
             case .nearby:
-                map()
-                row(104, icon: "exclamationmark.triangle", color: SQColor.warning)
-                row(139, icon: "antenna.radiowaves.left.and.right", color: SQColor.brandRed)
+                // La panne en une ligne, le dernier test en carte encre, puis la carte locale.
+                row(36, icon: "exclamationmark.triangle", color: SQColor.warning)
+                inkTest(72)
+                shiftedMap(by: 70)
             case .essential:
                 card(38, height: 32)
                 title("5G", at: CGPoint(x: 32, y: 54), size: 9)
@@ -138,11 +139,11 @@ private struct HomePresetMiniature: View {
                 box(112, 45, 39, 18, radius: 9, color: SQColor.label)
                 symbol("speedometer", x: 132, y: 54, color: SQColor.onInk)
                 row(75, icon: "exclamationmark.triangle", color: SQColor.warning)
-                graph()
+                inkTest(111)
             case .field:
                 ranking()
                 row(113, icon: "waveform.path.ecg", color: SQColor.success)
-                row(148, icon: "antenna.radiowaves.left.and.right", color: SQColor.brandRed)
+                row(148, icon: "antenna.radiowaves.left.and.right", color: SQColor.ink2)
             case .community:
                 avatars()
                 row(82, icon: "antenna.radiowaves.left.and.right", color: SQColor.info)
@@ -182,6 +183,13 @@ private struct HomePresetMiniature: View {
             symbol(icon, x: 40, y: y + 15, color: color)
             bar(55, y + 9, 69, SQColor.ink2)
             bar(55, y + 17, 47, SQColor.label.opacity(0.18))
+        }
+
+        private mutating func shiftedMap(by offset: CGFloat) {
+            let saved = draw
+            draw.translateBy(x: 0, y: offset)
+            map()
+            draw = saved
         }
 
         private func map() {
@@ -228,21 +236,12 @@ private struct HomePresetMiniature: View {
             box(87, 66, 8, 8, radius: 4, color: SQColor.info)
         }
 
-        private func graph() {
-            card(110, height: 38)
-            symbol("arrow.down", x: 39, y: 129, color: SQColor.success)
-            bar(49, 124, 32, SQColor.ink2)
-            bar(49, 132, 22, SQColor.label.opacity(0.18))
-            var curve = Path()
-            curve.addLines([CGPoint(x: 91, y: 137), CGPoint(x: 99, y: 131), CGPoint(x: 106, y: 133),
-                            CGPoint(x: 113, y: 124), CGPoint(x: 119, y: 128), CGPoint(x: 129, y: 122),
-                            CGPoint(x: 139, y: 124), CGPoint(x: 147, y: 118)])
-            draw.stroke(curve, with: .color(SQColor.brandRed), lineWidth: 1.8)
-            curve.addLine(to: CGPoint(x: 147, y: 140))
-            curve.addLine(to: CGPoint(x: 91, y: 140))
-            curve.closeSubpath()
-            draw.fill(curve, with: .color(SQColor.brandRed.opacity(0.10)))
-            box(144, 115, 6, 6, radius: 3, color: SQColor.brandRed)
+        /// « Dernier test » en grande taille : la carte encre, son débit et son bouton.
+        private func inkTest(_ y: CGFloat) {
+            box(24, y, 134, 32, radius: 11, color: HomeInk.card)
+            box(32, y + 7, 38, 8, radius: 4, color: HomeInk.paper)
+            box(32, y + 20, 62, 5, radius: 2.5, color: HomeInk.paper.opacity(0.5))
+            box(112, y + 14, 38, 12, radius: 6, color: HomeInk.paper)
         }
 
         private func ranking() {

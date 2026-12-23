@@ -143,7 +143,7 @@ struct FeedQuoteInset: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
         .overlay(alignment: .leading) {
-            Capsule().fill(SQColor.brandRed).frame(width: 3).padding(.vertical, SQSpace.md)
+            Capsule().fill(SQColor.labelTertiary).frame(width: 3).padding(.vertical, SQSpace.md)
         }
         .contentShape(RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
 

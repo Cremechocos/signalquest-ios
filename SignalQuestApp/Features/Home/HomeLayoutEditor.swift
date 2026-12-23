@@ -152,7 +152,7 @@ struct HomeLayoutEditor<ModuleContent: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 if let moveTarget {
-                    Text(verbatim: moveTarget.title).font(SQType.heading).foregroundStyle(SQColor.accentInk)
+                    Text(verbatim: moveTarget.title).font(SQType.heading).foregroundStyle(SQColor.label)
                 }
                 ForEach(Array(displayEntries.enumerated()), id: \.element.module) { position, entry in
                     Button {
@@ -718,7 +718,7 @@ private struct HomeModuleIcon: View {
     private var colors: (ink: Color, fill: Color) {
         switch module {
         case .outages, .followedSites: return (OutageTint.degradedInk, SQColor.warningSoft)
-        case .evolutions, .week: return (SQColor.accentInk, SQColor.accentSoft)
+        case .evolutions, .week: return (SQColor.ink2, SQColor.chip)
         case .nearbyMeasures, .latestTest: return (OutageTint.resolvedInk, SQColor.successSoft)
         default: return (SQColor.ink2, SQColor.chip)
         }

@@ -354,19 +354,19 @@ struct ReputationDetail: View {
     private func tierRow(_ tier: MessageRequestTier, current: Bool) -> some View {
         HStack(spacing: SQSpace.sm2) {
             Circle()
-                .fill(current ? SQColor.accentInk : SQColor.separator)
+                .fill(current ? SQColor.label : SQColor.separator)
                 .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
             Text(verbatim: ReputationText.tierLabel(tier))
                 .font(current ? SQType.callout(.bold) : SQType.callout(.semibold))
-                .foregroundStyle(current ? SQColor.accentInk : SQColor.label)
+                .foregroundStyle(current ? SQColor.label : SQColor.label)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, SQSpace.md)
         .padding(.vertical, SQSpace.sm2)
         .frame(minHeight: 44)
-        .background(current ? SQColor.accentSoft : SQColor.chip.opacity(0.5),
+        .background(current ? SQColor.chip : SQColor.chip.opacity(0.5),
                     in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityValue(current ? Text("Ton palier actuel") : Text(verbatim: ""))

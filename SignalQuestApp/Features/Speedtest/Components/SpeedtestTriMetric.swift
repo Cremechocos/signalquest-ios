@@ -795,7 +795,7 @@ struct SpeedtestRecordLabel: View {
         HStack(spacing: SQSpace.xs) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(SQColor.brandRed)
+                .foregroundStyle(SQColor.ink2)
             Text(verbatim: formattedRate(mbps))
         }
     }

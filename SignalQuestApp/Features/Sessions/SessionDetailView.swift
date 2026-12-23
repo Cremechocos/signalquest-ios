@@ -2405,9 +2405,11 @@ private struct SessionTraceFullScreen: View {
                                 .font(SQFont.body(14, .semibold, relativeTo: .subheadline))
                                 .foregroundStyle(SQColor.label)
                                 .monospacedDigit()
-                            Text(verbatim: Self.conflictRowFacts(site, from: origin))
-                                .font(SQType.caption)
-                                .foregroundStyle(site.isLikely ? SQColor.accentInk : SQColor.labelSecondary)
+                            let facts = Self.conflictRowFacts(site, from: origin)
+                            Text(verbatim: facts)
+                                .font(site.isLikely ? SQType.caption(.semibold) : SQType.caption)
+                                .foregroundStyle(site.isLikely ? SQColor.label : SQColor.labelSecondary)
+                                .accessibilityLabel(site.isLikely ? "\(String(localized: "probable")) : \(facts)" : facts)
                                 .monospacedDigit()
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -2612,9 +2614,11 @@ private struct SessionTraceFullScreen: View {
                             .lineLimit(2)
                     }
                     if !facts.isEmpty {
-                        Text(verbatim: facts.joined(separator: " · "))
-                            .font(SQFont.body(12, relativeTo: .caption2))
-                            .foregroundStyle(candidate.isLikely ? SQColor.accentInk : SQColor.labelSecondary)
+                        let line = facts.joined(separator: " · ")
+                        Text(verbatim: line)
+                            .font(SQFont.body(12, candidate.isLikely ? .semibold : .regular, relativeTo: .caption2))
+                            .foregroundStyle(candidate.isLikely ? SQColor.label : SQColor.labelSecondary)
+                            .accessibilityLabel(candidate.isLikely ? "\(String(localized: "probable")) : \(line)" : line)
                             .monospacedDigit()
                             .fixedSize(horizontal: false, vertical: true)
                     }

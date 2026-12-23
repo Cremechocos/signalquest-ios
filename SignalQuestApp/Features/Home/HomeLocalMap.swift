@@ -21,11 +21,14 @@ struct HomeLocalMap: View {
     @State private var renderer: MKMapSnapshotter?
     @State private var rendered: Rendered?
 
-    private var height: CGFloat {
+    private var height: CGFloat { Self.height(for: size, regular: widthClass == .regular) }
+
+    /// Partagée avec l'attente : la carte ne change pas de hauteur en arrivant.
+    static func height(for size: HomeModuleSize, regular: Bool) -> CGFloat {
         switch size {
         case .small: return 136
         case .medium: return 162
-        case .large: return widthClass == .regular ? 320 : 216
+        case .large: return regular ? 320 : 216
         }
     }
 
@@ -333,5 +336,26 @@ struct HomeLocalMap: View {
             }
             return nil
         }
+    }
+}
+
+/// L'attente de la position : un fond sans carte propre, à la hauteur de la carte. Le module
+/// (ou la carte commune avec la panne) fournit déjà la carte, sans en superposer une seconde.
+struct HomeLocalMapPlaceholder: View {
+    let size: HomeModuleSize
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    var body: some View {
+        ZStack {
+            SQColor.surfaceMuted
+            Image(systemName: "map")
+                .font(.system(size: 28, weight: .medium))
+                .foregroundStyle(SQColor.labelSecondary)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: HomeLocalMap.height(for: size, regular: widthClass == .regular))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Chargement…")
     }
 }

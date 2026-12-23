@@ -94,7 +94,7 @@
       "Des transitions de 150 à 250 ms qui expliquent un changement d'état."
     ],
     "rules": [
-      { "name": "The Signal Rule", "body": "Le carmin distingue la sélection et les notifications.", "section": "colors" },
+      { "name": "The Signal Rule", "body": "Le carmin ne marque que ce qui se touche (lien, action, hashtag, choix ouvrable, crayon, étoile active, sélection) ou ce qui est nouveau (non-lu, story pas vue). Le reste passe à l'encre ou à l'encre secondaire.", "section": "colors" },
       { "name": "The One Display Rule", "body": "Un seul niveau Sora domine un écran ; les contrôles, listes et données restent en Sora.", "section": "typography" },
       { "name": "The Flat-by-default Rule", "body": "Une carte de contenu ordinaire utilise une surface tonale ou un séparateur, pas une ombre diffuse.", "section": "elevation" }
     ],

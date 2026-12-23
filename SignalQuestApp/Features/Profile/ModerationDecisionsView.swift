@@ -786,7 +786,7 @@ struct CommunityRulesView: View {
             HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
                 Text(verbatim: rule.id)
                     .font(SQFont.body(13, .bold, relativeTo: .footnote))
-                    .foregroundStyle(highlighted ? SQColor.accentInk : SQColor.labelSecondary)
+                    .foregroundStyle(highlighted ? SQColor.label : SQColor.labelSecondary)
                 Text(verbatim: rule.title)
                     .font(SQFont.body(15, .semibold, relativeTo: .body))
                     .foregroundStyle(SQColor.label)
@@ -807,8 +807,8 @@ struct CommunityRulesView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(alignment: .leading) {
             if highlighted {
-                // La règle citée par la décision : un filet carmin, pas seulement une couleur de texte.
-                Rectangle().fill(SQColor.accentInk).frame(width: 3).offset(x: -SQSpace.lg + 2)
+                // La règle citée par la décision : un filet d'encre, pas seulement une couleur de texte.
+                Rectangle().fill(SQColor.label).frame(width: 3).offset(x: -SQSpace.lg + 2)
             }
         }
         .accessibilityElement(children: .combine)

@@ -197,18 +197,27 @@ struct GradientButton: View {
             .frame(minHeight: controlSize == .large ? SQSpace.primaryActionHeight + 8 : SQSpace.primaryActionHeight)
             .foregroundStyle(foreground)
             // Liquid Glass (lot 4) : un verre, teinté pour les aplats pleins ; le fantôme reste nu.
+            // Inactif : le fond crème et son filet, jamais le verre.
             .sqGlassFill(background, tint: glassTint, outline: outline, in: Capsule(style: .continuous),
-                         glassWhenEnabled: style != .ghost)
+                         glassWhenEnabled: style != .ghost && !isInactive)
             // Style `ghost` : son fond transparent ne capte pas le toucher ; toute la capsule doit réagir.
             .contentShape(Capsule(style: .continuous))
-            // Désactivé : le bouton garde son dessin, atténué (Halo : 46 %).
-            .opacity(isEnabled ? 1 : 0.46)
         }
         .disabled(isBusy)
         .buttonStyle(SQPressButtonStyle(scale: 0.97))
     }
 
+    /// Désactivé hors envoi : un envoi en cours (`isBusy`) garde son dessin plein et sa roue.
+    private var isInactive: Bool { !isEnabled && !isBusy }
+
+    /// Bouton inactif (choix d'Alexandre du 22/12) : fond crème, filet et libellé gris lisible
+    /// (4,5:1 au moins), au lieu d'un dessin atténué par l'opacité. Partagé par les boutons maison.
+    static var inactiveFill: Color { SQColor.chip }
+    static var inactiveInk: Color { SQColor.labelSecondary }
+    static var inactiveLine: Color { SQColor.dots }
+
     private var foreground: Color {
+        if isInactive { return Self.inactiveInk }
         switch style {
         case .primary, .accent: return SQColor.onInk
         case .secondary: return SQColor.label
@@ -221,6 +230,7 @@ struct GradientButton: View {
     }
 
     private var background: AnyShapeStyle {
+        if isInactive { return AnyShapeStyle(Self.inactiveFill) }
         switch style {
         case .primary, .accent: return AnyShapeStyle(SQColor.label)
         case .secondary, .destructive: return AnyShapeStyle(SQColor.surface)
@@ -234,6 +244,7 @@ struct GradientButton: View {
     /// Filet des boutons posés sur une surface : `--h-hair`, encre en mode terrain.
     /// Teinte du verre en Liquid Glass : celle de l'aplat plein, rien pour un bouton clair.
     private var glassTint: Color? {
+        if isInactive { return nil }
         switch style {
         case .primary, .accent: return SQColor.label
         case .destructiveFill: return SQColor.danger
@@ -242,6 +253,7 @@ struct GradientButton: View {
     }
 
     private var outline: Color? {
+        if isInactive { return Self.inactiveLine }
         switch style {
         case .secondary, .destructive: return SQColor.separator
         case .glass: return SQColor.glassLine

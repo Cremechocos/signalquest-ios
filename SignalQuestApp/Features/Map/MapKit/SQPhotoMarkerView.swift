@@ -5,7 +5,7 @@ import UIKit
 /// Marqueur photo « polaroïd » : la vignette géolocalisée est rendue directement
 /// sur la carte dans un cadre crème arrondi (marge basse épaissie façon polaroïd)
 /// plutôt qu'en pastille appareil-photo. Chargement async + downsampling via
-/// `ImagePipeline`. Les CLUSTERS de photos gardent la pastille numérotée.
+/// `ImagePipeline`. Dézoomée, la couche passe par `SQPhotoDotMarkerView`.
 final class SQPhotoMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
     static let reuseID = "sq-photo-marker"
     let card = UIView()
@@ -21,6 +21,8 @@ final class SQPhotoMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         backgroundColor = .clear
+        // Sous les antennes et les pannes : une vignette ne cache jamais un repère.
+        zPriority = .min
         frame = CGRect(x: 0, y: 0, width: cardWidth, height: cardHeight)
         clipsToBounds = false
 
@@ -65,6 +67,8 @@ final class SQPhotoMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
     func apply(url: URL?, displayScale: CGFloat) {
         if let payload = (annotation as? SQMapKitAnnotation)?.payload {
             applyAccessibility(for: payload)
+            // Au-dessus du repère de l'antenne, qui sinon cacherait la photo prise sur ce site.
+            centerOffset = payload.stepsAside ? CGPoint(x: 0, y: -(cardHeight / 2 + 20)) : .zero
         }
         guard url != currentURL else { return }
         currentURL = url
@@ -80,4 +84,79 @@ final class SQPhotoMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
             self.placeholder.isHidden = true
         }
     }
+}
+
+/// Photos au niveau de la ville et du quartier : un rond blanc de 30 pt avec un appareil
+/// photo (zone tactile de 44 pt), et le nombre en badge quand elles sont regroupées.
+/// Une seule vue légère par repère, sans chargement d'image.
+final class SQPhotoDotMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
+    static let reuseID = "sq-photo-dot-marker"
+    static let dotSize: CGFloat = 30
+    static let touchSize: CGFloat = 44
+
+    private let disc = UIView()
+    private let glyph = UIImageView()
+    private let badge = SQInsetLabel()
+
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        clipsToBounds = false
+        // Sous les antennes et les pannes.
+        zPriority = .min
+        frame = CGRect(x: 0, y: 0, width: Self.touchSize, height: Self.touchSize)
+
+        let origin = (Self.touchSize - Self.dotSize) / 2
+        disc.frame = CGRect(x: origin, y: origin, width: Self.dotSize, height: Self.dotSize)
+        disc.backgroundColor = UIColor(SQColor.surface)
+        disc.layer.cornerRadius = Self.dotSize / 2
+        disc.layer.shadowColor = UIColor.black.cgColor
+        disc.layer.shadowOpacity = 0.28
+        disc.layer.shadowRadius = 2
+        disc.layer.shadowOffset = CGSize(width: 0, height: 1)
+        disc.isUserInteractionEnabled = false
+        addSubview(disc)
+
+        glyph.frame = disc.bounds
+        glyph.contentMode = .center
+        glyph.tintColor = UIColor(SQColor.label)
+        glyph.image = UIImage(systemName: "camera")?
+            .withConfiguration(UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        disc.addSubview(glyph)
+
+        badge.insets = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
+        badge.font = UIFont.systemFont(ofSize: 10, weight: .bold)
+        badge.textColor = UIColor(SQColor.onInk)
+        badge.backgroundColor = UIColor(SQColor.label)
+        badge.textAlignment = .center
+        badge.layer.cornerRadius = 8
+        badge.layer.masksToBounds = true
+        badge.isHidden = true
+        addSubview(badge)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    func apply(_ payload: MapAnnotationPayload) {
+        applyAccessibility(for: payload)
+        // Une photo seule se décale au-dessus de l'antenne ; un groupe reste au centre de sa zone.
+        centerOffset = payload.stepsAside && payload.clusterCount == nil
+            ? CGPoint(x: 0, y: -(Self.dotSize / 2 + 18)) : .zero
+        guard let count = payload.clusterCount, count > 1 else {
+            badge.isHidden = true
+            return
+        }
+        badge.text = count > 99 ? "99+" : "\(count)"
+        badge.isHidden = false
+        let width = max(16, badge.intrinsicContentSize.width)
+        // Coin haut droit du rond, débordant de 4 pt comme sur la maquette.
+        let discRight = disc.frame.maxX
+        badge.frame = CGRect(x: discRight + 4 - width, y: disc.frame.minY - 4, width: width, height: 16)
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        badge.isHidden = true
+    }
+
+    var badgeTextForTesting: String? { badge.isHidden ? nil : badge.text }
 }

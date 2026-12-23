@@ -25,7 +25,7 @@ struct ExperienceCardView: View {
                 place: nil,
                 createdAt: item.createdAt,
                 kindBadge: nil,
-                kindColor: SQColor.brandRed,
+                kindColor: SQColor.ink2,
                 onAuthorTap: onAuthorTap,
                 isPinned: item.isPinned,
                 isEdited: item.editedAt != nil,
@@ -104,7 +104,7 @@ struct ExperienceCardView: View {
 
     private func result(_ row: ExperienceFeedRow) -> some View {
         let tint: Color = switch row.symbol {
-        case "play.rectangle": SQColor.accentInk
+        case "play.rectangle": SQColor.ink2
         case "globe": SQColor.info
         case "gamecontroller": OutageTint.degradedInk
         default: OutageTint.resolvedInk

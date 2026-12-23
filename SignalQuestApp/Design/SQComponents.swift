@@ -25,7 +25,7 @@ enum SQFormPrompt {
 
 struct TechBadge: View {
     let text: String
-    var color: Color = SQColor.brandRed
+    var color: Color = SQColor.ink2
 
     var body: some View {
         Text(text)
@@ -46,7 +46,7 @@ struct MetricPill: View {
         HStack(spacing: 7) {
             Image(systemName: systemImage)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(SQColor.brandRed)
+                .foregroundStyle(SQColor.ink2)
             VStack(alignment: .leading, spacing: 1) {
                 Text(LocalizedStringKey(title))
                     .font(SQFont.body(12))
@@ -390,7 +390,8 @@ struct SQIconPastille: View {
     let systemImage: String
     /// Diamètre de la pastille.
     var size: CGFloat = 40
-    /// Sur `accentSoft`, préférer `SQColor.accentInk` quand l'icône porte du sens.
+    /// Neutre par défaut (ink2 sur chip) : une icône décorative n'est pas carmin. `accentInk` sur
+    /// `accentSoft` ne vaut que pour une pastille qui se touche ou qui signale du nouveau.
     var tint: Color = SQColor.ink2
     var fill: Color = SQColor.chip
     var font: Font? = nil
@@ -605,7 +606,7 @@ struct SQChipMetric: View {
             HStack(spacing: SQSpace.xs2) {
                 if let systemImage {
                     Image(systemName: systemImage)
-                        .foregroundStyle(SQColor.brandRed)
+                        .foregroundStyle(SQColor.ink2)
                 }
                 Text(value)
                     .font(SQFont.display(17, .bold, relativeTo: .headline))
@@ -815,7 +816,8 @@ struct SQListRow<Trailing: View>: View {
 }
 
 /// Encadré Halo (`Notice`) : 14 pt de coins ; neutre sur la tuile avec un filet,
-/// sinon sur un ton doux. Le texte reste à l'encre, l'icône porte la teinte.
+/// sinon sur un ton doux. Le texte reste à l'encre, l'icône porte la teinte ; le ton `brand`,
+/// qui n'est ni un lien ni une action, reste sur la tuile neutre (le carmin ne marque que ce qui se touche).
 struct SQNotice: View {
     enum Tone { case neutral, brand, success, warning, danger }
 
@@ -871,7 +873,7 @@ struct SQNotice: View {
     private var fill: Color {
         switch tone {
         case .neutral: return SQColor.surfaceMuted
-        case .brand: return SQColor.accentSoft
+        case .brand: return SQColor.chip
         case .success: return SQColor.successSoft
         case .warning: return SQColor.warningSoft
         case .danger: return SQColor.dangerSoft
@@ -881,7 +883,7 @@ struct SQNotice: View {
     private var iconTint: Color {
         switch tone {
         case .neutral: return SQColor.ink2
-        case .brand: return SQColor.accentInk
+        case .brand: return SQColor.ink2
         case .success: return SQColor.success
         case .warning: return SQColor.warning
         case .danger: return SQColor.dangerInk

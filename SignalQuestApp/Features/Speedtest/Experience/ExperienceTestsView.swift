@@ -290,7 +290,7 @@ private struct ExperienceRunningView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let test = model.live?.test {
-                    SQIconPastille(systemImage: test.systemImage, size: 44, tint: SQColor.accentInk, fill: SQColor.accentSoft)
+                    SQIconPastille(systemImage: test.systemImage, size: 44, tint: SQColor.ink2, fill: SQColor.chip)
                 }
             }
 

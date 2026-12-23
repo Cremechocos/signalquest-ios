@@ -38,7 +38,7 @@ struct DisplayNamePromptView: View {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 Image(systemName: "person.crop.circle.badge.plus")
                     .font(.largeTitle.weight(.semibold))
-                    .foregroundStyle(SQColor.brandRed)
+                    .foregroundStyle(SQColor.ink2)
                     .accessibilityHidden(true)
                 Text("Ajoute un nom affiché")
                     .font(SQType.display)

@@ -162,7 +162,7 @@ struct AntennaSectorGridView: View {
                     .frame(width: Self.bandColumnWidth, alignment: .leading)
                 Spacer(minLength: 0)
                 ForEach(columns) { sector in
-                    Text("\(Int(sector.azimuth.rounded()))°")
+                    Text("\(AntennaAzimuth.degrees(sector.azimuth))°")
                         .font(SQFont.archivo(10.5, .bold))
                         .foregroundStyle(SQColor.labelSecondary)
                         .lineLimit(1)
@@ -246,7 +246,7 @@ struct AntennaSectorGridView: View {
     }
 
     private func accessibilityLabel(for state: BandState, band: String, sector: AntennaSectorSystems) -> String {
-        let azimuth = Int(sector.azimuth.rounded())
+        let azimuth = AntennaAzimuth.degrees(sector.azimuth)
         switch state {
         case .active: return String(localized: "\(band) en service sur le secteur \(azimuth) degrés")
         case .planned: return String(localized: "\(band) déclaré mais pas encore en service sur le secteur \(azimuth) degrés")
@@ -306,7 +306,7 @@ struct AntennaSectorGridView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(fhBeams.enumerated()), id: \.offset) { _, beam in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("\(Int(beam.azimuth.rounded()))°")
+                            Text("\(AntennaAzimuth.degrees(beam.azimuth))°")
                                 .font(SQFont.archivo(12, .bold))
                                 .foregroundStyle(tint)
                                 .frame(width: 34, alignment: .leading)

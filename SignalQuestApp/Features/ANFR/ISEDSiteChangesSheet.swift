@@ -65,7 +65,7 @@ struct ISEDSiteChangesSheet: View {
                 HStack(spacing: SQSpace.xs2) {
                     Image(systemName: "mappin.circle.fill")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(SQColor.brandRed)
+                        .foregroundStyle(SQColor.ink2)
                         .accessibilityHidden(true)
                     Text(ANFRSiteDetailSheet.coordinateText(site))
                         .font(SQType.caption)

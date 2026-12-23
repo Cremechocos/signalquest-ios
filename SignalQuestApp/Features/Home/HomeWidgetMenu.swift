@@ -215,13 +215,23 @@ struct HomeWidgetSettings<Preview: View>: View {
                                 .frame(minHeight: 48)
                             }
                         } else {
-                            Toggle(module.detailTitle, isOn: Binding(
-                                get: { working.showsDetails(module) },
-                                set: { working.setDetails($0, for: module) }
-                            ))
-                            .accessibilityIdentifier("home.settings.detail")
+                            // Le bouton Tester de la carte réseau cède la place à celui de « Dernier test » en grand.
+                            let testButtonMoved = module == .network && working.showsInkTest
+                            VStack(alignment: .leading, spacing: SQSpace.xs) {
+                                Toggle(module.detailTitle, isOn: Binding(
+                                    get: { working.showsDetails(module) },
+                                    set: { working.setDetails($0, for: module) }
+                                ))
+                                .disabled(testButtonMoved)
+                                .accessibilityIdentifier("home.settings.detail")
+                                .frame(minHeight: 48)
+                                if testButtonMoved {
+                                    Text("Le bouton Tester est dans la carte Dernier test.")
+                                        .font(SQType.caption)
+                                        .foregroundStyle(SQColor.labelSecondary)
+                                }
+                            }
                             .padding(SQSpace.lg)
-                            .frame(minHeight: 48)
                         }
                     }
                     .font(SQType.callout(.medium))

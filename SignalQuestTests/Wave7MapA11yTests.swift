@@ -47,7 +47,8 @@ final class Wave7MapA11yTests: XCTestCase {
 
     // FIC-9 : l'adresse quand elle est connue, sinon le numéro.
     func testAntennaPinTitleUsesAddress() {
-        XCTAssertEqual(MapExplorerView.antennaPinTitle(address: " 12 rue Victor Hugo, Lyon ", siteId: "609748"), "12 rue Victor Hugo, Lyon")
+        XCTAssertEqual(MapExplorerView.antennaPinTitle(address: " 12 rue Victor Hugo 69003 Lyon 3e ", siteId: "609748"), "12 rue Victor Hugo")
+        XCTAssertEqual(MapExplorerView.antennaPinTitle(address: "10 b  r girié 69003 Lyon 3e", siteId: "609748"), "10 B rue Girié")
         XCTAssertTrue(MapExplorerView.antennaPinTitle(address: "  ", siteId: "609748").contains("609748"))
         XCTAssertTrue(MapExplorerView.antennaPinTitle(address: nil, siteId: "609748").contains("609748"))
     }

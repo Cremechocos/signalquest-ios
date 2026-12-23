@@ -343,7 +343,7 @@ struct SentinelleCreateSheet: View {
                 SentinelleSheetFailure(message: failure)
             }
 
-            GradientButton(busy ? "…" : String(localized: "Commencer la surveillance"), systemImage: "dot.radiowaves.left.and.right") {
+            GradientButton("Commencer la surveillance", systemImage: "dot.radiowaves.left.and.right", isBusy: busy) {
                 Task {
                     busy = true
                     failure = nil
@@ -358,7 +358,6 @@ struct SentinelleCreateSheet: View {
                 }
             }
             .disabled(!isValid || busy)
-            .opacity(isValid ? 1 : 0.5)
 
             if let quota {
                 Text(String(localized: "\(SentinelleWording.monitored(quota.used)) sur \(quota.max)."))
@@ -438,11 +437,11 @@ struct SentinelleAddressSheet: View {
             }
 
             GradientButton(
-                busy ? "…"
-                    : existing == nil
+                existing == nil
                     ? String(localized: "Ajouter cette adresse")
                     : String(localized: "Enregistrer"),
-                systemImage: "checkmark"
+                systemImage: "checkmark",
+                isBusy: busy
             ) {
                 Task {
                     busy = true
@@ -453,7 +452,6 @@ struct SentinelleAddressSheet: View {
                 }
             }
             .disabled(!isValid || busy)
-            .opacity(isValid ? 1 : 0.5)
         }
         .onAppear { if draft.isEmpty, !touched { draft = existing ?? "" } }
         .task {
@@ -669,7 +667,7 @@ struct SentinellePremiumOffer: View {
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
                     Label("Premium", systemImage: "crown.fill")
                         .font(SQType.caption.weight(.semibold))
-                        .foregroundStyle(SQColor.accentInk)
+                        .foregroundStyle(SQColor.ink2)
                     Text("Surveille plusieurs box, chaque minute")
                         .font(SQType.heading)
                         .foregroundStyle(SQColor.label)

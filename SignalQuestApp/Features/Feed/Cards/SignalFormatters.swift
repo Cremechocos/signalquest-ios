@@ -258,7 +258,7 @@ struct SQEditorialTag: View {
     let color: Color
 
     /// Littéral ou clé du catalogue : le libellé est localisé.
-    init(text: LocalizedStringKey, color: Color = SQColor.brandRed) {
+    init(text: LocalizedStringKey, color: Color = SQColor.labelSecondary) {
         self.label = Text(text)
         self.color = color
     }
@@ -266,7 +266,7 @@ struct SQEditorialTag: View {
     /// `String` à l'exécution (technologie, opérateur, nom de site du serveur) :
     /// affichée telle quelle, sans consulter le catalogue.
     @_disfavoredOverload
-    init<S: StringProtocol>(text: S, color: Color = SQColor.brandRed) {
+    init<S: StringProtocol>(text: S, color: Color = SQColor.labelSecondary) {
         self.label = Text(verbatim: String(text))
         self.color = color
     }

@@ -383,7 +383,7 @@ struct SessionsListView: View {
 
     private var archivesRow: some View {
         HStack(spacing: SQSpace.sm2) {
-            SQIconPastille(systemImage: "archivebox", size: 38, tint: SQColor.accentInk, font: .system(size: 15, weight: .medium))
+            SQIconPastille(systemImage: "archivebox", size: 38, font: .system(size: 15, weight: .medium))
             VStack(alignment: .leading, spacing: 2) {
                 Text(archiveModel.snapshot.entries.isEmpty
                      ? String(localized: "Archives locales")
@@ -537,7 +537,7 @@ private struct LocalCoverageArchiveRow: View {
 
     var body: some View {
         HStack(spacing: SQSpace.sm2) {
-            SQIconPastille(systemImage: "archivebox", size: 38, tint: SQColor.accentInk, font: .system(size: 15, weight: .medium))
+            SQIconPastille(systemImage: "archivebox", size: 38, font: .system(size: 15, weight: .medium))
             VStack(alignment: .leading, spacing: 2) {
                 Text(archive.state == .recording ? LocalizedStringKey("Brouillon de couverture") : LocalizedStringKey("Ancienne capture de couverture"))
                     .font(SQFont.body(15.5, .semibold, relativeTo: .subheadline))

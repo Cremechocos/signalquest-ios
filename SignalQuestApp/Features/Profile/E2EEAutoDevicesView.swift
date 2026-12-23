@@ -810,9 +810,9 @@ struct E2EEAutoDevicesView: View {
             if !dynamicTypeSize.isAccessibilitySize {
                 Image(systemName: platformIcon(row.platform))
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(row.status == .revoked ? SQColor.labelSecondary : SQColor.brandRed)
+                    .foregroundStyle(row.status == .revoked ? SQColor.labelSecondary : SQColor.ink2)
                     .frame(width: 40, height: 40)
-                    .background(SQColor.accentSoft, in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
+                    .background(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 5) {
@@ -932,7 +932,7 @@ struct E2EEAutoDevicesView: View {
                 .fixedSize(horizontal: !stacked, vertical: true)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(SQColor.accentSoft, in: Capsule())
+                .background(SQColor.chip, in: Capsule())
         }
     }
 

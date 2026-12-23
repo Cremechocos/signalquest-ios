@@ -414,13 +414,13 @@ final class AntennaMarkerRenderTests: XCTestCase {
         beside.stepsAside = true
         XCTAssertNotEqual(markerView(beside).centerOffset, .zero)
         // Au même point, l'incident opérateur passe au-dessus de la panne signalée (règle
-        // d'Alexandre du 11/11), et une vue recyclée retrouve la priorité par défaut.
+        // d'Alexandre du 11/11), et une vue recyclée retrouve celle de la panne signalée.
         let incidentView = markerView(incident)
         XCTAssertEqual(incidentView.zPriority, SQMapKitMarkerView.operatorIncidentZPriority)
         XCTAssertGreaterThan(incidentView.zPriority.rawValue,
                              markerView(outagePayload(severity: .down, confirmed: true, stepsAside: false)).zPriority.rawValue)
         incidentView.apply(outagePayload(severity: .down, confirmed: true, stepsAside: false))
-        XCTAssertEqual(incidentView.zPriority, .defaultUnselected)
+        XCTAssertEqual(incidentView.zPriority, SQMapKitMarkerView.communityOutageZPriority)
     }
 
     /// Le défaut trouvé sur Android : le glyphe était peint en crème quelle que

@@ -147,7 +147,7 @@ final class LocalizationBundleTests: XCTestCase {
             XCTAssertEqual(String(localized: "Sites autorisés", bundle: bundle), authorised, prefix)
             XCTAssertEqual(String(localized: "Code postal", bundle: bundle), postcode, prefix)
             XCTAssertEqual(String(localized: "Annuler", bundle: bundle), "Cancel", prefix)
-            XCTAssertEqual(String(localized: "Partagé · \(count) opérateurs", bundle: bundle), "Shared · 4 operators", prefix)
+            XCTAssertEqual(String(localized: "Partagée par \(count) opérateurs", bundle: bundle), "Shared by 4 operators", prefix)
         }
     }
 
@@ -168,7 +168,7 @@ final class LocalizationBundleTests: XCTestCase {
         XCTAssertEqual(NSLocalizedString("Annuler", comment: ""), "Cancel")
         XCTAssertEqual(String(localized: "Annuler"), "Cancel")
         let count = 4
-        XCTAssertEqual(String(localized: "Partagé · \(count) opérateurs"), "Shared · 4 operators")
+        XCTAssertEqual(String(localized: "Partagée par \(count) opérateurs"), "Shared by 4 operators")
     }
 
     /// L'anglais de base s'écrit à l'américaine ; `SQEnGB|` à la britannique, `SQEnCA|`

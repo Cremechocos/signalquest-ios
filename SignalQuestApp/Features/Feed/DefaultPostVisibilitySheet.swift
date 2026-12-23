@@ -139,9 +139,9 @@ struct DefaultPostVisibilitySheet: View {
             HStack(alignment: .top, spacing: SQSpace.md) {
                 Image(systemName: value.icon)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(isSelected ? SQColor.onAccent : SQColor.accentInk)
+                    .foregroundStyle(isSelected ? SQColor.onAccent : SQColor.ink2)
                     .frame(width: 34, height: 34)
-                    .background(isSelected ? SQColor.brandRed : SQColor.accentSoft,
+                    .background(isSelected ? SQColor.brandRed : SQColor.chip,
                                 in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
                 VStack(alignment: .leading, spacing: SQSpace.xxs) {
                     Text(verbatim: value.label)

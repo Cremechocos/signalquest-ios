@@ -127,7 +127,7 @@ struct ExperienceSharePreviewSheet: View {
     ) -> some View {
         Toggle(isOn: Binding(get: { options[keyPath: keyPath] }, set: { options[keyPath: keyPath] = $0 })) {
             HStack(alignment: .top, spacing: SQSpace.sm2) {
-                SQIconPastille(systemImage: systemImage, size: 34, tint: SQColor.accentInk, fill: SQColor.accentSoft)
+                SQIconPastille(systemImage: systemImage, size: 34, tint: SQColor.ink2, fill: SQColor.chip)
                 VStack(alignment: .leading, spacing: SQSpace.xs) {
                     Text(LocalizedStringKey(title))
                         .font(SQType.body.weight(.semibold))

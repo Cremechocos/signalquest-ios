@@ -263,7 +263,7 @@ struct GamificationView: View {
                 Text(points.formatted())
                     .font(SQFont.display(26, .bold))
                     .monospacedDigit()
-                    .foregroundStyle(SQColor.accentInk)
+                    .foregroundStyle(SQColor.label)
                     .contentTransition(.numericText())
                 Text("pts")
                     .font(SQType.caption(.semibold))
@@ -777,21 +777,21 @@ enum QuestCadenceGroup: CaseIterable, Hashable {
 
     var tint: Color {
         switch self {
-        case .daily: return SQColor.brandRed
+        case .daily: return SQColor.ink2
         case .weekly: return SQColor.warning
         case .seasonal: return SQColor.success
         case .event: return SQColor.danger
-        case .other: return SQColor.brandRed
+        case .other: return SQColor.ink2
         }
     }
 
     var tintSoft: Color {
         switch self {
-        case .daily: return SQColor.accentSoft
+        case .daily: return SQColor.chip
         case .weekly: return SQColor.warningSoft
         case .seasonal: return SQColor.successSoft
         case .event: return SQColor.dangerSoft
-        case .other: return SQColor.accentSoft
+        case .other: return SQColor.chip
         }
     }
 
@@ -978,11 +978,11 @@ private struct GamificationEventDisplay {
         case "speedtest", "speed_test":
             title = String(localized: "Speedtest")
             icon = "speedometer"
-            tint = SQColor.brandRed; tintSoft = SQColor.accentSoft
+            tint = SQColor.ink2; tintSoft = SQColor.chip
         case "daily_login", "login_streak":
             title = String(localized: "Connexion quotidienne")
             icon = "calendar"
-            tint = SQColor.brandRed; tintSoft = SQColor.accentSoft
+            tint = SQColor.ink2; tintSoft = SQColor.chip
         case "badge_earned", "badge":
             title = String(localized: "Badge obtenu")
             icon = "rosette"
@@ -990,7 +990,7 @@ private struct GamificationEventDisplay {
         case "photo_upload", "photo":
             title = String(localized: "Photo publiée")
             icon = "camera.fill"
-            tint = SQColor.brandRed; tintSoft = SQColor.accentSoft
+            tint = SQColor.ink2; tintSoft = SQColor.chip
         case "level_up":
             title = String(localized: "Niveau supérieur")
             icon = "arrow.up.circle.fill"
@@ -998,7 +998,7 @@ private struct GamificationEventDisplay {
         case "session", "drive_test", "drive":
             title = String(localized: "Session terrain")
             icon = "car.fill"
-            tint = SQColor.brandRed; tintSoft = SQColor.accentSoft
+            tint = SQColor.ink2; tintSoft = SQColor.chip
         case "identification", "antenna_identification":
             title = String(localized: "Antenne identifiée")
             icon = "antenna.radiowaves.left.and.right"
@@ -1006,7 +1006,7 @@ private struct GamificationEventDisplay {
         case "post", "story", "comment":
             title = String(localized: "Partage communauté")
             icon = "bubble.left.and.bubble.right.fill"
-            tint = SQColor.brandRed; tintSoft = SQColor.accentSoft
+            tint = SQColor.ink2; tintSoft = SQColor.chip
         case "coverage", "coverage_upload", "measurement", "coverage_measurement":
             title = String(localized: "Mesure de couverture")
             icon = "dot.radiowaves.left.and.right"
@@ -1022,15 +1022,15 @@ private struct GamificationEventDisplay {
         case "new_site_visited":
             title = String(localized: "Nouveau site visité")
             icon = "mappin.and.ellipse"
-            tint = SQColor.brandRed; tintSoft = SQColor.accentSoft
+            tint = SQColor.ink2; tintSoft = SQColor.chip
         case "new_department":
             title = String(localized: "Nouveau département")
             icon = "map.fill"
-            tint = SQColor.brandRed; tintSoft = SQColor.accentSoft
+            tint = SQColor.ink2; tintSoft = SQColor.chip
         case "custom_site_created":
             title = String(localized: "Site ajouté à la carte")
             icon = "plus.viewfinder"
-            tint = SQColor.brandRed; tintSoft = SQColor.accentSoft
+            tint = SQColor.ink2; tintSoft = SQColor.chip
         case "antenna_report":
             title = String(localized: "Signalement accepté")
             icon = "checkmark.shield.fill"
@@ -1042,7 +1042,7 @@ private struct GamificationEventDisplay {
         case "coverage_session_completed":
             title = String(localized: "Session terrain terminée")
             icon = "car.fill"
-            tint = SQColor.brandRed; tintSoft = SQColor.accentSoft
+            tint = SQColor.ink2; tintSoft = SQColor.chip
         case "admob_reward":
             title = String(localized: "Récompense bonus")
             icon = "gift.fill"
@@ -1056,11 +1056,11 @@ private struct GamificationEventDisplay {
             let cleaned = raw.replacingOccurrences(of: "_", with: " ")
             title = cleaned.prefix(1).uppercased() + cleaned.dropFirst()
             icon = "sparkles"
-            tint = SQColor.brandRed; tintSoft = SQColor.accentSoft
+            tint = SQColor.ink2; tintSoft = SQColor.chip
         case nil:
             title = String(localized: "Événement")
             icon = "sparkles"
-            tint = SQColor.brandRed; tintSoft = SQColor.accentSoft
+            tint = SQColor.ink2; tintSoft = SQColor.chip
         }
     }
 }

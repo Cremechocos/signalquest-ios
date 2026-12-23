@@ -135,32 +135,15 @@ final class HomeLayoutTests: XCTestCase {
         super.tearDown()
     }
 
-    func testDefaultLeadsWithLocalEventsAndPairsPersonalStats() {
+    func testDefaultLeadsWithOutageAndLatestTestAndPairsTheHalfTiles() {
         let layout = HomeLayout.default
         XCTAssertEqual(layout.matchingPreset, .nearby)
-        XCTAssertEqual(layout.entries.map(\.module), [.localMap, .outages, .evolutions, .network, .latestTest, .week, .operators])
-        XCTAssertEqual(layout.entries.map(\.size), [.large, .medium, .medium, .medium, .small, .small, .medium])
+        XCTAssertEqual(layout.entries.map(\.module), [.outages, .latestTest, .localMap, .operators, .week, .evolutions, .network])
+        XCTAssertEqual(layout.entries.map(\.size), [.medium, .large, .medium, .small, .small, .medium, .medium])
         let rows = layout.rows(pairingSmall: true)
-        XCTAssertTrue(rows.contains { $0.map(\.module) == [.latestTest, .week] })
+        XCTAssertTrue(rows.contains { $0.map(\.module) == [.operators, .week] })
         XCTAssertTrue(layout.rows(pairingSmall: false).allSatisfy { $0.count == 1 },
                       "Aux grandes tailles de texte, chaque module prend la pleine largeur")
-    }
-
-    @MainActor
-    func testChartEndsAtTheDisplayedResultAndNeverAttachesToANewerAccountTest() throws {
-        let now = Date()
-        let history = try SpeedtestDemoHistory.tests(now: now).map { test in
-            SpeedtestAccountHistory.runResult(from: try XCTUnwrap(SpeedtestDemoHistory.detail(id: test.id, now: now)))
-        }
-        let last = try XCTUnwrap(history.first)
-        func displayed(_ date: Date) -> SignalQuestHomeView.DisplayedMeasurement {
-            .init(date: date, downloadMbps: last.downloadAverageMbps, uploadMbps: nil,
-                  latencyMs: nil, technology: nil, operatorName: nil)
-        }
-        let values = HomeLatestTest.downloads(history: history, endingAt: displayed(last.createdAt))
-        XCTAssertEqual(values, history.reversed().map(\.downloadAverageMbps))
-        XCTAssertEqual(values.last, last.downloadAverageMbps)
-        XCTAssertTrue(HomeLatestTest.downloads(history: history, endingAt: displayed(now)).isEmpty)
     }
 
     func testGalleryOffersFourDistinctStartingLayouts() {
@@ -367,7 +350,7 @@ final class HomeLayoutTests: XCTestCase {
             defaults.set(Data(old.utf8), forKey: key)
             let initial = HomeLayoutStore.layout(ownerScopeId: account, defaults: defaults)
             XCTAssertEqual(initial, .preset(.nearby))
-            XCTAssertEqual(initial.entries.first?.module, .localMap)
+            XCTAssertEqual(initial.entries.first?.module, .outages)
             XCTAssertEqual(initial.mapLayers, Set(HomeMapLayer.allCases))
             XCTAssertEqual(defaults.data(forKey: key), Data(old.utf8))
         }

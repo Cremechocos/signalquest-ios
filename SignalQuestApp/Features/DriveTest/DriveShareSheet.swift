@@ -169,7 +169,7 @@ struct DriveShareSheet: View {
     ) -> some View {
         Toggle(isOn: isOn) {
             HStack(spacing: SQSpace.sm2) {
-                SQIconPastille(systemImage: systemImage, size: 32, tint: SQColor.accentInk, fill: SQColor.accentSoft)
+                SQIconPastille(systemImage: systemImage, size: 32, tint: SQColor.ink2, fill: SQColor.chip)
                 Text(title)
                     .font(SQFont.body(15, relativeTo: .body))
                     .foregroundStyle(SQColor.label)

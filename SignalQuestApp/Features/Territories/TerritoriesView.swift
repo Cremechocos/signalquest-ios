@@ -325,10 +325,10 @@ struct TerritoriesView: View {
                 if cell.mine {
                     Text("À toi")
                         .font(SQFont.body(11, .bold, relativeTo: .caption2))
-                        .foregroundStyle(SQColor.accentInk)
+                        .foregroundStyle(SQColor.label)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(SQColor.accentSoft, in: Capsule())
+                        .background(SQColor.chip, in: Capsule())
                 }
                 Spacer(minLength: SQSpace.sm)
                 Button {
@@ -588,6 +588,9 @@ struct TerritoryMapView: UIViewRepresentable {
         let map = MKMapView()
         map.delegate = context.coordinator
         map.showsUserLocation = true
+        // Position en bleu : le carmin de l'app ne marque que ce qui se touche. La carte n'a ni
+        // annotation ni contrôle teinté ; les carrés ont leurs couleurs propres.
+        map.tintColor = .systemBlue
         // Même configuration que la carte principale (`MapKitMapView.applyBackdrop`) :
         // relief à plat, POI masqués. VÉRIFIÉ par capture : cela ne change PAS la
         // palette d'Apple Plan (les deux cartes rendent le même vert/bleu vif) —
@@ -904,7 +907,7 @@ struct TerritoryCellListSheet: View {
                 if cell.mine {
                     Text("À toi")
                         .font(SQFont.body(11, .bold, relativeTo: .caption2))
-                        .foregroundStyle(SQColor.accentInk)
+                        .foregroundStyle(SQColor.label)
                 }
             }
             // Deux clés à variantes singulier/pluriel : « 1 mesure · 1 contributeur ».

@@ -374,7 +374,7 @@ struct AntennaDetails: Decodable {
             operators = antenna.operators
             technologies = antenna.technologies
             bands = antenna.frequencyBands
-            sectors = antenna.azimuts.map { Int($0.rounded()) }
+            sectors = antenna.azimuts.map { AntennaAzimuth.degrees($0) }
             address = antenna.fullAddress
             // « Hauteur » = hauteur du SUPPORT (pylône/mât) uniquement. Ne plus
             // retomber sur la hauteur d'ANTENNE (position de l'antenne sur le
@@ -1462,4 +1462,81 @@ extension OfficialSiteDetails {
     var title: String {
         isBrussels ? String(localized: "Données officielles Bruxelles Environnement") : String(localized: "Données officielles OFCOM")
     }
+}
+
+/// Un azimut ou un cap en degrés entiers, toujours entre 0 et 359 : 359,6° arrondi donne 0°, jamais 360°.
+enum AntennaAzimuth {
+    static func degrees(_ value: Double) -> Int {
+        guard value.isFinite else { return 0 }
+        let rounded = Int(value.rounded()) % 360
+        return rounded < 0 ? rounded + 360 : rounded
+    }
+}
+
+/// La photo en tête de la fiche : le serveur sert les photos validées, la principale d'abord
+/// (`sortPhotosWithPrimary`). On prend la première qui a une adresse d'image.
+enum AntennaHeroPhoto {
+    static func url(in photos: [AntennaPhotoSummary]) -> URL? {
+        photos.lazy.compactMap { $0.imageUrl ?? $0.thumbnailUrl }.first
+    }
+}
+
+/// L'adresse d'un support en deux morceaux lisibles : la voie (titre de la fiche) puis
+/// « code postal commune » (sous le titre). L'ANFR sert « 10 b  r girié 69003 Lyon 3e » :
+/// ni espaces doubles, ni casse, ni abréviations n'y sont corrigés par le serveur.
+struct AntennaAddress: Equatable {
+    let street: String?
+    let locality: String?
+
+    /// Voie et localité telles que la fiche détaillée les sert, en champs séparés.
+    static func make(street: String?, postalCode: String?, commune: String?, french: Bool = true) -> AntennaAddress? {
+        let road = street.map { ANFRText.street($0, french: french) }.flatMap { $0.isEmpty ? nil : $0 }
+        let place = ANFRText.locality(postalCode: postalCode, commune: commune, french: french)
+        return road == nil && place == nil ? nil : AntennaAddress(street: road, locality: place)
+    }
+
+    /// Marchés dont l'adresse vient de l'ANFR (France et outre-mer) : eux seuls ont leurs
+    /// abréviations développées. Un marché inconnu ou vide compte comme la France.
+    static func usesFrenchStreetRules(market: String) -> Bool {
+        let code = market.uppercased()
+        return code.isEmpty || ["FR", "AUTO", "GP", "MQ", "GF", "RE", "YT", "PM", "BL", "MF"].contains(code)
+    }
+
+    /// Adresse d'un seul tenant, comme la servent les tuiles : la localité commence au dernier
+    /// code postal à cinq chiffres suivi d'un nom. Sans lui, tout le texte est la voie.
+    static func parse(_ full: String?, french: Bool = true) -> AntennaAddress? {
+        guard let full else { return nil }
+        // L'ANFR sépare parfois par des virgules (« 16 Che de St Gobain, 69190 »), sans commune.
+        let tokens = full.split(whereSeparator: { $0.isWhitespace || (french && $0 == ",") }).map(String.init)
+        guard !tokens.isEmpty else { return nil }
+        let postalIndex = tokens.indices.last { index in
+            (index < tokens.count - 1 || (french && index > 0))
+                && tokens[index].count == 5 && tokens[index].allSatisfy(\.isASCIINumber)
+        }
+        guard let postalIndex else {
+            return make(street: tokens.joined(separator: " "), postalCode: nil, commune: nil, french: french)
+        }
+        var street = tokens[..<postalIndex].joined(separator: " ")
+        // « Calle Mayor 5, 28013 Madrid » : la virgule qui précède le code postal n'est pas la voie.
+        while street.hasSuffix(",") { street.removeLast() }
+        let commune = tokens[(postalIndex + 1)...].joined(separator: " ")
+        return make(street: street, postalCode: tokens[postalIndex], commune: commune, french: french)
+    }
+
+    /// L'adresse servie, remise en forme sur une ligne ; `nil` si elle est vide.
+    static func readable(_ full: String?, market: String = "FR") -> String? {
+        parse(full, french: usesFrenchStreetRules(market: market))?.oneLine
+    }
+
+    /// « 10 B rue Girié, 69003 Lyon 3e » : les deux morceaux sur une ligne.
+    var oneLine: String {
+        [street, locality].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// Le titre : la voie, à défaut la localité.
+    var title: String? { street ?? locality }
+}
+
+private extension Character {
+    var isASCIINumber: Bool { isASCII && isNumber }
 }

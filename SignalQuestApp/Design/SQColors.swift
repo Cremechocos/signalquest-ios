@@ -227,7 +227,9 @@ enum SQColor {
     // 4,68) depuis que leurs valeurs ont été assombries.
     //
     // Règle : `.foregroundStyle(SQColor.accentInk)` dès qu'on est sur
-    // `SQColor.accentSoft` ; `SQColor.brandRed` sur un fond de surface normal.
+    // `SQColor.accentSoft` ; `SQColor.brandRed` sur un fond de surface normal. Le carmin ne
+    // marque que ce qui se touche ou ce qui est nouveau (DESIGN.md) : une pastille décorative
+    // reste en `ink2` sur `chip`, et `accentSoft` n'est réservé qu'aux pastilles carmin.
 
     /// Carmin lisible sur `accentSoft` (6,24:1 en clair, 6,37:1 en sombre).
     static let accentInk = dynamicTint(

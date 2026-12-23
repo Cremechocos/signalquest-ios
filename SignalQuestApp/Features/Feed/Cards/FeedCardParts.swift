@@ -15,7 +15,7 @@ struct FeedKindLine: View {
 
         var ink: Color {
             switch self {
-            case .accent: return SQColor.accentInk
+            case .accent: return SQColor.ink2
             case .success: return SQColor.success
             case .warning: return SQColor.warning
             case .danger: return SQColor.dangerInk
@@ -24,7 +24,7 @@ struct FeedKindLine: View {
 
         var soft: Color {
             switch self {
-            case .accent: return SQColor.accentSoft
+            case .accent: return SQColor.chip
             case .success: return SQColor.successSoft
             case .warning: return SQColor.warningSoft
             case .danger: return SQColor.dangerSoft
@@ -690,7 +690,7 @@ struct FeedResultMetrics: View {
                 .font(SQType.metricSmall)
                 .monospacedDigit()
                 .contentTransition(.numericText())
-                .foregroundStyle(metric.highlight ? SQColor.accentInk : SQColor.label)
+                .foregroundStyle(SQColor.label)
                 .accessibilityIdentifier("feed.metric.value")
         }
         .fixedSize(horizontal: false, vertical: true)

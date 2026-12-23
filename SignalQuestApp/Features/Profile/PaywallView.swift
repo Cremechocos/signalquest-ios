@@ -783,7 +783,7 @@ struct PaywallView: View {
     private func statusColor(_ tone: SubscriptionStatusPresentation.Tone) -> Color {
         switch tone {
         case .neutral: return SQColor.labelSecondary
-        case .positive: return SQColor.brandRed
+        case .positive: return SQColor.success
         case .warning: return SQColor.warning
         }
     }
@@ -792,7 +792,7 @@ struct PaywallView: View {
     private func statusSoftColor(_ tone: SubscriptionStatusPresentation.Tone) -> Color {
         switch tone {
         case .neutral: return SQColor.surfaceMuted
-        case .positive: return SQColor.accentSoft
+        case .positive: return SQColor.successSoft
         case .warning: return SQColor.warningSoft
         }
     }

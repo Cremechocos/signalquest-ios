@@ -73,7 +73,7 @@ struct E2EEAutoNewDeviceAlertView: View {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 Image(systemName: "lock.shield.fill")
                     .font(.largeTitle.weight(.semibold))
-                    .foregroundStyle(SQColor.brandRed)
+                    .foregroundStyle(SQColor.ink2)
                     .accessibilityHidden(true)
                 Text("Nouvel appareil sur ton compte")
                     .font(SQType.display)

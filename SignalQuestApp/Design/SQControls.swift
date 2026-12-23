@@ -430,18 +430,25 @@ struct SQAction: View {
             case .button:
                 // Destructif : le bouton destructif Halo (`dangerSoft`, encre `dangerInk`) ;
                 // sinon la capsule encre des actions de feuille.
+                // Inactive : fond crème, filet et libellé gris lisibles, comme `GradientButton`.
                 title
                     .font(SQType.callout(.semibold))
-                    .foregroundStyle(isDestructive ? SQColor.dangerInk : SQColor.onInk)
+                    .foregroundStyle(!isEnabled ? GradientButton.inactiveInk
+                                     : isDestructive ? SQColor.dangerInk : SQColor.onInk)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .padding(.horizontal, SQSpace.md)
-                    .background(isDestructive ? SQColor.dangerSoft : SQColor.label, in: Capsule())
+                    .background(!isEnabled ? GradientButton.inactiveFill
+                                : isDestructive ? SQColor.dangerSoft : SQColor.label, in: Capsule())
+                    .overlay {
+                        if !isEnabled {
+                            Capsule().strokeBorder(GradientButton.inactiveLine, lineWidth: 1).allowsHitTesting(false)
+                        }
+                    }
                     .contentShape(Capsule())
             }
         }
         .buttonStyle(SQPressButtonStyle())
-        .opacity(layout == .button && !isEnabled ? 0.46 : 1)
     }
 }
 

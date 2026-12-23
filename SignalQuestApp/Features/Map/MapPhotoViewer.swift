@@ -352,7 +352,7 @@ struct MapPhotoViewer: View {
     }
 
     private var siteTitle: String {
-        if let address = photo?.siteAddress, !address.isEmpty { return address }
+        if let address = AntennaAddress.readable(photo?.siteAddress, market: photo?.marketCode ?? "FR") { return address }
         if let site = photo?.siteId, !site.isEmpty { return String(localized: "Site \(site)") }
         if let enb = photo?.enb, !enb.isEmpty { return "eNB \(enb)" }
         return String(localized: "Antenne")
@@ -616,12 +616,17 @@ struct MapPhotoViewer: View {
                 Button {
                     Task { await sendComment() }
                 } label: {
-                    Image(systemName: "paperplane.fill")
+                    // Inactif : dessiné crème avec son filet, jamais une simple transparence.
+                    let icon = Image(systemName: "paperplane.fill")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(SQColor.onInk)
+                        .foregroundStyle(canSend ? SQColor.onInk : GradientButton.inactiveInk)
                         .frame(width: 44, height: 44)
-                        .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
-                        .opacity(canSend ? 1 : 0.46)
+                    if canSend {
+                        icon.sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle(), interactive: false)
+                    } else {
+                        icon.background(GradientButton.inactiveFill, in: Circle())
+                            .overlay(Circle().strokeBorder(GradientButton.inactiveLine, lineWidth: 1))
+                    }
                 }
                 .disabled(!canSend || sendingComment)
                 .accessibilityLabel("Envoyer le commentaire")

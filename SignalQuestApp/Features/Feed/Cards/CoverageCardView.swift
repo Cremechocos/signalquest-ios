@@ -92,7 +92,7 @@ struct CoverageCardView: View {
                 place: item.session == nil ? item.visibleFeedPlace : nil,
                 createdAt: item.createdAt,
                 kindBadge: nil,
-                kindColor: SQColor.brandRed,
+                kindColor: SQColor.ink2,
                 onAuthorTap: onAuthorTap,
                 isPinned: item.isPinned,
                 isEdited: item.editedAt != nil,

@@ -341,29 +341,8 @@ struct SQTabActionHost: View {
 
     @ViewBuilder
     private var pill: some View {
-        if let entry = registry.entries[tab], !scroll.isScrubbing, tab == .community {
-            Button {
-                Haptics.light()
-                entry.action()
-            } label: {
-                Image(systemName: entry.systemImage)
-                    .font(.system(size: 23, weight: .semibold))
-                    .foregroundStyle(SQColor.onAccent)
-                    .frame(width: SQDock.rowHeight, height: SQDock.rowHeight)
-                    .sqGlassFill(SQColor.brandRed, tint: SQColor.brandRed, in: Circle(), interactive: false)
-                    .sqHaloShadowSoft()
-                    .contentShape(Circle())
-            }
-            .buttonStyle(SQPressButtonStyle())
-            .accessibilityLabel(Text(entry.title))
-            .accessibilityIdentifier(entry.identifier)
-            .accessibilityShowsLargeContentViewer { Label(entry.title, systemImage: entry.systemImage) }
-            .padding(.trailing, SQSpace.md)
-            .padding(.bottom, SQDock.rowBottomPadding)
-            .frame(maxWidth: 560, alignment: .trailing)
-            .frame(maxWidth: .infinity)
-            .transition(.opacity)
-        } else if let entry = registry.entries[tab], !scroll.isScrubbing {
+        // Communauté n'y passe pas : son rond flottant est `SQCommunityComposeButton`.
+        if let entry = registry.entries[tab], !scroll.isScrubbing {
             // Rond quand on fait défiler vers le bas, et toujours aux tailles d'accessibilité : sur deux
             // lignes, le libellé recouvrait la liste (UI-20). Un appui prolongé le montre en grand.
             let compact = scroll.progress > 0.5 || dynamicTypeSize.isAccessibilitySize

@@ -15,6 +15,10 @@ struct FriendLiveSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var openingConversation = false
     @State private var openError: String?
+    /// Hauteur du contenu, pour ouvrir la fiche juste assez haut : « Message » et « Profil » entiers.
+    @State private var contentHeight: CGFloat = 0
+    /// L'en-tête fixe (titre et croix) en plus du contenu.
+    private let headerAllowance: CGFloat = 76
 
     var body: some View {
         ScrollView {
@@ -29,10 +33,18 @@ struct FriendLiveSheet: View {
             .padding(.horizontal, SQSpace.lg)
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: FriendLiveContentHeightKey.self, value: proxy.size.height)
+                }
+            }
         }
+        .onPreferenceChange(FriendLiveContentHeightKey.self) { contentHeight = $0 }
         .background { SQPageSurface().ignoresSafeArea() }
         .sqSheetBar("Ami en direct", closeIdentifier: "friendLive.close")
         .sqSheet(background: SQColor.bg)
+        // Pleine hauteur au besoin (petit iPhone, grand texte) : le contenu défile alors.
+        .presentationDetents([.height(contentHeight > 0 ? contentHeight + headerAllowance : 560), .large])
     }
 
     // MARK: En-tête
@@ -64,8 +76,12 @@ struct FriendLiveSheet: View {
                     if let technology = friend.radio?.technology, !technology.isEmpty {
                         MapTechTag(technology: technology, label: technology.uppercased())
                     }
+                    Circle()
+                        .fill(presenceColor)
+                        .frame(width: 9, height: 9)
+                        .accessibilityHidden(true)
                     Text(statusLine)
-                        .font(SQType.caption)
+                        .font(SQType.body(.regular))
                         .foregroundStyle(SQColor.labelSecondary)
                         .lineLimit(2)
                 }
@@ -108,6 +124,10 @@ struct FriendLiveSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(SQSpace.md)
                     .sqSurface(SQColor.surfaceMuted, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous)
+                            .strokeBorder(SQColor.separator, lineWidth: 1)
+                    }
                 }
             }
         }
@@ -235,7 +255,11 @@ struct FriendLiveSheet: View {
             filled ? AnyShapeStyle(SQColor.brandRed) : AnyShapeStyle(SQColor.surface),
             in: Capsule()
         )
-        .shadow(color: filled ? SQColor.shadowAccent : SQColor.shadowSoft, radius: filled ? 10 : 6, x: 0, y: filled ? 6 : 2)
+        // « Profil » : fond blanc cerné d'un filet, pour se lire comme un bouton sur le fond crème.
+        .overlay {
+            if !filled { Capsule().strokeBorder(SQColor.label.opacity(0.45), lineWidth: 1.5) }
+        }
+        .shadow(color: filled ? SQColor.shadowAccent : .clear, radius: filled ? 10 : 0, x: 0, y: filled ? 6 : 0)
     }
 
     private func openConversation() async {
@@ -264,6 +288,11 @@ struct FriendLiveSheet: View {
         case .offline, .invisible: return SQColor.labelTertiary
         }
     }
+}
+
+private struct FriendLiveContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 private extension SocialRadioSnapshot {

@@ -139,7 +139,7 @@ struct FeedSpeedReceipt: View {
                 .foregroundStyle(SQColor.labelSecondary)
             Text(verbatim: SQUnits.throughput(mbps: rate))
                 .font(SQType.callout(.bold)).monospacedDigit()
-                .foregroundStyle(SQColor.accentInk)
+                .foregroundStyle(SQColor.label)
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(minWidth: 84, maxWidth: .infinity, alignment: .trailing)

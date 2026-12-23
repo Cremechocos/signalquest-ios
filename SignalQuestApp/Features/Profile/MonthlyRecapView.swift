@@ -853,7 +853,7 @@ struct MonthlyRecapProfileRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: SQSpace.md) {
-                ProfileMenuIcon(systemImage: "calendar", tint: SQColor.accentInk, fill: SQColor.accentSoft)
+                ProfileMenuIcon(systemImage: "calendar", tint: SQColor.ink2, fill: SQColor.chip)
                 VStack(alignment: .leading, spacing: SQSpace.xxs) {
                     Text("Bilan mensuel")
                         .font(SQFont.body(15, .bold, relativeTo: .subheadline))
@@ -896,10 +896,10 @@ struct MonthlyRecapFreeCard: View {
                     .sqHeader()
                 Text("Premium")
                     .font(SQType.chip)
-                    .foregroundStyle(SQColor.accentInk)
+                    .foregroundStyle(SQColor.ink2)
                     .padding(.horizontal, SQSpace.sm)
                     .padding(.vertical, 3)
-                    .background(SQColor.accentSoft, in: Capsule())
+                    .background(SQColor.chip, in: Capsule())
             }
             Text("Chaque 1er du mois, un bilan de tes mesures et de tes contributions, à lire, à recevoir par e-mail et à partager.")
                 .font(SQType.callout)

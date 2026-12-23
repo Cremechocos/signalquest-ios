@@ -12,9 +12,9 @@ struct ExperienceHistoryRow: View {
             if !dynamicTypeSize.isAccessibilitySize {
                 Image(systemName: "play.rectangle.on.rectangle")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(SQColor.accentInk)
+                    .foregroundStyle(SQColor.ink2)
                     .frame(width: 34, height: 34)
-                    .background(SQColor.accentSoft, in: RoundedRectangle(cornerRadius: SQRadius.iconTile, style: .continuous))
+                    .background(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.iconTile, style: .continuous))
                     .accessibilityHidden(true)
             }
 

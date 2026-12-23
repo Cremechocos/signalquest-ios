@@ -120,8 +120,12 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
     /// prend la plus grande valeur des apps (Web 17, Android 13).
     static let outagePairNudge: CGFloat = otherDotSize / 2
 
-    static let operatorIncidentZPriority = MKAnnotationViewZPriority(
+    /// Du bas vers le haut : photos (`.min`), antennes (`.defaultUnselected`), panne signalée,
+    /// incident de l'opérateur. Aucun de ces repères n'est à égalité avec un autre.
+    static let communityOutageZPriority = MKAnnotationViewZPriority(
         rawValue: MKAnnotationViewZPriority.defaultUnselected.rawValue + 1)
+    static let operatorIncidentZPriority = MKAnnotationViewZPriority(
+        rawValue: MKAnnotationViewZPriority.defaultUnselected.rawValue + 2)
 
     private static let operatorIncidentOffset = CGPoint(
         x: -communityOutageOffset.x,
@@ -193,8 +197,13 @@ final class SQMapKitMarkerView: MKAnnotationView, SQAccessibleAnnotationView {
         // Règle d'Alexandre (11/11) : posés au même point, l'incident déclaré par l'opérateur
         // passe au-dessus de la panne signalée et reçoit le toucher. Réglé à chaque `apply`
         // pour purger une vue recyclée (un seul `reuseID` pour toutes ces pastilles).
-        zPriority = payload.kind == .outage && payload.clusterCount == nil
-            ? Self.operatorIncidentZPriority : .defaultUnselected
+        if payload.kind == .outage && payload.clusterCount == nil {
+            zPriority = Self.operatorIncidentZPriority
+        } else if payload.kind == .communityOutage && payload.clusterCount == nil {
+            zPriority = Self.communityOutageZPriority
+        } else {
+            zPriority = .defaultUnselected
+        }
         applyAccessibility(for: payload)
         let color = UIColor(payload.markerColor)
         if let count = payload.clusterCount {

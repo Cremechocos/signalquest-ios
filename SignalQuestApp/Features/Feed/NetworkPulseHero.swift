@@ -27,7 +27,7 @@ struct NetworkPulseHero: View {
                 // agrégée sur douze mois : une animation qui affirmait « direct »
                 // sans que rien ne le soit.
                 Circle()
-                    .fill(pulseIsLive ? SQColor.success : SQColor.accentInk)
+                    .fill(pulseIsLive ? SQColor.success : SQColor.labelSecondary)
                     .frame(width: 7, height: 7)
                     .opacity(pulseIsLive ? (pulsing ? 0.35 : 1) : 0.45)
                     .sqAnimation(

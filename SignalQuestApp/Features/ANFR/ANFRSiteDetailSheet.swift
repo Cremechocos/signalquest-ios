@@ -153,7 +153,7 @@ struct ANFRSiteDetailSheet: View {
                 HStack(spacing: SQSpace.xs2) {
                     Image(systemName: "mappin.circle.fill")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(SQColor.brandRed)
+                        .foregroundStyle(SQColor.ink2)
                         .accessibilityHidden(true)
                     Text(Self.coordinateText(site))
                         .font(SQType.caption)
@@ -654,18 +654,18 @@ struct ANFRTimelineRow: View {
                     if entry.isCurrentSnapshot {
                         Text("Actuel")
                             .font(SQType.micro)
-                            .foregroundStyle(SQColor.accentInk)
+                            .foregroundStyle(SQColor.ink2)
                             .padding(.horizontal, SQSpace.sm)
                             .padding(.vertical, 2)
-                            .background(SQColor.accentSoft, in: Capsule(style: .continuous))
+                            .background(SQColor.chip, in: Capsule(style: .continuous))
                     }
                     if isShownOnMap {
                         Text("Sur la carte")
                             .font(SQType.micro)
-                            .foregroundStyle(SQColor.accentInk)
+                            .foregroundStyle(SQColor.ink2)
                             .padding(.horizontal, SQSpace.sm)
                             .padding(.vertical, 2)
-                            .background(SQColor.accentSoft, in: Capsule(style: .continuous))
+                            .background(SQColor.chip, in: Capsule(style: .continuous))
                     }
                     Spacer()
                 }

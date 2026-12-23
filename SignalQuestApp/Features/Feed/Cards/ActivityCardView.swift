@@ -254,7 +254,7 @@ struct ActivityCardView: View {
         switch activity.family {
         case .level, .quest, .siteVisited, .siteDiscovered, .department: return SQColor.success
         case .badge, .streak: return SQColor.warning
-        default: return SQColor.brandRed
+        default: return SQColor.labelSecondary
         }
     }
 
@@ -266,7 +266,7 @@ struct ActivityCardView: View {
                 createdAt: item.createdAt,
                 // Le compte SignalQuest se distingue d'un membre ordinaire (F-11).
                 kindBadge: activity.family == .officialRecap ? String(localized: "Officiel") : nil,
-                kindColor: SQColor.accentInk,
+                kindColor: SQColor.ink2,
                 onAuthorTap: onAuthorTap,
                 isPinned: item.isPinned,
                 isEdited: item.editedAt != nil,
@@ -319,7 +319,7 @@ struct ActivitySummaryRow: View {
         switch activity.family {
         case .siteDiscovered, .siteVisited, .department, .customSite: return (SQColor.success, SQColor.successSoft)
         case .streak: return (SQColor.warning, SQColor.warningSoft)
-        default: return (SQColor.accentInk, SQColor.accentSoft)
+        default: return (SQColor.ink2, SQColor.chip)
         }
     }
 

@@ -1189,7 +1189,7 @@ struct ExploreView: View {
             ForEach(model.searchSites) { site in
                 mapResultRow(
                     icon: "antenna.radiowaves.left.and.right",
-                    title: site.address ?? String(localized: "Site \(site.siteId ?? site.id)"),
+                    title: AntennaAddress.readable(site.address) ?? String(localized: "Site \(site.siteId ?? site.id)"),
                     subtitle: Self.siteSubtitle(site),
                     id: "explore.map.site"
                 ) {
@@ -1207,7 +1207,7 @@ struct ExploreView: View {
             HStack(spacing: SQSpace.md) {
                 Image(systemName: icon)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(SQColor.accentInk)
+                    .foregroundStyle(SQColor.ink2)
                     .frame(width: 32)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -1278,9 +1278,9 @@ struct ExploreView: View {
                 HStack(spacing: SQSpace.md) {
                     Image(systemName: "number")
                         .font(SQFont.body(16, .bold, relativeTo: .body))
-                        .foregroundStyle(SQColor.accentInk)
+                        .foregroundStyle(SQColor.ink2)
                         .frame(width: 38, height: 38)
-                        .background(SQColor.accentSoft, in: RoundedRectangle(cornerRadius: SQRadius.iconTile, style: .continuous))
+                        .background(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.iconTile, style: .continuous))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: SQSpace.xxs) {
                         Text(verbatim: "#\(tag.tag)")
@@ -1704,7 +1704,7 @@ struct RoomRowLabel: View {
     var body: some View {
         let unread = RoomSeenStore.newMessageCount(for: room)
         HStack(spacing: SQSpace.md) {
-            SQIconPastille(systemImage: icon, size: 38, tint: SQColor.accentInk, fill: SQColor.accentSoft)
+            SQIconPastille(systemImage: icon, size: 38, tint: SQColor.ink2, fill: SQColor.chip)
             VStack(alignment: .leading, spacing: SQSpace.xxs) {
                 Text(verbatim: room.name)
                     .font(SQType.rowTitle)

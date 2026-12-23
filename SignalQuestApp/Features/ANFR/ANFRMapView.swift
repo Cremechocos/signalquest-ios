@@ -1629,7 +1629,7 @@ private struct ANFRMapContent: View {
         HStack(spacing: SQSpace.sm) {
             Image(systemName: "arrow.left.arrow.right")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(SQColor.accentInk)
+                .foregroundStyle(SQColor.ink2)
                 .accessibilityHidden(true)
             Group {
                 if model.displayedComparison != nil, !model.comparisonWeeks.isEmpty {
@@ -3017,6 +3017,8 @@ struct ANFRMapKitView: UIViewRepresentable {
     func makeUIView(context: Context) -> ANFRMapHostView {
         let host = ANFRMapHostView()
         let map = host.map
+        // Ta position est bleue, comme sur la Carte et l'Accueil.
+        map.tintColor = .systemBlue
         map.delegate = context.coordinator
         map.pointOfInterestFilter = .excludingAll
         context.coordinator.applyBackdrop(backdrop, on: map)

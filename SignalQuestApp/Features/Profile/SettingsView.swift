@@ -1297,7 +1297,7 @@ struct SQAddressFormPrompt: View {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 Image(systemName: "text.bubble.fill")
                     .font(.largeTitle.weight(.semibold))
-                    .foregroundStyle(SQColor.brandRed)
+                    .foregroundStyle(SQColor.ink2)
                     .accessibilityHidden(true)
                 Text("Tu préfères qu’on te tutoie ou qu’on vous vouvoie ?")
                     .font(SQType.display)

@@ -168,10 +168,10 @@ struct ValidationsSheet: View {
                     if entry.isMine {
                         Text("ta proposition")
                             .font(SQFont.body(11, .bold, relativeTo: .caption2))
-                            .foregroundStyle(SQColor.accentInk)
+                            .foregroundStyle(SQColor.ink2)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
-                            .background(SQColor.accentSoft, in: Capsule(style: .continuous))
+                            .background(SQColor.chip, in: Capsule(style: .continuous))
                     }
                 }
                 Text("\(entry.validations) pour · \(entry.rejections) contre")

@@ -50,7 +50,7 @@ struct SQGlossarySheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(SQSpace.lg)
-                        .background(SQColor.accentSoft, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
+                        .background(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
                 }
 
                 if let illustration = entry.illustration {
@@ -79,7 +79,7 @@ struct SQGlossarySheet: View {
                             HStack(alignment: .top, spacing: SQSpace.md) {
                                 Text(bound)
                                     .font(SQFont.archivo(12.5, .bold))
-                                    .foregroundStyle(SQColor.accentInk)
+                                    .foregroundStyle(SQColor.label)
                                     // « −90 à −100 dBm » tient sur une ligne.
                                     .frame(width: 116, alignment: .leading)
                                 Text(meaning)
@@ -170,9 +170,10 @@ struct SQInfoButton: View {
 /// une icône, une précision et le ⓘ du terme affiché. VoiceOver lit « libellé :
 /// valeur unité » d'un bloc et propose l'action « Expliquer ».
 ///
-/// La valeur reste à l'encre, en carmin (`accentInk`) si `highlight` : une
-/// couleur de débit ou de qualité ne tient pas 4,5:1 sur la tuile. La couleur
-/// qui porte le sens (réception, envoi, latence) va à l'icône.
+/// La valeur reste toujours à l'encre : le carmin ne marque que ce qui se touche ou ce qui est
+/// nouveau (DESIGN.md), et une couleur de débit ou de qualité ne tient pas 4,5:1 sur la tuile.
+/// `highlight` est conservé pour les appelants. La couleur qui porte le sens (réception, envoi,
+/// latence) va à l'icône.
 struct SQMetricTile: View {
     enum Size {
         /// Sora Bold 17 : grilles de stats.
@@ -281,7 +282,7 @@ struct SQMetricTileContent<Trailing: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value)
                     .font(valueFont)
-                    .foregroundStyle(highlight ? SQColor.accentInk : SQColor.label)
+                    .foregroundStyle(SQColor.label)
                     .lineLimit(valueLineLimit ?? 1)
                     .minimumScaleFactor(valueLineLimit == nil ? 0.7 : 1)
                     .fixedSize(horizontal: false, vertical: valueLineLimit != nil)

@@ -151,7 +151,7 @@ struct SpeedtestSharePreviewSheet: View {
             HStack(alignment: .top, spacing: SQSpace.sm2) {
                 // Très grand texte : la place va aux mots, qui ne se coupent plus en pleine lettre.
                 if !dynamicTypeSize.isAccessibilitySize {
-                    SQIconPastille(systemImage: systemImage, size: 34, tint: SQColor.accentInk, fill: SQColor.accentSoft)
+                    SQIconPastille(systemImage: systemImage, size: 34, tint: SQColor.ink2, fill: SQColor.chip)
                 }
                 VStack(alignment: .leading, spacing: SQSpace.xs) {
                     Text(LocalizedStringKey(title))

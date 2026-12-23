@@ -403,10 +403,10 @@ struct CommentsSheet: View {
                     Text(commentCount, format: .number)
                         .font(SQType.callout(.bold))
                         .monospacedDigit()
-                        .foregroundStyle(SQColor.accentInk)
+                        .foregroundStyle(SQColor.label)
                         .padding(.horizontal, SQSpace.md)
                         .padding(.vertical, SQSpace.xs2)
-                        .background(SQColor.accentSoft, in: Capsule())
+                        .background(SQColor.chip, in: Capsule())
                         .contentTransition(.numericText())
                         .sqAnimation(SQMotion.snappy, value: commentCount)
                         .accessibilityIdentifier("comments.count")
@@ -840,13 +840,20 @@ struct CommentsSheet: View {
                         .padding(.top, SQSpace.xs)
                         .accessibilityIdentifier("comments.tooLong")
                 } else {
-                    Text(verbatim: remaining.formatted())
+                    // Près de la limite, une icône s'ajoute à l'encre : l'alerte ne tient pas qu'à la couleur.
+                    HStack(spacing: SQSpace.xs) {
+                        if remaining <= 50 {
+                            Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
+                        }
+                        Text(verbatim: remaining.formatted())
+                            .monospacedDigit()
+                    }
                         .font(SQType.caption(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(remaining <= 50 ? SQColor.accentInk : SQColor.labelSecondary)
+                        .foregroundStyle(remaining <= 50 ? SQColor.label : SQColor.labelSecondary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .padding(.horizontal, SQSpace.md)
                         .padding(.top, SQSpace.xs)
+                        .accessibilityElement(children: .ignore)
                         .accessibilityLabel(Text("\(remaining) caractères restants"))
                         .accessibilityIdentifier("comments.remaining")
                 }
@@ -910,11 +917,11 @@ struct CommentsSheet: View {
     private func replyPreview(_ reply: SocialComment) -> some View {
         HStack(spacing: SQSpace.sm) {
             Image(systemName: "arrowshape.turn.up.left.fill")
-                .font(SQType.body).foregroundStyle(SQColor.accentInk)
+                .font(SQType.body).foregroundStyle(SQColor.ink2)
                 .frame(width: 36).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: SQSpace.xxs) {
                 Text("Réponse à \(reply.author.displayName)")
-                    .font(SQType.caption(.bold)).foregroundStyle(SQColor.accentInk)
+                    .font(SQType.caption(.bold)).foregroundStyle(SQColor.label)
                     .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 if !typeSize.isAccessibilitySize {
                     Text(verbatim: reply.text)
@@ -940,7 +947,7 @@ struct CommentsSheet: View {
         }
         .padding(.horizontal, SQSpace.sm)
         .padding(.vertical, SQSpace.xs)
-        .background(SQColor.accentSoft, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        .background(SQColor.chip, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
         .padding([.horizontal, .top], SQSpace.xs)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("comments.replyTarget")

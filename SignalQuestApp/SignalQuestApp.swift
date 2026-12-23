@@ -1439,6 +1439,8 @@ struct MainTabView: View {
             NavigationStack {
                 CommunityTabRoot().sqAccountSpaceSwipe()
                     .sqDockNavigationReserve(!router.isDockHidden)
+                    // Le rond de Publier flotte au-dessus de la barre : la liste lui garde sa place.
+                    .sqComposeClearance(router.tabActions, active: !router.isDockHidden)
             }
         } else {
             // Sans pile de navigation : la réserve SwiftUI suffit.
@@ -1581,17 +1583,21 @@ struct MainTabView: View {
                     selection: $router.tabBarSelection,
                     messagesBadge: user == nil ? 0 : services.unreadConversations,
                     scroll: router.dockScroll,
-                    actions: router.tabActions,
                     quickActions: { dockQuickActions(for: $0) }
                 )
                 .padding(.bottom, SQDock.bottomGap)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        // La pilule d'action de l'onglet, au-dessus de la barre ET de son fondu.
+        // L'action de l'onglet, au-dessus de la barre ET de son fondu : la pilule, ou en Communauté
+        // le rond carmin flottant (barre A du 22/12).
         .overlay(alignment: .bottomLeading) {
             if !router.isDockHidden {
-                SQTabActionHost(registry: router.tabActions, scroll: router.dockScroll, tab: router.selectedTab)
+                if router.selectedTab == .community {
+                    SQCommunityComposeButton(registry: router.tabActions, scroll: router.dockScroll)
+                } else {
+                    SQTabActionHost(registry: router.tabActions, scroll: router.dockScroll, tab: router.selectedTab)
+                }
             }
         }
         // Liquid Glass sans indicateur d'accueil : la capsule et tout ce qui se cale sur elle

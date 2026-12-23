@@ -139,6 +139,8 @@ struct HomeDashboardRow: Identifiable {
     let second: [HomeModuleEntry]?
     var id: String { first.first?.id ?? "" }
     var fullWidth: Bool { first.first?.size == .large }
+    /// Une rangée seule, suivie d'un grand module, prend les deux colonnes : sinon sa voisine reste vide.
+    var spansBothColumns: Bool { fullWidth || second == nil }
 
     static func columns(_ rows: [[HomeModuleEntry]]) -> [Self] {
         var result: [Self] = []

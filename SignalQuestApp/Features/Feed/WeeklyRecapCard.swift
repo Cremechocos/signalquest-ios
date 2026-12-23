@@ -71,7 +71,7 @@ struct WeeklyRecapCard: View {
                 Text(verbatim: unit)
                     .font(SQFont.display(20, .semibold))
             }
-            .foregroundStyle(forExport ? SQColor.onAccent : SQColor.brandRed)
+            .foregroundStyle(forExport ? SQColor.onAccent : SQColor.label)
             Text(verbatim: caption)
                 .font(SQType.callout)
                 .foregroundStyle(forExport ? SQColor.onAccent : SQColor.labelSecondary)

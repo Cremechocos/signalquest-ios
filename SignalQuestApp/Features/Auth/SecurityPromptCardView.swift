@@ -26,7 +26,7 @@ struct SecurityPromptCardView: View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
             HStack(alignment: .top, spacing: SQSpace.md) {
                 if !dynamicTypeSize.isAccessibilitySize {
-                    SQIconPastille(systemImage: "shield.fill", size: 36, tint: SQColor.accentInk)
+                    SQIconPastille(systemImage: "shield.fill", size: 36)
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: SQSpace.xs) {

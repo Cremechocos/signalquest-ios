@@ -45,7 +45,7 @@ final class HomeCustomizationTests: XCTestCase {
         defer { home.app.terminate() }
         home.launch("fr")
         home.tap("home.customize")
-        home.checkSize("localMap", "large", choosing: "small")
+        home.checkSize("localMap", "medium", choosing: "small")
         home.tap("home.editor.remove.outages")
         home.finish()
 
@@ -56,7 +56,7 @@ final class HomeCustomizationTests: XCTestCase {
         XCTAssertFalse(home.tile("outages").exists)
 
         home.option("reset")
-        home.checkSize("localMap", "large")
+        home.checkSize("localMap", "medium")
         XCTAssertTrue(home.tile("outages").exists)
         home.option("undo")
         home.checkSize("localMap", "small")
@@ -65,7 +65,7 @@ final class HomeCustomizationTests: XCTestCase {
         home.option("reset")
         home.finish()
         home.tap("home.customize")
-        home.checkSize("localMap", "large")
+        home.checkSize("localMap", "medium")
         XCTAssertTrue(home.tile("outages").exists)
         home.finish(discard: true)
     }
@@ -137,7 +137,7 @@ final class HomeCustomizationTests: XCTestCase {
         home.expectBefore("network", "outages")
         XCTAssertFalse(home.tile("localMap").exists)
         home.option("undo")
-        home.checkSize("localMap", "large")
+        home.checkSize("localMap", "medium")
         home.finish(discard: true)
     }
 }

@@ -670,7 +670,7 @@ struct E2EEAutoHistoryRequesterView: View {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 Image(systemName: "key.fill")
                     .font(.largeTitle.weight(.semibold))
-                    .foregroundStyle(SQColor.brandRed)
+                    .foregroundStyle(SQColor.ink2)
                     .accessibilityHidden(true)
                 Group {
                     if coordinator.requester?.activating == true {
@@ -882,7 +882,7 @@ struct E2EEAutoHistoryApprovalView: View {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 Image(systemName: "key.fill")
                     .font(.largeTitle.weight(.semibold))
-                    .foregroundStyle(SQColor.brandRed)
+                    .foregroundStyle(SQColor.ink2)
                     .accessibilityHidden(true)
                 Group {
                     if coordinator.approval?.pending.activate == true {

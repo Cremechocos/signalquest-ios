@@ -645,7 +645,7 @@ struct PhotosView: View {
                         .font(SQType.subhead)
                         .foregroundStyle(SQColor.onGlass)
                         .lineLimit(2)
-                    if let address = photo.siteAddress, !address.isEmpty {
+                    if let address = AntennaAddress.readable(photo.siteAddress, market: photo.marketCode ?? "FR") {
                         Label(address, systemImage: "mappin")
                             .font(SQFont.body(12, .medium))
                             .foregroundStyle(SQColor.onGlass)
@@ -1258,8 +1258,7 @@ struct PhotoDetailView: View {
 
     /// L'adresse du site, sans l'identifiant du support ; nil si elle est absente ou vide.
     static func addressLine(of photo: Photo) -> String? {
-        let address = photo.siteAddress?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return address?.isEmpty == false ? address : nil
+        AntennaAddress.readable(photo.siteAddress, market: photo.marketCode ?? "FR")
     }
 
     /// L'auteur d'un commentaire, pour l'alerte de blocage ; nil sans identifiant.
@@ -1441,7 +1440,7 @@ struct PhotoUploadView: View {
                             SQIconPastille(systemImage: "antenna.radiowaves.left.and.right", size: 40, font: .system(size: 16, weight: .medium))
                             VStack(alignment: .leading, spacing: 2) {
                                 // L'adresse nomme le site quand on la connaît ; le code passe en second.
-                                Text(selectedSite.map { $0.address ?? String(localized: "Site \($0.siteId ?? $0.id)") } ?? String(localized: "Choisir un site"))
+                                Text(selectedSite.map { AntennaAddress.readable($0.address, market: selectedSiteMarket ?? "FR") ?? String(localized: "Site \($0.siteId ?? $0.id)") } ?? String(localized: "Choisir un site"))
                                     .font(SQFont.body(15, .semibold, relativeTo: .subheadline))
                                     .foregroundStyle(SQColor.label)
                                     .lineLimit(2)
@@ -1535,7 +1534,6 @@ struct PhotoUploadView: View {
                         }
                     }
                     .disabled(uploadDisabled)
-                    .opacity(uploadDisabled ? 0.5 : 1)
 
                     if let uploadError {
                         SQInlineError(message: uploadError)

@@ -720,23 +720,6 @@
         }
       }
     },
-    "Carte, pannes et nouveautés" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Carte, pannes et nouveautés"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Map, outages and updates"
-          }
-        }
-      }
-    },
     "Choisir sa place" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -818,23 +801,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Layouts"
-          }
-        }
-      }
-    },
-    "Débits descendants des derniers tests sur cet appareil" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Débits descendants des derniers tests sur cet appareil"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Download speeds from the latest tests on this device"
           }
         }
       }
@@ -988,23 +954,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Test unavailable"
-          }
-        }
-      }
-    },
-    "Tester ma connexion" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tester ma connexion"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Test my connection"
           }
         }
       }
@@ -30029,22 +29978,6 @@
         }
       }
     },
-    "Masquer l’astuce" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hide tip"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer l’astuce"
-          }
-        }
-      }
-    },
     "Masquer mes listes" : {
       "localizations" : {
         "en" : {
@@ -50609,22 +50542,6 @@
         }
       }
     },
-    "Antenne partagée par %lld opérateurs" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Antenna shared by %lld operators"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Antenne partagée par %lld opérateurs"
-          }
-        }
-      }
-    },
     "Antenne suivie" : {
       "localizations" : {
         "en" : {
@@ -56803,34 +56720,6 @@
           }
         }
       }
-    },
-    "Chargement interrompu. Déplace la carte pour réessayer." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading interrupted. Move the map to try again."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chargement interrompu. Déplace la carte pour réessayer."
-          }
-        }
-      }
-    },
-    "SQFormal|Chargement interrompu. Déplace la carte pour réessayer." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chargement interrompu. Déplacez la carte pour réessayer."
-          }
-        }
-      },
-      "shouldTranslate" : false
     },
     "Chargement…" : {
       "localizations" : {
@@ -100002,16 +99891,6 @@
         }
       }
     },
-    "Photos %lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Photos %lld"
-          }
-        }
-      }
-    },
     "Secteurs et bandes" : {
       "localizations" : {
         "en" : {
@@ -100165,46 +100044,6 @@
         }
       },
       "shouldTranslate" : false
-    },
-    "Partagé · %lld opérateurs" : {
-      "localizations" : {
-        "fr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Partagé · %lld opérateur"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Partagé · %lld opérateurs"
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Shared · %lld operator"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Shared · %lld operators"
-                }
-              }
-            }
-          }
-        }
-      }
     },
     "Repérage" : {
       "localizations" : {
@@ -107837,22 +107676,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Changer"
-          }
-        }
-      }
-    },
-    "Garder ce pays" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep this country"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Garder ce pays"
           }
         }
       }
@@ -135144,6 +134967,139 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Ici, le plus rapide" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fastest here"
+          }
+        }
+      }
+    },
+    "Voir les photos" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See photos"
+          }
+        }
+      }
+    },
+    "Partagée par %lld opérateurs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared by %lld operators"
+          }
+        }
+      }
+    },
+    "partagée par %lld opérateurs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "shared by %lld operators"
+          }
+        }
+      }
+    },
+    "%lld message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld message"
+          }
+        }
+      }
+    },
+    "%lld messages" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld messages"
+          }
+        }
+      }
+    },
+    "Chargement interrompu" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading interrupted"
+          }
+        }
+      }
+    },
+    "Déplace la carte pour réessayer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move the map to try again"
+          }
+        }
+      }
+    },
+    "SQFormal|Déplace la carte pour réessayer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacez la carte pour réessayer"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Autres messages en attente : %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other messages waiting: %lld"
+          }
+        }
+      }
+    },
+    "Le bouton Tester est dans la carte Dernier test." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Test button is in the Last test card."
+          }
+        }
+      }
+    },
+    "Pannes, dernier test et carte" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outages, last test and map"
           }
         }
       }

@@ -254,7 +254,7 @@ struct MapLayersSheet: View {
                 .padding(.top, SQSpace.sm)
                 .padding(.bottom, SQSpace.xl)
             }
-            .background { SQPageSurface() }
+            .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
             // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant de la croix.
             .accessibilityIdentifier("map.layers.content")
             // En-tête fixe : titre compact à gauche, croix à droite.
@@ -834,7 +834,8 @@ struct MapLegendPage: View {
         // Sur le contenu seulement : posé sur l'ensemble, il écraserait l'identifiant du retour.
         .accessibilityIdentifier("map.legend.content")
         .sqSheetSubpageBar("Légende", backIdentifier: "map.legend.back") { dismiss() }
-        .background { SQPageSurface(fallback: SQColor.surface) }
+        // Jusqu'au bord bas : la zone sûre montrait le fond de la feuille, d'une autre teinte (noir intense).
+        .background { SQPageSurface(fallback: SQColor.surface).ignoresSafeArea(edges: .bottom) }
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
     }
@@ -1054,7 +1055,7 @@ private struct MapDisplayLimitDetails: View {
             .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.xl)
         }
-        .background { SQPageSurface(fallback: SQColor.surface) }
+        .background { SQPageSurface(fallback: SQColor.surface).ignoresSafeArea(edges: .bottom) }
         .sqSheetBar(Text(verbatim: String(localized: "Vue partielle")), closeIdentifier: "map.status.limit.close",
                     background: SQColor.surface)
     }
@@ -1201,10 +1202,10 @@ struct MapOperatorsPage: View {
             .padding(.horizontal, SQSpace.lg)
             .padding(.top, SQSpace.md)
             .padding(.bottom, SQSpace.sm)
-            .background { SQPageSurface() }
+            .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
             .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
         }
-        .background { SQPageSurface() }
+        .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
     }

@@ -17,7 +17,7 @@ struct CrashReportingConsentPrompt: View {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 Image(systemName: "ladybug.fill")
                     .font(.largeTitle.weight(.semibold))
-                    .foregroundStyle(SQColor.brandRed)
+                    .foregroundStyle(SQColor.ink2)
                     .accessibilityHidden(true)
                 Text("Nous aider à corriger les plantages ?")
                     .font(SQType.display)

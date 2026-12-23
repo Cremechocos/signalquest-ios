@@ -83,6 +83,12 @@ struct FeedPollView: View {
         .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
     }
 
+    /// Barre de résultat : visible pour toutes les réponses (le fond de la ligne est déjà
+    /// `chip`, une barre `fill` s'y confondait), carmin pour la tienne.
+    static func barFill(votedByMe: Bool) -> Color {
+        votedByMe ? SQColor.brandRed.opacity(0.30) : SQColor.dots
+    }
+
     @ViewBuilder
     private func optionRow(_ option: FeedPoll.Option) -> some View {
         // Les résultats ne se révèlent qu'APRÈS avoir voté (ou à la clôture) :
@@ -99,7 +105,7 @@ struct FeedPollView: View {
                 GeometryReader { geometry in
                     if revealed {
                         RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous)
-                            .fill(option.votedByMe ? SQColor.accentSoft : SQColor.fill)
+                            .fill(Self.barFill(votedByMe: option.votedByMe))
                             .frame(width: max(0, geometry.size.width * share))
                     }
                 }
@@ -119,7 +125,7 @@ struct FeedPollView: View {
                     if revealed {
                         Text(share.formatted(.percent.precision(.fractionLength(0))))
                             .font(SQType.subhead(.semibold))
-                            .foregroundStyle(SQColor.labelSecondary)
+                            .foregroundStyle(SQColor.label)
                             .monospacedDigit()
                     }
                 }

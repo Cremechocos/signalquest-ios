@@ -874,7 +874,7 @@ struct SpeedtestView: View {
             Text(value)
                 .font(SQFont.body(14, .bold, relativeTo: .subheadline))
                 .monospacedDigit()
-                .foregroundStyle(highlight ? SQColor.accentInk : SQColor.label)
+                .foregroundStyle(highlight ? SQColor.label : SQColor.label)
                 .multilineTextAlignment(.trailing)
             if let trailing {
                 Text(trailing)
@@ -971,8 +971,8 @@ struct SpeedtestView: View {
                 SQIconPastille(
                     systemImage: systemImage,
                     size: 32,
-                    tint: tone == .danger ? SQColor.dangerInk : tone == .brand ? SQColor.accentInk : SQColor.warning,
-                    fill: tone == .danger ? SQColor.dangerSoft : tone == .brand ? SQColor.accentSoft : SQColor.chip,
+                    tint: tone == .danger ? SQColor.dangerInk : tone == .brand ? SQColor.ink2 : SQColor.warning,
+                    fill: tone == .danger ? SQColor.dangerSoft : tone == .brand ? SQColor.chip : SQColor.chip,
                     font: .system(size: 14, weight: .semibold)
                 )
                 Text(LocalizedStringKey(title))
@@ -1549,7 +1549,7 @@ struct SpeedtestView: View {
     private var mapPublicationNotice: some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
             HStack(spacing: SQSpace.sm2) {
-                SQIconPastille(systemImage: "map", size: 32, tint: SQColor.accentInk, fill: SQColor.accentSoft,
+                SQIconPastille(systemImage: "map", size: 32, tint: SQColor.ink2, fill: SQColor.chip,
                                font: .system(size: 14, weight: .semibold))
                 Text("Tes speedtests sur la carte")
                     .font(SQFont.body(15, .bold))
@@ -2451,7 +2451,7 @@ private struct SpeedtestDriveTestPanel: View {
 
     private func statusRow(title: Text, detail: String, systemImage: String) -> some View {
         HStack(spacing: SQSpace.sm2) {
-            SQIconPastille(systemImage: systemImage, size: 36, tint: SQColor.accentInk, fill: SQColor.accentSoft)
+            SQIconPastille(systemImage: systemImage, size: 36, tint: SQColor.ink2, fill: SQColor.chip)
             VStack(alignment: .leading, spacing: 2) {
                 title
                     .font(SQFont.body(15, .semibold))

@@ -9,14 +9,15 @@ import SwiftUI
 /// défilement : il descend de ce que le doigt fait défiler, remonte dès qu'on
 /// remonte et se cale ouvert ou masqué au relâché (`SQDockScroll`, piloté par
 /// `sqDockAutoMinimize`). Le fond est un dégradé du papier qui descend sous
-/// l'indicateur home ; les onglets restent au-dessus.
+/// l'indicateur home ; les onglets restent au-dessus. La barre a la même forme sur les cinq
+/// onglets (barre A du 22/12) : l'action de Communauté est un rond flottant au-dessus
+/// (`SQCommunityComposeButton`), jamais un raccourcissement de la barre.
 struct SQDock: View {
     @Binding var selection: AppRouter.AppTab
     /// Conversations non lues sur l’onglet Messages.
     var messagesBadge: Int = 0
     /// Position de masquage, observée par le dock SEUL (voir `SQDockScroll`).
     @ObservedObject var scroll: SQDockScroll
-    @ObservedObject var actions: SQTabActionRegistry
     /// Appui long sur une icône (lot 2 de la refonte, façon Claude) : les récents de l'onglet,
     /// puis ses actions « Nouveau… », dans une carte posée au-dessus de la barre. Le doigt peut
     /// ensuite glisser sur la barre : la carte suit l'icône survolée et change de contenu, ou
@@ -128,15 +129,12 @@ struct SQDock: View {
     var body: some View {
         let _ = SQRenderProbe.hit("dock")
         let progress = glassProgress
-        // Conserver cet espace pendant le glissé, même quand le crayon
-        // disparaît. Sinon les symboles sautent sous la lentille.
-        let compose = selection == .community && actions.entries[.community] != nil
         let fades = selection != .map && !scroll.isScrubbing
         let glassScrim = fades ? 0.78 - 0.5 * Double(progress) : 0
         Group {
             if usesGlass {
                 GeometryReader { proxy in
-                    let layout = SQGlassDockLayout(containerWidth: proxy.size.width, progress: progress, besideAction: compose)
+                    let layout = SQGlassDockLayout(containerWidth: proxy.size.width, progress: progress)
                     row(glass: layout)
                         .position(x: layout.centerX, y: proxy.size.height / 2)
                         // Le verre suit le doigt, même si un geste rapide saute plusieurs positions.
@@ -151,15 +149,9 @@ struct SQDock: View {
             } else {
                 row(glass: nil)
                     .background(frameReader)
-                    .background {
-                        if compose {
-                            Capsule().fill(SQColor.surface).sqHaloShadowSoft()
-                        }
-                    }
                     .padding(.horizontal, SQSpace.md)
             }
         }
-        .padding(.trailing, compose ? Self.rowHeight + SQSpace.sm : 0)
         .padding(.top, SQSpace.sm)
         .padding(.bottom, Self.rowBottomPadding)
         // Sur iPad, les onglets restent groupés au centre de la barre.
@@ -291,7 +283,7 @@ struct SQDock: View {
         .foregroundStyle(isHighlighted ? SQColor.label : SQColor.dockInactive)
         .background {
             // Le verre a une seule lentille mobile pour la rangée entière.
-            if isHighlighted && !usesGlass && !(selection == .community && actions.entries[.community] != nil) {
+            if isHighlighted && !usesGlass {
                 Capsule()
                     .fill(SQColor.chip)
                     .frame(width: 60, height: 44)
@@ -630,11 +622,9 @@ struct SQGlassDockLayout {
     let width: CGFloat
     var centerX: CGFloat { sideInset + width / 2 }
 
-    init(containerWidth: CGFloat, progress: CGFloat, besideAction: Bool = false) {
-        // Même ancrage qu’avant le repli. Réduire les marges uniquement
-        // si les cinq cibles de 44 points et le bord du verre ne tiennent pas.
-        let minimum = 5 * CGFloat(44) + 2 * SQSpace.xs
-        sideInset = besideAction ? min(23, max(0, (containerWidth - minimum) / 2)) : 23
+    init(containerWidth: CGFloat, progress: CGFloat) {
+        // Même ancrage sur les cinq onglets : la barre ne change jamais de forme.
+        sideInset = 23
         let expanded = max(Self.diameter, containerWidth - 2 * sideInset)
         self.progress = min(1, max(0, progress))
         expandedContentWidth = expanded - 2 * SQSpace.xs
@@ -828,6 +818,17 @@ struct SQDockScrubVeil: View {
                                 .id(menu.tab)
                                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
                         }
+                    } else if let tab = scroll.scrubTab, tab == .community, let action = registry.previews[tab] {
+                        // Communauté : le rond carmin, à sa place au-dessus de la barre.
+                        SQComposeFabLabel(systemImage: action.systemImage)
+                            .id(tab)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)))
+                            .padding(.trailing, SQCommunityComposeButton.trailingInset)
+                            .frame(maxWidth: 560, alignment: .trailing)
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, SQCommunityComposeButton.bottomInset)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     } else if let tab = scroll.scrubTab, let action = registry.previews[tab] {
                         SQTabActionLabel(title: action.title, systemImage: action.systemImage)
                             .id(tab)
@@ -842,6 +843,81 @@ struct SQDockScrubVeil: View {
                 }
             }
         }
+    }
+}
+
+/// Le rond carmin de l'action de Communauté (barre A, choix d'Alexandre du 22/12) : 56 pt,
+/// en bas à droite, au-dessus de la barre.
+struct SQComposeFabLabel: View {
+    let systemImage: String
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 24, weight: .semibold))
+            .foregroundStyle(SQColor.onAccent)
+            .frame(width: SQCommunityComposeButton.size, height: SQCommunityComposeButton.size)
+            .sqGlassFill(SQColor.brandRed, tint: SQColor.brandRed, in: Circle(), interactive: false)
+            .sqHaloShadowSoft()
+            .contentShape(Circle())
+    }
+}
+
+/// L'action de Communauté, flottante au-dessus de la barre : elle la suit quand la barre se
+/// masque au défilement, et s'efface pendant un glissé sur la barre (le voile montre alors son
+/// aperçu). Même identifiant et même geste que l'ancien crayon de la barre.
+struct SQCommunityComposeButton: View {
+    @ObservedObject var registry: SQTabActionRegistry
+    @ObservedObject var scroll: SQDockScroll
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+
+    static let size: CGFloat = 56
+    static let trailingInset: CGFloat = SQSpace.xl
+    /// Au-dessus de la réserve du dock : le fondu passe dessous, le rond reste net.
+    static let bottomInset: CGFloat = SQDock.clearance + SQSpace.sm
+
+    var body: some View {
+        if let entry = registry.entries[.community], !scroll.isScrubbing {
+            Button {
+                Haptics.light()
+                entry.action()
+            } label: {
+                SQComposeFabLabel(systemImage: entry.systemImage)
+            }
+            .buttonStyle(SQPressButtonStyle())
+            .accessibilityLabel(Text(entry.title))
+            .accessibilityIdentifier(entry.identifier)
+            .accessibilityShowsLargeContentViewer { Label(entry.title, systemImage: entry.systemImage) }
+            .padding(.trailing, Self.trailingInset)
+            .padding(.bottom, Self.bottomInset)
+            .frame(maxWidth: 560, alignment: .trailing)
+            .frame(maxWidth: .infinity)
+            // Halo : le rond descend avec la barre, sans quitter l'écran. En Liquid Glass, la barre se
+            // réduit sur place : le rond ne bouge pas.
+            .offset(y: usesGlass ? 0 : min(scroll.offset, SQDock.clearance))
+            .transition(.opacity)
+        }
+    }
+}
+
+/// Garde, sous la page de Communauté, la place du rond flottant : la dernière publication
+/// remonte au-dessus de lui au bout du défilement. Posé sur la racine, dans la pile.
+private struct SQComposeClearance: ViewModifier {
+    @ObservedObject var registry: SQTabActionRegistry
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear
+                .frame(height: active && registry.entries[.community] != nil ? SQCommunityComposeButton.size : 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    func sqComposeClearance(_ registry: SQTabActionRegistry, active: Bool) -> some View {
+        modifier(SQComposeClearance(registry: registry, active: active))
     }
 }
 

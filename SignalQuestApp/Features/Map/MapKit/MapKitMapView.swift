@@ -315,6 +315,11 @@ struct MapKitMapView: UIViewRepresentable {
         map.delegate = context.coordinator
         applyOrnamentInsets(to: map)
         map.showsUserLocation = true
+        // Ta position est bleue ici comme sur l'Accueil (point, halo de précision, cap) :
+        // le point système prend la teinte de la carte, par défaut le carmin de l'app.
+        map.tintColor = .systemBlue
+        // Derrière une feuille, iOS grise la teinte : la position resterait grise.
+        map.tintAdjustmentMode = .normal
         // Boussole native désactivée puis re-ajoutée au MILIEU-DROIT : par défaut elle
         // apparaît en haut-droite (carte tournée) et entre en collision avec le bouton
         // « Calques & filtres ». `.adaptive` conserve le comportement natif (masquée
@@ -332,6 +337,7 @@ struct MapKitMapView: UIViewRepresentable {
         map.register(SQMapKitMarkerView.self, forAnnotationViewWithReuseIdentifier: SQMapKitMarkerView.reuseID)
         map.register(SQFriendMarkerView.self, forAnnotationViewWithReuseIdentifier: SQFriendMarkerView.reuseID)
         map.register(SQPhotoMarkerView.self, forAnnotationViewWithReuseIdentifier: SQPhotoMarkerView.reuseID)
+        map.register(SQPhotoDotMarkerView.self, forAnnotationViewWithReuseIdentifier: SQPhotoDotMarkerView.reuseID)
         map.register(SQSpeedDotMarkerView.self, forAnnotationViewWithReuseIdentifier: SQSpeedDotMarkerView.reuseID)
         // Tap pour les points speedtest (overlay non-tappable nativement) → hit-test.
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleSpeedtestTap(_:)))
@@ -500,7 +506,11 @@ struct MapKitMapView: UIViewRepresentable {
                 || ann.coordinate.longitude != payload.coordinate.longitude {
                 UIView.performWithoutAnimation { ann.coordinate = payload.coordinate }
             }
-            (map.view(for: ann) as? SQMapKitMarkerView)?.apply(payload)
+            if let dot = map.view(for: ann) as? SQPhotoDotMarkerView {
+                dot.apply(payload)
+            } else {
+                (map.view(for: ann) as? SQMapKitMarkerView)?.apply(payload)
+            }
         }
 
         /// Met à jour un ami existant sans recréer l'annotation : ré-applique ses
@@ -995,6 +1005,15 @@ struct MapKitMapView: UIViewRepresentable {
             if sq.payload.isTripSpeedDot {
                 let view = map.dequeueReusableAnnotationView(withIdentifier: SQSpeedDotMarkerView.reuseID, for: annotation) as? SQSpeedDotMarkerView
                     ?? SQSpeedDotMarkerView(annotation: annotation, reuseIdentifier: SQSpeedDotMarkerView.reuseID)
+                view.annotation = annotation
+                view.canShowCallout = false
+                view.apply(sq.payload)
+                return view
+            }
+            // Photos dézoomées ou regroupées : rond blanc, badge du nombre.
+            if sq.payload.kind == .photo, sq.payload.clusterCount != nil || sq.payload.showsPhotoDot {
+                let view = map.dequeueReusableAnnotationView(withIdentifier: SQPhotoDotMarkerView.reuseID, for: annotation) as? SQPhotoDotMarkerView
+                    ?? SQPhotoDotMarkerView(annotation: annotation, reuseIdentifier: SQPhotoDotMarkerView.reuseID)
                 view.annotation = annotation
                 view.canShowCallout = false
                 view.apply(sq.payload)

@@ -99,7 +99,7 @@ struct ISEDCarrierSheet: Equatable {
             return groups.count - 1
         }
         for azimuth in azimuths where azimuth.isFinite {
-            let rounded = Int(azimuth.rounded())
+            let rounded = AntennaAzimuth.degrees(azimuth)
             _ = add("az:\(rounded)", rounded, .sector)
         }
         for carrier in carriers {
@@ -107,7 +107,7 @@ struct ISEDCarrierSheet: Equatable {
             if carrier.omni == true {
                 index = add("omni", nil, .omni)
             } else if let azimuth = carrier.sectorAzimuthDeg, azimuth.isFinite {
-                let rounded = Int(azimuth.rounded())
+                let rounded = AntennaAzimuth.degrees(azimuth)
                 index = add("az:\(rounded)", rounded, .sector)
             } else {
                 index = add("unknown", nil, .unknown)
@@ -517,9 +517,9 @@ enum ISEDBandFamily {
     /// une porteuse omni ou sans azimut n'entre dans aucune colonne.
     static func sectorSystems(_ carriers: [AntennaRadioCarrier], azimuths: [Double]) -> [AntennaSectorSystems] {
         let columns = azimuths.filter(\.isFinite).map { azimuth -> AntennaSectorSystems in
-            let rounded = Int(azimuth.rounded())
+            let rounded = AntennaAzimuth.degrees(azimuth)
             let systems = carriers.filter { carrier in
-                carrier.omni != true && carrier.sectorAzimuthDeg.map { Int($0.rounded()) == rounded } == true
+                carrier.omni != true && carrier.sectorAzimuthDeg.map { AntennaAzimuth.degrees($0) == rounded } == true
             }
             return AntennaSectorSystems(azimuth: azimuth, systems: siteSystems(systems))
         }

@@ -176,7 +176,7 @@ enum CarPlayDetailTemplateBuilder {
     /// déjà en casse mixte reste tel quel (« La Tour-du-Pin », pas « Du »).
     static func communeLabel(_ raw: String?) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
-        return raw == raw.uppercased() ? raw.capitalized : raw
+        return raw == raw.uppercased() ? ANFRText.city(raw) : raw
     }
 
     /// « à 340 m, à l'est » — distance ET direction. La distance seule ne dit pas

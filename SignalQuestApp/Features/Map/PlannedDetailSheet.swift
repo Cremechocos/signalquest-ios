@@ -204,6 +204,13 @@ struct PlannedDetailSheet: View {
         }
     }
 
+    /// La commune en casse française (« Aix-en-Provence »), comme sur la fiche de panne : `capitalized`
+    /// mettait une capitale aux petits mots.
+    nonisolated static func communeName(_ raw: String?) -> String? {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        return ANFRText.city(name)
+    }
+
     private var infoSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             infoRow("Opérateur", operatorLabel)
@@ -212,7 +219,7 @@ struct PlannedDetailSheet: View {
             infoRow("Support ANFR", supId)
             infoRow("Appariement ANFR", matchLabel)
             infoRow("Distance antenne", site.activation?.distanceM.map { SQUnits.distance(meters: $0) })
-            infoRow("Commune", (site.commune ?? anfr?.commune)?.capitalized)
+            infoRow("Commune", Self.communeName(site.commune ?? anfr?.commune))
             infoRow("Code postal", anfr?.postalCode)
             infoRow("Département", site.departement)
             infoRow("Code INSEE", site.insee)

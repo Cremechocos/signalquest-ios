@@ -277,7 +277,7 @@ struct HomeNetworkNewsView: View {
     private func compact(_ first: HomeNetworkNews?) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
             HStack(spacing: SQSpace.xs) {
-                Image(systemName: "sparkles").foregroundStyle(SQColor.accentInk).accessibilityHidden(true)
+                Image(systemName: "sparkles").foregroundStyle(SQColor.ink2).accessibilityHidden(true)
                 Text("Nouveautés").foregroundStyle(SQColor.ink2)
             }
             .font(SQType.caption(.semibold)).sqHeader()
@@ -338,9 +338,9 @@ struct HomeNetworkNewsView: View {
                             } else {
                                 Image(systemName: item.isMeasure ? "speedometer" : "antenna.radiowaves.left.and.right")
                                     .font(SQType.body(.semibold))
-                                    .foregroundStyle(item.isMeasure ? SQColor.success : SQColor.accentInk)
+                                    .foregroundStyle(item.isMeasure ? SQColor.success : SQColor.ink2)
                                     .frame(width: 32, height: 32)
-                                    .background(item.isMeasure ? SQColor.successSoft : SQColor.accentSoft, in: Circle())
+                                    .background(item.isMeasure ? SQColor.successSoft : SQColor.chip, in: Circle())
                                     .accessibilityHidden(true)
                             }
                         }
