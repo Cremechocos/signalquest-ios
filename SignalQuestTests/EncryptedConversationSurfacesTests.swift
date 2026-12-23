@@ -37,18 +37,6 @@ final class EncryptedConversationSurfacesTests: XCTestCase {
         XCTAssertFalse(EncryptedConversationSurfaces.allowsLiveShare(isE2EE: true, isV2: false), "v1 chiffrée")
     }
 
-    func testTheAppSwitcherNeverShowsDecryptedContent() {
-        let encrypted = conversation("conversation_secret_01J7ABCD", encrypted: true)
-        let plain = conversation("conversation_plain_0001J7AB", encrypted: false)
-        XCTAssertTrue(EncryptedConversationSurfaces.hidesSnapshot(of: encrypted))
-        XCTAssertFalse(EncryptedConversationSurfaces.hidesSnapshot(of: plain))
-        XCTAssertFalse(EncryptedConversationSurfaces.listHidesSnapshot([encrypted, plain], decryptedPreviews: [:], drafts: [plain.id: "Brouillon en clair"]),
-                       "Ni aperçu déchiffré ni brouillon chiffré : la liste reste visible")
-        XCTAssertTrue(EncryptedConversationSurfaces.listHidesSnapshot([encrypted, plain], decryptedPreviews: [encrypted.id: "Rendez-vous à 8 h"], drafts: [:]))
-        XCTAssertTrue(EncryptedConversationSurfaces.listHidesSnapshot([encrypted, plain], decryptedPreviews: [:], drafts: [encrypted.id: "Brouillon"]))
-        XCTAssertFalse(EncryptedConversationSurfaces.listHidesSnapshot([plain], decryptedPreviews: [plain.id: "texte"], drafts: [:]))
-    }
-
     /// AF-MSG-03 : « Supprimer pour moi » d'un message v2 tient après la relève
     /// suivante, par compte et par conversation, et part avec le compte.
     func testHiddenV2MessagesStayHiddenPerAccountAndConversation() {

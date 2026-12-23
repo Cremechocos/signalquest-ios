@@ -304,25 +304,6 @@ enum EncryptedConversationSurfaces {
             return v2SendFailureMessage(.membersNotTrusted(members), keptForRetry: false)
         }
     }
-
-    /// L'aperçu du sélecteur d'apps est masqué tant qu'un écran montre le
-    /// contenu déchiffré d'une conversation chiffrée.
-    static func hidesSnapshot(of conversation: MessageConversation) -> Bool {
-        conversation.e2eeEnabled == true
-    }
-
-    /// La liste des conversations aussi, dès qu'elle montre un aperçu déchiffré
-    /// ou un brouillon d'une conversation chiffrée.
-    static func listHidesSnapshot(
-        _ conversations: [MessageConversation],
-        decryptedPreviews: [String: String],
-        drafts: [String: String]
-    ) -> Bool {
-        conversations.contains { conversation in
-            conversation.e2eeEnabled == true
-                && (decryptedPreviews[conversation.id]?.isEmpty == false || drafts[conversation.id]?.isEmpty == false)
-        }
-    }
 }
 
 /// Où un partage reçu (extension « Partager vers SignalQuest ») peut aller,

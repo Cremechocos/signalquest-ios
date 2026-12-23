@@ -2018,8 +2018,8 @@ struct ConversationSecretPolicy: Codable, Equatable, Sendable {
         return outgoingTTLSeconds > 0 ? outgoingTTLSeconds : Self.defaultEphemeralSeconds
     }
 
-    /// Verrou ou capture bloquée : la conversation n'apparaît ni dans Siri ni
-    /// dans l'aperçu de ses notifications.
+    /// Verrou ou capture bloquée : la conversation n'apparaît ni dans Siri, ni
+    /// dans l'aperçu de ses notifications, ni dans le sélecteur d'apps.
     var isProtectedFromOutsideApp: Bool { requireBiometric || blockScreenshots }
 
     init(requireBiometric: Bool = false, blockScreenshots: Bool = false, autoDeleteSeconds: Int? = nil, ephemeralDefault: Bool = false) {

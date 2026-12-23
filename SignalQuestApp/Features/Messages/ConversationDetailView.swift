@@ -1312,11 +1312,10 @@ struct ConversationDetailView: View {
             }
         }
         .signalQuestBackground()
-        // §13 : l'aperçu du sélecteur d'apps ne montre jamais une conversation
-        // chiffrée, même sans verrouillage de l'app.
+        // Le sélecteur d'apps ne masque que ce que le membre a demandé de protéger,
+        // comme sur Android (choix d'Alexandre du 23/12) : chiffrée ne suffit pas.
         .background {
-            if EncryptedConversationSurfaces.hidesSnapshot(of: conversation)
-                || secretPolicy?.requireBiometric == true || secretPolicy?.blockScreenshots == true {
+            if secretPolicy?.isProtectedFromOutsideApp == true {
                 AppSensitiveContentMarker()
             }
         }

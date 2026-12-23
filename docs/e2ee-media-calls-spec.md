@@ -1,6 +1,6 @@
 # Chiffrement de bout en bout complet — spécification commune (v2)
 
-> Statut : **proposition v0.4.40**, à valider par les sessions iOS, Android et
+> Statut : **proposition v0.4.42**, à valider par les sessions iOS, Android et
 > serveur (qui porte aussi le web) avant tout développement. Le chantier
 > démarre au plan 3. Son **jalon A**, des appels chiffrés de bout en bout sur
 > iOS, Android et le web, est la condition de la bêta TestFlight iOS des
@@ -206,6 +206,9 @@
 >   ne comptent que le temps où des paquets de la piste arrivent : une coupure
 >   de réseau ne met plus fin à un appel chiffré. Décision d'Alexandre du
 >   23/12, pour iOS et Android.
+> - v0.4.41 (23/12/2026) : sélecteur d'apps (§13). L'instantané n'est masqué que si
+>   le membre a verrouillé l'app ou protégé la conversation. Android ne masque déjà
+>   que les conversations protégées.
 > - v0.4.40 (23/12/2026) : remplissage du serveur média (§10.4). Un micro coupé
 >   ou une personne qui part ne met plus fin à un appel chiffré. Constaté puis
 >   accordé par les sessions iOS et Android.
@@ -1615,7 +1618,7 @@ Chaque surface a un test prouvant que rien ne sort en clair.
 | Partage de position (anciennes routes) | refusé dans une conversation chiffrée |
 | Export | chiffré, ou averti et confirmé ; jamais d'archive en clair silencieuse |
 | Presse-papiers | local seulement, avec expiration (Android 13 et plus : contenu marqué sensible) |
-| Sélecteur d'apps | instantané masqué (Android : `FLAG_SECURE` en option) |
+| Sélecteur d'apps | instantané masqué si le membre a verrouillé l'app ou protégé la conversation ; une conversation chiffrée ordinaire reste visible (choix du 23/12/2026 ; Android : `setRecentsScreenshotEnabled` ou `FLAG_SECURE` sur une conversation protégée) |
 | Sauvegardes système | clés et caches déchiffrés exclus, de façon normative |
 | Journaux, Crashlytics, analytics | aucun contenu ni identifiant de message ; pas de clé dans `userInfo` |
 | Transcription, résumé, enregistrement serveur | indisponibles |
