@@ -439,6 +439,8 @@ struct AppRootView: View {
                     if let openId = OpenConversationTracker.conversationId {
                         PushNotificationService.removeDeliveredMessageNotifications(conversationId: openId)
                     }
+                    // Retrait de jeton d'appel en attente : rejoué aussi sans compte connecté.
+                    Task { await services.callManager.retryPendingVoIPRevocations() }
                     // CALL-INCOMING-03 / CALL-VOIP-04 : ré-enregistrer le token VoIP
                     // et rattraper un appel entrant que le push VoIP aurait manqué.
                     if case .authenticated = session.state {
@@ -1064,6 +1066,8 @@ struct RootView: View {
         // dernier enregistrement du token VoIP avait échoué, on le rejoue — sinon
         // l'utilisateur resterait injoignable jusqu'au prochain passage foreground.
         .onChangeCompat(of: networkPath.isOnline) { _, online in
+            // Sans compte connecté aussi : un jeton d'appel retiré hors ligne attend ce retour du réseau.
+            if online { Task { await callManager.retryPendingVoIPRevocations() } }
             guard online, case .authenticated = session.state else { return }
             services.epochRotations.resume()
             services.refreshFavoritesForCurrentAccount()

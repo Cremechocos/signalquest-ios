@@ -50,6 +50,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // tourne pas. Sans registre ici, l'appel n'est jamais rapporté à
         // CallKit, iOS tue l'app puis cesse de lui livrer les VoIP.
         AppServicesHolder.services.callManager.registerForVoIPPushes()
+        // Retrait de jeton d'appel resté en attente d'une déconnexion hors ligne : rejoué sans compte connecté.
+        let callManager = AppServicesHolder.services.callManager
+        Task { await callManager.retryPendingVoIPRevocations() }
         // Tâches d'arrière-plan : iOS exige leur enregistrement avant la fin du lancement.
         PendingQueueBackgroundTasks.register()
         SpeedtestLiveActivityController.endLeftoversFromPreviousLaunch()

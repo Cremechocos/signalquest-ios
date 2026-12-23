@@ -40,19 +40,205 @@ struct VoIPTokenSyncRecord {
         return SHA256.hash(data: Data(material.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    func isSynced(_ fingerprint: String, now: Date = Date()) -> Bool {
+    /// `receiptHeld` faux : l'appareil n'a pas encore de reçu de révocation pour ce jeton (iPhone mis à
+    /// jour). Un envoi de plus part alors, une seule fois : si le serveur n'en donne pas, `markSynced`
+    /// le note (`receiptIssued: false`) et l'envoi ne se répète pas avant la fin des 24 h.
+    func isSynced(_ fingerprint: String, now: Date = Date(), receiptHeld: Bool = true) -> Bool {
         guard let stored = defaults.dictionary(forKey: key),
               stored["fingerprint"] as? String == fingerprint,
               let at = stored["at"] as? Double else { return false }
         let age = now.timeIntervalSince1970 - at
-        return age >= 0 && age < Self.maximumAge
+        guard age >= 0 && age < Self.maximumAge else { return false }
+        return receiptHeld || stored["noReceipt"] as? Bool == true
     }
 
-    func markSynced(_ fingerprint: String, now: Date = Date()) {
-        defaults.set(["fingerprint": fingerprint, "at": now.timeIntervalSince1970], forKey: key)
+    func markSynced(_ fingerprint: String, now: Date = Date(), receiptIssued: Bool = true) {
+        var entry: [String: Any] = ["fingerprint": fingerprint, "at": now.timeIntervalSince1970]
+        if !receiptIssued { entry["noReceipt"] = true }
+        defaults.set(entry, forKey: key)
     }
 
     func clear() { defaults.removeObject(forKey: key) }
+}
+
+/// Reçu de révocation du jeton VoIP : le serveur en rend un à chaque inscription, et le dernier seul
+/// vaut. Gardé au Keychain (`PushTokenKind.voip`, files distinctes de celles des notifications), il
+/// permet de retirer le jeton sans session quand la déconnexion a eu lieu sans réseau : l'iPhone
+/// cesse alors de sonner pour un compte qu'il a quitté. Les envois, retraits et rejeux passent un à un
+/// par une même file : un rejeu ne croise jamais une inscription.
+@MainActor
+final class VoIPTokenReceipts {
+    enum Revocation: Equatable, Sendable {
+        /// Jeton retiré (200).
+        case done
+        /// Reçu refusé (401) : il ne servira jamais, on l'abandonne.
+        case rejected
+        /// Réseau ou serveur en panne : à rejouer plus tard.
+        case retryLater
+    }
+
+    enum Registration: Equatable, Sendable {
+        /// Inscrit ; `receipt` faux si le serveur n'a rendu aucun reçu exploitable (serveur ancien ou de secours).
+        case registered(receipt: Bool)
+        case failed
+        /// La session a changé pendant l'envoi : le nouveau compte inscrit lui-même le jeton.
+        case sessionChanged
+    }
+
+    struct Transport {
+        var register: (_ token: String) async throws -> DevicePushRegistrationResponse
+        var revokeWithSession: (_ token: String) async throws -> Void
+        var revokeWithReceipt: (_ token: String, _ secret: String, _ deadline: Duration) async -> Revocation
+    }
+
+    private let identity: InstallationIdentity
+    private let transport: Transport
+    private let deviceID: String
+    private let environment: String
+    private let session: () -> LocalAccountSession?
+    private var tail: Task<Void, Never>?
+
+    init(
+        identity: InstallationIdentity,
+        transport: Transport,
+        deviceID: String,
+        environment: String,
+        session: @escaping () -> LocalAccountSession?
+    ) {
+        self.identity = identity
+        self.transport = transport
+        self.deviceID = deviceID
+        self.environment = environment
+        self.session = session
+    }
+
+    /// Identifiant de compte du serveur (`user:` + SHA-256), pas celui de la session locale.
+    static func ownerScopeId(of session: LocalAccountSession) -> String {
+        PushOwnerScope.id(for: String(session.ownerScopeId.dropFirst("user:".count)))
+    }
+
+    /// Le compte connecté garde un reçu pour ce jeton.
+    func holdsReceipt(for token: String) -> Bool {
+        guard let current = session() else { return false }
+        return identity.registration(ownerScopeId: Self.ownerScopeId(of: current), kind: .voip)?.token == token
+    }
+
+    func register(token: String, now: Date = Date()) async -> Registration {
+        await serialized { await self.performRegister(token: token, now: now) }
+    }
+
+    /// Retrait à la déconnexion : d'abord la suppression normale (session valide) ; si elle échoue, ou si
+    /// l'appareil est hors ligne, le reçu part en attente et se rejoue plus tard.
+    func unregister(token: String?, serverReachable: Bool, deadline: Duration) async {
+        // Le compte est lu à l'appel : la file peut attendre une inscription, la session aura alors changé.
+        let closing = session()
+        // L'app peut être fermée juste après la déconnexion : le reçu s'écrit en attente avant tout le reste.
+        queueReceipt(of: closing)
+        await serialized {
+            await self.performUnregister(token: token, closing: closing, serverReachable: serverReachable, deadline: deadline)
+        }
+    }
+
+    /// Rejeu des retraits en attente, avec ou sans compte connecté.
+    func retryPendingRevocations(deadline: Duration = .seconds(10)) async {
+        await serialized { await self.performReplay(deadline: deadline) }
+    }
+
+    private func serialized<T: Sendable>(_ operation: @escaping @MainActor () async -> T) async -> T {
+        let previous = tail
+        let task = Task { @MainActor () -> T in
+            await previous?.value
+            return await operation()
+        }
+        tail = Task { _ = await task.value }
+        return await task.value
+    }
+
+    /// Le même compte est toujours connecté. Son identifiant de session locale peut tourner sans
+    /// déconnexion (clé de chiffrement créée ou remplacée) : il ne compte pas ici, sinon l'iPhone
+    /// retirerait le jeton d'un compte bien connecté.
+    private func isStillConnected(_ started: LocalAccountSession) -> Bool {
+        session()?.ownerScopeId == started.ownerScopeId
+    }
+
+    private func performRegister(token: String, now: Date) async -> Registration {
+        let started = session()
+        let response: DevicePushRegistrationResponse
+        do {
+            response = try await transport.register(token)
+        } catch {
+            return .failed
+        }
+        guard let started else { return .registered(receipt: false) }
+        let owner = Self.ownerScopeId(of: started)
+        // Reçu absent, ou qui ne désigne pas ce compte, cet appareil et cet environnement : rien à garder.
+        guard let secret = response.verifiedSecret(ownerScopeId: owner, deviceID: deviceID, environment: environment) else {
+            guard isStillConnected(started) else { return .sessionChanged }
+            // Ce compte vient de réinscrire ce jeton : son ancien retrait en attente n'a plus lieu d'être.
+            for record in identity.pendingRevocations(kind: .voip) where record.token == token && record.ownerScopeId == owner {
+                identity.completePendingRevocation(record, kind: .voip)
+            }
+            return .registered(receipt: false)
+        }
+        let record = PushRegistrationRecord(
+            ownerScopeId: owner, token: token, deviceID: deviceID, revocationSecret: secret, registeredAt: now
+        )
+        guard isStillConnected(started) else {
+            // Le jeton appartient au compte qui vient de partir : son reçu le retirera si personne ne le reprend.
+            // Le reçu d'avant ne vaut plus rien : il ne doit pas prendre sa place dans la file.
+            identity.removeRegistration(ownerScopeId: owner, kind: .voip)
+            identity.enqueuePendingRevocation(record, kind: .voip)
+            await performReplay(deadline: .seconds(10))
+            return .sessionChanged
+        }
+        // Une inscription réussie du même jeton efface l'attente : sinon un rejeu le retirerait aussitôt.
+        guard identity.saveRegistration(record, kind: .voip) else { return .registered(receipt: false) }
+        guard isStillConnected(started) else {
+            identity.enqueuePendingRevocation(record, kind: .voip)
+            identity.removeRegistration(ownerScopeId: owner, kind: .voip)
+            await performReplay(deadline: .seconds(10))
+            return .sessionChanged
+        }
+        return .registered(receipt: true)
+    }
+
+    private func performUnregister(
+        token: String?, closing: LocalAccountSession?, serverReachable: Bool, deadline: Duration
+    ) async {
+        // Une inscription a pu finir entre-temps et rendre un reçu plus récent.
+        queueReceipt(of: closing)
+        let owner = closing.map(Self.ownerScopeId(of:))
+        let queued = identity.pendingRevocations(kind: .voip).filter { $0.ownerScopeId == owner }
+        if serverReachable, let target = token ?? queued.first?.token,
+           (try? await transport.revokeWithSession(target)) != nil {
+            for record in queued where record.token == target {
+                identity.completePendingRevocation(record, kind: .voip)
+            }
+        }
+        await performReplay(deadline: deadline)
+    }
+
+    /// Le reçu du compte qui s'en va passe dans la file des retraits à rejouer. Sans reçu gardé, rien ne change.
+    private func queueReceipt(of closing: LocalAccountSession?) {
+        guard let owner = closing.map(Self.ownerScopeId(of:)) else { return }
+        if let stored = identity.registration(ownerScopeId: owner, kind: .voip) {
+            identity.enqueuePendingRevocation(stored, kind: .voip)
+        }
+        identity.removeRegistration(ownerScopeId: owner, kind: .voip)
+    }
+
+    private func performReplay(deadline: Duration) async {
+        for record in identity.pendingRevocations(kind: .voip) {
+            guard let secret = record.revocationSecret, !secret.isEmpty else {
+                identity.completePendingRevocation(record, kind: .voip)
+                continue
+            }
+            switch await transport.revokeWithReceipt(record.token, secret, deadline) {
+            case .done, .rejected: identity.completePendingRevocation(record, kind: .voip)
+            case .retryLater: break
+            }
+        }
+    }
 }
 
 /// Small account-scoped outbox for a hang-up performed while offline. Call IDs
@@ -538,6 +724,7 @@ final class CallManager: NSObject, ObservableObject {
     private var epochObserver: NSObjectProtocol?
     private var pushTokenObserver: NSObjectProtocol?
     private let deviceID = InstallationIdentity().deviceID()
+    private let voipReceipts: VoIPTokenReceipts
     private let logger = Logger(subsystem: "fr.signalquest.ios", category: "CallKit")
 
     init(
@@ -551,6 +738,7 @@ final class CallManager: NSObject, ObservableObject {
         self.callRuntime = callRuntime
         pushRegistrar = callRuntime == nil ? nil : E2EEV2CallPushRegistrar(api: api)
         self.terminationRetryStore = terminationRetryStore
+        voipReceipts = Self.makeVoIPReceipts(api: api, deviceID: deviceID)
         let config = CXProviderConfiguration()
         config.supportsVideo = true
         config.maximumCallsPerCallGroup = 1
@@ -1675,27 +1863,20 @@ final class CallManager: NSObject, ObservableObject {
             VoIPTokenSyncRecord.fingerprint(token: token, deviceID: deviceID,
                                             environment: api.config.environment.rawValue, session: $0)
         }
-        if let fingerprint, voipTokenSync.isSynced(fingerprint) {
+        if let fingerprint,
+           voipTokenSync.isSynced(fingerprint, receiptHeld: voipReceipts.holdsReceipt(for: token)) {
             voipTokenNeedsSync = false
         } else {
-            do {
-                let _: SuccessResponse = try await api.requestJSON(
-                    "/api/user/voip-token",
-                    body: [
-                        "voipToken": token,
-                        "platform": "ios",
-                        "deviceId": deviceID,
-                        "environment": api.config.environment.rawValue,
-                    ]
-                )
+            switch await voipReceipts.register(token: token) {
+            case .registered(let receipt):
                 voipTokenNeedsSync = false
-                if let fingerprint { voipTokenSync.markSynced(fingerprint) }
-            } catch {
+                if let fingerprint { voipTokenSync.markSynced(fingerprint, receiptIssued: receipt) }
+            case .failed, .sessionChanged:
                 // CALL-VOIP-04 : ne plus avaler l'échec silencieusement ; on marque le
                 // token à resynchroniser et on le garde pour le ré-enregistrer au
                 // prochain passage authentifié / foreground / retour réseau.
                 voipTokenNeedsSync = true
-                logger.error("VoIP token registration failed: \(error.localizedDescription, privacy: .public)")
+                logger.error("VoIP token registration did not complete")
             }
         }
         // Appareil v2 : jetons liés à l'appareil, et session liée à lui (E.1).
@@ -1730,28 +1911,72 @@ final class CallManager: NSObject, ObservableObject {
     /// l'ancien utilisateur. On GARDE `lastVoipToken` en mémoire (c'est le token de
     /// l'APPAREIL, pas du compte) : il sera ré-associé au prochain login via
     /// `registerVoIPTokenForSession`, sans attendre un nouveau `didUpdate`.
-    func unregisterVoIPToken() async {
+    /// `serverReachable` faux (appareil hors ligne) : le reçu part tout de suite en attente.
+    func unregisterVoIPToken(serverReachable: Bool = true) async {
         // Révoqué ou non, le prochain compte connecté devra le renvoyer.
         voipTokenSync.clear()
-        guard let token = lastVoipToken else { return }
-        do {
-            let _: SuccessResponse = try await api.requestJSON(
-                "/api/user/voip-token",
-                method: .delete,
-                body: [
-                    "voipToken": token,
-                    "platform": "ios",
-                    "deviceId": deviceID,
-                    "environment": api.config.environment.rawValue,
-                ],
-                responseDeadline: PushNotificationService.signOutDeadline
-            )
-        } catch {
-            // Au mieux : la route demande une session valide, donc aucune reprise
-            // possible une fois déconnecté. Un appel reçu ensuite est refermé par
-            // `IncomingCallRecipient` au lieu de sonner.
-            logger.error("VoIP token unregister failed: \(error.localizedDescription, privacy: .public)")
-        }
+        await voipReceipts.unregister(
+            token: lastVoipToken, serverReachable: serverReachable, deadline: PushNotificationService.signOutDeadline
+        )
+    }
+
+    /// Rejoue les retraits de jeton restés en attente : au lancement, au retour au premier plan et au
+    /// retour du réseau, même sans compte connecté.
+    func retryPendingVoIPRevocations() async {
+        await voipReceipts.retryPendingRevocations()
+    }
+
+    private static func makeVoIPReceipts(api: APIClient, deviceID: String) -> VoIPTokenReceipts {
+        let environment = api.config.environment.rawValue
+        let transport = VoIPTokenReceipts.Transport(
+            register: { token in
+                try await api.requestJSON(
+                    "/api/user/voip-token",
+                    body: [
+                        "voipToken": token,
+                        "platform": "ios",
+                        "deviceId": deviceID,
+                        "environment": environment,
+                    ]
+                )
+            },
+            revokeWithSession: { token in
+                let _: SuccessResponse = try await api.requestJSON(
+                    "/api/user/voip-token",
+                    method: .delete,
+                    body: [
+                        "voipToken": token,
+                        "platform": "ios",
+                        "deviceId": deviceID,
+                        "environment": environment,
+                    ],
+                    responseDeadline: PushNotificationService.signOutDeadline
+                )
+            },
+            revokeWithReceipt: { token, secret, deadline in
+                do {
+                    let _: SuccessResponse = try await api.requestJSON(
+                        "/api/user/voip-token",
+                        method: .delete,
+                        body: ["voipToken": token, "revocationSecret": secret],
+                        authenticated: false,
+                        responseDeadline: deadline
+                    )
+                    return .done
+                } catch APIError.http(let status, _, _, _, _) where status == 401 {
+                    return .rejected
+                } catch {
+                    return .retryLater
+                }
+            }
+        )
+        return VoIPTokenReceipts(
+            identity: InstallationIdentity(),
+            transport: transport,
+            deviceID: deviceID,
+            environment: environment,
+            session: { LocalAccountScope.sessionSnapshot() }
+        )
     }
 
     nonisolated fileprivate static func string(_ info: [AnyHashable: Any], _ keys: String...) -> String? {

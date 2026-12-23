@@ -1217,10 +1217,9 @@ final class AuthSessionViewModel: ObservableObject {
         // push reste rejouable).
         let offline = isOffline()
         let push = Task<Void, Never> { _ = await AppDelegate.sharedPush?.unregister(serverReachable: !offline) }
-        let voip = Task<Void, Never> { _ = await AppDelegate.sharedCallManager?.unregisterVoIPToken() }
-        // Hors ligne, rien ne partira : on laisse seulement la révocation push entrer dans sa file
+        // Hors ligne, rien ne partira : on laisse seulement les deux révocations entrer dans leur file
         // rejouable, qui a besoin du compte encore ouvert.
-        await Self.wait(for: offline ? [push] : [push, voip], atMost: offline ? Self.offlineBudget : Self.revocationBudget)
+        await Self.wait(for: [push], atMost: offline ? Self.offlineBudget : Self.revocationBudget)
         guard LocalAccountScope.sessionSnapshot() == closing else { return }
         try? await service.logout(serverReachable: !offline)
         // Valeurs du compte gardées en mémoire pour l'affichage : elles partent avec la session.

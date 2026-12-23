@@ -30,17 +30,26 @@ enum PushOwnerScope {
     }
 }
 
+/// Les deux jetons ont chacun leur file de reçus, dans des clés Keychain distinctes.
+enum PushTokenKind: Sendable {
+    case notification
+    case voip
+}
+
 struct InstallationIdentity: Sendable {
     private enum Key {
         static let deviceID = "installation.device-id"
         static let fcmToken = "installation.fcm-token"
-        static let pendingRevocations = "push.pending-revocations.v2"
 
-        static func registration(ownerScopeId: String) -> String {
+        static func pendingRevocations(_ kind: PushTokenKind) -> String {
+            kind == .notification ? "push.pending-revocations.v2" : "push.voip-pending-revocations.v1"
+        }
+
+        static func registration(ownerScopeId: String, kind: PushTokenKind) -> String {
             let digest = SHA256.hash(data: Data(ownerScopeId.utf8))
                 .map { String(format: "%02x", $0) }
                 .joined()
-            return "push.registration.v2.\(digest)"
+            return kind == .notification ? "push.registration.v2.\(digest)" : "push.voip-registration.v1.\(digest)"
         }
     }
 
@@ -106,7 +115,7 @@ struct InstallationIdentity: Sendable {
         }
     }
 
-    func saveRegistration(_ record: PushRegistrationRecord) -> Bool {
+    func saveRegistration(_ record: PushRegistrationRecord, kind: PushTokenKind = .notification) -> Bool {
         guard record.ownerScopeId.hasPrefix("user:"),
               !record.token.isEmpty,
               !record.deviceID.isEmpty,
@@ -116,10 +125,10 @@ struct InstallationIdentity: Sendable {
             do {
                 try store.set(
                     json,
-                    for: Key.registration(ownerScopeId: record.ownerScopeId),
+                    for: Key.registration(ownerScopeId: record.ownerScopeId, kind: kind),
                     accessibility: .afterFirstUnlock
                 )
-                removePendingLocked(matchingToken: record.token, store: store)
+                removePendingLocked(matchingToken: record.token, store: store, kind: kind)
                 return true
             } catch {
                 return false
@@ -127,56 +136,59 @@ struct InstallationIdentity: Sendable {
         }
     }
 
-    func registration(ownerScopeId: String) -> PushRegistrationRecord? {
+    func registration(ownerScopeId: String, kind: PushTokenKind = .notification) -> PushRegistrationRecord? {
         guard ownerScopeId.hasPrefix("user:") else { return nil }
         return storage.withLock { store in
-            guard let json = (try? store.string(for: Key.registration(ownerScopeId: ownerScopeId))) ?? nil,
-                  let data = json.data(using: .utf8),
+            // Keychain muet (iPhone pas encore déverrouillé) : rien n'est lu, donc rien n'est effacé.
+            guard let json = (try? store.string(for: Key.registration(ownerScopeId: ownerScopeId, kind: kind))) ?? nil else {
+                return nil
+            }
+            guard let data = json.data(using: .utf8),
                   let record = try? JSONDecoder.signalQuest.decode(PushRegistrationRecord.self, from: data),
                   record.ownerScopeId == ownerScopeId,
                   !record.token.isEmpty,
                   !record.deviceID.isEmpty else {
-                try? store.remove(Key.registration(ownerScopeId: ownerScopeId))
+                try? store.remove(Key.registration(ownerScopeId: ownerScopeId, kind: kind))
                 return nil
             }
             return record
         }
     }
 
-    func removeRegistration(ownerScopeId: String) {
+    func removeRegistration(ownerScopeId: String, kind: PushTokenKind = .notification) {
         guard ownerScopeId.hasPrefix("user:") else { return }
         storage.withLock { store in
-            try? store.remove(Key.registration(ownerScopeId: ownerScopeId))
+            try? store.remove(Key.registration(ownerScopeId: ownerScopeId, kind: kind))
         }
     }
 
-    func enqueuePendingRevocation(_ record: PushRegistrationRecord) {
+    func enqueuePendingRevocation(_ record: PushRegistrationRecord, kind: PushTokenKind = .notification) {
         guard let secret = record.revocationSecret, !secret.isEmpty else { return }
         storage.withLock { store in
-            var pending = pendingRevocationsLocked(store: store)
+            var pending = pendingRevocationsLocked(store: store, kind: kind)
             pending.removeAll { $0.ownerScopeId == record.ownerScopeId || $0.token == record.token }
             pending.append(record)
-            savePendingRevocationsLocked(pending, store: store)
+            savePendingRevocationsLocked(pending, store: store, kind: kind)
         }
     }
 
-    func pendingRevocations() -> [PushRegistrationRecord] {
-        storage.withLock { pendingRevocationsLocked(store: $0) }
+    func pendingRevocations(kind: PushTokenKind = .notification) -> [PushRegistrationRecord] {
+        storage.withLock { pendingRevocationsLocked(store: $0, kind: kind) }
     }
 
-    func completePendingRevocation(_ record: PushRegistrationRecord) {
+    func completePendingRevocation(_ record: PushRegistrationRecord, kind: PushTokenKind = .notification) {
         storage.withLock { store in
-            var pending = pendingRevocationsLocked(store: store)
+            var pending = pendingRevocationsLocked(store: store, kind: kind)
             pending.removeAll { $0.ownerScopeId == record.ownerScopeId && $0.token == record.token }
-            savePendingRevocationsLocked(pending, store: store)
+            savePendingRevocationsLocked(pending, store: store, kind: kind)
         }
     }
 
-    private func pendingRevocationsLocked(store: TokenStore) -> [PushRegistrationRecord] {
-        guard let json = (try? store.string(for: Key.pendingRevocations)) ?? nil,
-              let data = json.data(using: .utf8),
+    private func pendingRevocationsLocked(store: TokenStore, kind: PushTokenKind) -> [PushRegistrationRecord] {
+        guard let json = (try? store.string(for: Key.pendingRevocations(kind))) ?? nil else { return [] }
+        guard let data = json.data(using: .utf8),
               let records = try? JSONDecoder.signalQuest.decode([PushRegistrationRecord].self, from: data) else {
-            try? store.remove(Key.pendingRevocations)
+            try? store.remove(Key.pendingRevocations(kind))
             return []
         }
         return records.filter {
@@ -187,20 +199,20 @@ struct InstallationIdentity: Sendable {
         }
     }
 
-    private func savePendingRevocationsLocked(_ records: [PushRegistrationRecord], store: TokenStore) {
+    private func savePendingRevocationsLocked(_ records: [PushRegistrationRecord], store: TokenStore, kind: PushTokenKind) {
         guard !records.isEmpty else {
-            try? store.remove(Key.pendingRevocations)
+            try? store.remove(Key.pendingRevocations(kind))
             return
         }
         guard let data = try? JSONEncoder.signalQuest.encode(records),
               let json = String(data: data, encoding: .utf8) else { return }
-        try? store.set(json, for: Key.pendingRevocations, accessibility: .afterFirstUnlock)
+        try? store.set(json, for: Key.pendingRevocations(kind), accessibility: .afterFirstUnlock)
     }
 
-    private func removePendingLocked(matchingToken token: String, store: TokenStore) {
-        var pending = pendingRevocationsLocked(store: store)
+    private func removePendingLocked(matchingToken token: String, store: TokenStore, kind: PushTokenKind) {
+        var pending = pendingRevocationsLocked(store: store, kind: kind)
         pending.removeAll { $0.token == token }
-        savePendingRevocationsLocked(pending, store: store)
+        savePendingRevocationsLocked(pending, store: store, kind: kind)
     }
 }
 
@@ -856,6 +868,11 @@ final class PushNotificationService: NSObject, @unchecked Sendable {
         // `AuthService.logout()`, laissant le compte visuellement connecté.
         E2EEV2NotificationContextEvents.revoke()
         Self.resetRegistrations()
+        // Le jeton d'appel suit le même chemin : déconnexion, suppression du compte et session fermée par le
+        // serveur passent toutes par ici. Les deux retraits partent ensemble, files de reçus distinctes.
+        let voipRevocation = Task { @MainActor in
+            await AppDelegate.sharedCallManager?.unregisterVoIPToken(serverReachable: serverReachable)
+        }
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         E2EEV2NotificationScope.clearPostedNotifications()
         // Les rappels de messages programmés sur l'iPhone partent avec le compte (MSG-3).
@@ -866,7 +883,7 @@ final class PushNotificationService: NSObject, @unchecked Sendable {
             return current
         }
         let token = inMemoryToken ?? identity.storedFCMToken()
-        let storedRegistration = ownerScopeId.flatMap(identity.registration(ownerScopeId:))
+        let storedRegistration = ownerScopeId.flatMap { identity.registration(ownerScopeId: $0) }
         await MainActor.run {
             UIApplication.shared.unregisterForRemoteNotifications()
             UNUserNotificationCenter.current().setBadgeCountCompat(0)
@@ -901,6 +918,7 @@ final class PushNotificationService: NSObject, @unchecked Sendable {
             try? await Messaging.messaging().deleteToken()
         }
         await retryPendingRevocations(deadline: Self.signOutDeadline)
+        await voipRevocation.value
     }
 
     /// Délai maximal des appels serveur d'une déconnexion : hors ligne, la
