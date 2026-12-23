@@ -143,7 +143,8 @@ private extension String {
 
 extension SentinelleTarget: SentinelleListOrder.Orderable {
     var orderLabel: String { label }
-    var orderStatus: String { status }
+    // Une sonde muette n'a plus d'état connu : elle se trie comme « inconnue ».
+    var orderStatus: String { displayStatus == "stale" ? "unknown" : status }
     var orderOperator: String? { operatorKey }
     // Une box à soi n'expose pas d'agrégat de disponibilité dans la liste : le
     // tri par dispo. la range donc en queue, comme toute box sans mesure.

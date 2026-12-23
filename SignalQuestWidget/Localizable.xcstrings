@@ -892,6 +892,17 @@
           }
         }
       }
+    },
+    "Test interrompu" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test interrupted"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

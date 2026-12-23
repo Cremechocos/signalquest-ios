@@ -90,6 +90,7 @@ actor DriveTripSummaryService {
     /// est ignorée.
     private var activeTripIds: Set<String> = []
     private var finishedTripIds: Set<String> = []
+    private var deletedTripIds: Set<String> = []
     private var lastRevision: [String: Int] = [:]
 
     init(
@@ -202,6 +203,13 @@ actor DriveTripSummaryService {
         }
     }
 
+    /// Trajet effacé par le membre : son récap ne part plus, même si un envoi est en train de se préparer.
+    func discardTrip(clientTripId: String) {
+        deletedTripIds.insert(clientTripId)
+        remove(clientTripId)
+        discardCheckpoint(clientTripId: clientTripId)
+    }
+
     /// Clôt le trajet interrompu (app fermée par iOS, plantage) : il rejoint la
     /// file comme un trajet arrêté normalement, avec la distance et la durée du
     /// dernier point gardé. Un trajet suivi par ce processus n'est pas touché.
@@ -246,6 +254,8 @@ actor DriveTripSummaryService {
             for clientId in draft.speedtestClientIds {
                 if let id = await serverId(clientId) { serverIds.append(id) }
             }
+            // L'acteur est réentrant : le trajet a pu être effacé pendant la lecture des ids.
+            guard !deletedTripIds.contains(draft.clientTripId) else { continue }
             if let sent = draft.sentServerIdCount, serverIds.count <= sent { continue }
             do {
                 let body = try JSONSerialization.data(withJSONObject: draft.body(serverSpeedtestIds: serverIds))

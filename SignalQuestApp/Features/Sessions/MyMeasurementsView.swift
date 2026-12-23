@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// F7 — « Mes mesures sur la carte » : consulte les positions des sessions de
+/// F7 — « Mes mesures sur la carte » : consulte les positions des trajets de
 /// couverture historiques et Android, par pages bornées. Source = `/api/coverage/sessions`.
 @MainActor
 final class MyMeasurementsViewModel: ObservableObject {
@@ -160,8 +160,8 @@ struct MyMeasurementsView: View {
     // MARK: Carte du bas : total, page, légende
 
     private var sessionsRangeText: LocalizedStringKey {
-        guard let total = model.totalSessions else { return "Sessions \(model.pageStart) à \(model.pageEnd)" }
-        return "Sessions \(model.pageStart) à \(model.pageEnd) sur \(total)"
+        guard let total = model.totalSessions else { return "Trajets \(model.pageStart) à \(model.pageEnd)" }
+        return "Trajets \(model.pageStart) à \(model.pageEnd) sur \(total)"
     }
 
     /// Mesures localisées de la page (avant allègement du nuage).
@@ -263,7 +263,7 @@ struct MyMeasurementsView: View {
                 } else if model.hasLoaded && model.sessionCount > 0 {
                     EmptyStateView(
                         title: "Aucune position sur cette page",
-                        message: String(localized: "Aucune des sessions de cette page n’a de position. Passe à la page suivante."),
+                        message: String(localized: "Aucun des trajets de cette page n’a de position. Passe à la page suivante."),
                         systemImage: "mappin.slash"
                     )
                     HStack(spacing: SQSpace.sm) {
@@ -276,7 +276,7 @@ struct MyMeasurementsView: View {
                 } else {
                     EmptyStateView(
                         title: "Aucune mesure pour l’instant",
-                        message: String(localized: "Lance une session de couverture : chaque point relevé apparaîtra ici, y compris ceux faits avec l’app Android."),
+                        message: String(localized: "Cette carte montre les points relevés avec l’app Android. L’iPhone enregistre tes speedtests et tes trajets, mais pas de points de couverture."),
                         systemImage: "mappin.slash"
                     )
                 }

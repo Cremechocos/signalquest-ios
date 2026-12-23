@@ -157,6 +157,12 @@ struct SessionAnalysisCard: View {
     let analysis: SessionAnalysis
     /// `seriesOperatorDisplay` du détail, par `seriesKey` brut.
     var operatorDisplays: [String: SessionSeriesOperatorDisplay] = [:]
+    /// Trajet à plusieurs SIM : la série montrée par la fiche, et le choix d'une autre en touchant sa ligne
+    /// (choix du 21/12, comme la publication). Sans eux, les lignes ne sont pas touchables.
+    var shownSeries: String? = nil
+    var onSelectSeries: ((String) -> Void)? = nil
+
+    private var selectable: Bool { shownSeries != nil && onSelectSeries != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
@@ -166,7 +172,12 @@ struct SessionAnalysisCard: View {
                 .sqHeader()
             ForEach(Array(analysis.operators.enumerated()), id: \.element.id) { position, series in
                 if position > 0 { Divider() }
-                row(series)
+                if selectable, let key = SessionSeriesSelection.key(seriesKey: series.seriesKey, operatorKey: series.operatorKey),
+                   let onSelectSeries {
+                    selectableRow(series, key: key, position: position, onSelect: onSelectSeries)
+                } else {
+                    row(series)
+                }
             }
             if let noRecord = SessionAnalysisText.noRecordLabel(analysis.noRecord) {
                 Divider()
@@ -187,6 +198,27 @@ struct SessionAnalysisCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .sqCardBackground()
         .accessibilityIdentifier("sessionDetail.analysis")
+    }
+
+    private func selectableRow(_ series: SessionAnalysis.Series, key: String, position: Int,
+                               onSelect: @escaping (String) -> Void) -> some View {
+        let isShown = key == shownSeries
+        let shape = RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous)
+        return Button {
+            guard !isShown else { return }
+            Haptics.selection()
+            onSelect(key)
+        } label: {
+            row(series)
+                .padding(SQSpace.sm)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(isShown ? SQColor.fill : Color.clear, in: shape)
+                .contentShape(shape)
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityAddTraits(isShown ? .isSelected : [])
+        .accessibilityHint(isShown ? Text("Ses points sont sur la carte") : Text("Afficher ses points sur la carte"))
+        .accessibilityIdentifier("sessionDetail.analysis.series.\(position)")
     }
 
     private func row(_ series: SessionAnalysis.Series) -> some View {

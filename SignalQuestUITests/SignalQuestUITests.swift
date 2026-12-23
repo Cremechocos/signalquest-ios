@@ -773,7 +773,9 @@ final class SignalQuestUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Sent"].exists)
     }
 
-    func testSentinelleWebhookDraftSurvivesRejectedPatchAndRefresh() {
+    /// Un 400 est un refus définitif : la valeur est abandonnée, le champ revient à la valeur
+    /// enregistrée, l'écran le dit, et il n'y a plus rien à réessayer.
+    func testSentinelleRefusedWebhookIsDroppedAndTheScreenSaysSo() {
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(
             app, arguments: ["--qa-sentinelle-alerts"],
@@ -787,24 +789,16 @@ final class SignalQuestUITests: XCTestCase {
         input.typeText("https://example.invalid/new-hook")
         app.buttons["sentinelle.webhook.save"].tap()
         XCTAssertTrue(app.staticTexts["sentinelle.save.error"].waitForExistence(timeout: 8))
-        app.buttons["sentinelle.qa.refresh"].tap()
-        XCTAssertEqual(input.value as? String, "https://example.invalid/new-hook")
-
-        app.buttons["sentinelle.save.retry"].tap()
-        let testWebhook = app.buttons["sentinelle.webhook.test"]
-        XCTAssertTrue(testWebhook.waitForExistence(timeout: 8))
-        XCTAssertTrue(testWebhook.isEnabled)
-        testWebhook.tap()
-        let verdict = app.staticTexts["sentinelle.webhook.verdict"]
-        XCTAssertTrue(verdict.waitForExistence(timeout: 5))
-        XCTAssertTrue(verdict.label.contains("HTTP 400"))
+        XCTAssertTrue(app.buttons["sentinelle.save.retry"].waitForNonExistence(timeout: 3))
+        XCTAssertNotEqual(input.value as? String, "https://example.invalid/new-hook")
+        XCTAssertFalse(app.buttons["sentinelle.webhook.test"].exists, "aucun webhook n'a été enregistré")
 
         // Croix ronde de l'en-tête Halo (lot UI 1) : plus de bouton « Terminé » dans une capsule de verre.
         let close = app.buttons["sentinelle.alerts.close"]
         XCTAssertTrue(close.isHittable)
         close.tap()
         app.buttons["sentinelle.qa.open"].tap()
-        XCTAssertEqual(app.textFields["sentinelle.webhook.input"].value as? String, "https://example.invalid/new-hook")
+        XCTAssertNotEqual(app.textFields["sentinelle.webhook.input"].value as? String, "https://example.invalid/new-hook")
     }
 
     func testSentinelleRapidSwitchesSurvive503AndRetry() {

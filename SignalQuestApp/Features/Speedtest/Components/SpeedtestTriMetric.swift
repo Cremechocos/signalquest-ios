@@ -299,6 +299,7 @@ struct SpeedtestResultSummary: View {
             }
             transfer
             metrics
+            missingNote
             actions
             if let typical {
                 Text("\(typical.operatorLabel) fait habituellement \(SQUnits.throughput(mbps: Double(typical.mbps))) ici.")
@@ -314,6 +315,23 @@ struct SpeedtestResultSummary: View {
         .onAppear { shown = true }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(saving ? "speedtest.result.saving" : "speedtest.result")
+    }
+
+    /// Ce qui manque au résultat, avec sa raison : un tiret seul ne dit rien (SPD-1, SPD-10).
+    @ViewBuilder
+    private var missingNote: some View {
+        if result.isVerySlowDownload || result.uploadNotMeasuredMessage != nil {
+            VStack(spacing: SQSpace.xxs) {
+                if result.isVerySlowDownload { Text("Réseau très lent : moins de 100 Ko reçus pendant le test.") }
+                if let message = result.uploadNotMeasuredMessage { Text(verbatim: message) }
+            }
+            .font(SQFont.body(12, .medium, relativeTo: .caption))
+            .foregroundStyle(SQColor.labelSecondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("speedtest.result.missing")
+        }
     }
 
     private var context: some View {

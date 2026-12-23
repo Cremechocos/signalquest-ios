@@ -1097,7 +1097,41 @@ final class CarPlayCoordinator {
 
     private func tripActions() -> DriveTripTemplateBuilder.Actions {
         .init(start: { [weak self] in self?.startTrip() },
-              stop: { [weak self] in self?.services.driveTest.stop() })
+              stop: { [weak self] in self?.confirmStopTrip() })
+    }
+
+    /// Arrêter demande une confirmation, comme sur l'iPhone : un toucher mal placé ne coupe pas le
+    /// trajet. Alerte à deux boutons, le modèle permis à l'app. L'arrêt au débranchement, lui, reste
+    /// direct (`stop()`).
+    private func confirmStopTrip() {
+        guard services.driveTest.isRunning else { return }
+        let alert = CPAlertTemplate(
+            titleVariants: [String(localized: "Arrêter le trajet ? Il sera enregistré."),
+                            String(localized: "Arrêter le trajet ?")],
+            actions: [
+                CPAlertAction(title: String(localized: "Arrêter"), style: .destructive) { [weak self] _ in
+                    self?.interface.dismiss(animated: true)
+                    self?.services.driveTest.stop()
+                },
+                CPAlertAction(title: String(localized: "Continuer"), style: .cancel) { [weak self] _ in
+                    self?.interface.dismiss(animated: true)
+                }
+            ]
+        )
+        interface.present(alert, animated: true)
+    }
+
+    /// Batterie faible ou trajet clos pour cette raison : alerte dans le véhicule si notre scène est
+    /// au premier plan ; sinon l'iPhone a déjà déposé une notification locale (jamais les deux).
+    private func presentBatteryAlert(_ event: DriveTestBatteryEvent) {
+        guard isSceneForeground else { return }
+        let alert = CPAlertTemplate(
+            titleVariants: [event.message, String(localized: "Batterie faible")],
+            actions: [CPAlertAction(title: String(localized: "OK"), style: .default) { [weak self] _ in
+                self?.interface.dismiss(animated: true)
+            }]
+        )
+        interface.present(alert, animated: true)
     }
 
     /// Suit le drive test, qu'il parte de la voiture ou de l'iPhone : l'onglet
@@ -1110,6 +1144,13 @@ final class CarPlayCoordinator {
             // le modèle a fini son départ ou son bilan.
             .receive(on: RunLoop.main)
             .sink { [weak self] running in self?.driveTestRunningDidChange(running) }
+            .store(in: &tripCancellables)
+        // Batterie faible : l'événement déjà posé à la connexion n'est pas rejoué.
+        services.driveTest.$batteryEvent
+            .dropFirst()
+            .compactMap { $0 }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] event in self?.presentBatteryAlert(event) }
             .store(in: &tripCancellables)
         // Au repos, la connexion qui tombe ou revient change le blocage.
         services.networkPath.$isOnline
@@ -1190,7 +1231,7 @@ final class CarPlayCoordinator {
             let path = services.networkPath.status
             return .running(.init(
                 startedAt: startedAt,
-                isPaused: drive.isPausedForWiFi || drive.isPausedStationary,
+                isPaused: drive.isPausedForWiFi || drive.isPausedStationary || drive.isPausedNoGPS,
                 distanceMeters: drive.distanceMeters,
                 completedTests: completed,
                 // `lastResult` survit d'un trajet à l'autre : il n'appartient
@@ -1248,6 +1289,11 @@ final class CarPlayCoordinator {
         // Un test lancé sur l'iPhone mesure déjà (CAR-05).
         guard !services.speedtest.isRunning else {
             updateSpeedtest(state: .failed(SpeedtestBusyError.alreadyRunning.errorDescription ?? ""))
+            return
+        }
+        // Un test d'expérience occupe déjà le réseau (SPD-3).
+        guard services.experienceSessionIfCreated?.running != true else {
+            updateSpeedtest(state: .failed(ExperienceTestsModel.runningMessage))
             return
         }
         updateSpeedtest(state: .running(SpeedtestLiveProgress(phase: .idle)))

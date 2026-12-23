@@ -431,7 +431,8 @@ struct HomeOperators: View {
             ForEach(shown) { stat in
                 row(stat, peak: peak, commonUnit: commonUnit)
             }
-            if size == .large {
+            // La période de la carte est aussi celle de la feuille de comparaison (ACC-5).
+            if size != .small {
                 Text("Médianes calculées sur l’historique disponible, toutes générations confondues.")
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.labelSecondary)

@@ -116,6 +116,17 @@ enum ExperienceLocationPolicy {
     }
 }
 
+/// Quelle autre mesure empêche un test d'expérience, avec les textes déjà utilisés ailleurs.
+enum ExperienceBusyReason {
+    static func message(driveTestRunning: Bool, speedtestRunning: Bool) -> String? {
+        if driveTestRunning {
+            return String(localized: "Un Drive Test est en cours : ouvre-le pour suivre ses mesures, ou arrête-le avant un test simple.")
+        }
+        if speedtestRunning { return SpeedtestBusyError.alreadyRunning.errorDescription }
+        return nil
+    }
+}
+
 /// Ce que le moteur expose à l'écran ; `ExperienceEngine` en est la version réseau.
 protocol ExperienceSuiteRunning: AnyObject, Sendable {
     func run(_ selected: Set<ExperienceTestKind>, onLive: @escaping @Sendable (ExperienceLive) -> Void) async -> ExperienceRun
@@ -175,6 +186,13 @@ final class ExperienceTestsModel: ObservableObject {
         var now: () -> Date = Date.init
         /// SPEEDTEST-FAIL-2 : les tests finis en échec partent en lignes anonymes, plus tard.
         var reportFailures: (ExperienceRun, NetworkPathStatus, String?) -> Void = { _, _, _ in }
+        /// Un Drive Test ou un test de débit mesure déjà : deux mesures se fausseraient (SPD-3).
+        var busyReason: () -> String? = { nil }
+    }
+
+    /// Dit aux autres mesures (Drive Test, CarPlay, test de débit) qu'un test d'expérience occupe le réseau.
+    static var runningMessage: String {
+        String(localized: "Un test d’expérience est en cours. Attends sa fin avant de lancer une autre mesure.")
     }
 
     @Published private(set) var network = ExperienceNetworkDisplay()
@@ -188,6 +206,8 @@ final class ExperienceTestsModel: ObservableObject {
     /// Lancement refusé faute de connexion : rien n'a été consommé.
     @Published private(set) var offlineAtStart = false
     @Published private(set) var lastTest: ExperienceHistoryItem?
+    /// Lancement refusé parce qu'une autre mesure tourne : rien n'a été consommé.
+    @Published private(set) var blockedMessage: String?
 
     private let environment: Environment
     private let flags = ExperienceSessionFlags()
@@ -247,11 +267,17 @@ final class ExperienceTestsModel: ObservableObject {
     func toggle(_ test: ExperienceTestKind) {
         guard !running else { return }
         selectionTouched = true
+        blockedMessage = nil
         if selected.contains(test) { selected.remove(test) } else { selected.insert(test) }
     }
 
     func start() async {
         guard !running, !selected.isEmpty else { return }
+        if let reason = environment.busyReason() {
+            blockedMessage = reason
+            return
+        }
+        blockedMessage = nil
         guard online else {
             offlineAtStart = true
             finished = nil
@@ -316,6 +342,7 @@ final class ExperienceTestsModel: ObservableObject {
         live = nil
         finished = nil
         offlineAtStart = false
+        blockedMessage = nil
         lastTest = nil
         page = .home
     }
@@ -366,6 +393,7 @@ final class ExperienceTestsModel: ObservableObject {
     func newTest() {
         finished = nil
         offlineAtStart = false
+        blockedMessage = nil
         page = .home
     }
 
@@ -407,6 +435,9 @@ extension ExperienceTestsModel.Environment {
             appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
             reportFailures: { run, status, operatorKey in
                 SpeedtestFailureReporter.recordExperience(run, status: status, operatorKey: operatorKey)
+            },
+            busyReason: { [weak services] in
+                ExperienceBusyReason.message(driveTestRunning: services?.driveTest.isRunning ?? false, speedtestRunning: speedtest.isRunning)
             }
         )
     }

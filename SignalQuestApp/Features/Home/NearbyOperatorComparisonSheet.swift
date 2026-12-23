@@ -29,11 +29,14 @@ struct NearbyOperatorComparisonSheet: View {
     @State private var detail: ZoneMetricsOperator?
     @State private var showSignup = false
     @StateObject private var zone: ZoneCompareModel
-    @StateObject private var metrics = ZoneMetricsModel()
+    @StateObject private var metrics: ZoneMetricsModel
 
     /// `radiusMeters` : rayon de départ, commun aux trois onglets (1 km depuis l'Accueil, comme
     /// sa carte de classement) ; sans valeur, celui du comparateur (50 km).
+    /// `period` : celle des chiffres de la carte d'où l'on vient (« Tout » depuis l'Accueil, qui
+    /// calcule sur tout l'historique) ; sans valeur, la période par défaut du comparateur.
     init(metric: NearbyOperatorMetric, latitude: Double, longitude: Double, radiusMeters: Int? = nil,
+         period: ZoneMetricsPeriod = .default,
          startsOnAntennas: Bool = false, isChosenPoint: Bool = false,
          onRadiusChange: ((Double, Bool) -> Void)? = nil) {
         _tab = State(initialValue: startsOnAntennas ? .antennas : (metric == .signal ? .signal : .download))
@@ -44,6 +47,7 @@ struct NearbyOperatorComparisonSheet: View {
         let model = ZoneCompareModel(latitude: latitude, longitude: longitude)
         if let radiusMeters { model.radius = ANFRZoneRadius(kilometers: Int((Double(radiusMeters) / 1000).rounded())) }
         _zone = StateObject(wrappedValue: model)
+        _metrics = StateObject(wrappedValue: ZoneMetricsModel(period: period))
     }
 
     private var metric: NearbyOperatorMetric { tab == .signal ? .signal : .download }
@@ -272,12 +276,16 @@ final class ZoneMetricsModel: ObservableObject {
         case failed
     }
 
-    @Published var period: ZoneMetricsPeriod = .default
+    @Published var period: ZoneMetricsPeriod
     @Published private(set) var phase: Phase = .loading
     /// Nouveau rayon, point ou période : les chiffres restent, estompés, jusqu'à la réponse.
     @Published private(set) var isRefreshing = false
     @Published private(set) var reloadToken = 0
     private var cache: [String: ZoneMetrics] = [:]
+
+    init(period: ZoneMetricsPeriod = .default) {
+        self.period = period
+    }
 
     func reload() {
         cache.removeAll()

@@ -33,6 +33,9 @@ final class SessionsListViewModel: ObservableObject {
     @Published var filter: Filter = .all
     /// Total côté serveur (`pagination.total`), quand il est connu.
     @Published private(set) var total: Int?
+    /// Trajet en cours de suppression, et raison du dernier refus (le trajet reste alors dans la liste).
+    @Published private(set) var deletingId: String?
+    @Published private(set) var deleteError: String?
 
     enum Filter: String, CaseIterable, Identifiable {
         case all, driveTest, coverage
@@ -47,6 +50,7 @@ final class SessionsListViewModel: ObservableObject {
     }
 
     private let loadPage: @MainActor (Int, Int) async throws -> SessionsListResponse
+    private let deleteSession: @MainActor (String) async throws -> Void
     /// Lu par l'écran : chaque page reçue relance le chargement de la suivante.
     private(set) var offset = 0
     private var requestGeneration = UUID()
@@ -64,10 +68,18 @@ final class SessionsListViewModel: ObservableObject {
         loadPage = { offset, limit in
             try await service.sessions(offset: offset, limit: limit, mapPoints: false)
         }
+        deleteSession = { try await service.deleteSession(id: $0) }
     }
 
-    init(loadPage: @escaping @MainActor (Int, Int) async throws -> SessionsListResponse) {
+    init(loadPage: @escaping @MainActor (Int, Int) async throws -> SessionsListResponse,
+         deleteSession: @escaping @MainActor (String) async throws -> Void = { _ in throw APIError.cancelled }) {
         self.loadPage = loadPage
+        self.deleteSession = deleteSession
+    }
+
+    /// Les partages en direct (Android, site) sont des sessions du serveur, pas des trajets.
+    private static func trips(_ page: [CoverageSession]) -> [CoverageSession] {
+        page.filter { !$0.isLiveShare }
     }
 
     var filtered: [CoverageSession] {
@@ -127,12 +139,13 @@ final class SessionsListViewModel: ObservableObject {
         hasMore = false
         isLoading = true
         errorMessage = nil
+        deleteError = nil
         defer { if requestGeneration == generation { isLoading = false } }
         do {
             let page = try await loadPage(0, pageSize)
             guard requestGeneration == generation else { return }
-            sessions = page.sessions
-            total = page.pagination?.total
+            sessions = Self.trips(page.sessions)
+            total = page.tripTotal ?? page.pagination?.total
             hasMore = !page.sessions.isEmpty && (page.pagination?.hasMore ?? (page.sessions.count >= pageSize))
             offset = page.sessions.count
         } catch {
@@ -152,13 +165,39 @@ final class SessionsListViewModel: ObservableObject {
             let page = try await loadPage(requestedOffset, pageSize)
             guard requestGeneration == generation else { return }
             var seen = Set(sessions.map(\.id))
-            sessions.append(contentsOf: page.sessions.filter { seen.insert($0.id).inserted })
+            sessions.append(contentsOf: Self.trips(page.sessions).filter { seen.insert($0.id).inserted })
             hasMore = !page.sessions.isEmpty && (page.pagination?.hasMore ?? (page.sessions.count >= pageSize))
             offset += page.sessions.count
         } catch {
             guard requestGeneration == generation else { return }
             if !error.isCancellation { errorMessage = error.userFacingMessage }
         }
+    }
+
+    /// Efface le trajet sur le serveur, puis le retire de la liste. Un refus le laisse en place et le dit.
+    func delete(_ session: CoverageSession) async {
+        guard deletingId == nil else { return }
+        deletingId = session.id
+        deleteError = nil
+        defer { deletingId = nil }
+        do {
+            try await deleteSession(session.id)
+        } catch {
+            if !error.isCancellation {
+                deleteError = String(localized: "Le trajet n’a pas été supprimé. \(error.userFacingMessage)")
+            }
+            return
+        }
+        remove(session.id)
+        TripDeletion.didDelete(session)
+    }
+
+    /// Retire un trajet déjà effacé (ici, ou depuis sa fiche) : le décalage des pages suivantes suit.
+    func remove(_ id: String) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        sessions.remove(at: index)
+        total = total.map { max(0, $0 - 1) }
+        offset = max(0, offset - 1)
     }
 }
 
@@ -167,6 +206,7 @@ final class SessionsListViewModel: ObservableObject {
 struct SessionsListView: View {
     @StateObject private var model: SessionsListViewModel
     @StateObject private var archiveModel = LocalCoverageArchiveViewModel()
+    @State private var pendingDeletion: CoverageSession?
     @Environment(\.dismiss) private var dismiss
 
     init(service: SessionsServicing) {
@@ -199,7 +239,7 @@ struct SessionsListView: View {
                 EmptyStateView(
                     title: model.sessions.isEmpty ? "Aucun trajet pour l’instant" : "Aucun trajet de ce type",
                     message: model.sessions.isEmpty
-                        ? "Lance un Drive Test ou une session de couverture dans l’app Android : tes trajets apparaîtront ici."
+                        ? "Lance un Drive Test : ton trajet apparaîtra ici, comme ceux enregistrés avec l’app Android."
                         : "Aucun trajet ne correspond à ce filtre dans l’historique complet.",
                     systemImage: "point.topleft.down.curvedto.point.bottomright.up"
                 )
@@ -217,12 +257,21 @@ struct SessionsListView: View {
                     Section {
                         ForEach(group.sessions) { session in
                             NavigationLink {
-                                SessionDetailView(session: session)
+                                SessionDetailView(session: session, onDeleted: { model.remove($0.id) })
                             } label: {
                                 SessionRow(session: session)
                             }
                             .listRowBackground(SQColor.surface)
                             .listRowSeparatorTint(SQColor.separator)
+                            .disabled(model.deletingId == session.id)
+                            // Sans balayage complet : la suppression est définitive, elle passe par une confirmation.
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    pendingDeletion = session
+                                } label: {
+                                    Label("Supprimer", systemImage: "trash")
+                                }
+                            }
                             .accessibilityIdentifier("sessions.row.\(session.id)")
                         }
                     } header: {
@@ -283,6 +332,7 @@ struct SessionsListView: View {
         }
         .listStyle(.insetGrouped)
         .modifier(CompactListMargins())
+        .modifier(SessionDeletionPrompt(model: model, pending: $pendingDeletion))
         .scrollContentBackground(.hidden)
         .sqReadableWidth()
         .signalQuestBackground()
@@ -348,6 +398,29 @@ struct SessionsListView: View {
         }
         .padding(.vertical, SQSpace.xs)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Confirmation de la suppression d'un trajet et bandeau d'échec, en un seul modificateur de la liste.
+private struct SessionDeletionPrompt: ViewModifier {
+    @ObservedObject var model: SessionsListViewModel
+    @Binding var pending: CoverageSession?
+
+    func body(content: Content) -> some View {
+        content
+            .sqConfirmation(
+                "Supprimer ce trajet ?",
+                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                presenting: pending
+            ) { session in
+                SQAction("Supprimer le trajet", role: .destructive) {
+                    pending = nil
+                    Task { await model.delete(session) }
+                }
+            } message: { _ in
+                TripDeletion.confirmationMessage
+            }
+            .actionErrorBar(model.sessions.isEmpty ? nil : model.deleteError)
     }
 }
 
@@ -568,6 +641,8 @@ struct SessionRow: View {
         var parts: [String] = []
         if let km = session.distanceKm, km > 0 { parts.append(SQUnits.distance(kilometers: km)) }
         if let duration = session.durationLabel { parts.append(duration) }
+        // Un trajet d'un ou deux points n'a ni distance ni durée : son nombre de points le décrit.
+        if parts.isEmpty, let points = session.totalPoints, points > 0 { parts.append(String(localized: "\(points) points")) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

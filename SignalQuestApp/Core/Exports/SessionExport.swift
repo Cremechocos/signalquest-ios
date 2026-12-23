@@ -1,6 +1,6 @@
 import Foundation
 
-/// L34 (I-08) : l'export d'UNE session par son propriétaire, en tableur (CSV) ou en trace GPS (GPX),
+/// L34 (I-08) : l'export d'UN trajet par son propriétaire, en tableur (CSV) ou en trace GPS (GPX),
 /// porté de `apps/web/lib/exports/session-export.ts`. Le fichier est fait sur le téléphone, à partir
 /// des points que la page a chargés : aucune route, aucune seconde lecture.
 ///
@@ -19,8 +19,11 @@ enum SessionExport {
     struct Context: Equatable, Sendable {
         /// Le marché de la session, pour le nom de la technologie quand le MCC manque.
         var market: String?
-        /// Faux pour une session sans mesure radio (le signal vaut la sentinelle 0) : colonnes vides.
+        /// Faux pour un trajet sans mesure radio (le signal vaut la sentinelle 0) : colonnes vides.
         var hasRsrp: Bool
+        /// Les SIM dans l'ordre de la page (clés de série, `SessionSeriesSelection.key`) : le numéro d'une SIM
+        /// dans le fichier est sa place à l'écran. Vide, l'ordre de l'analyse du serveur (le plus de points).
+        var simOrder: [String] = []
     }
 
     /// Une mesure radio exploitable, comme le graphique du signal de la page.
@@ -54,13 +57,29 @@ enum SessionExport {
         return value
     }
 
-    /// « SIM 1 », « SIM 2 » par ordre d'apparition : la clé brute d'une série ne sort jamais.
-    private static func simNumbers(_ points: [SessionExportPoint]) -> [String: Int] {
-        var numbers: [String: Int] = [:]
+    /// « SIM 1 », « SIM 2 » : le rang de la SIM sur la page (`order`), puis celui des autres séries, le plus
+    /// de points d'abord comme l'analyse du serveur. La clé brute d'une série ne sort jamais.
+    static func simNumbers(_ points: [SessionExportPoint], order: [String] = []) -> [String: Int] {
+        var counts: [String: Int] = [:]
         for point in points {
-            if let key = point.seriesKey, !key.isEmpty, numbers[key] == nil { numbers[key] = numbers.count + 1 }
+            if let key = point.seriesKey, !key.isEmpty { counts[key, default: 0] += 1 }
         }
+        var numbers: [String: Int] = [:]
+        for key in order where !key.isEmpty && numbers[key] == nil { numbers[key] = numbers.count + 1 }
+        let rest = counts.keys.filter { numbers[$0] == nil }
+            .sorted { counts[$0, default: 0] != counts[$1, default: 0] ? counts[$0, default: 0] > counts[$1, default: 0] : $0 < $1 }
+        for key in rest { numbers[key] = numbers.count + 1 }
         return numbers
+    }
+
+    /// Le fichier distingue les SIM : au moins deux séries parmi ses points.
+    static func isMultiSim(_ points: [SessionExportPoint]) -> Bool {
+        Set(points.compactMap { $0.seriesKey.flatMap { $0.isEmpty ? nil : $0 } }).count > 1
+    }
+
+    /// Des points sans SIM identifiée dans un fichier à plusieurs SIM : le fichier le dit.
+    static func hasPointsWithoutSim(_ points: [SessionExportPoint]) -> Bool {
+        isMultiSim(points) && points.contains { $0.seriesKey?.isEmpty ?? true }
     }
 
     /// Vide quand la session n'a pas de mesure radio, ou pour un RSRP impossible (0 dBm et plus).
@@ -89,8 +108,8 @@ enum SessionExport {
 
     /// Les cellules d'un point, dans l'ordre de `Column`.
     static func rows(_ points: [SessionExportPoint], context: Context) -> [[SQExportCSV.Cell]] {
-        let sims = simNumbers(points)
-        let multiSim = sims.count > 1
+        let sims = simNumbers(points, order: context.simOrder)
+        let multiSim = isMultiSim(points)
         return points.map { point in
             let timestamp = point.timestamp.map(SQExportCSV.isoUTC)
             return [
@@ -154,15 +173,18 @@ enum SessionExport {
     /// La trace GPX 1.1 : une piste par SIM (une session double SIM ne zigzague pas d'une série à
     /// l'autre), coupée en segments aux pertes de GPS ; les mesures dans `<extensions>` (espace `sq:`).
     static func gpx(_ points: [SessionExportPoint], context: Context, name: String, description: String,
-                    simLabel: (Int) -> String, exportedAt: Date) -> String {
-        let sims = simNumbers(points)
+                    simLabel: (Int) -> String, noSimLabel: String = "SIM ?", exportedAt: Date) -> String {
+        let sims = simNumbers(points, order: context.simOrder)
+        let multiSim = isMultiSim(points)
         var order: [Int] = []
         var tracks: [Int: [SessionExportPoint]] = [:]
         for point in points {
-            let sim = sims.count > 1 ? point.seriesKey.flatMap { sims[$0] } ?? 1 : 1
+            // 0 : un point sans SIM identifiée a sa propre piste, il n'est pas rangé sous la SIM 1.
+            let sim = multiSim ? point.seriesKey.flatMap { sims[$0] } ?? 0 : 1
             if tracks[sim] == nil { order.append(sim) }
             tracks[sim, default: []].append(point)
         }
+        order.sort { ($0 == 0 ? Int.max : $0) < ($1 == 0 ? Int.max : $1) }
         let trk = order.map { sim -> String in
             var segments: [[String]] = []
             var previous: Double?
@@ -172,7 +194,7 @@ enum SessionExport {
                 segments[segments.count - 1].append(line)
                 previous = at
             }
-            let trackName = order.count > 1 ? "\(name) · \(simLabel(sim))" : name
+            let trackName = order.count > 1 ? "\(name) · \(sim == 0 ? noSimLabel : simLabel(sim))" : name
             let body = segments.map { "    <trkseg>\n\($0.joined(separator: "\n"))\n    </trkseg>" }.joined(separator: "\n")
             return "  <trk>\n    <name>\(escapeXML(trackName))</name>\n\(body)\n  </trk>"
         }

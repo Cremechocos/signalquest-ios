@@ -237,8 +237,24 @@ final class DriveTestViewModel: ObservableObject {
     private var stationaryAnchor = DriveTestCadence.StationaryAnchor()
     /// Session en pause parce que l'appareil ne bouge plus.
     @Published private(set) var isPausedStationary = false
+    /// Session en pause parce que plusieurs tests de suite n'ont pas eu de position valable (TRJ-4).
+    @Published private(set) var isPausedNoGPS = false
+    private var testsWithoutFix = 0
+    /// Tri des positions du trajet : imprécises et sauts impossibles n'entrent pas dans la distance (TRJ-3).
+    private var tripFixFilter = DriveTripFixFilter()
+    /// Un trajet vient de se terminer et son bilan n'a pas encore été montré (AG4-2).
+    @Published private(set) var finishedTripUnseen = false
+    /// Batterie faible pendant le trajet (TRJ-8) : l'avis du moment, et l'événement pour CarPlay.
+    @Published private(set) var batteryWarning: String?
+    @Published private(set) var batteryEvent: DriveTestBatteryEvent?
+    private var batteryWatch: DriveTestBatteryWatch?
+    private var batteryObservers: [NSObjectProtocol] = []
     /// Veille de l'arrêt automatique d'un trajet oublié à l'arrêt (AG5-1).
     private var idleWatchTask: Task<Void, Never>?
+    /// Dernier rappel de l'activité en direct entre deux tests ; toutes les 2 minutes, loin des 5
+    /// minutes au bout desquelles elle se dit interrompue.
+    private var lastIdleBeatAt: Date = .distantPast
+    private static let idleBeatSeconds: TimeInterval = 120
     /// Dernière publication des valeurs en direct (MES-07).
     private var lastLiveReadoutAt: Date = .distantPast
     /// Dernier résumé écrit pour le widget (MES-28).
@@ -296,9 +312,21 @@ final class DriveTestViewModel: ObservableObject {
 
     init(services: AppServices) {
         self.services = services
+        tripDeletedObserver = NotificationCenter.default.addObserver(
+            forName: .sqTripDeleted, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.forgetDeletedTrip() } }
         #if DEBUG
         if AppEnvironment.usesDemoData { applyDemoTrip() }
         #endif
+    }
+
+    private var tripDeletedObserver: NSObjectProtocol?
+
+    /// Le récap enregistré vient d'être effacé avec son trajet : la copie en mémoire aussi (TRB-6).
+    private func forgetDeletedTrip() {
+        guard !isRunning, lastSessionRecap != nil, SessionRecap.load() == nil else { return }
+        lastSessionRecap = nil
+        lastSessionTrace = nil
     }
 
     #if DEBUG
@@ -374,10 +402,10 @@ final class DriveTestViewModel: ObservableObject {
         guard services.location.authorizationStatus == .authorizedWhenInUse
             || services.location.authorizationStatus == .authorizedAlways else { return }
         observeLocation()
-        if let cached = services.location.cachedLocation() { apply(coordinate: cached.coordinate) }
+        if let cached = services.location.cachedLocation() { receiveLocation(cached) }
         Task {
             if let loc = await services.location.currentLocation(timeoutSeconds: 5) {
-                apply(coordinate: loc.coordinate)
+                receiveLocation(loc)
             }
         }
     }
@@ -412,8 +440,7 @@ final class DriveTestViewModel: ObservableObject {
         startedFromCarPlay = true
         guard locationObserverToken == nil else { return }
         locationObserverToken = services.location.addLocationObserver { [weak self] location in
-            self?.receiveTripFix(location)
-            self?.apply(coordinate: location.coordinate)
+            self?.receiveLocation(location)
         }
     }
 
@@ -422,8 +449,7 @@ final class DriveTestViewModel: ObservableObject {
     private func observeLocation() {
         guard locationObserverToken == nil, authorizationCancellable != nil else { return }
         locationObserverToken = services.location.addLocationObserver { [weak self] location in
-            self?.receiveTripFix(location)
-            self?.apply(coordinate: location.coordinate)
+            self?.receiveLocation(location)
         }
     }
 
@@ -446,6 +472,11 @@ final class DriveTestViewModel: ObservableObject {
         // mesures simultanées se faussent (CAR-05).
         if services.speedtest.isRunning {
             errorMessage = SpeedtestBusyError.alreadyRunning.errorDescription
+            return
+        }
+        // Un test d'expérience occupe déjà le réseau (SPD-3).
+        if services.experienceSessionIfCreated?.running == true {
+            errorMessage = ExperienceTestsModel.runningMessage
             return
         }
         // Sans position, les speedtests ne peuvent pas être placés sur le trajet.
@@ -490,6 +521,12 @@ final class DriveTestViewModel: ObservableObject {
         latestTripFix = nil
         stationaryAnchor.reset()
         isPausedStationary = false
+        isPausedNoGPS = false
+        testsWithoutFix = 0
+        tripFixFilter.reset()
+        finishedTripUnseen = false
+        batteryWarning = nil
+        batteryEvent = nil
         trace.removeAll()
         speedtestTrail.removeAll()
         liveMbps = 0
@@ -511,6 +548,7 @@ final class DriveTestViewModel: ObservableObject {
         }
         observeConnectionForPause()
         startIdleWatch()
+        startBatteryWatch()
         // L'utilisateur peut démarrer sans fix GPS récent : la source opérateur
         // doit quand même être re-détectée pour cette nouvelle session.
         Task { await resolveSimOperatorIfNeeded() }
@@ -522,6 +560,7 @@ final class DriveTestViewModel: ObservableObject {
         sessionTask = nil
         idleWatchTask?.cancel()
         idleWatchTask = nil
+        stopBatteryWatch()
         pathCancellable?.cancel()
         pathCancellable = nil
         if isRunning {
@@ -540,6 +579,8 @@ final class DriveTestViewModel: ObservableObject {
                 recap.save()
                 lastSessionRecap = recap
                 lastSessionTrace = makeShareTrace()
+                // L'écran montre le bilan même s'il n'était pas là à l'arrêt (AG4-2).
+                finishedTripUnseen = true
                 sendTripSummary(recap)
             } else {
                 // Trajet vide (arrêt aussitôt, pause Wi-Fi) : il n'efface pas le
@@ -554,6 +595,8 @@ final class DriveTestViewModel: ObservableObject {
         isRunning = false
         isPausedForWiFi = false
         isPausedStationary = false
+        isPausedNoGPS = false
+        batteryWarning = nil
         liveMbps = 0
         livePhase = .idle
         // Trajet de la voiture sans écran iPhone ouvert : sa position s'arrête
@@ -633,9 +676,43 @@ final class DriveTestViewModel: ObservableObject {
 
     // MARK: Position / antennes / secteur
 
-    private func apply(coordinate: CLLocationCoordinate2D) {
+    /// Position reçue : le point de l'utilisateur la suit toujours ; le trajet (tracé, distance,
+    /// immobilité, départ d'un test) ne garde que les positions fiables (TRJ-3).
+    private func receiveLocation(_ location: CLLocation) {
+        guard isRunning else {
+            apply(coordinate: location.coordinate)
+            return
+        }
+        switch tripFixFilter.evaluate(location) {
+        case .ignored, .jump:
+            apply(coordinate: location.coordinate, admission: .skip)
+        case .accepted:
+            resumeIfGPSWasLost()
+            receiveTripFix(location)
+            apply(coordinate: location.coordinate, accuracy: location.horizontalAccuracy)
+        case .rebased:
+            resumeIfGPSWasLost()
+            receiveTripFix(location)
+            apply(coordinate: location.coordinate, accuracy: location.horizontalAccuracy, admission: .rebase)
+        }
+    }
+
+    /// Le GPS est revenu : la mesure reprend, et l'immobilité repart de zéro (TRJ-4). Le temps passé
+    /// sans position ne compte ni comme un arrêt ni vers l'arrêt automatique.
+    private func resumeIfGPSWasLost() {
+        guard isPausedNoGPS else { return }
+        testsWithoutFix = 0
+        stationaryAnchor.reset()
+        setNoGPSPause(false)
+        statusLabel = String(localized: "Reprise…")
+    }
+
+    private enum TraceAdmission { case normal, skip, rebase }
+
+    private func apply(coordinate: CLLocationCoordinate2D, accuracy: CLLocationAccuracy = 0,
+                       admission: TraceAdmission = .normal) {
         userLocation = coordinate
-        appendTrace(coordinate)
+        if admission != .skip { appendTrace(coordinate, accuracy: accuracy, countsDistance: admission == .normal) }
         recomputeNearest()
         writeNetworkGlance()
         Task {
@@ -644,7 +721,7 @@ final class DriveTestViewModel: ObservableObject {
         }
     }
 
-    private func appendTrace(_ coordinate: CLLocationCoordinate2D) {
+    private func appendTrace(_ coordinate: CLLocationCoordinate2D, accuracy: CLLocationAccuracy, countsDistance: Bool) {
         guard isRunning else { return }
         // À l'arrêt, le GPS détendu dérive de plusieurs dizaines de mètres : rien ne s'ajoute au
         // tracé. `receiveTripFix`, appelé juste avant, lève la pause dès que l'appareil repart.
@@ -652,10 +729,13 @@ final class DriveTestViewModel: ObservableObject {
         if let last = trace.last {
             let moved = CLLocation(latitude: last.latitude, longitude: last.longitude)
                 .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
-            if moved < 8 { return } // ignore le bruit GPS sous 8 m
+            // Ignore le bruit GPS : sous 8 m, et sous l'imprécision de la position.
+            let counted = DriveTripFixFilter.countedDistance(moved, accuracy: accuracy)
+            if counted == 0 { return }
             // Distance cumulée sur la trace RÉELLE (points retenus, donc déjà
             // débruités) : ni le trajet à vol d'oiseau, ni la somme du bruit GPS.
-            distanceMeters += moved
+            // Un nouveau départ après un saut (tunnel, vol) n'ajoute rien.
+            if countsDistance { distanceMeters += counted }
         }
         DriveTraceSampler.append(coordinate, to: &trace, maxPoints: traceCap)
         // Le tracé avance sans écrire à chaque point GPS : un brouillon toutes les 30 s.
@@ -970,7 +1050,9 @@ final class DriveTestViewModel: ObservableObject {
             let bytesBeforeTest = sessionBytes
             errorMessage = nil
             statusLabel = String(localized: "Test \(testCount) en cours…")
-            lastTestCoordinate = services.location.cachedLocation()?.coordinate
+            // Le départ du test est la dernière position retenue, jamais une position imprécise.
+            lastTestCoordinate = tripFixFilter.reference?.coordinate
+                ?? services.location.cachedLocation(maximumAccuracy: DriveTripFixFilter.maximumAccuracyMeters)?.coordinate
             do {
                 let result = try await runOneTest()
                 try Task.checkCancellation()
@@ -984,6 +1066,7 @@ final class DriveTestViewModel: ObservableObject {
                 accumulator.add(result)
                 summary = accumulator.summary(truncatedAt: nil)
                 statusLabel = String(localized: "Test \(testCount) terminé")
+                testsWithoutFix = result.coordinate == nil ? testsWithoutFix + 1 : 0
                 if result.coordinate == nil, errorMessage == nil {
                     errorMessage = String(localized: "Position indisponible")
                 }
@@ -1022,6 +1105,7 @@ final class DriveTestViewModel: ObservableObject {
             if manualTestRequested {
                 manualTestRequested = false
                 setStationaryPause(false)
+                setNoGPSPause(false)
                 return true
             }
             var metersMoved: Double?
@@ -1034,8 +1118,10 @@ final class DriveTestViewModel: ObservableObject {
                 secondsSinceLastTest: secondsWaited,
                 metersMoved: metersMoved,
                 stationarySeconds: stationaryAnchor.stationarySeconds(now: Date()),
-                intervalMeters: testIntervalMeters
+                intervalMeters: testIntervalMeters,
+                gpsLost: DriveTestCadence.isGPSLost(testsWithoutFix: testsWithoutFix)
             )
+            if decision != .pausedNoGPS { setNoGPSPause(false) }
             switch decision {
             case .testNow:
                 setStationaryPause(false)
@@ -1048,6 +1134,10 @@ final class DriveTestViewModel: ObservableObject {
                 statusLabel = String(localized: "Prochain test dans \(seconds) s")
             case .pausedStationary:
                 setStationaryPause(true)
+            case .pausedNoGPS:
+                // Pas une pause « à l'arrêt » : le GPS reste au régime normal pour retrouver une position.
+                setStationaryPause(false)
+                setNoGPSPause(true)
             }
             let poll = DriveTestCadence.pollSeconds(after: decision)
             try? await Task.sleep(nanoseconds: UInt64(poll) * 1_000_000_000)
@@ -1067,8 +1157,25 @@ final class DriveTestViewModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: UInt64(DriveTestCadence.autoStopCheckSeconds) * 1_000_000_000)
                 guard !Task.isCancelled else { return }
                 self?.stopIfLeftIdle()
+                self?.refreshIdleLiveActivity()
             }
         }
+    }
+
+    /// Entre deux tests, rien ne poussait plus l'activité en direct : passé 5 minutes, elle
+    /// annonçait « Test interrompu » pendant un trajet bien vivant (FIN-8).
+    private func refreshIdleLiveActivity() {
+        guard isRunning, activeAttempt == nil, Date().timeIntervalSince(lastIdleBeatAt) >= Self.idleBeatSeconds else { return }
+        lastIdleBeatAt = Date()
+        liveActivity.update(
+            phaseLabel: statusLabel,
+            downloadMbps: liveDownload,
+            uploadMbps: liveUpload,
+            pingMs: livePing ?? 0,
+            progress: 0,
+            runIndex: testCount,
+            runTotal: 0
+        )
     }
 
     private func stopIfLeftIdle() {
@@ -1076,7 +1183,8 @@ final class DriveTestViewModel: ObservableObject {
         let now = Date()
         guard DriveTestCadence.mustStopForInactivity(
             stationarySeconds: stationaryAnchor.stationarySeconds(now: now),
-            testRunning: activeAttempt != nil
+            testRunning: activeAttempt != nil,
+            gpsLost: isPausedNoGPS
         ) else { return }
         let endedAt = DriveTestCadence.inactivityEndDate(
             stationarySince: stationaryAnchor.location?.timestamp, startedAt: sessionStartedAt, now: now)
@@ -1122,6 +1230,98 @@ final class DriveTestViewModel: ObservableObject {
             runIndex: testCount,
             runTotal: 0
         )
+    }
+
+    /// Entrée et sortie de la pause « GPS introuvable » : la reprise est automatique au retour d'une position.
+    private func setNoGPSPause(_ paused: Bool) {
+        guard paused != isPausedNoGPS else { return }
+        isPausedNoGPS = paused
+        guard paused else { return }
+        statusLabel = String(localized: "En pause — GPS introuvable")
+        liveActivity.update(
+            phaseLabel: String(localized: "En pause — GPS introuvable"),
+            downloadMbps: liveDownload,
+            uploadMbps: liveUpload,
+            pingMs: livePing ?? 0,
+            progress: 0,
+            runIndex: testCount,
+            runTotal: 0
+        )
+    }
+
+    // MARK: Batterie faible (TRJ-8)
+
+    private static func batterySnapshot() -> (percent: Int?, isCharging: Bool) {
+        let device = UIDevice.current
+        let percent = device.batteryLevel >= 0 ? Int((device.batteryLevel * 100).rounded()) : nil
+        return (percent, device.batteryState == .charging || device.batteryState == .full)
+    }
+
+    private func startBatteryWatch() {
+        stopBatteryWatch()
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        batteryWatch = DriveTestBatteryWatch(startPercent: Self.batterySnapshot().percent)
+        let center = NotificationCenter.default
+        batteryObservers = [UIDevice.batteryLevelDidChangeNotification, UIDevice.batteryStateDidChangeNotification].map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.checkBattery() }
+            }
+        }
+        checkBattery()
+    }
+
+    private func stopBatteryWatch() {
+        for observer in batteryObservers { NotificationCenter.default.removeObserver(observer) }
+        guard !batteryObservers.isEmpty || batteryWatch != nil else { return }
+        batteryObservers = []
+        batteryWatch = nil
+        UIDevice.current.isBatteryMonitoringEnabled = false
+    }
+
+    private func checkBattery() {
+        guard isRunning, var watch = batteryWatch else { return }
+        let snapshot = Self.batterySnapshot()
+        let action = watch.evaluate(percent: snapshot.percent, isCharging: snapshot.isCharging)
+        batteryWatch = watch
+        if snapshot.isCharging { batteryWarning = nil }
+        guard let percent = snapshot.percent else { return }
+        switch action {
+        case .none:
+            break
+        case .warn:
+            let message = DriveTestBatteryNotification.warningMessage(percent: percent)
+            batteryWarning = message
+            batteryEvent = DriveTestBatteryEvent(kind: .warning, message: message)
+            Task { await DriveTestBatteryNotification.postIfNeeded(title: String(localized: "Batterie faible"), body: message) }
+        case .stop:
+            stopForLowBattery()
+        }
+    }
+
+    /// Même chemin que le bouton Arrêter : trajet enregistré, GPS et Live Activity éteints. Le membre
+    /// est prévenu à l'écran, en voiture et, hors de l'app, par une notification.
+    private func stopForLowBattery() {
+        let kept = makeSessionRecap().isWorthKeeping
+        let farewell = BackgroundTaskScope()
+        farewell.begin(name: "drivetest.lowBattery")
+        stop()
+        let message = DriveTestBatteryNotification.stoppedMessage(kept: kept)
+        errorMessage = message
+        batteryEvent = DriveTestBatteryEvent(kind: .stopped, message: message)
+        Task {
+            await DriveTestBatteryNotification.postIfNeeded(title: String(localized: "Drive Test arrêté"), body: message)
+            try? await Task.sleep(for: .seconds(15))
+            PendingQueueBackgroundTasks.queueDidFill()
+            farewell.end()
+        }
+    }
+
+    /// Bilan d'un trajet terminé : montré une seule fois, même si l'écran n'était pas là à l'arrêt (AG4-2).
+    /// `true` quand il faut l'afficher ; un nouveau départ l'a déjà effacé.
+    func consumeFinishedTrip() -> Bool {
+        guard finishedTripUnseen, !isRunning else { return false }
+        finishedTripUnseen = false
+        return true
     }
 
     /// Déclenche un test sans attendre la distance — pour un arrêt volontaire
@@ -1316,7 +1516,8 @@ final class DriveTestViewModel: ObservableObject {
         if observeOperatorContext(connection: status.connection, viaVPN: isVPNActive) {
             Task { await resolveSimOperatorIfNeeded() }
         }
-        let measurementFix = services.location.cachedLocation()
+        // Au-delà de 100 m d'imprécision, le test n'est pas placé sur le trajet.
+        let measurementFix = services.location.cachedLocation(maximumAccuracy: DriveTripFixFilter.maximumAccuracyMeters)
         let location = measurementFix.map {
             Coordinates(
                 latitude: $0.coordinate.latitude,
@@ -1513,6 +1714,9 @@ struct DriveTestView: View {
     @State private var panelCollapsed = false
     /// Bilan affiché juste après l'arrêt d'un trajet, jusqu'à « Nouveau trajet ».
     @State private var showsFinishedTrip = false
+    /// Arrêt du trajet à confirmer ; `leavesAfterStop` : le toucher venait de la flèche retour.
+    @State private var confirmingStop = false
+    @State private var leavesAfterStop = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
@@ -1544,7 +1748,13 @@ struct DriveTestView: View {
         .overlay(alignment: .topTrailing) { mapLegendControl }
         .overlay(alignment: .topLeading) {
             // Même verre que le bouton de légende, en face : posé sur la carte.
-            Button { dismiss() } label: {
+            Button {
+                if model.isRunning {
+                    confirmLeaving()
+                } else {
+                    dismiss()
+                }
+            } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(SQColor.label)
@@ -1564,22 +1774,24 @@ struct DriveTestView: View {
         .onReceive(services.location.$authorizationStatus) { status in
             locationAuthorized = status == .authorizedWhenInUse || status == .authorizedAlways
         }
-        // Le bilan s'affiche quand une session s'arrête, quelle qu'en soit la cause.
-        .onChangeCompat(of: model.isRunning) { wasRunning, isRunning in
-            // Un trajet vide n'est pas gardé : le bilan affiché serait alors celui
-            // d'un ancien trajet, qui reste dans la tuile « Dernier trajet ».
-            if wasRunning && !isRunning, let recap = model.lastSessionRecap,
-               Date().timeIntervalSince(recap.endedAt) < 60 {
+        // Le bilan s'affiche quand une session s'arrête, quelle qu'en soit la cause, et aussi à
+        // l'ouverture si elle s'est arrêtée écran fermé. Le modèle sait si le bilan a déjà été montré :
+        // un trajet vide n'en laisse aucun, et un nouveau départ efface l'ancien.
+        .onChangeCompat(of: model.isRunning) { _, isRunning in
+            if isRunning {
+                showsFinishedTrip = false
+            } else if model.consumeFinishedTrip() {
                 showsFinishedTrip = true
             }
-            if isRunning { showsFinishedTrip = false }
         }
+        .modifier(DriveTestStopConfirmation(isPresented: $confirmingStop, leavesAfterStop: $leavesAfterStop, model: model))
         .navigationTitle("Drive Test")
         .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqKeepsSwipeBack(onBlocked: model.isRunning ? { confirmLeaving() } : nil)
         .onAppear {
             DriveTestViewModel.migrateLegacyDataCap()
             model.onAppear()
+            if model.consumeFinishedTrip() { showsFinishedTrip = true }
             if !UserDefaults.standard.bool(forKey: DriveTestDisclosureView.seenKey) {
                 showDisclosure = true
             }
@@ -1618,6 +1830,12 @@ struct DriveTestView: View {
                 guestMode: services.auth.cachedUser() == nil
             )
         }
+    }
+
+    /// Quitter l'écran arrête le trajet : la flèche et le glissé retour le demandent d'abord (TRB-1).
+    private func confirmLeaving() {
+        leavesAfterStop = true
+        confirmingStop = true
     }
 
     /// « En cours · 12:04 » au-dessus de la carte pendant une session ;
@@ -1806,6 +2024,18 @@ struct DriveTestView: View {
         VStack(alignment: .leading, spacing: SQSpace.sm2) {
             if model.isVPNActive {
                 VPNWarningBanner(message: "VPN actif : opérateur non détectable, ces tests ne seront pas publiés sur la carte.")
+            }
+            if let warning = model.batteryWarning {
+                Label {
+                    Text(verbatim: warning)
+                } icon: {
+                    Image(systemName: "battery.25percent").foregroundStyle(SQColor.warning)
+                }
+                .font(SQFont.body(12.5, .medium))
+                .foregroundStyle(SQColor.label)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, SQSpace.sm2)
+                .accessibilityIdentifier("drivetest.batteryWarning")
             }
             if model.isRunning {
                 runningPanel
@@ -2473,7 +2703,7 @@ struct DriveTestView: View {
                         model.requestImmediateTest()
                     }
                 }
-                GradientButton("Arrêter le drive test", systemImage: "stop.fill", style: .destructive) { model.stop() }
+                GradientButton("Arrêter le drive test", systemImage: "stop.fill", style: .destructive) { confirmingStop = true }
             }
         } else if !(showsFinishedTrip && model.lastSessionRecap != nil) {
             GradientButton(startButtonTitle, systemImage: "play.fill") { requestStart() }
@@ -2540,6 +2770,31 @@ struct DriveTestView: View {
 }
 
 /// ⓘ VoiceOver seulement quand le terme s'applique.
+/// Confirmation avant d'arrêter un trajet, bouton ou flèche retour. Un modificateur à part : l'écran
+/// garde la même profondeur de type (voir `DriveTestView.body`).
+private struct DriveTestStopConfirmation: ViewModifier {
+    @Binding var isPresented: Bool
+    /// Le toucher venait de la flèche retour : on quitte l'écran une fois le trajet arrêté.
+    @Binding var leavesAfterStop: Bool
+    @ObservedObject var model: DriveTestViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .sqConfirmation("Arrêter le trajet ?", isPresented: $isPresented, cancelTitle: "Continuer le trajet",
+                            onCancel: { leavesAfterStop = false }) {
+                SQAction("Arrêter et enregistrer", role: .destructive) { model.stop() }
+            } message: {
+                Text("Le trajet s’arrête et s’enregistre. Pour reprendre, il faudra lancer un nouveau trajet.")
+            }
+            .onChangeCompat(of: isPresented) { _, presented in
+                guard !presented, leavesAfterStop else { return }
+                leavesAfterStop = false
+                if !model.isRunning { dismiss() }
+            }
+    }
+}
+
 private struct DriveTestOptionalExplains: ViewModifier {
     let term: SQTerm?
 

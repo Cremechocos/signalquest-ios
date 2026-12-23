@@ -16,6 +16,10 @@ struct SpeedtestVerdictCard: View {
     var typical: Typical? = nil
     /// Octets échangés par le test, quand ils ont été comptés (MES-08).
     var dataUsedBytes: Int? = nil
+    /// Réception sous 100 Ko : le réseau était très lent (SPD-1).
+    var verySlow = false
+    /// « Envoi non mesuré » et sa raison, quand la réception l'est et l'envoi non (SPD-10).
+    var uploadNotMeasured: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: SQSpace.md) {
@@ -47,6 +51,28 @@ struct SpeedtestVerdictCard: View {
                 }
                 .font(SQType.subhead)
                 .foregroundStyle(SQColor.labelSecondary)
+            }
+            if verySlow {
+                Label {
+                    Text("Réseau très lent : moins de 100 Ko reçus pendant le test.")
+                } icon: {
+                    Image(systemName: "tortoise")
+                }
+                .font(SQType.subhead)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("speedtest.verdict.verySlow")
+            }
+            if let uploadNotMeasured {
+                Label {
+                    Text(verbatim: uploadNotMeasured)
+                } icon: {
+                    Image(systemName: "arrow.up.circle")
+                }
+                .font(SQType.subhead)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("speedtest.verdict.uploadNotMeasured")
             }
             if let dataUsedBytes, dataUsedBytes > 0 {
                 Label {

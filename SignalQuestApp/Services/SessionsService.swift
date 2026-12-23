@@ -1,6 +1,7 @@
 import Foundation
 import os
 import SwiftData
+import SwiftUI
 
 struct CoverageCellEvidenceUpload: Codable, Equatable, Sendable {
     let cellType: String
@@ -429,6 +430,9 @@ protocol SessionsServicing: Sendable {
     func sessionSpeedtests(id: String) async throws -> [SessionSpeedtest]
     /// Analyse figée d'un trajet (DRIVE-ANALYSIS-1), mêmes droits que le détail.
     func sessionAnalysis(id: String) async throws -> SessionAnalysis?
+    /// Efface un trajet du compte : ses points, sa publication dans le fil et son lien de
+    /// partage partent avec lui, ses speedtests restent. Un trajet déjà parti compte comme effacé.
+    func deleteSession(id: String) async throws
     // L'enregistrement de couverture est retiré d'iOS : les anciennes files
     // restent sur l'appareil, en lecture seule (`LocalCoverageArchiveReader`).
     // Ses méthodes d'écriture, qui ne faisaient plus que refuser, n'avaient
@@ -460,14 +464,22 @@ extension SessionsServicing {
     }
 
     func sessionAnalysis(id: String) async throws -> SessionAnalysis? { nil }
+
+    func deleteSession(id: String) async throws {
+        throw APIError.transport("deleteSession")
+    }
 }
 
 final class SessionsService: SessionsServicing, @unchecked Sendable {
     private let api: APIClient
+    /// Retire de la file d'envoi le récap d'un trajet pas encore parti : sans cela, il serait
+    /// renvoyé après la suppression et recréerait le trajet.
+    private let discardPendingTrip: (@Sendable (String) async -> Void)?
     var bufferedImportResponseCount: Int { 0 }
 
-    init(api: APIClient, queueFileURL: URL? = nil) {
+    init(api: APIClient, queueFileURL: URL? = nil, discardPendingTrip: (@Sendable (String) async -> Void)? = nil) {
         self.api = api
+        self.discardPendingTrip = discardPendingTrip
         // Ne pas ouvrir ni migrer les anciennes files JSON/SwiftData : elles
         // restent conservées sur l’appareil, sans reprise automatique.
     }
@@ -546,6 +558,20 @@ final class SessionsService: SessionsServicing, @unchecked Sendable {
         ).analysis
     }
 
+    func deleteSession(id: String) async throws {
+        do {
+            try await api.request(
+                APIEndpoint(path: "/api/coverage/sessions", method: .delete,
+                            query: [URLQueryItem(name: "sessionId", value: id)])
+            )
+        } catch let APIError.http(status, code, _, _, _) where status == 404 && code == "SESSION_NOT_FOUND" {
+            // Déjà effacé (autre appareil, ou jamais arrivé) : c'est le résultat voulu. Un autre 404
+            // vient de l'acheminement, pas du trajet : il reste un échec.
+        }
+        // Une fois l'effacement sûr : ce qui attend encore dans la file ne doit pas recréer le trajet.
+        await discardPendingTrip?(id)
+    }
+
     func sessionDetail(id: String, pageLimit: Int) async throws -> CoverageSessionDetail {
         try await api.request(
             APIEndpoint(
@@ -576,6 +602,54 @@ final class SessionsService: SessionsServicing, @unchecked Sendable {
         )
     }
 
+}
+
+// MARK: - Trajet supprimé
+
+extension Notification.Name {
+    /// Un trajet vient d'être effacé du compte (`userInfo["sessionId"]`) : la carte et les tuiles
+    /// qui le gardaient en mémoire le lâchent.
+    static let sqTripDeleted = Notification.Name("fr.signalquest.tripDeleted")
+}
+
+/// Ce que l'app fait une fois un trajet effacé, depuis la liste comme depuis sa fiche.
+enum TripDeletion {
+    /// Ce que le serveur efface vraiment (`DELETE /api/coverage/sessions`) : le trajet, ses points et ses annotations,
+    /// sa publication dans le fil et son lien de partage ; les speedtests restent, détachés du trajet.
+    static var confirmationMessage: Text {
+        Text("Le trajet, ses points de mesure, ses annotations, sa publication dans le fil et son lien de partage sont effacés. Tes speedtests restent dans ton historique. Cette action est définitive.")
+    }
+
+    /// Marge entre les heures du récap local et celles du trajet serveur (le récap les garde à la milliseconde,
+    /// le serveur à la seconde).
+    nonisolated static let recapTolerance: TimeInterval = 5
+
+    /// Le récap « Dernier trajet » de l'iPhone ne porte pas l'id du serveur : il est celui du trajet effacé
+    /// quand ses heures sont les mêmes.
+    nonisolated static func recap(_ recap: DriveTestViewModel.SessionRecap, matches session: CoverageSession) -> Bool {
+        guard let end = session.endTime else { return false }
+        guard abs(recap.endedAt.timeIntervalSince(end)) <= recapTolerance else { return false }
+        guard let started = recap.startedAt, let start = session.startTime else { return true }
+        return abs(started.timeIntervalSince(start)) <= recapTolerance
+    }
+
+    /// Efface le récap enregistré s'il correspond au trajet ; vrai quand c'est fait.
+    @discardableResult
+    nonisolated static func clearLocalRecap(for session: CoverageSession, defaults: UserDefaults = .standard) -> Bool {
+        guard let saved = DriveTestViewModel.SessionRecap.load(defaults: defaults), recap(saved, matches: session) else { return false }
+        defaults.removeObject(forKey: recapStorageKey)
+        return true
+    }
+
+    /// Même clé que `SessionRecap` (privée là-bas) ; un test relit un récap enregistré par `save()`.
+    nonisolated static var recapStorageKey: String { "drive_test_last_recap.\(LocalAccountScope.storageNamespace)" }
+
+    /// À appeler une fois le serveur d'accord : la tuile « Dernier trajet » et la carte lâchent le trajet.
+    @MainActor
+    static func didDelete(_ session: CoverageSession) {
+        clearLocalRecap(for: session)
+        NotificationCenter.default.post(name: .sqTripDeleted, object: nil, userInfo: ["sessionId": session.id])
+    }
 }
 
 // MARK: - Abstraction du store de couverture (SwiftData iOS 17+ / repli JSON iOS 16)

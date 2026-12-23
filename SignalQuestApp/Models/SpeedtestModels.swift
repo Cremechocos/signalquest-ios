@@ -651,6 +651,9 @@ struct SpeedtestRunResult: Codable, Identifiable, Equatable {
     var streamCount: Int? = nil
     /// Profil du transfert montant réussi, uniquement dans l’historique local.
     var uploadStreamCount: Int? = nil
+    /// Raison pour laquelle l'envoi n'a pas été mesuré alors que la réception l'est
+    /// (`SpeedtestUploadFailure`). Historique local seulement : jamais envoyée au serveur.
+    var uploadFailureReason: String? = nil
     // « >= 6 » et jamais « == 6 » : la v7 ne change que la gigue.
     var primaryPingMs: Double? { (methodologyVersion ?? 0) >= 6 ? pingMinMs : pingMs }
 
@@ -1649,12 +1652,29 @@ struct IdleLatencySummary: Equatable {
     let maxMs: Double?
     let jitterMs: Double?
 
+    /// Comme Android (`LatencyMetricsCalculator.calculate`) : dès 6 valeurs, la moyenne et la
+    /// médiane écartent 5 % (au moins une) de chaque côté ; minimum, maximum et gigue restent
+    /// ceux de la série brute. Le ping principal est le minimum, donc inchangé.
+    static let trimMinimumSamples = 6
+    static let trimRatio = 0.05
+    /// Nombre minimal de réponses pour publier une latence HTTPS, celui d'Android
+    /// (`PingReachabilityProbe.MIN_VALID_SAMPLES`).
+    static let minimumValidSamples = 3
+
     init(_ values: [Double]) {
-        averageMs = values.isEmpty ? nil : SpeedMetricCalculator.average(values)
-        medianMs = SpeedMetricCalculator.median(values)
+        let kept = Self.trimmed(values)
+        averageMs = kept.isEmpty ? nil : SpeedMetricCalculator.average(kept)
+        medianMs = SpeedMetricCalculator.median(kept)
         minMs = values.min()
         maxMs = values.max()
         jitterMs = SpeedMetricCalculator.jitter(values)
+    }
+
+    static func trimmed(_ values: [Double]) -> [Double] {
+        guard values.count >= trimMinimumSamples else { return values }
+        let sorted = values.sorted()
+        let count = max(1, Int(Double(sorted.count) * trimRatio))
+        return Array(sorted[count..<(sorted.count - count)])
     }
 }
 
@@ -1707,7 +1727,45 @@ struct SpeedMetricCalculator {
     }
 }
 
+/// Pourquoi l'envoi d'un test n'a pas de valeur (SPD-10). Court, sans vocabulaire de protocole.
+enum SpeedtestUploadFailure: String, Sendable {
+    /// Aucun octet n'est passé pendant la mesure (règle « envoi figé »).
+    case stalled
+    /// La connexion ou le serveur a coupé l'envoi.
+    case interrupted
+    /// Trop peu d'octets confirmés pour en tirer un débit.
+    case tooLittleData
+
+    var message: String {
+        switch self {
+        case .stalled: return String(localized: "Envoi non mesuré : il s’est figé pendant le test.")
+        case .interrupted: return String(localized: "Envoi non mesuré : la connexion s’est interrompue.")
+        case .tooLittleData: return String(localized: "Envoi non mesuré : trop peu de données ont passé.")
+        }
+    }
+}
+
+/// Sous ce volume reçu, un test n'a rien de fiable seul : un serveur cassé ressemble à un réseau très
+/// lent. Un premier résultat sous le seuil déclenche un seul autre essai (SPD-1).
+enum SpeedtestSlowFloor {
+    static let bytes = 100_000
+}
+
 extension SpeedtestRunResult {
+    /// Réception mesurée mais sous 100 Ko : le réseau était très lent (SPD-1). `false` sans trace.
+    var isVerySlowDownload: Bool {
+        guard let bytes = measurementTrace?.phases.first(where: { $0.phase == "download" })?.measuredBytes else { return false }
+        return bytes > 0 && bytes <= Int64(SpeedtestSlowFloor.bytes)
+    }
+
+    /// « Envoi non mesuré » et sa raison, quand la réception est mesurée et l'envoi absent
+    /// par échec (et non parce qu'un autre appareil n'en a pas fait).
+    var uploadNotMeasuredMessage: String? {
+        guard downloadAverageMbps > 0, (uploadAverageMbps ?? 0) <= 0,
+              let reason = uploadFailureReason.flatMap(SpeedtestUploadFailure.init(rawValue:)) else { return nil }
+        return reason.message
+    }
+
     /// Fin de la mesure (MEASURED-AT-1 : « heure de fin de mesure du
     /// téléphone ») : `createdAt` est posé au début du test, `durationSeconds`
     /// en est la durée sur l'horloge monotone.

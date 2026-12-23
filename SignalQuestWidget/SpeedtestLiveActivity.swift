@@ -23,18 +23,20 @@ struct SpeedtestLiveActivity: Widget {
 
     private var configuration: ActivityConfiguration<SpeedtestActivityAttributes> {
         ActivityConfiguration(for: SpeedtestActivityAttributes.self) { context in
-            SpeedtestActivityContent(state: context.state, attributes: context.attributes)
+            let state = displayedState(context)
+            SpeedtestActivityContent(state: state, attributes: context.attributes)
                 .activityBackgroundTint(Color(.systemBackground))
-                .activitySystemActionForegroundColor(speedColor(context.state.downloadMbps))
+                .activitySystemActionForegroundColor(speedColor(state.downloadMbps))
         } dynamicIsland: { context in
-            DynamicIsland {
+            let state = displayedState(context)
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     IslandMetric(
-                        value: WidgetUnits.liveThroughputValue(mbps: context.state.downloadMbps),
-                        numericValue: context.state.downloadMbps,
+                        value: WidgetUnits.liveThroughputValue(mbps: state.downloadMbps),
+                        numericValue: state.downloadMbps,
                         label: "Réception",
-                        unit: WidgetUnits.throughputUnit(mbps: context.state.downloadMbps),
-                        tint: speedColor(context.state.downloadMbps),
+                        unit: WidgetUnits.throughputUnit(mbps: state.downloadMbps),
+                        tint: speedColor(state.downloadMbps),
                         icon: "arrow.down"
                     )
                     .padding(.leading, 2)
@@ -42,10 +44,10 @@ struct SpeedtestLiveActivity: Widget {
 
                 DynamicIslandExpandedRegion(.trailing) {
                     IslandMetric(
-                        value: WidgetUnits.liveThroughputValue(mbps: context.state.uploadMbps),
-                        numericValue: context.state.uploadMbps,
+                        value: WidgetUnits.liveThroughputValue(mbps: state.uploadMbps),
+                        numericValue: state.uploadMbps,
                         label: "Envoi",
-                        unit: WidgetUnits.throughputUnit(mbps: context.state.uploadMbps),
+                        unit: WidgetUnits.throughputUnit(mbps: state.uploadMbps),
                         tint: SpeedtestLiveStyle.upload,
                         icon: "arrow.up"
                     )
@@ -53,42 +55,65 @@ struct SpeedtestLiveActivity: Widget {
                 }
 
                 DynamicIslandExpandedRegion(.center) {
-                    IslandStatus(state: context.state)
+                    IslandStatus(state: state)
                 }
 
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 6) {
                         LiveProgressBar(
-                            progress: clamped(context.state.progress),
-                            tint: context.state.finished ? SpeedtestLiveStyle.success : speedColor(context.state.downloadMbps),
+                            progress: clamped(state.progress),
+                            tint: state.finished ? SpeedtestLiveStyle.success : speedColor(state.downloadMbps),
                             track: .white.opacity(0.16)
                         )
                         .frame(height: 5)
 
-                        if context.state.isBurst {
-                            Text("Rafale \(context.state.runIndex)/\(context.state.runTotal)")
+                        if state.isBurst {
+                            Text("Rafale \(state.runIndex)/\(state.runTotal)")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(SpeedtestLiveStyle.warning)
                                 .monospacedDigit()
-                                .stableNumericTransition(Double(context.state.runIndex))
+                                .stableNumericTransition(Double(state.runIndex))
                         }
                     }
                     .padding(.horizontal, 2)
                 }
             } compactLeading: {
-                CompactGlyph(state: context.state)
+                CompactGlyph(state: state)
             } compactTrailing: {
-                Text(WidgetUnits.liveThroughputValue(mbps: context.state.downloadMbps, compact: true))
+                Text(WidgetUnits.liveThroughputValue(mbps: state.downloadMbps, compact: true))
                     .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(speedColor(context.state.downloadMbps))
+                    .foregroundStyle(speedColor(state.downloadMbps))
                     .monospacedDigit()
-                    .stableNumericTransition(context.state.downloadMbps)
+                    .stableNumericTransition(state.downloadMbps)
                     .frame(maxWidth: 34, alignment: .trailing)
             } minimal: {
-                CompactGlyph(state: context.state)
+                CompactGlyph(state: state)
             }
-            .keylineTint(context.state.finished ? SpeedtestLiveStyle.success : speedColor(context.state.downloadMbps))
+            .keylineTint(state.finished ? SpeedtestLiveStyle.success : speedColor(state.downloadMbps))
         }
+    }
+}
+
+/// Sans mise à jour passé `staleDate` (5 minutes, posée par l'app), l'app a sans doute été
+/// coupée en plein test : on ne laisse pas l'ancien débit passer pour l'actuel (FIN-8).
+/// `isStale` demande iOS 16.2 ; avant, l'activité garde son affichage. Un test fini n'a pas de date.
+@available(iOS 16.1, *)
+private func displayedState(_ context: ActivityViewContext<SpeedtestActivityAttributes>) -> SpeedtestActivityAttributes.ContentState {
+    if #available(iOS 16.2, *), context.isStale, !context.state.finished {
+        return context.state.interrupted
+    }
+    return context.state
+}
+
+@available(iOS 16.1, *)
+extension SpeedtestActivityAttributes.ContentState {
+    /// Même rafale, plus aucune valeur : les débits s'affichent « — ».
+    var interrupted: SpeedtestActivityAttributes.ContentState {
+        SpeedtestActivityAttributes.ContentState(
+            phaseLabel: String(localized: "Test interrompu"),
+            downloadMbps: 0, uploadMbps: 0, pingMs: 0, progress: 0,
+            runIndex: runIndex, runTotal: runTotal, finished: false
+        )
     }
 }
 

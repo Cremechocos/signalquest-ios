@@ -103,7 +103,9 @@ struct SpeedtestDetailContent: View {
             // un test ancien ne se compare pas à l'habitude d'aujourd'hui.
             if result.downloadAverageMbps > 0 {
                 SpeedtestVerdictCard(verdict: SpeedtestVerdict(result: result),
-                                     measuredMbps: result.downloadAverageMbps)
+                                     measuredMbps: result.downloadAverageMbps,
+                                     verySlow: result.isVerySlowDownload,
+                                     uploadNotMeasured: result.uploadNotMeasuredMessage)
             }
             // Une carte sans donnée n'est pas affichée (un ancien test n'a ni
             // courbe ni latence en charge) : pas de cadre vide ni de « — ».

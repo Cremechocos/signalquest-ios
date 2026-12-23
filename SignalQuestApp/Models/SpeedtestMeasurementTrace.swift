@@ -294,8 +294,31 @@ final class SpeedtestTraceRecorder: @unchecked Sendable {
         abandoned.append(.init(phase: phase, attemptId: id, startOffsetMs: offset(start),
                                endOffsetMs: offset(ProcessInfo.processInfo.systemUptime), reason: reason, stall: stall))
     }
+    /// Phase retenue pour ce sens, pour la remettre si un second essai la remplace (SPD-1).
+    func retainedPhase(_ phase: String) -> SpeedtestPhaseTrace? {
+        lock.lock(); defer { lock.unlock() }
+        return phases.first { $0.phase == phase }
+    }
+
+    /// Remet une phase gardée plus tôt. Son identité ne doit pas figurer deux fois : la mention
+    /// « remplacée » écrite à son départ est retirée, et celle qui l'a remplacée devient abandonnée.
+    func restore(_ value: SpeedtestPhaseTrace) {
+        lock.lock(); defer { lock.unlock() }
+        abandoned.removeAll { $0.attemptId == value.attemptId }
+        if let current = phases.first(where: { $0.phase == value.phase }), current.attemptId != value.attemptId,
+           abandoned.count < 64 {
+            abandoned.append(.init(phase: current.phase, attemptId: current.attemptId, startOffsetMs: current.startOffsetMs,
+                                   endOffsetMs: current.totalEndOffsetMs, reason: "REPLACED"))
+        }
+        phases.removeAll { $0.phase == value.phase }
+        phases.append(value)
+    }
+
+    /// `sampleSource` : provenance des octets des intervalles, quand elle diffère de celle du
+    /// sens (envoi HTTPS confirmé par le serveur) ; sinon celle du sens.
     func retain(phase: String, id: String, start: Double, baseline: Double, end: Double,
-                measuredBytes: Int, totalBytes: Int, source: String, samples: [SpeedtestMeasurementInterval],
+                measuredBytes: Int, totalBytes: Int, source: String, sampleSource: String? = nil,
+                samples: [SpeedtestMeasurementInterval],
                 finalMeasurement: SpeedtestFinalMeasurement? = nil, stall: SpeedtestStall? = nil) {
         let lower = offset(baseline), upper = offset(end)
         guard upper > lower else { return }
@@ -306,7 +329,7 @@ final class SpeedtestTraceRecorder: @unchecked Sendable {
             warmupEndOffsetMs: lower, measurementEndOffsetMs: lower + duration,
             totalEndOffsetMs: max(lower + duration, offset(ProcessInfo.processInfo.systemUptime)),
             measuredBytes: Int64(measuredBytes), totalTransferredBytes: Int64(totalBytes),
-            byteSource: source, sampleByteSource: phase == "download" ? "client-received" : "client-written",
+            byteSource: source, sampleByteSource: sampleSource ?? (phase == "download" ? "client-received" : "client-written"),
             liveWindowMs: 1000, peakWindowMs: max(1000, Int64(Double(duration) * 0.3)), samples: intervals, finalMeasurement: finalMeasurement,
             stall: stall)
         lock.lock(); defer { lock.unlock() }

@@ -30,6 +30,10 @@ struct NearbyNetworkQuality: Equatable, Sendable {
     let sampleCount: Int
     /// Rayon d'analyse (m) autour de la position — pour l'explication à l'écran.
     let radiusMeters: Int
+    /// Relevés de signal (points de couverture) retenus pour la médiane ; 0 si trop peu pour en tirer une.
+    var signalSampleCount = 0
+    /// Speedtests retenus pour la médiane du débit ; 0 si trop peu pour en tirer une.
+    var speedSampleCount = 0
 }
 
 protocol NearbyNetworkQualityServicing: Sendable {
@@ -164,6 +168,7 @@ final class NearbyNetworkQualityService: NearbyNetworkQualityServicing {
         let speedBand = CoverageQualityBand.band(forDownloadMbps: medianDownload)
         let combined = CoverageQualityBand.worst(signalBand, speedBand)
         guard combined != .unknown else { return nil }
+        let used = Self.usedSampleCounts(signal: rsrps.count, speed: downloads.count)
 
         return NearbyNetworkQuality(
             level: combined,
@@ -174,8 +179,10 @@ final class NearbyNetworkQualityService: NearbyNetworkQualityServicing {
             operatorLabel: op.displayShortLabel,
             operatorKey: op.key,
             operatorSource: selection.source,
-            sampleCount: rsrps.count + downloads.count,
-            radiusMeters: Int(Self.radiusMeters)
+            sampleCount: used.signal + used.speed,
+            radiusMeters: Int(Self.radiusMeters),
+            signalSampleCount: used.signal,
+            speedSampleCount: used.speed
         )
     }
 
@@ -339,6 +346,12 @@ final class NearbyNetworkQualityService: NearbyNetworkQualityServicing {
         guard let key = market.radioOperatorKey(observedPlmn: simPlmn) else { return nil }
         guard let entry = market.operatorEntry(forKey: key) else { return nil }
         return (entry, .simPlmn)
+    }
+
+    /// Relevés de signal et speedtests réellement utilisés : une métrique sous le minimum est
+    /// ignorée par le verdict, donc elle ne se compte pas non plus (ACC-7).
+    static func usedSampleCounts(signal: Int, speed: Int) -> (signal: Int, speed: Int) {
+        (signal >= minSamplesPerMetric ? signal : 0, speed >= minSamplesPerMetric ? speed : 0)
     }
 
     // Une tuile mal formée ne doit ni emporter la médiane, ni faire échouer

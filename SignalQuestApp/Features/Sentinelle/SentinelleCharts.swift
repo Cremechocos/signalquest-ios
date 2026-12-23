@@ -34,6 +34,8 @@ struct SentinelleOutageSpan: Identifiable {
 struct SentinelleLatencySeries {
     let samples: [SentinelleLatencySample]
     let outages: [SentinelleOutageSpan]
+    /// Plages où NOTRE sonde n'a pas mesuré : en gris, jamais en coupure.
+    let unmeasured: [SentinelleOutageSpan]
     /// Nombre de salves entièrement perdues sur la fenêtre.
     let lostCount: Int
     /// Vrai quand la fenêtre ne contient QUE des pertes : « rien à tracer parce
@@ -43,6 +45,13 @@ struct SentinelleLatencySeries {
 
     var values: [Double] { samples.map(\.rttMs) }
     var last: SentinelleLatencySample? { samples.last }
+
+    /// Étendue de ce qui est tracé, bandes comprises.
+    var bounds: ClosedRange<Date>? {
+        let dates = samples.map(\.at) + (outages + unmeasured).flatMap { [$0.start, $0.end] }
+        guard let first = dates.min(), let last = dates.max() else { return nil }
+        return first...last
+    }
 
     init(points: [SentinelleSeriesPoint], family: SentinelleFamily? = nil) {
         let ordered = points
@@ -58,10 +67,13 @@ struct SentinelleLatencySeries {
         var lost = 0
         var runStart: Date?
         var runEnd: Date?
+        // Un trou (perte, ou instant non mesuré) coupe le tracé sans le traverser.
+        var broken = false
 
         for point in ordered {
-            if let rtt = point.rttMs, !point.isLost {
-                if runStart != nil { segment += 1 }
+            if let rtt = point.rttMs, !point.isLost, !point.isUnmeasured {
+                if broken { segment += 1 }
+                broken = false
                 Self.flush(&outages, runStart, runEnd, halfStep)
                 runStart = nil
                 runEnd = nil
@@ -73,18 +85,70 @@ struct SentinelleLatencySeries {
                     family: point.family
                 ))
             } else {
-                if point.isLost { lost += 1 }
-                if runStart == nil { runStart = point.at }
-                runEnd = point.at
+                broken = true
+                if point.isLost {
+                    // Seule une vraie perte ouvre une bande rouge.
+                    lost += 1
+                    if runStart == nil { runStart = point.at }
+                    runEnd = point.at
+                } else {
+                    Self.flush(&outages, runStart, runEnd, halfStep)
+                    runStart = nil
+                    runEnd = nil
+                }
             }
         }
         Self.flush(&outages, runStart, runEnd, halfStep)
 
         self.samples = samples
         self.outages = outages
+        self.unmeasured = Self.unmeasuredSpans(in: ordered)
         self.lostCount = lost
-        self.allLost = !ordered.isEmpty && ordered.allSatisfy(\.isLost)
+        let measured = ordered.filter(\.hasMeasure)
+        self.allLost = !measured.isEmpty && measured.allSatisfy(\.isLost)
         self.isEmpty = ordered.isEmpty
+    }
+
+    /// Les plages où la sonde n'a rien mesuré. Un instant ne compte comme non mesuré que
+    /// si AUCUNE famille n'y a de mesure : si l'IPv4 a répondu, c'est l'IPv6 qui manque,
+    /// et cela, c'est un fait sur la connexion.
+    static func unmeasuredSpans(in points: [SentinelleSeriesPoint]) -> [SentinelleOutageSpan] {
+        var byInstant: [Date: Bool] = [:]
+        for point in points {
+            byInstant[point.at] = (byInstant[point.at] ?? true) && point.isUnmeasured
+        }
+        let instants = byInstant.keys.sorted()
+        guard instants.contains(where: { byInstant[$0] == true }) else { return [] }
+        var gaps: [TimeInterval] = []
+        for index in 1..<Swift.max(instants.count, 1) {
+            gaps.append(instants[index].timeIntervalSince(instants[index - 1]))
+        }
+        gaps.sort()
+        let halfStep = gaps.isEmpty ? 30 : Swift.max(gaps[gaps.count / 2] / 2, 1)
+
+        var spans: [SentinelleOutageSpan] = []
+        var start: Date?
+        var end: Date?
+        func close() {
+            guard let from = start, let to = end else { return }
+            spans.append(SentinelleOutageSpan(
+                id: "u-\(from.timeIntervalSince1970)-\(to.timeIntervalSince1970)",
+                start: from.addingTimeInterval(-halfStep),
+                end: to.addingTimeInterval(halfStep)
+            ))
+            start = nil
+            end = nil
+        }
+        for instant in instants {
+            if byInstant[instant] == true {
+                if start == nil { start = instant }
+                end = instant
+            } else {
+                close()
+            }
+        }
+        close()
+        return spans
     }
 
     private static func flush(
@@ -134,6 +198,15 @@ struct SentinelleLatencyChart: View {
 
     var body: some View {
         Chart {
+            // Gris : notre sonde n'a pas mesuré, la connexion n'est pas en cause.
+            ForEach(series.unmeasured) { span in
+                RectangleMark(
+                    xStart: .value("Début", span.start),
+                    xEnd: .value("Fin", span.end)
+                )
+                .foregroundStyle(SQColor.labelTertiary.opacity(0.2))
+            }
+
             ForEach(series.outages) { span in
                 RectangleMark(
                     xStart: .value("Début", span.start),
@@ -176,7 +249,7 @@ struct SentinelleLatencyChart: View {
         .chartYScale(domain: 0...SentinelleChartScale.upperBound(series.values))
         .chartYAxis { SentinelleChartAxes.latency }
         .chartXAxis { SentinelleChartAxes.time(window) }
-        .modifier(SentinelleXDomain(domain: xDomain))
+        .modifier(SentinelleXDomain(domain: xDomain, data: series.bounds))
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Rectangle()
@@ -259,16 +332,21 @@ final class SentinelleFamilySeriesCache {
         let last: Date?
         let lastRtt: Double?
         let lastLoss: Double?
+        let lastUnmeasured: Bool
     }
     private var key: Key?
     private var value: [(SentinelleFamily, SentinelleLatencySeries)] = []
+    /// Plages sans mesure de la sonde, pour les deux familles ensemble.
+    private(set) var unmeasured: [SentinelleOutageSpan] = []
     private(set) var computations = 0
 
     func series(for points: [SentinelleSeriesPoint]) -> [(SentinelleFamily, SentinelleLatencySeries)] {
         let current = Key(count: points.count, first: points.first?.at, last: points.last?.at,
-                          lastRtt: points.last?.rttMs, lastLoss: points.last?.lossPct)
+                          lastRtt: points.last?.rttMs, lastLoss: points.last?.lossPct,
+                          lastUnmeasured: points.last?.isUnmeasured ?? false)
         if key == current { return value }
         value = SentinelleFamily.allCases.map { ($0, SentinelleLatencySeries(points: points, family: $0)) }
+        unmeasured = SentinelleLatencySeries.unmeasuredSpans(in: points)
         key = current
         computations += 1
         return value
@@ -308,9 +386,20 @@ struct SentinelleFamilyChart: View {
     var body: some View {
         let series = seriesCache.series(for: points)
         let values = series.flatMap { $0.1.values }
+        let unmeasured = seriesCache.unmeasured
+        let dates = series.flatMap { $0.1.samples.map(\.at) } + unmeasured.flatMap { [$0.start, $0.end] }
+        let bounds = dates.min().flatMap { first in dates.max().map { first...$0 } }
 
         VStack(alignment: .leading, spacing: 0) {
             Chart {
+                // Gris : notre sonde n'a pas mesuré, la connexion n'est pas en cause.
+                ForEach(unmeasured) { span in
+                    RectangleMark(
+                        xStart: .value("Début", span.start),
+                        xEnd: .value("Fin", span.end)
+                    )
+                    .foregroundStyle(SQColor.labelTertiary.opacity(0.2))
+                }
                 ForEach(series, id: \.0) { family, family_series in
                     ForEach(family_series.samples) { sample in
                         LineMark(
@@ -337,7 +426,7 @@ struct SentinelleFamilyChart: View {
             .chartYScale(domain: 0...SentinelleChartScale.upperBound(values))
             .chartYAxis { SentinelleChartAxes.latency }
             .chartXAxis { SentinelleChartAxes.time(window) }
-            .modifier(SentinelleXDomain(domain: xDomain))
+            .modifier(SentinelleXDomain(domain: xDomain, data: bounds))
             .chartOverlay { proxy in
                 GeometryReader { geometry in
                     Rectangle()
@@ -515,14 +604,22 @@ enum SentinelleChartAxes {
 // MARK: - Plein écran
 
 /// Fond de tracé transparent ; resserré sur une plage, il coupe ce qui en déborde.
+/// Sans zoom, l'axe va de la première mesure jusqu'à MAINTENANT : un tracé qui s'arrête
+/// avant la fin de l'axe dit que la sonde s'est tue, au lieu de finir sur « maintenant ».
 struct SentinelleXDomain: ViewModifier {
     let domain: ClosedRange<Date>?
+    /// Étendue des données tracées.
+    var data: ClosedRange<Date>? = nil
 
     func body(content: Content) -> some View {
         if let domain {
             content
                 .chartXScale(domain: domain)
                 .chartPlotStyle { plot in plot.background(Color.clear).clipped() }
+        } else if let data {
+            content
+                .chartXScale(domain: data.lowerBound...Swift.max(data.upperBound, Date()))
+                .chartPlotStyle { plot in plot.background(Color.clear) }
         } else {
             content
                 .chartPlotStyle { plot in plot.background(Color.clear) }
@@ -630,7 +727,8 @@ struct SentinelleChartFullScreen: View {
         case .latency(let series): dates = series.samples.map(\.at) + series.outages.flatMap { [$0.start, $0.end] }
         case .families(let points): dates = points.map(\.at)
         }
-        guard let first = dates.min(), let last = dates.max(), first < last else { return nil }
+        // Comme sur la page : l'axe va jusqu'à maintenant, pas jusqu'à la dernière mesure.
+        guard let first = dates.min(), let last = (dates + [Date()]).max(), first < last else { return nil }
         return first...last
     }
 

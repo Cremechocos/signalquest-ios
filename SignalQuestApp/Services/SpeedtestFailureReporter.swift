@@ -195,6 +195,14 @@ enum SpeedtestFailure {
         return "UNKNOWN"
     }
 
+    /// Code d'un envoi iPerf3 raté (accord de Backend, 23/12) : celui de l'erreur, ou `TIMEOUT` quand
+    /// le temps accordé à l'envoi est épuisé.
+    static func uploadCode(for error: Error?, budgetSpent: Bool) -> String {
+        guard let error else { return "TIMEOUT" }
+        if budgetSpent, case .timeout? = error as? IPerf3Error { return "TIMEOUT" }
+        return code(for: error, cancelled: false, stop: nil) ?? "UNKNOWN"
+    }
+
     static func code(for url: URLError.Code) -> String {
         switch url {
         case .notConnectedToInternet:
@@ -383,6 +391,7 @@ final class SpeedtestFailureProbe: @unchecked Sendable {
     @TaskLocal static var current: SpeedtestFailureProbe?
 
     private let state = OSAllocatedUnfairLock(initialState: (phase: SpeedtestFailure.Phase.setup, engine: String?.none))
+    private let upload = OSAllocatedUnfairLock(initialState: (code: String, engine: String)?.none)
 
     func reach(_ phase: SpeedtestPhase) {
         guard let mapped = SpeedtestFailure.Phase(phase) else { return }
@@ -395,6 +404,17 @@ final class SpeedtestFailureProbe: @unchecked Sendable {
 
     var snapshot: (phase: SpeedtestFailure.Phase, engine: String?) {
         state.withLock { ($0.phase, $0.engine) }
+    }
+
+    /// Envoi raté alors que la réception est mesurée (SPD-10). Retenu, pas encore compté : le
+    /// test peut être arrêté, ou un autre serveur réussir l'envoi. Le dernier échec l'emporte.
+    func uploadFailed(code: String, engine: String) {
+        upload.withLock { $0 = (code, engine) }
+    }
+
+    /// La seule ligne à compter une fois le test rendu : aucune si un envoi a finalement été mesuré.
+    func uploadLine(uploadMeasured: Bool) -> (code: String, engine: String)? {
+        uploadMeasured ? nil : upload.withLock { $0 }
     }
 }
 

@@ -8,11 +8,33 @@ private let speedtestQALogger = Logger(subsystem: "fr.signalquest.ios", category
 /// L'information accompagne le bouton. Seule une demande extérieure à l'app
 /// doit encore être confirmée, quel que soit le réseau.
 enum SpeedtestDataNotice {
-    static func message(for network: NetworkPathStatus, tests: Int) -> String? {
+    /// Débits de référence « 5G très rapide » : 1 Gb/s reçus et 100 Mb/s envoyés, en Mo/s décimaux.
+    static let referenceMegabytesPerSecond = 125 + 12.5
+
+    /// Réception et envoi d'un test à ces débits, chauffe (2 à 3 s par sens) comprise (SPD-9).
+    /// Au-delà de 1 Go, arrondi au dixième supérieur : c'est un ordre de grandeur, jamais trop bas.
+    static func maxMegabytes(durationSeconds: Int) -> Int {
+        let duration = max(1, durationSeconds)
+        let warmUp = min(SpeedtestEngineConfig.iperf3OmitSeconds, max(2, duration / 4))
+        let total = Double(warmUp + duration) * referenceMegabytesPerSecond
+        let step = total >= 1_000 ? 100.0 : 50.0
+        return Int((total / step).rounded(.up) * step)
+    }
+
+    /// « 1,5 Go » au-dessus de 1 000 Mo, sinon « 750 Mo » : l'unité suit la langue du système.
+    static func amount(megabytes: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .decimal
+        formatter.allowedUnits = [.useMB, .useGB]
+        return formatter.string(fromByteCount: Int64(megabytes) * 1_000_000)
+    }
+
+    static func message(for network: NetworkPathStatus, tests: Int, durationSeconds: Int = 10) -> String? {
         guard network.connection == .cellular || network.isConstrained else { return nil }
+        let amount = amount(megabytes: maxMegabytes(durationSeconds: durationSeconds))
         let usage = tests > 1
-            ? String(localized: "\(tests) tests peuvent consommer plusieurs centaines de Mo chacun.")
-            : String(localized: "Ce test peut consommer plusieurs centaines de Mo.")
+            ? String(localized: "\(tests) tests peuvent consommer jusqu’à environ \(amount) chacun en 5G très rapide.")
+            : String(localized: "Ce test peut consommer jusqu’à environ \(amount) en 5G très rapide.")
         if network.isConstrained {
             return String(localized: "Le Mode données faibles est activé.") + " " + usage
         }
@@ -90,6 +112,7 @@ struct SpeedtestView: View {
     @State private var loadingHistory = true
     @State private var accountHistoryUnavailable = false
     @State private var loadingMoreAccountHistory = false
+    @State private var accountMoreFailed = false
     @State private var selectedAccountTest: SocialShareableSpeedtest?
     @State private var showHistory = false
     private enum AfterHistory { case confirmStart, start, driveTest }
@@ -240,7 +263,7 @@ struct SpeedtestView: View {
         .onReceive(router.$pendingSpeedtestStart) { pending in
             guard pending else { return }
             router.pendingSpeedtestStart = false
-            guard !isRunning, !services.experienceSession.running else { return }
+            guard !isRunning, services.experienceSessionIfCreated?.running != true else { return }
             performAfterHistory(.confirmStart)
         }
         // La capsule de l'Accueil : un toucher dans l'app vaut accord, pas de confirmation.
@@ -755,7 +778,7 @@ struct SpeedtestView: View {
     }
 
     private var dataNotice: String? {
-        SpeedtestDataNotice.message(for: currentNetworkStatus, tests: burstCount)
+        SpeedtestDataNotice.message(for: currentNetworkStatus, tests: burstCount, durationSeconds: durationSeconds)
     }
 
     @ViewBuilder
@@ -1323,6 +1346,7 @@ struct SpeedtestView: View {
             accountOnly: accountOnly,
             accountHasMore: accountHasMore,
             loadingMoreAccount: loadingMoreAccountHistory,
+            accountMoreFailed: accountMoreFailed,
             openLocal: { historyLocalDetail = $0 },
             openAccount: { historyAccountDetail = $0 },
             loadMoreAccount: { await loadMoreAccountHistory() },
@@ -1451,6 +1475,9 @@ struct SpeedtestView: View {
                 .foregroundStyle(SQColor.accentInk)
                 .disabled(loadingMoreAccountHistory)
                 .accessibilityIdentifier("speedtest.accountHistory.more")
+                if accountMoreFailed {
+                    HistoryMoreFailureNotice { await loadMoreAccountHistory() }
+                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -1472,6 +1499,7 @@ struct SpeedtestView: View {
             accountHistory = page.tests
             accountPage = 1
             accountHasMore = page.hasMore
+            accountMoreFailed = false
         } else if !Task.isCancelled {
             accountHistoryUnavailable = true
         }
@@ -1484,7 +1512,12 @@ struct SpeedtestView: View {
         loadingMoreAccountHistory = true
         defer { loadingMoreAccountHistory = false }
         let next = accountPage + 1
-        guard let page = try? await services.feed.mySpeedtests(page: next, limit: Self.accountPageSize) else { return }
+        guard let page = try? await services.feed.mySpeedtests(page: next, limit: Self.accountPageSize) else {
+            // Une tâche annulée (feuille fermée) n'est pas un échec réseau.
+            if !Task.isCancelled { accountMoreFailed = true }
+            return
+        }
+        accountMoreFailed = false
         let known = Set(accountHistory.map(\.id))
         accountHistory += page.tests.filter { !known.contains($0.id) }
         accountPage = next
@@ -1580,7 +1613,7 @@ struct SpeedtestView: View {
     /// Un raccourci peut arriver alors que Tester affiche un autre mode.
     /// Respecter le choix en cas d’annulation et garder Arrêter accessible.
     private func startFromShortcut() {
-        guard !services.experienceSession.running else { return }
+        guard services.experienceSessionIfCreated?.running != true else { return }
         mode = .throughput
         start()
     }
@@ -1598,6 +1631,12 @@ struct SpeedtestView: View {
         // Un test lancé depuis la voiture mesure déjà (CAR-05).
         if services.speedtest.isRunning {
             runErrorMessage = SpeedtestBusyError.alreadyRunning.errorDescription
+            runErrorKind = .failure
+            return
+        }
+        // Un test d'expérience occupe déjà le réseau (SPD-3).
+        if services.experienceSessionIfCreated?.running == true {
+            runErrorMessage = ExperienceTestsModel.runningMessage
             runErrorKind = .failure
             return
         }

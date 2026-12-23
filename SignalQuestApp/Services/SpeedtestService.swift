@@ -200,7 +200,8 @@ struct SpeedtestLiveProgress: Sendable {
             uploadLiveMbps: phase == .upload ? live : nil,
             uploadAverageMbps: phase == .upload ? average : nil,
             serverName: serverName, stage: "measurement",
-            usefulElapsedSeconds: elapsed, usefulDurationSeconds: duration
+            // La fin d'envoi (confirmations attendues) dépasse la durée choisie : le chrono, lui, s'y arrête.
+            usefulElapsedSeconds: min(elapsed, duration), usefulDurationSeconds: duration
         )
     }
 
@@ -352,7 +353,7 @@ enum SpeedtestIdlePingWindow {
     static let attempts = target + warmup
 }
 
-private enum SpeedtestEngineConfig {
+enum SpeedtestEngineConfig {
     /// Window length used to compute Mbps samples post-grace. Android uses
     /// 1000 ms and reads the same value for the public p90/p95/peak stats.
     static let publicPeakWindowMs: Double = 1_000
@@ -387,6 +388,22 @@ private enum SpeedtestEngineConfig {
             last: uploadRetryStreams
         )
     }
+    /// Montée en débit des moteurs HTTPS, écartée de la mesure comme la chauffe iPerf3 (SPD-5). Android
+    /// retire 2 s, et 4 s dès 200 Mb/s : ici 2 s dans tous les cas, choix d'Alexandre du 23/12.
+    static let httpWarmupSeconds: Double = 2
+    /// Envoi HTTPS : un POST dure ~1,5 s au débit mesuré du flux (SPD-2), jamais moins de 8 Kio.
+    static let uploadPostTargetSeconds: Double = 1.5
+    static let uploadProbeBytes = 16_384
+    static let uploadPostMinBytes = 8_192
+    /// Temps gardé avant l'échéance pour la réponse du serveur : un POST qui ne tiendrait pas n'est pas lancé.
+    static let uploadPostTailSeconds: Double = 0.25
+    /// Aucun POST ne part après l'échéance, mais ceux en cours ont ce délai pour être confirmés : les
+    /// couper net retirait environ 15 % du débit réel.
+    static let uploadGraceSeconds: Double = 2
+    /// La fenêtre s'arrête à la dernière confirmation, si elle précède la fermeture d'au plus cet écart.
+    static let uploadForgivenMs: Double = 1_750
+    /// Pas de la courbe d'un envoi HTTPS, celui des relevés de réception.
+    static let uploadSampleMs: Double = 150
     /// Petite pause entre DL et UL pour laisser le démon iPerf libérer le port.
     static let interPhaseDelayMs: Double = 300
     /// OVH proof : 5201–5210. Bouygues : 9200–9240. Scaleway online.net : 5200–5209.
@@ -507,12 +524,15 @@ final class SpeedtestRunGate: @unchecked Sendable {
 private enum SpeedtestEngineError: LocalizedError, SpeedtestFailureClassifiable {
     case pingFailed
     case noServerReachable
+    /// Réception sous 100 Ko : interne, jamais montré. Déclenche l'unique autre essai (SPD-1).
+    case slowDownload
 
     /// SPEEDTEST-FAIL-1 : « occupés ou injoignables » est une indisponibilité du serveur.
     var failureCode: String {
         switch self {
         case .pingFailed: return "PING_UNREACHABLE"
         case .noServerReachable: return "TEMPORARILY_UNAVAILABLE"
+        case .slowDownload: return "CONNECTION_UNSTABLE"
         }
     }
 
@@ -522,6 +542,8 @@ private enum SpeedtestEngineError: LocalizedError, SpeedtestFailureClassifiable 
             return String(localized: "Impossible de mesurer une latence réseau fiable.")
         case .noServerReachable:
             return String(localized: "Les serveurs speedtest sont occupés ou injoignables depuis ce réseau. Réessaie dans un instant.")
+        case .slowDownload:
+            return String(localized: "Le réseau est très lent : presque rien n’a pu être reçu. Réessaie dans un instant.")
         }
     }
 }
@@ -738,6 +760,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
     /// Dernière clé d'opérateur résolue par IP hors VPN : un test raté la reprend sans
     /// nouvel appel réseau (SPEEDTEST-FAIL-1, « opérateur s'il est déjà connu »).
     private let lastResolvedOperatorKey = OSAllocatedUnfairLock<(key: String, at: Date)?>(initialState: nil)
+    /// Dernier marché établi AVEC une position (jamais par la SIM ni la langue) : sans position, un test
+    /// de l'heure qui suit s'en sert pour viser des serveurs de ce pays, sans appel réseau (SPD-8).
+    private let lastKnownMarket = OSAllocatedUnfairLock<(code: String, at: Date)?>(initialState: nil)
+    static let knownMarketLifetime: TimeInterval = 6 * 3_600
     private let historyCache: DiskCache
     private let pendingCache: DiskCache
     private let legacyHistoryCache = DiskCache(folderName: "SignalQuestSpeedtestHistory")
@@ -865,12 +891,15 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 try await IPerfAttemptScope.$current.withValue(attempts) {
                     try await SpeedtestTraceScope.$current.withValue(recorder) {
                         try await Self.$radioLog.withValue(radio) {
-                            try await runScoped(pathStatus: pathStatus, location: location, settings: settings, progress: tracked)
+                            try await Self.$slowMemo.withValue(SlowDownloadMemo()) {
+                                try await runScoped(pathStatus: pathStatus, location: location, settings: settings, progress: tracked)
+                            }
                         }
                     }
                 }
             }
             _ = SpeedtestFailureReporter.noteRunEnded()
+            recordUploadFailure(probe: probe, uploadMeasured: result.uploadMbps != nil, pathStatus: pathStatus)
             return result
         } catch {
             let stop = SpeedtestFailureReporter.noteRunEnded()
@@ -889,10 +918,12 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         queueFailureLine(code: code, phase: reached.phase, engine: reached.engine, pathStatus: pathStatus)
     }
 
-    /// Envoi iPerf3 qui n'a rien mesuré : le test aboutit sans envoi, et cette ligne le compte.
-    private func recordUnverifiedUpload(pathStatus: NetworkPathStatus) {
-        guard SpeedtestFailureReporter.isLiveEnvironment else { return }
-        queueFailureLine(code: "UPLOAD_UNVERIFIED", phase: .upload, engine: "iperf3", pathStatus: pathStatus)
+    /// Envoi figé, coupé ou refusé : le test aboutit sans envoi, et une seule ligne le compte,
+    /// quel que soit le nombre d'essais.
+    private func recordUploadFailure(probe: SpeedtestFailureProbe, uploadMeasured: Bool, pathStatus: NetworkPathStatus) {
+        guard SpeedtestFailureReporter.isLiveEnvironment,
+              let failed = probe.uploadLine(uploadMeasured: uploadMeasured) else { return }
+        queueFailureLine(code: failed.code, phase: .upload, engine: failed.engine, pathStatus: pathStatus)
     }
 
     private func queueFailureLine(code: String, phase: SpeedtestFailure.Phase, engine: String?,
@@ -915,6 +946,21 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
 
     private func runScoped(pathStatus: NetworkPathStatus, location: Coordinates?, settings: SpeedtestRunSettings,
                            progress: SpeedtestProgressHandler?) async throws -> SpeedtestRunResult {
+        do {
+            return try await runEngines(pathStatus: pathStatus, location: location, settings: settings, progress: progress)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Un premier résultat très lent déjà mesuré vaut mieux qu'un échec de l'autre essai (SPD-1).
+            if Task.isCancelled { throw CancellationError() }
+            guard let first = Self.slowMemo?.first else { throw error }
+            return try await publishSlowFirst(first, startedAt: SpeedtestTraceScope.current?.startedAt ?? Date(),
+                                              pathStatus: pathStatus, location: location, progress: progress)
+        }
+    }
+
+    private func runEngines(pathStatus: NetworkPathStatus, location: Coordinates?, settings: SpeedtestRunSettings,
+                            progress: SpeedtestProgressHandler?) async throws -> SpeedtestRunResult {
         var plan = IPerfRunPlan(servers: activeIPerfServers)
         let forceIPerfForCloudflareFallback =
             settings.downloadTarget.migrated == .hybridAuto &&
@@ -932,13 +978,23 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             throw CancellationError()
         } catch let error as CloudflareSpeedtestFailure {
             try Task.checkCancellation()
-            cloudflareFallbackPolicy.recordTemporaryFailure()
+            // Un réseau très lent n'est pas une panne de l'edge : il ne le fait pas éviter (SPD-1).
+            var isSlow = false
+            if case .slowDownload? = error.underlying as? SpeedtestEngineError { isSlow = true }
+            let canRelaunch = settings.downloadTarget.migrated == .hybridAuto && !forceIPerfForCloudflareFallback
+            if let memo = Self.slowMemo, let first = memo.first,
+               !speedtestSlowRelaunches(isSlow: isSlow, canRelaunch: canRelaunch, secondTryStarted: memo.secondTryStarted) {
+                // L'autre essai a échoué, ou il n'y en a pas : la valeur mesurée vaut mieux que rien.
+                return try await publishSlowFirst(first, startedAt: SpeedtestTraceScope.current?.startedAt ?? Date(),
+                                                  pathStatus: pathStatus, location: location, progress: progress)
+            }
+            if !isSlow { cloudflareFallbackPolicy.recordTemporaryFailure() }
             // Le mode Auto est le seul que l'on réoriente sans demander : un
             // serveur Cloudflare choisi explicitement reste un choix explicite.
-            guard settings.downloadTarget.migrated == .hybridAuto,
-                  !forceIPerfForCloudflareFallback else {
+            guard canRelaunch else {
                 throw error
             }
+            if isSlow { Self.slowMemo?.markSecondTry() }
             sqDebugLog("SQ_CLOUDFLARE indisponible — relance Auto via iPerf3")
             return try await runAttempt(
                 pathStatus: pathStatus,
@@ -1020,6 +1076,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 // (le `catch` ci-dessus ne les attrape donc pas) : sans cette garde, un
                 // appui sur « Arrêter » relançait un run Cloudflare complet.
                 if Task.isCancelled { throw CancellationError() }
+                if Self.slowMemo?.first != nil { Self.slowMemo?.markSecondTry() }
                 sqDebugLog("SQ_LIBRESPEED repli Cloudflare : \(error.localizedDescription)")
                 return try await runCloudflareTest(
                     pathStatus: pathStatus,
@@ -1062,15 +1119,17 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 let start = speedtestMonotonicSeconds()
                 let compareEdge = isAutomatic && !forceIPerfForCloudflareFallback && plan.tried.isEmpty
                 async let edge = cloudflareCandidateLatency(enabled: compareEdge)
+                let anchor = await rankingAnchor(for: location)
                 let candidates = await resolveAutoIPerfCandidates(
-                    location: location, servers: runCatalogSnapshot, excludingHostnames: plan.tried
+                    location: anchor.location, servers: runCatalogSnapshot, excludingHostnames: plan.tried
                 )
                 let cloudflareMs = await edge
                 try Task.checkCancellation()
                 plan.budget.charge(speedtestMonotonicSeconds() - start)
                 plan.ranked = candidates
-                if let candidate = candidates.first, let cloudflareMs, let candidateMs = candidate.latencyMs,
-                   cloudflareMs + CloudflareSpeedtestConfig.autoAdvantageMs < candidateMs {
+                if let candidate = candidates.first, let cloudflareMs,
+                   speedtestEdgeBeatsCandidate(edgeMs: cloudflareMs, candidateMs: candidate.latencyMs,
+                                               countryKnown: anchor.marketKnown) {
                     return try await runCloudflareTest(
                         pathStatus: pathStatus, location: location, durationSeconds: durationSeconds,
                         streams: settings.cloudflareStreams, startedAt: startedAt, progress: progress,
@@ -1099,8 +1158,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let serverName = iperfServer.name
         let requestedServerIdForResult = !isAutomatic && requested?.id != iperfServer.id
             ? manualRequestedServerId : plan.firstServerId
+        // L'autre essai d'un réseau très lent passe aussi par ici, mais Cloudflare avait répondu (SPD-1).
+        let cloudflareWasDown = forceIPerfForCloudflareFallback && Self.slowMemo?.first == nil
         let notice: String?
-        if forceIPerfForCloudflareFallback {
+        if cloudflareWasDown {
             notice = String(localized: "Cloudflare temporairement indisponible — test via \(serverName)")
         } else if !isAutomatic && requested?.id != iperfServer.id {
             let requestedLabel = requested?.name ?? String(localized: "Serveur sélectionné")
@@ -1242,12 +1303,18 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                     progress?(SpeedtestLiveProgress(phase: .download, serverName: serverName,
                                                     stage: "portChange", usefulElapsedSeconds: 0))
                 }
-            }
+            },
+            acceptsSlow: true
             )
             try Task.checkCancellation()
         } catch {
             dlLoaded.cancel()
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            // L'autre essai d'un réseau très lent a échoué : la première valeur mesurée est publiée (SPD-1).
+            if let memo = Self.slowMemo, let first = memo.first, memo.secondTryStarted {
+                return try await publishSlowFirst(first, startedAt: startedAt, pathStatus: pathStatus,
+                                                  location: location, progress: progress)
+            }
             // L'exclusion vaut pour ce run. Un refus, un BUSY ou quelques ports
             // échantillonnés ne condamnent jamais tout le POP pendant 15 min.
             await IPerfEndpointCache.shared.invalidate(iperfServer.hostname)
@@ -1296,9 +1363,6 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         // a souvent besoin d'un court délai + d'un **autre port** de la plage
         // (un process par port). Les RST immédiats sur le même port étaient
         // avalés sans retry → UL systématiquement vide.
-        progress?(SpeedtestLiveProgress(phase: .upload, downloadAverageMbps: dlAverageMbps,
-                                        serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0))
-
         // Contexte de résultat (géocodage inverse, SSID, opérateur) résolu EN
         // PARALLÈLE de l'upload — jusqu'à ~2-3 s de gagnés avant `.finished`.
         let contextTask = resultContextTask(pathStatus: pathStatus, location: location)
@@ -1318,9 +1382,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         var uploadSource = "client-written"
         var pingUlMs: Double?
         var jitterUlMs: Double?
-
-        // Pause courte : laisse le serveur fermer proprement la session reverse.
-        try await Task.sleep(nanoseconds: UInt64(SpeedtestEngineConfig.interPhaseDelayMs * 1_000_000))
+        var uploadFailure: SpeedtestUploadFailure?
 
         // Port UL : de préférence le dernier port qui a mesuré (≠ port DL, occupé
         // côté démon, et refusé 5-6 s après un test terminé chez OVH).
@@ -1335,6 +1397,88 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         var ulBudget = IPerfSetupBudget()
         let ulActivePort = SpeedtestPortBox(ulPreferredPort)
         var uploadPings: [Double] = []
+
+        // Assemblage partagé (commun aux moteurs iPerf3 et Cloudflare), aussi pour un premier résultat
+        // très lent gardé avant l'envoi.
+        func assemble() -> EngineMeasurements {
+            var measurements = EngineMeasurements(
+                serverName: serverName,
+                // L'id de catalogue, pas une chaîne dérivée de l'hôte : c'est lui qui
+                // part en base et il doit être comparable à celui d'Android. La forme
+                // « iperf3_<host>:<port> » publiée jusqu'ici rendait tout regroupement
+                // par POP impossible, et écrasait `downloadServerCode` — censé porter le
+                // code POP (RBX, PAR-BBR) — avec un numéro de port. L'hôte et le port
+                // ont désormais leurs propres champs.
+                downloadServerId: iperfServer.id,
+                downloadServerCode: iperfServer.code,
+                downloadServerHost: iperfServer.hostname,
+                downloadServerPort: Int(dlPort),
+                engine: "iperf3",
+                engineFallbackReason: cloudflareWasDown
+                    ? "cloudflare_temporarily_unavailable"
+                    : nil,
+                requestedServerId: cloudflareWasDown
+                    ? SpeedtestDownloadTarget.cloudflare.rawValue
+                    : requestedServerIdForResult,
+                pingProtocol: pingOutcome.protocolName,
+                pingMs: idleStats.averageMs,
+                pingMedianMs: idleStats.medianMs,
+                pingMinMs: idleStats.minMs,
+                pingMaxMs: idleStats.maxMs,
+                jitterMs: idleStats.jitterMs,
+                downloadAverageMbps: dlAverageMbps,
+                downloadMaxMbps: dlPeakMbps,
+                downloadP90Mbps: dlStats.p90,
+                downloadP95Mbps: dlStats.p95,
+                downloadSeriesMbps: dlGraphSeries.isEmpty ? dlStats.seriesMbps : dlGraphSeries,
+                uploadAverageMbps: ulAverageMbps,
+                uploadMaxMbps: ulPeakMbps,
+                uploadP90Mbps: ulStats.p90,
+                uploadP95Mbps: ulStats.p95,
+                uploadSeriesMbps: ulGraphSeries.isEmpty
+                    ? (ulStats.seriesMbps.isEmpty ? nil : ulStats.seriesMbps)
+                    : ulGraphSeries,
+                downloadGraceWindowCount: dlGraphSeries.isEmpty ? 0 : dlGraceSeries.count,
+                uploadGraceWindowCount: ulGraphSeries.isEmpty ? 0 : ulGraceCount,
+                uploadMeasurementSource: uploadSource,
+                pingDlMs: pingDlMs,
+                jitterDlMs: jitterDlMs,
+                pingUlMs: pingUlMs,
+                jitterUlMs: jitterUlMs,
+                pingServerHost: iperfServer.hostname,
+                pingServerPort: pingOutcome.protocolName == "TCP" ? Int(dlPort) : nil,
+                uploadServerHost: ulAverageMbps == nil ? nil : iperfServer.hostname,
+                uploadServerPort: ulAverageMbps == nil ? nil : Int(port)
+            )
+            measurements.pingLoss = pingOutcome.loss
+            measurements.streamCount = parallelStreams
+            measurements.uploadStreamCount = successfulUploadStreams
+            measurements.uploadFailure = uploadFailure
+            return measurements
+        }
+
+        // Sous 100 Ko reçus : un autre essai, puis la meilleure valeur réellement mesurée (SPD-1).
+        if dlResult.measuredBytes <= SpeedtestSlowFloor.bytes {
+            switch slowDownloadVerdict(rateMbps: dlAverageMbps, assemble: assemble) {
+            case .retry:
+                Self.slowMemo?.markSecondTry()
+                return try await runAttempt(
+                    pathStatus: pathStatus, location: location, settings: settings, progress: progress,
+                    forceIPerfForCloudflareFallback: forceIPerfForCloudflareFallback, plan: &plan
+                )
+            case .publishFirst(let first):
+                return try await publishSlowFirst(first, startedAt: startedAt, pathStatus: pathStatus,
+                                                  location: location, context: contextTask, progress: progress)
+            case .proceed:
+                break
+            }
+        }
+
+        progress?(SpeedtestLiveProgress(phase: .upload, downloadAverageMbps: dlAverageMbps,
+                                        serverName: serverName, stage: "preparation", usefulElapsedSeconds: 0))
+
+        // Pause courte : laisse le serveur fermer proprement la session reverse.
+        try await Task.sleep(nanoseconds: UInt64(SpeedtestEngineConfig.interPhaseDelayMs * 1_000_000))
 
         do {
             var lastULError: Error?
@@ -1448,6 +1592,12 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             }
             if !didUpload, let lastULError {
                 sqDebugLog("[SpeedtestService] Upload failed (best-effort, DL only): \(lastULError)")
+                if case .incomplete? = lastULError as? IPerf3Error { uploadFailure = .tooLittleData } else { uploadFailure = .interrupted }
+            }
+            if !didUpload {
+                if uploadFailure == nil { uploadFailure = .interrupted }
+                SpeedtestFailureProbe.current?.uploadFailed(
+                    code: SpeedtestFailure.uploadCode(for: lastULError, budgetSpent: !ulBudget.available), engine: "iperf3")
             }
             // Envoi figé : au moins 90 % des fenêtres d'une seconde sans aucun octet remis à TCP,
             // donc un P90 nul. Ce n'est pas un débit de 0 mais un envoi raté : il part vide et une
@@ -1461,8 +1611,9 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 ulGraceCount = 0
                 uploadPings = []
                 successfulUploadStreams = nil
+                uploadFailure = .stalled
                 sqDebugLog("[SpeedtestService] Upload stalled (P90 = 0, DL only, UPLOAD_UNVERIFIED)")
-                recordUnverifiedUpload(pathStatus: pathStatus)
+                SpeedtestFailureProbe.current?.uploadFailed(code: "UPLOAD_UNVERIFIED", engine: "iperf3")
             }
         } catch is CancellationError {
             throw CancellationError()
@@ -1474,67 +1625,64 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             jitterUlMs = SpeedMetricCalculator.jitter(uploadPings)
         }
 
-        // 5. Assemblage partagé (commun aux moteurs iPerf3 et Cloudflare).
-        var measurements = EngineMeasurements(
-            serverName: serverName,
-            // L'id de catalogue, pas une chaîne dérivée de l'hôte : c'est lui qui
-            // part en base et il doit être comparable à celui d'Android. La forme
-            // « iperf3_<host>:<port> » publiée jusqu'ici rendait tout regroupement
-            // par POP impossible, et écrasait `downloadServerCode` — censé porter le
-            // code POP (RBX, PAR-BBR) — avec un numéro de port. L'hôte et le port
-            // ont désormais leurs propres champs.
-            downloadServerId: iperfServer.id,
-            downloadServerCode: iperfServer.code,
-            downloadServerHost: iperfServer.hostname,
-            downloadServerPort: Int(dlPort),
-            engine: "iperf3",
-            engineFallbackReason: forceIPerfForCloudflareFallback
-                ? "cloudflare_temporarily_unavailable"
-                : nil,
-            requestedServerId: forceIPerfForCloudflareFallback
-                ? SpeedtestDownloadTarget.cloudflare.rawValue
-                : requestedServerIdForResult,
-            pingProtocol: pingOutcome.protocolName,
-            pingMs: idleStats.averageMs,
-            pingMedianMs: idleStats.medianMs,
-            pingMinMs: idleStats.minMs,
-            pingMaxMs: idleStats.maxMs,
-            jitterMs: idleStats.jitterMs,
-            downloadAverageMbps: dlAverageMbps,
-            downloadMaxMbps: dlPeakMbps,
-            downloadP90Mbps: dlStats.p90,
-            downloadP95Mbps: dlStats.p95,
-            downloadSeriesMbps: dlGraphSeries.isEmpty ? dlStats.seriesMbps : dlGraphSeries,
-            uploadAverageMbps: ulAverageMbps,
-            uploadMaxMbps: ulPeakMbps,
-            uploadP90Mbps: ulStats.p90,
-            uploadP95Mbps: ulStats.p95,
-            uploadSeriesMbps: ulGraphSeries.isEmpty
-                ? (ulStats.seriesMbps.isEmpty ? nil : ulStats.seriesMbps)
-                : ulGraphSeries,
-            downloadGraceWindowCount: dlGraphSeries.isEmpty ? 0 : dlGraceSeries.count,
-            uploadGraceWindowCount: ulGraphSeries.isEmpty ? 0 : ulGraceCount,
-            uploadMeasurementSource: uploadSource,
-            pingDlMs: pingDlMs,
-            jitterDlMs: jitterDlMs,
-            pingUlMs: pingUlMs,
-            jitterUlMs: jitterUlMs,
-            pingServerHost: iperfServer.hostname,
-            pingServerPort: pingOutcome.protocolName == "TCP" ? Int(dlPort) : nil,
-            uploadServerHost: ulAverageMbps == nil ? nil : iperfServer.hostname,
-            uploadServerPort: ulAverageMbps == nil ? nil : Int(port)
-        )
-        measurements.pingLoss = pingOutcome.loss
-        measurements.streamCount = parallelStreams
-        measurements.uploadStreamCount = successfulUploadStreams
         return try await finalizeRun(
-            measurements,
+            assemble(),
             startedAt: startedAt,
             pathStatus: pathStatus,
             location: location,
             context: contextTask,
             progress: progress
         )
+    }
+
+    /// SPD-1 : premier résultat de réception sous 100 Ko, gardé le temps d'un autre essai (autre serveur
+    /// ou autre moteur). Un serveur cassé ne doit pas passer pour un réseau lent : la valeur n'est publiée
+    /// que si l'autre essai ne fait pas mieux, ou ne mesure rien.
+    private final class SlowDownloadMemo: @unchecked Sendable {
+        struct First {
+            let measurements: EngineMeasurements
+            let rateMbps: Double
+            let trace: SpeedtestPhaseTrace?
+        }
+        private let lock = NSLock()
+        private var stored: First?
+        private var secondTry = false
+
+        var first: First? { lock.lock(); defer { lock.unlock() }; return stored }
+        var secondTryStarted: Bool { lock.lock(); defer { lock.unlock() }; return secondTry }
+        func record(_ value: First) { lock.lock(); stored = value; lock.unlock() }
+        func markSecondTry() { lock.lock(); secondTry = true; lock.unlock() }
+    }
+
+    @TaskLocal private static var slowMemo: SlowDownloadMemo?
+
+    private enum SlowVerdict {
+        /// Premier résultat sous le seuil : garder sa valeur, tenter un autre serveur ou moteur.
+        case retry
+        /// Le premier résultat vaut mieux que celui-ci : c'est lui qu'on publie.
+        case publishFirst(SlowDownloadMemo.First)
+        /// Ce résultat est le meilleur mesuré : le test continue avec lui.
+        case proceed
+    }
+
+    private func slowDownloadVerdict(rateMbps: Double, assemble: () -> EngineMeasurements) -> SlowVerdict {
+        guard let memo = Self.slowMemo else { return .proceed }
+        if let first = memo.first { return rateMbps >= first.rateMbps ? .proceed : .publishFirst(first) }
+        memo.record(.init(measurements: assemble(), rateMbps: rateMbps,
+                          trace: SpeedtestTraceScope.current?.retainedPhase("download")))
+        return .retry
+    }
+
+    /// Publie le premier résultat très lent, sans envoi : le réseau n'a pas permis d'en mesurer un.
+    private func publishSlowFirst(
+        _ first: SlowDownloadMemo.First, startedAt: Date, pathStatus: NetworkPathStatus, location: Coordinates?,
+        context: Task<RunContextInfo, Never>? = nil, progress: SpeedtestProgressHandler?
+    ) async throws -> SpeedtestRunResult {
+        if let trace = first.trace { SpeedtestTraceScope.current?.restore(trace) }
+        var measurements = first.measurements
+        measurements.uploadFailure = .tooLittleData
+        return try await finalizeRun(measurements, startedAt: startedAt, pathStatus: pathStatus,
+                                     location: location, context: context, progress: progress)
     }
 
     private struct IPerfRunPlan {
@@ -1545,6 +1693,17 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let pacedTCP = ConcurrencyGate()
         var tried = Set<String>()
         var firstServerId: String?
+    }
+
+    /// Repère pour classer les serveurs Auto (SPD-8). Avec une position, c'est elle. Sans position, le
+    /// dernier marché établi avec une position, tant qu'il est récent : un pays étranger donne son
+    /// centre, la France garde la liste française par défaut. `marketKnown` dit si le pays est connu.
+    private func rankingAnchor(for location: Coordinates?) async -> (location: Coordinates?, marketKnown: Bool) {
+        if let location { return (location, true) }
+        guard let known = lastKnownMarket.withLock({ $0 }),
+              Date().timeIntervalSince(known.at) < Self.knownMarketLifetime,
+              let entry = await markets.market(forCode: known.code) else { return (nil, false) }
+        return (speedtestMarketCentre(countryCode: entry.countryCode, mapCenter: entry.defaultMapCenter), true)
     }
 
     private func cloudflareCandidateLatency(enabled: Bool) async -> Double? {
@@ -1676,6 +1835,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         /// 4, Cloudflare et LibreSpeed au moins 2), et non le réglage demandé.
         var streamCount: Int? = nil
         var uploadStreamCount: Int? = nil
+        /// Pourquoi l'envoi est absent alors que la réception est mesurée (SPD-10).
+        var uploadFailure: SpeedtestUploadFailure? = nil
     }
 
     /// Contexte de résultat (lieu, SSID, opérateur) — résolu en tâche
@@ -1803,6 +1964,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         result.pingSampleCount = m.pingLoss?.samples
         result.streamCount = m.streamCount
         result.uploadStreamCount = m.uploadStreamCount
+        result.uploadFailureReason = m.uploadAverageMbps == nil ? m.uploadFailure?.rawValue : nil
 
         if let log = Self.radioLog { result = log.applied(to: result) }
         try Task.checkCancellation()
@@ -1832,11 +1994,19 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
     private enum HTTPTransferDirection: Sendable { case download, upload }
 
     struct HTTPTransferOutcome: Sendable {
+        /// Octets et durée de la fenêtre UTILE, chauffe exclue.
         let bytes: Int
         let duration: Double
         let samples: SpeedtestSamplesBox
         let loadedPings: [Double]
-        var isUsable: Bool { bytes > 100_000 && duration >= 1 }
+        /// Tout le transfert (chauffe comprise), pour la courbe de partage ; `warmupMs` en marque la frontière.
+        var graph: SpeedtestSamplesBox? = nil
+        var warmupMs: Double = 0
+        /// Quelque chose a été mesuré sur une durée utile d'au moins 1 s.
+        var isMeasured: Bool { bytes > 0 && duration >= 1 }
+        /// Mesuré, mais sous le seuil de 100 Ko : réseau très lent, ou serveur cassé (SPD-1).
+        var isSlow: Bool { isMeasured && bytes <= SpeedtestSlowFloor.bytes }
+        var isUsable: Bool { bytes > SpeedtestSlowFloor.bytes && duration >= 1 }
         var loadedPingMs: Double? { isUsable && !loadedPings.isEmpty ? SpeedMetricCalculator.average(loadedPings) : nil }
         var loadedJitterMs: Double? { isUsable ? SpeedMetricCalculator.jitter(loadedPings) : nil }
 
@@ -1844,6 +2014,14 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             guard bytes > 0, duration > 0 else { return 0 }
             let mbps = (Double(bytes) * 8.0 / 1_000_000.0) / duration
             return mbps.isFinite && mbps >= 0 ? mbps : 0
+        }
+
+        /// Courbe fine : fenêtres de chauffe, puis fenêtres utiles (SPD-5, même découpage qu'iPerf3).
+        func graphSeries(windowMs: Double) -> (warmup: [Double], useful: [Double]) {
+            guard let graph else { return ([], samples.publicStats(windowMs: windowMs, graceMs: 0, endMs: duration * 1_000).seriesMbps) }
+            let warmup = graph.publicStats(windowMs: windowMs, graceMs: 0, endMs: warmupMs).seriesMbps
+            let useful = graph.publicStats(windowMs: windowMs, graceMs: warmupMs, endMs: warmupMs + duration * 1_000).seriesMbps
+            return (warmup, useful)
         }
     }
 
@@ -1941,23 +2119,23 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             stage: "preparation", usefulElapsedSeconds: 0
         ))
         let usefulDuration = Double(durationSeconds)
-        let dlLiveSampler = SpeedtestLiveSampler()
+        let dlLiveSampler = SpeedtestPhaseLiveSampler(showsWarmupRate: true)
         let dlOutcome = await measureHTTPTransfer(
             direction: .download,
             session: session,
             streams: dlStreams,
             duration: usefulDuration,
             measuresLoadedLatency: measuresLoadedLatency,
+            onWarmup: Self.warmupReporter(phase: .download, sampler: dlLiveSampler, serverName: serverName, progress: progress),
             onProgress: { @Sendable bytes, elapsed in
-                let elapsedMs = elapsed * 1000.0
-                let needleMbps = dlLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
+                let needleMbps = dlLiveSampler.observeUseful(totalBytes: bytes, elapsedMs: elapsed * 1000.0)
                 progress?(.measurement(phase: .download, serverName: serverName, elapsed: elapsed,
                                        duration: usefulDuration, bytes: bytes, liveMbps: needleMbps))
             }
         )
         let dlSamplesBox = dlOutcome.samples
         try Task.checkCancellation()
-        guard dlOutcome.isUsable else {
+        guard dlOutcome.isMeasured else {
             sqDebugLog("SQ_CLOUDFLARE DL insuffisant : \(dlOutcome.bytes) octets en \(String(format: "%.1f", dlOutcome.duration))s (edge \(colo ?? "?"))")
             throw SpeedtestEngineError.noServerReachable
         }
@@ -1966,111 +2144,137 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             graceMs: 0,
             endMs: max(dlOutcome.duration, 0.001) * 1_000
         )
-        // Pas d'omit protocolaire côté Cloudflare : la série fine couvre le
-        // test entier dès le premier octet (rampe réelle visible, grâce = 0).
-        let dlGraphSeries = dlSamplesBox.publicStats(
-            windowMs: SpeedtestEngineConfig.graphWindowMs,
-            graceMs: 0,
-            endMs: max(dlOutcome.duration, 0.001) * 1_000
-        ).seriesMbps
+        // Série fine du test entier : fenêtres de chauffe, puis utiles (frontière portée par le nombre de fenêtres de grâce).
+        let dlGraph = dlOutcome.graphSeries(windowMs: SpeedtestEngineConfig.graphWindowMs)
+        let dlGraphSeries = dlGraph.warmup + dlGraph.useful
         let dlAverageMbps = dlOutcome.averageMbps
         let dlPeakMbps = dlSamplesBox.nperfPeakMbps(
             usefulDurationMs: max(dlOutcome.duration, 0.001) * 1_000,
             flooredAt: dlAverageMbps
         )
 
+        // Contexte (géocodage/SSID/opérateur) en parallèle de l'upload.
+        let contextTask = resultContextTask(pathStatus: pathStatus, location: location)
+        defer { contextTask.cancel() }
+        var ulAverageMbps: Double?
+        var ulPeakMbps: Double?
+        var ulStats = SpeedtestSamplesBox.PublicStats(p90: nil, p95: nil, peak: 0, windowCount: 0, seriesMbps: [])
+        var ulGraphSeries: [Double] = []
+        var ulGraceCount = 0
+        var ulOutcome: HTTPTransferOutcome?
+        var uploadFailure: SpeedtestUploadFailure?
+
+        func assemble() -> EngineMeasurements {
+            var measurements = EngineMeasurements(
+                serverName: serverName,
+                downloadServerId: "cloudflare_\(colo ?? "edge")",
+                downloadServerCode: colo ?? "edge",
+                downloadServerHost: CloudflareSpeedtestConfig.host,
+                downloadServerPort: Int(CloudflareSpeedtestConfig.httpsPort),
+                engine: "cloudflare",
+                engineFallbackReason: fallbackReason,
+                requestedServerId: requestedServerId,
+                pingProtocol: "TCP",
+                pingMs: pingValue,
+                pingMedianMs: pingMedianValue,
+                pingMinMs: pingMinValue,
+                pingMaxMs: pingMaxValue,
+                jitterMs: jitterValue,
+                downloadAverageMbps: dlAverageMbps,
+                downloadMaxMbps: dlPeakMbps,
+                downloadP90Mbps: dlStats.p90,
+                downloadP95Mbps: dlStats.p95,
+                downloadSeriesMbps: dlGraphSeries.isEmpty ? dlStats.seriesMbps : dlGraphSeries,
+                uploadAverageMbps: ulAverageMbps,
+                uploadMaxMbps: ulPeakMbps,
+                uploadP90Mbps: ulStats.p90,
+                uploadP95Mbps: ulStats.p95,
+                uploadSeriesMbps: ulGraphSeries.isEmpty
+                    ? (ulStats.seriesMbps.isEmpty ? nil : ulStats.seriesMbps)
+                    : ulGraphSeries,
+                downloadGraceWindowCount: dlGraphSeries.isEmpty ? 0 : dlGraph.warmup.count,
+                uploadGraceWindowCount: ulGraphSeries.isEmpty ? 0 : ulGraceCount,
+                uploadMeasurementSource: "server-received",
+                pingDlMs: dlOutcome.loadedPingMs,
+                jitterDlMs: dlOutcome.loadedJitterMs,
+                pingUlMs: ulOutcome?.loadedPingMs,
+                jitterUlMs: ulOutcome?.loadedJitterMs,
+                pingServerHost: CloudflareSpeedtestConfig.host,
+                pingServerPort: Int(CloudflareSpeedtestConfig.httpsPort),
+                uploadServerHost: ulAverageMbps == nil ? nil : CloudflareSpeedtestConfig.host,
+                uploadServerPort: ulAverageMbps == nil ? nil : Int(CloudflareSpeedtestConfig.httpsPort)
+            )
+            measurements.pingLoss = cloudflarePings.loss
+            measurements.streamCount = dlStreams
+            measurements.uploadStreamCount = ulAverageMbps == nil ? nil : ulStreams
+            measurements.uploadFailure = uploadFailure
+            return measurements
+        }
+
+        // Sous 100 Ko reçus : un autre essai, puis la meilleure valeur réellement mesurée (SPD-1).
+        if dlOutcome.isSlow {
+            switch slowDownloadVerdict(rateMbps: dlAverageMbps, assemble: assemble) {
+            case .retry:
+                throw SpeedtestEngineError.slowDownload
+            case .publishFirst(let first):
+                return try await publishSlowFirst(first, startedAt: startedAt, pathStatus: pathStatus,
+                                                  location: location, context: contextTask, progress: progress)
+            case .proceed:
+                break
+            }
+        }
+
         // 3. Upload — best effort, le DL seul reste un résultat valide.
         progress?(SpeedtestLiveProgress(
             phase: .upload, downloadAverageMbps: dlAverageMbps, serverName: serverName,
             stage: "preparation", usefulElapsedSeconds: 0
         ))
-
-        // Contexte (géocodage/SSID/opérateur) en parallèle de l'upload.
-        let contextTask = resultContextTask(pathStatus: pathStatus, location: location)
-        defer { contextTask.cancel() }
-        let ulLiveSampler = SpeedtestLiveSampler(countsTraffic: false)
-        var ulAverageMbps: Double?
-        var ulPeakMbps: Double?
-        var ulStats = SpeedtestSamplesBox.PublicStats(p90: nil, p95: nil, peak: 0, windowCount: 0, seriesMbps: [])
-
-        let ulOutcome = await measureHTTPTransfer(
+        let ulLiveSampler = SpeedtestPhaseLiveSampler(showsWarmupRate: false, smoothBatchedWrites: true, countsTraffic: false)
+        let ul = await measureHTTPTransfer(
             direction: .upload,
             session: session,
             streams: ulStreams,
             duration: usefulDuration,
             measuresLoadedLatency: measuresLoadedLatency,
+            onWarmup: Self.warmupReporter(phase: .upload, sampler: ulLiveSampler, serverName: serverName, progress: progress),
             onProgress: { @Sendable bytes, elapsed in
-                let elapsedMs = elapsed * 1000.0
-                let needleMbps = ulLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
+                let needleMbps = ulLiveSampler.observeUseful(totalBytes: bytes, elapsedMs: elapsed * 1000.0)
                 progress?(.measurement(phase: .upload, serverName: serverName, elapsed: elapsed,
                                        duration: usefulDuration, bytes: bytes, liveMbps: needleMbps))
             }
         )
-        let ulSamplesBox = ulOutcome.samples
+        ulOutcome = ul
         try Task.checkCancellation()
-        var ulGraphSeries: [Double] = []
-        if ulOutcome.isUsable {
-            ulStats = ulSamplesBox.publicStats(
+        if ul.isUsable {
+            ulStats = ul.samples.publicStats(
                 windowMs: SpeedtestEngineConfig.publicPeakWindowMs,
                 graceMs: 0,
-                endMs: max(ulOutcome.duration, 0.001) * 1_000
+                endMs: max(ul.duration, 0.001) * 1_000
             )
-            ulGraphSeries = ulSamplesBox.publicStats(
-                windowMs: SpeedtestEngineConfig.graphWindowMs,
-                graceMs: 0,
-                endMs: max(ulOutcome.duration, 0.001) * 1_000
-            ).seriesMbps
-            ulAverageMbps = ulOutcome.averageMbps
-            ulPeakMbps = ulSamplesBox.nperfPeakMbps(
-                usefulDurationMs: max(ulOutcome.duration, 0.001) * 1_000,
-                flooredAt: ulAverageMbps ?? 0
-            )
+            // Envoi figé : au moins 90 % des fenêtres sans octet confirmé. Absent, comme sur le serveur.
+            if iperf3UploadStalled(p90Mbps: ulStats.p90) {
+                ulStats = SpeedtestSamplesBox.PublicStats(p90: nil, p95: nil, peak: 0, windowCount: 0, seriesMbps: [])
+                uploadFailure = .stalled
+                ulOutcome = nil
+                SpeedtestFailureProbe.current?.uploadFailed(code: "UPLOAD_UNVERIFIED", engine: "cloudflare")
+            } else {
+                let ulGraph = ul.graphSeries(windowMs: SpeedtestEngineConfig.graphWindowMs)
+                ulGraphSeries = ulGraph.warmup + ulGraph.useful
+                ulGraceCount = ulGraph.warmup.count
+                ulAverageMbps = ul.averageMbps
+                ulPeakMbps = ul.samples.nperfPeakMbps(
+                    usefulDurationMs: max(ul.duration, 0.001) * 1_000,
+                    flooredAt: ulAverageMbps ?? 0
+                )
+            }
+        } else {
+            uploadFailure = ul.bytes > 0 ? .tooLittleData : .interrupted
+            ulOutcome = nil
+            SpeedtestFailureProbe.current?.uploadFailed(code: "CONNECTION_UNSTABLE", engine: "cloudflare")
         }
 
-        var measurements = EngineMeasurements(
-            serverName: serverName,
-            downloadServerId: "cloudflare_\(colo ?? "edge")",
-            downloadServerCode: colo ?? "edge",
-            downloadServerHost: CloudflareSpeedtestConfig.host,
-            downloadServerPort: Int(CloudflareSpeedtestConfig.httpsPort),
-            engine: "cloudflare",
-            engineFallbackReason: fallbackReason,
-            requestedServerId: requestedServerId,
-            pingProtocol: "TCP",
-            pingMs: pingValue,
-            pingMedianMs: pingMedianValue,
-            pingMinMs: pingMinValue,
-            pingMaxMs: pingMaxValue,
-            jitterMs: jitterValue,
-            downloadAverageMbps: dlAverageMbps,
-            downloadMaxMbps: dlPeakMbps,
-            downloadP90Mbps: dlStats.p90,
-            downloadP95Mbps: dlStats.p95,
-            downloadSeriesMbps: dlGraphSeries.isEmpty ? dlStats.seriesMbps : dlGraphSeries,
-            uploadAverageMbps: ulAverageMbps,
-            uploadMaxMbps: ulPeakMbps,
-            uploadP90Mbps: ulStats.p90,
-            uploadP95Mbps: ulStats.p95,
-            uploadSeriesMbps: ulGraphSeries.isEmpty
-                ? (ulStats.seriesMbps.isEmpty ? nil : ulStats.seriesMbps)
-                : ulGraphSeries,
-            downloadGraceWindowCount: 0,
-            uploadGraceWindowCount: 0,
-            uploadMeasurementSource: "client-written",
-            pingDlMs: dlOutcome.loadedPingMs,
-            jitterDlMs: dlOutcome.loadedJitterMs,
-            pingUlMs: ulOutcome.loadedPingMs,
-            jitterUlMs: ulOutcome.loadedJitterMs,
-            pingServerHost: CloudflareSpeedtestConfig.host,
-            pingServerPort: Int(CloudflareSpeedtestConfig.httpsPort),
-            uploadServerHost: ulAverageMbps == nil ? nil : CloudflareSpeedtestConfig.host,
-            uploadServerPort: ulAverageMbps == nil ? nil : Int(CloudflareSpeedtestConfig.httpsPort)
-        )
-        measurements.pingLoss = cloudflarePings.loss
-        measurements.streamCount = dlStreams
-        measurements.uploadStreamCount = ulAverageMbps == nil ? nil : ulStreams
         return try await finalizeRun(
-            measurements,
+            assemble(),
             startedAt: startedAt,
             pathStatus: pathStatus,
             location: location,
@@ -2102,27 +2306,62 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         serverName: String,
         progress: SpeedtestProgressHandler?
     ) async -> PingAttemptResult {
+        // Adresse résolue avant le premier échantillon : la sonde mesure la connexion, pas le DNS.
         await measureTcpPings(
-            host: CloudflareSpeedtestConfig.host,
+            host: await Self.probeAddress(for: CloudflareSpeedtestConfig.host),
             port: CloudflareSpeedtestConfig.httpsPort,
             serverName: serverName,
             progress: progress,
-            minimumValidSamples: 2
+            minimumValidSamples: IdleLatencySummary.minimumValidSamples
         )
     }
 
 
+    /// Rappel de chauffe des moteurs HTTPS : l'aiguille suit la réception, l'envoi reste muet (comme iPerf3).
+    private static func warmupReporter(
+        phase: SpeedtestPhase, sampler: SpeedtestPhaseLiveSampler, serverName: String,
+        progress: SpeedtestProgressHandler?
+    ) -> @Sendable (Int, Double) -> Void {
+        { rawBytes, wallSeconds in
+            guard rawBytes > 0, !Task.isCancelled else { return }
+            let needleMbps = sampler.observeWarmup(totalBytes: rawBytes, elapsedMs: wallSeconds * 1000.0)
+            progress?(SpeedtestLiveProgress(
+                phase: phase, currentMbps: needleMbps, fraction: 0,
+                downloadLiveMbps: phase == .download ? needleMbps : nil,
+                uploadLiveMbps: phase == .upload ? needleMbps : nil,
+                serverName: serverName, stage: "warmup", usefulElapsedSeconds: 0
+            ))
+        }
+    }
+
+    /// Adresse numérique d'un hôte, résolue AVANT tout chronomètre : la sonde TCP mesure une
+    /// connexion, pas un DNS (SPD-6). Sans résolution, le nom est gardé : la sonde échouera ou
+    /// mesurera comme avant, jamais plus bas que la réalité.
+    static func probeAddress(for host: String, timeout: TimeInterval = 2) async -> String {
+        let resolved = try? await ICMPPinger.resolve(host: host, deadline: speedtestMonotonicSeconds() + timeout)
+        return resolved?.addressText ?? host
+    }
+
     /// Même échéance, validation HTTP et calcul des intervalles pour les deux moteurs.
+    ///
+    /// Les `warmup` premières secondes (montée en débit) ne comptent ni dans la moyenne, ni dans le pic,
+    /// ni dans les centiles, et les sondes de latence sous charge démarrent après (SPD-5, comme Android
+    /// et comme la chauffe iPerf3). La durée utile reste `duration` : le transfert dure `warmup + duration`.
+    /// Un envoi ne compte que les octets des POST que le serveur a confirmés (SPD-2).
     private func measureHTTPTransfer(
         server: LibreSpeedServer? = nil,
         direction: HTTPTransferDirection,
         session: URLSession,
         streams: Int,
         duration: Double,
+        warmup: Double = SpeedtestEngineConfig.httpWarmupSeconds,
         measuresLoadedLatency: Bool = true,
+        onWarmup: @escaping @Sendable (_ rawBytes: Int, _ wallSeconds: Double) -> Void = { _, _ in },
         onProgress: @escaping @Sendable (_ bytes: Int, _ elapsedSeconds: Double) -> Void
     ) async -> HTTPTransferOutcome {
         let recorder = SpeedtestTraceScope.current
+        let host = server?.hostname ?? CloudflareSpeedtestConfig.host
+        let probeHost = measuresLoadedLatency ? await Self.probeAddress(for: host) : host
         let counter = SafeCounter(onDelta: { bytes in
             // Les POST refusés et les requêtes de validation consomment aussi
             // le forfait Drive Test, même si le bilan utile les écarte.
@@ -2131,9 +2370,15 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         })
         let start = counter.timedSnapshot().timestamp
         let traceSamples = SpeedtestSamplesBox()
+        let graphSamples = SpeedtestSamplesBox()
         let traceState = ProgressState()
+        let warmupState = ProgressState()
         let attemptId = UUID().uuidString
-        let deadline = start + duration
+        // Marge : la fenêtre utile part au premier tick après la chauffe, pas à la milliseconde exacte.
+        let deadline = start + warmup + duration + 0.1
+        // Un envoi en cours à l'échéance a encore le temps d'être confirmé ; la réception s'arrête net.
+        let grace = direction == .upload ? SpeedtestEngineConfig.uploadGraceSeconds : 0
+        let hardDeadline = deadline + grace
         let downURL = server?.downloadURL(ckSizeMiB: LibreSpeedConfig.downloadCkSizeMiB)
             ?? CloudflareSpeedtestConfig.downURL(bytes: CloudflareSpeedtestConfig.downloadBytesPerRequest)
         let upURL = server?.uploadURL ?? CloudflareSpeedtestConfig.upURL
@@ -2142,25 +2387,51 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let upload = direction == .upload ? SpeedtestHTTPUpload() : nil
         let loadedWindow = SpeedtestLoadedWindow()
         defer { loadedWindow.cancel() }
-        let host = server?.hostname ?? CloudflareSpeedtestConfig.host
         let probe = tcpProbe
 
         let ticker = Task {
+            let warmupEnd = start + warmup
+            var baseline: SafeCounter.TimedSnapshot?
+            var end = hardDeadline
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 150_000_000)
-                guard !Task.isCancelled else { break }
-                let snapshot = counter.timedSnapshot()
-                let elapsed = snapshot.timestamp - start
-                if elapsed >= duration { _ = counter.close(); break }
-                if upload == nil, let interval = traceState.interval(bytes: snapshot.bytes, time: elapsed * 1000) {
-                    traceSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
+                if let delay = iperf3NextTickDelay(now: speedtestMonotonicSeconds(), deadline: baseline == nil ? warmupEnd : end) {
+                    try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 }
-                let bytes = upload?.tick(elapsedMs: elapsed * 1000) ?? snapshot.bytes
+                guard !Task.isCancelled else { break }
+                guard let origin = baseline else {
+                    // Chauffe : l'aiguille et le graphe la suivent, la mesure l'ignore.
+                    let reached = speedtestMonotonicSeconds() >= warmupEnd
+                    let snapshot = reached ? counter.markMeasurementStart() : counter.timedSnapshot()
+                    let wall = snapshot.timestamp - start
+                    if upload == nil, let interval = warmupState.interval(bytes: snapshot.bytes, time: wall * 1000) {
+                        graphSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
+                    }
+                    if reached {
+                        upload?.beginMeasurement(atMs: wall * 1000)
+                        baseline = snapshot
+                        end = snapshot.timestamp + duration + grace
+                    }
+                    onWarmup(snapshot.bytes, wall)
+                    // Signale la frontière sans ajouter d'intervalle ni d'octet.
+                    if reached { onProgress(0, 0) }
+                    continue
+                }
+                let finished = speedtestMonotonicSeconds() >= end
+                let current = finished ? counter.close() : counter.timedSnapshot()
+                let elapsed = current.timestamp - origin.timestamp
+                if upload == nil, let interval = traceState.interval(bytes: current.bytes - origin.bytes, time: elapsed * 1000) {
+                    traceSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
+                    let offset = (origin.timestamp - start) * 1000
+                    graphSamples.append(start: offset + interval.start, end: offset + interval.end, bytes: interval.bytes)
+                }
+                let bytes = upload?.liveBytes() ?? (current.bytes - origin.bytes)
+                if finished { break }
                 guard bytes > 0 else { continue }
                 if measuresLoadedLatency {
+                    let probesEnd = end - grace
                     loadedWindow.startIfNeeded(bytes: bytes) {
                         await SpeedtestService.collectIPerfLoadedPings(
-                            host: host, port: 443, deadline: deadline, tcpProbe: probe
+                            host: probeHost, port: 443, deadline: probesEnd, tcpProbe: probe
                         )
                     }
                 }
@@ -2178,12 +2449,13 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             for stream in 0..<max(1, streams) {
                 group.addTask { [counter, uploadBody, didLogFailure] in
                     var validated = false
+                    var rate: Double?
                     while speedtestMonotonicSeconds() < deadline, !Task.isCancelled {
                         do {
                             switch direction {
                             case .download:
                                 var request = URLRequest(url: downURL)
-                                request.timeoutInterval = duration + 10
+                                request.timeoutInterval = warmup + duration + 10
                                 let delegate = SpeedtestDownloadDelegate(deadline: deadline, onBytes: { counter.add($0) })
                                 let task = session.dataTask(with: request)
                                 task.delegate = delegate
@@ -2192,26 +2464,34 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                                 var request = URLRequest(url: upURL)
                                 request.httpMethod = "POST"
                                 request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-                                request.timeoutInterval = duration + 10
+                                request.timeoutInterval = warmup + duration + 10
                                 guard let upload else { return }
-                                let delegate = SpeedtestUploadDelegate(deadline: deadline) { bytes in
+                                // Premier POST court pour obtenir un 2xx même sur une liaison lente, puis des
+                                // corps qui durent ~1,5 s au débit mesuré du flux : des POST se terminent aussi
+                                // sur une liaison lente, et le dernier tient avant l'échéance.
+                                guard let size = speedtestUploadBodySize(
+                                    rateBytesPerSecond: rate, remainingSeconds: deadline - speedtestMonotonicSeconds(),
+                                    ceiling: bodySize
+                                ) else { return }
+                                let delegate = SpeedtestUploadDelegate(deadline: hardDeadline) { bytes in
                                     counter.add(bytes)
-                                    if speedtestMonotonicSeconds() < deadline { upload.sent(bytes, stream: stream) }
+                                    upload.sent(bytes, stream: stream)
                                 }
-                                // Premier POST court pour obtenir un 2xx même sur une liaison
-                                // qui ne peut envoyer les 32 Mo de Cloudflare avant l'échéance.
-                                let body = validated ? uploadBody : uploadBody.prefix(16_384)
-                                let task = session.uploadTask(with: request, from: body)
+                                let task = session.uploadTask(with: request, from: uploadBody.prefix(size))
                                 task.delegate = delegate
+                                let posted = speedtestMonotonicSeconds()
                                 let result = try await delegate.run(task: task)
-                                guard upload.complete(stream: stream, status: result.httpStatusCode,
-                                                      atDeadline: result.atDeadline && !Task.isCancelled,
-                                                      isProbe: !validated) else { return }
+                                let confirmed = speedtestMonotonicSeconds()
+                                guard upload.complete(stream: stream, status: result.httpStatusCode, isProbe: !validated,
+                                                      bytes: size, startMs: (posted - start) * 1000,
+                                                      endMs: (confirmed - start) * 1000) else { return }
+                                rate = speedtestUploadRate(previous: rate, bytes: size, seconds: confirmed - posted)
                                 validated = true
                             }
                         } catch {
                             upload?.complete(stream: stream, status: nil)
                             validated = false
+                            rate = nil
                             if Task.isCancelled || speedtestMonotonicSeconds() >= deadline { break }
                             if !didLogFailure.value {
                                 didLogFailure.value = true
@@ -2228,20 +2508,45 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         ticker.cancel()
         await ticker.value
         let final = counter.close()
-        let elapsed = max(0.001, final.timestamp - start)
         let loadedPings = await loadedWindow.finish()
-        if upload == nil, let interval = traceState.interval(bytes: final.bytes, time: elapsed * 1000) {
-            traceSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
+        guard let baseline = counter.measurementStart else {
+            // La chauffe n'a pas fini (arrêt, réseau coupé) : rien d'utile à compter.
+            return HTTPTransferOutcome(bytes: 0, duration: max(0.001, final.timestamp - start),
+                                       samples: SpeedtestSamplesBox(), loadedPings: loadedPings)
         }
-        let samples = upload?.samples(endMs: elapsed * 1000) ?? traceSamples
+        let baselineMs = (baseline.timestamp - start) * 1000
+        let elapsed = max(0.001, final.timestamp - baseline.timestamp)
+        let samples: SpeedtestSamplesBox
+        if let upload {
+            let closeMs = (final.timestamp - start) * 1000
+            // La fenêtre va jusqu'à la dernière confirmation : octets et durée décrivent le même envoi.
+            let endMs = upload.measurementEnd(closeMs: closeMs, forgiveMs: SpeedtestEngineConfig.uploadForgivenMs)
+            samples = upload.usefulSamples(endMs: endMs)
+            graphSamples.reset()
+            for sample in upload.samples(endMs: endMs).snapshotIntervals() {
+                graphSamples.append(start: Double(sample.startMs), end: Double(sample.endMs), bytes: Int(sample.bytes))
+            }
+        } else {
+            if let interval = traceState.interval(bytes: final.bytes - baseline.bytes, time: elapsed * 1000) {
+                traceSamples.append(start: interval.start, end: interval.end, bytes: interval.bytes)
+                graphSamples.append(start: baselineMs + interval.start, end: baselineMs + interval.end, bytes: interval.bytes)
+            }
+            samples = traceSamples
+        }
         let intervals = samples.snapshotIntervals()
-        let bytes = upload == nil ? final.bytes : intervals.reduce(0) { $0 + Int($1.bytes) }
+        // Octets et durée viennent des mêmes intervalles que la trace : le serveur recalcule la
+        // moyenne à partir d'eux et refuse (422) un écart.
+        let bytes = intervals.reduce(0) { $0 + Int($1.bytes) }
+        let usefulSeconds = intervals.last.map { Double($0.endMs) / 1000 } ?? elapsed
         recorder?.retain(phase: direction == .download ? "download" : "upload", id: attemptId,
-            start: start, baseline: start, end: final.timestamp, measuredBytes: bytes,
-            totalBytes: counter.trafficValue, source: direction == .download ? "client-received" : "client-written",
+            start: start, baseline: baseline.timestamp, end: baseline.timestamp + usefulSeconds,
+            measuredBytes: bytes, totalBytes: max(counter.trafficValue, bytes),
+            source: direction == .download ? "client-received" : "server-received",
+            sampleSource: direction == .download ? "client-received" : "server-received",
             samples: intervals)
-        if bytes > 0, !Task.isCancelled { onProgress(bytes, elapsed) }
-        return HTTPTransferOutcome(bytes: bytes, duration: elapsed, samples: samples, loadedPings: loadedPings)
+        if bytes > 0, !Task.isCancelled { onProgress(bytes, usefulSeconds) }
+        return HTTPTransferOutcome(bytes: bytes, duration: usefulSeconds, samples: samples, loadedPings: loadedPings,
+                                   graph: graphSamples, warmupMs: baselineMs)
     }
 
     // MARK: - Moteur LibreSpeed (HTTPS, POP le plus proche)
@@ -2297,17 +2602,20 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         ))
 
         // 1. Ping = handshake TCP pur sur :443 (comparable au ping iPerf3/Cloudflare).
+        let librePingHost = await Self.probeAddress(for: server.hostname)
         let pingResult = await measureTcpPings(
-            host: server.hostname, port: LibreSpeedConfig.httpsPort,
-            serverName: serverName, progress: progress, minimumValidSamples: 2
+            host: librePingHost, port: LibreSpeedConfig.httpsPort,
+            serverName: serverName, progress: progress,
+            minimumValidSamples: IdleLatencySummary.minimumValidSamples
         )
         try Task.checkCancellation()
         guard !pingResult.values.isEmpty else { throw SpeedtestEngineError.pingFailed }
         let pingValues = pingResult.values
-        let pingMinValue = pingValues.min()
-        let pingValue = SpeedMetricCalculator.average(pingValues)
-        let pingMedianValue = SpeedMetricCalculator.median(pingValues)
-        let jitterValue = SpeedMetricCalculator.jitter(pingValues)
+        let idleLatency = IdleLatencySummary(pingValues)
+        let pingMinValue = idleLatency.minMs
+        let pingValue = idleLatency.averageMs
+        let pingMedianValue = idleLatency.medianMs
+        let jitterValue = idleLatency.jitterMs
 
         // 2. Download.
         progress?(SpeedtestLiveProgress(
@@ -2316,20 +2624,20 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             stage: "preparation", usefulElapsedSeconds: 0
         ))
         let usefulDuration = Double(durationSeconds)
-        let dlLiveSampler = SpeedtestLiveSampler()
+        let dlLiveSampler = SpeedtestPhaseLiveSampler(showsWarmupRate: true)
         let dlOutcome = await measureHTTPTransfer(
             server: server, direction: .download, session: session,
             streams: dlStreams, duration: usefulDuration,
+            onWarmup: Self.warmupReporter(phase: .download, sampler: dlLiveSampler, serverName: serverName, progress: progress),
             onProgress: { @Sendable bytes, elapsed in
-                let elapsedMs = elapsed * 1000.0
-                let needleMbps = dlLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
+                let needleMbps = dlLiveSampler.observeUseful(totalBytes: bytes, elapsedMs: elapsed * 1000.0)
                 progress?(.measurement(phase: .download, serverName: serverName, elapsed: elapsed,
                                        duration: usefulDuration, bytes: bytes, liveMbps: needleMbps))
             }
         )
         let dlSamplesBox = dlOutcome.samples
         try Task.checkCancellation()
-        guard dlOutcome.isUsable else {
+        guard dlOutcome.isMeasured else {
             sqDebugLog("SQ_LIBRESPEED DL insuffisant : \(dlOutcome.bytes) octets en \(String(format: "%.1f", dlOutcome.duration))s (\(server.hostname))")
             throw SpeedtestEngineError.noServerReachable
         }
@@ -2337,101 +2645,130 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             windowMs: SpeedtestEngineConfig.publicPeakWindowMs, graceMs: 0,
             endMs: max(dlOutcome.duration, 0.001) * 1_000
         )
-        let dlGraphSeries = dlSamplesBox.publicStats(
-            windowMs: SpeedtestEngineConfig.graphWindowMs, graceMs: 0,
-            endMs: max(dlOutcome.duration, 0.001) * 1_000
-        ).seriesMbps
+        let dlGraph = dlOutcome.graphSeries(windowMs: SpeedtestEngineConfig.graphWindowMs)
+        let dlGraphSeries = dlGraph.warmup + dlGraph.useful
         let dlAverageMbps = dlOutcome.averageMbps
         let dlPeakMbps = dlSamplesBox.nperfPeakMbps(
             usefulDurationMs: max(dlOutcome.duration, 0.001) * 1_000,
             flooredAt: dlAverageMbps
         )
 
+        let contextTask = resultContextTask(pathStatus: pathStatus, location: location)
+        defer { contextTask.cancel() }
+        var ulAverageMbps: Double?
+        var ulPeakMbps: Double?
+        var ulStats = SpeedtestSamplesBox.PublicStats(p90: nil, p95: nil, peak: 0, windowCount: 0, seriesMbps: [])
+        var ulGraphSeries: [Double] = []
+        var ulGraceCount = 0
+        var ulOutcome: HTTPTransferOutcome?
+        var uploadFailure: SpeedtestUploadFailure?
+
+        func assemble() -> EngineMeasurements {
+            var measurements = EngineMeasurements(
+                serverName: serverName,
+                downloadServerId: "librespeed_\(server.countryCode.lowercased())",
+                downloadServerCode: server.hostname,
+                downloadServerHost: server.hostname,
+                downloadServerPort: Int(LibreSpeedConfig.httpsPort),
+                engine: "librespeed",
+                engineFallbackReason: nil,
+                requestedServerId: nil,
+                pingProtocol: "TCP",
+                pingMs: pingValue,
+                pingMedianMs: pingMedianValue,
+                pingMinMs: pingMinValue,
+                pingMaxMs: idleLatency.maxMs,
+                jitterMs: jitterValue,
+                downloadAverageMbps: dlAverageMbps,
+                downloadMaxMbps: dlPeakMbps,
+                downloadP90Mbps: dlStats.p90,
+                downloadP95Mbps: dlStats.p95,
+                downloadSeriesMbps: dlGraphSeries.isEmpty ? dlStats.seriesMbps : dlGraphSeries,
+                uploadAverageMbps: ulAverageMbps,
+                uploadMaxMbps: ulPeakMbps,
+                uploadP90Mbps: ulStats.p90,
+                uploadP95Mbps: ulStats.p95,
+                uploadSeriesMbps: ulGraphSeries.isEmpty
+                    ? (ulStats.seriesMbps.isEmpty ? nil : ulStats.seriesMbps)
+                    : ulGraphSeries,
+                downloadGraceWindowCount: dlGraphSeries.isEmpty ? 0 : dlGraph.warmup.count,
+                uploadGraceWindowCount: ulGraphSeries.isEmpty ? 0 : ulGraceCount,
+                uploadMeasurementSource: "server-received",
+                pingDlMs: dlOutcome.loadedPingMs,
+                jitterDlMs: dlOutcome.loadedJitterMs,
+                pingUlMs: ulOutcome?.loadedPingMs,
+                jitterUlMs: ulOutcome?.loadedJitterMs,
+                pingServerHost: server.hostname,
+                pingServerPort: Int(LibreSpeedConfig.httpsPort),
+                uploadServerHost: ulAverageMbps == nil ? nil : server.hostname,
+                uploadServerPort: ulAverageMbps == nil ? nil : Int(LibreSpeedConfig.httpsPort)
+            )
+            measurements.pingLoss = pingResult.loss
+            measurements.streamCount = dlStreams
+            measurements.uploadStreamCount = ulAverageMbps == nil ? nil : ulStreams
+            measurements.uploadFailure = uploadFailure
+            return measurements
+        }
+
+        // Sous 100 Ko reçus : un autre essai, puis la meilleure valeur réellement mesurée (SPD-1).
+        if dlOutcome.isSlow {
+            switch slowDownloadVerdict(rateMbps: dlAverageMbps, assemble: assemble) {
+            case .retry:
+                throw SpeedtestEngineError.slowDownload
+            case .publishFirst(let first):
+                return try await publishSlowFirst(first, startedAt: startedAt, pathStatus: pathStatus,
+                                                  location: location, context: contextTask, progress: progress)
+            case .proceed:
+                break
+            }
+        }
+
         // 3. Upload — best effort.
         progress?(SpeedtestLiveProgress(
             phase: .upload, downloadAverageMbps: dlAverageMbps, serverName: serverName,
             stage: "preparation", usefulElapsedSeconds: 0
         ))
-        let contextTask = resultContextTask(pathStatus: pathStatus, location: location)
-        defer { contextTask.cancel() }
-        let ulLiveSampler = SpeedtestLiveSampler(countsTraffic: false)
-        var ulAverageMbps: Double?
-        var ulPeakMbps: Double?
-        var ulStats = SpeedtestSamplesBox.PublicStats(p90: nil, p95: nil, peak: 0, windowCount: 0, seriesMbps: [])
-
-        let ulOutcome = await measureHTTPTransfer(
+        let ulLiveSampler = SpeedtestPhaseLiveSampler(showsWarmupRate: false, smoothBatchedWrites: true, countsTraffic: false)
+        let ul = await measureHTTPTransfer(
             server: server, direction: .upload, session: session,
             streams: ulStreams, duration: usefulDuration,
+            onWarmup: Self.warmupReporter(phase: .upload, sampler: ulLiveSampler, serverName: serverName, progress: progress),
             onProgress: { @Sendable bytes, elapsed in
-                let elapsedMs = elapsed * 1000.0
-                let needleMbps = ulLiveSampler.observe(totalBytes: bytes, elapsedMs: elapsedMs)
+                let needleMbps = ulLiveSampler.observeUseful(totalBytes: bytes, elapsedMs: elapsed * 1000.0)
                 progress?(.measurement(phase: .upload, serverName: serverName, elapsed: elapsed,
                                        duration: usefulDuration, bytes: bytes, liveMbps: needleMbps))
             }
         )
-        let ulSamplesBox = ulOutcome.samples
+        ulOutcome = ul
         try Task.checkCancellation()
-        var ulGraphSeries: [Double] = []
-        if ulOutcome.isUsable {
-            ulStats = ulSamplesBox.publicStats(
+        if ul.isUsable {
+            ulStats = ul.samples.publicStats(
                 windowMs: SpeedtestEngineConfig.publicPeakWindowMs, graceMs: 0,
-                endMs: max(ulOutcome.duration, 0.001) * 1_000
+                endMs: max(ul.duration, 0.001) * 1_000
             )
-            ulGraphSeries = ulSamplesBox.publicStats(
-                windowMs: SpeedtestEngineConfig.graphWindowMs, graceMs: 0,
-                endMs: max(ulOutcome.duration, 0.001) * 1_000
-            ).seriesMbps
-            ulAverageMbps = ulOutcome.averageMbps
-            ulPeakMbps = ulSamplesBox.nperfPeakMbps(
-                usefulDurationMs: max(ulOutcome.duration, 0.001) * 1_000,
-                flooredAt: ulAverageMbps ?? 0
-            )
+            if iperf3UploadStalled(p90Mbps: ulStats.p90) {
+                ulStats = SpeedtestSamplesBox.PublicStats(p90: nil, p95: nil, peak: 0, windowCount: 0, seriesMbps: [])
+                uploadFailure = .stalled
+                ulOutcome = nil
+                SpeedtestFailureProbe.current?.uploadFailed(code: "UPLOAD_UNVERIFIED", engine: "librespeed")
+            } else {
+                let ulGraph = ul.graphSeries(windowMs: SpeedtestEngineConfig.graphWindowMs)
+                ulGraphSeries = ulGraph.warmup + ulGraph.useful
+                ulGraceCount = ulGraph.warmup.count
+                ulAverageMbps = ul.averageMbps
+                ulPeakMbps = ul.samples.nperfPeakMbps(
+                    usefulDurationMs: max(ul.duration, 0.001) * 1_000,
+                    flooredAt: ulAverageMbps ?? 0
+                )
+            }
+        } else {
+            uploadFailure = ul.bytes > 0 ? .tooLittleData : .interrupted
+            ulOutcome = nil
+            SpeedtestFailureProbe.current?.uploadFailed(code: "CONNECTION_UNSTABLE", engine: "librespeed")
         }
 
-        var measurements = EngineMeasurements(
-            serverName: serverName,
-            downloadServerId: "librespeed_\(server.countryCode.lowercased())",
-            downloadServerCode: server.hostname,
-            downloadServerHost: server.hostname,
-            downloadServerPort: Int(LibreSpeedConfig.httpsPort),
-            engine: "librespeed",
-            engineFallbackReason: nil,
-            requestedServerId: nil,
-            pingProtocol: "TCP",
-            pingMs: pingValue,
-            pingMedianMs: pingMedianValue,
-            pingMinMs: pingMinValue,
-            pingMaxMs: pingValues.max(),
-            jitterMs: jitterValue,
-            downloadAverageMbps: dlAverageMbps,
-            downloadMaxMbps: dlPeakMbps,
-            downloadP90Mbps: dlStats.p90,
-            downloadP95Mbps: dlStats.p95,
-            downloadSeriesMbps: dlGraphSeries.isEmpty ? dlStats.seriesMbps : dlGraphSeries,
-            uploadAverageMbps: ulAverageMbps,
-            uploadMaxMbps: ulPeakMbps,
-            uploadP90Mbps: ulStats.p90,
-            uploadP95Mbps: ulStats.p95,
-            uploadSeriesMbps: ulGraphSeries.isEmpty
-                ? (ulStats.seriesMbps.isEmpty ? nil : ulStats.seriesMbps)
-                : ulGraphSeries,
-            downloadGraceWindowCount: 0,
-            uploadGraceWindowCount: 0,
-            uploadMeasurementSource: "client-written",
-            pingDlMs: dlOutcome.loadedPingMs,
-            jitterDlMs: dlOutcome.loadedJitterMs,
-            pingUlMs: ulOutcome.loadedPingMs,
-            jitterUlMs: ulOutcome.loadedJitterMs,
-            pingServerHost: server.hostname,
-            pingServerPort: Int(LibreSpeedConfig.httpsPort),
-            uploadServerHost: ulAverageMbps == nil ? nil : server.hostname,
-            uploadServerPort: ulAverageMbps == nil ? nil : Int(LibreSpeedConfig.httpsPort)
-        )
-        measurements.pingLoss = pingResult.loss
-        measurements.streamCount = dlStreams
-        measurements.uploadStreamCount = ulAverageMbps == nil ? nil : ulStreams
         return try await finalizeRun(
-            measurements, startedAt: startedAt, pathStatus: pathStatus,
+            assemble(), startedAt: startedAt, pathStatus: pathStatus,
             location: location, context: contextTask, progress: progress
         )
     }
@@ -2456,7 +2793,8 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         onStreamConnect: (@Sendable (_ connectMs: Double, _ sentAt: TimeInterval) -> Void)? = nil,
         onProgress: (@Sendable (_ bytesTransferred: Int, _ elapsedSeconds: Double) -> Void)?,
         onWarmup: (@Sendable (_ rawTotalBytes: Int, _ wallSeconds: Double) -> Void)? = nil,
-        onPortAttempt: (@Sendable (_ port: UInt16, _ attempt: Int) -> Void)? = nil
+        onPortAttempt: (@Sendable (_ port: UInt16, _ attempt: Int) -> Void)? = nil,
+        acceptsSlow: Bool = false
     ) async throws -> (IPerf3Result, UInt16) {
         SpeedtestFailureProbe.current?.use(engine: "iperf3")
         let ports = iperfSessionPorts(preferred: preferredPort, known: knownOpenPorts, min: portMin, max: portMax)
@@ -2495,7 +2833,10 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             do {
                 let result = try await runner.run()
                 try Task.checkCancellation()
-                guard result.measuredBytes > 100_000, result.measuredDuration >= 1 else { throw IPerf3Error.incomplete }
+                // Sous 100 Ko, la réception ne passe que si l'appelant sait la juger (SPD-1) : octets > 0
+                // sur au moins 1 s utile.
+                let floor = acceptsSlow ? 0 : SpeedtestSlowFloor.bytes
+                guard result.measuredBytes > floor, result.measuredDuration >= 1 else { throw IPerf3Error.incomplete }
                 note(nil)
                 return (result, port)
             } catch {
@@ -2557,6 +2898,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         var market: MarketRegistryEntry?
         if let location {
             market = await markets.marketForLocation(latitude: location.latitude, longitude: location.longitude)
+            if let code = market?.code { lastKnownMarket.withLock { $0 = (code, Date()) } }
         }
 
         // Opérateur fiable sur iOS moderne : résolution IP/ASN côté backend.
@@ -3759,6 +4101,30 @@ func haversineDistanceKm(from c1: Coordinates, to c2: Coordinates) -> Double {
     return 6371.0 * c
 }
 
+/// SPD-1 : après une première réception sous 100 Ko, un autre essai part une seule fois, et seulement si le
+/// mode Auto peut encore changer de moteur. Sinon la valeur déjà mesurée est publiée.
+func speedtestSlowRelaunches(isSlow: Bool, canRelaunch: Bool, secondTryStarted: Bool) -> Bool {
+    isSlow && canRelaunch && !secondTryStarted
+}
+
+/// SPD-8 : centre du pays pour classer les serveurs quand la position manque. `nil` pour la France,
+/// dont la liste par défaut est déjà celle de ses serveurs, et sans centre exploitable.
+func speedtestMarketCentre(countryCode: String, mapCenter: [Double]) -> Coordinates? {
+    guard countryCode.uppercased() != "FR", mapCenter.count >= 2,
+          mapCenter[0].isFinite, mapCenter[1].isFinite,
+          (-90...90).contains(mapCenter[0]), (-180...180).contains(mapCenter[1]) else { return nil }
+    return Coordinates(latitude: mapCenter[0], longitude: mapCenter[1])
+}
+
+/// Mode Auto : le bord Cloudflare passe avant le serveur de tête s'il a 20 ms d'avance. Quand ce serveur
+/// ne répond pas au ping (les POP Bouygues filtrent l'ICMP) et qu'on ne connaît ni position ni pays,
+/// il n'y a rien à lui opposer : le bord Cloudflare, proche où qu'on soit, est préféré à un serveur
+/// français peut-être à l'autre bout du monde (SPD-8).
+func speedtestEdgeBeatsCandidate(edgeMs: Double, candidateMs: Double?, countryKnown: Bool) -> Bool {
+    guard let candidateMs else { return !countryKnown }
+    return edgeMs + CloudflareSpeedtestConfig.autoAdvantageMs < candidateMs
+}
+
 func iperfServersSortedByDistance(
     from location: Coordinates?,
     servers: [IPerfPublicServer] = activeIPerfServers
@@ -4403,10 +4769,12 @@ final class SpeedtestPhaseLiveSampler: Sendable {
     private let usefulSampler: SpeedtestLiveSampler
     private let showsWarmupRate: Bool
 
-    init(showsWarmupRate: Bool, smoothing: Double = 0.35, smoothBatchedWrites: Bool = false) {
+    /// `countsTraffic: false` quand le trafic est déjà compté ailleurs (envoi HTTPS).
+    init(showsWarmupRate: Bool, smoothing: Double = 0.35, smoothBatchedWrites: Bool = false, countsTraffic: Bool = true) {
         self.showsWarmupRate = showsWarmupRate
-        warmupSampler = SpeedtestLiveSampler(smoothing: smoothing)
-        usefulSampler = SpeedtestLiveSampler(smoothing: smoothing, smoothBatchedWrites: smoothBatchedWrites)
+        warmupSampler = SpeedtestLiveSampler(smoothing: smoothing, countsTraffic: countsTraffic)
+        usefulSampler = SpeedtestLiveSampler(smoothing: smoothing, smoothBatchedWrites: smoothBatchedWrites,
+                                             countsTraffic: countsTraffic)
     }
 
     func reset() { warmupSampler.reset(); usefulSampler.reset() }
@@ -5714,68 +6082,126 @@ func speedtestIcmpMeasuredValues(_ samples: [ICMPPinger.Sample]) -> [Double] {
 
 private struct SpeedtestRateLimitedError: Error {}
 
-/// Un POST refusé a pu signaler des octets dans plusieurs intervalles. On les
-/// conserve par flux jusqu'au verdict HTTP pour les retirer aussi de la courbe,
-/// du pic et des centiles. Le compteur de trafic reste, lui, exhaustif.
+/// Taille du prochain POST d'un flux d'envoi HTTPS (SPD-2) : le premier est une sonde courte ; les
+/// suivants durent ~1,5 s au débit mesuré du flux, pour que des POST se terminent aussi sur une liaison
+/// lente. Près de l'échéance le corps rétrécit pour tenir avant elle ; `nil` s'il n'y a plus de place.
+func speedtestUploadBodySize(rateBytesPerSecond: Double?, remainingSeconds: Double, ceiling: Int) -> Int? {
+    let config = SpeedtestEngineConfig.self
+    guard let rate = rateBytesPerSecond, rate.isFinite, rate > 0 else {
+        return remainingSeconds > config.uploadPostTailSeconds ? min(ceiling, config.uploadProbeBytes) : nil
+    }
+    let room = remainingSeconds - config.uploadPostTailSeconds
+    guard room > 0 else { return nil }
+    let bytes = max(config.uploadPostMinBytes, Int(rate * min(config.uploadPostTargetSeconds, room)))
+    // Même le plus petit corps doit avoir le temps d'arriver et d'être confirmé.
+    guard Double(bytes) / rate <= room else { return nil }
+    return min(ceiling, bytes)
+}
+
+/// Débit d'un flux d'après son dernier POST confirmé. La hausse est bornée à ×8 par POST : la sonde de
+/// 16 Kio mesure surtout l'aller-retour, et un corps brusquement énorme gâcherait la fin de la fenêtre.
+func speedtestUploadRate(previous: Double?, bytes: Int, seconds: Double) -> Double {
+    let measured = Double(bytes) / max(0.05, seconds)
+    guard let previous, previous > 0 else { return measured }
+    return min(measured, previous * 8)
+}
+
+/// Octets d'un envoi HTTPS, par flux, jusqu'au verdict du serveur (SPD-2). Un POST ne compte qu'une
+/// fois confirmé (2xx) ; ses octets se répartissent alors entre son départ et la réponse, seule chose
+/// que le serveur prouve. Les compter à leur remise au système, par paquets et en avance, gonflait le
+/// P90, donc le débit d'envoi gardé par le serveur. Le compteur de trafic, lui, reste exhaustif.
 final class SpeedtestHTTPUpload: Sendable {
+    private struct Post { let startMs: Double; let endMs: Double; let bytes: Int }
     private struct State {
-        var starts: [Double] = [0]
-        var accepted: [Int] = [0]
-        var pending: [Int: [Int: Int]] = [:]
+        var posts: [Post] = []
+        /// Octets remis au système depuis la fin de la chauffe, par flux, sans verdict : l'aiguille seule les lit.
+        var pending: [Int: Int] = [:]
+        var liveConfirmed = 0
         var validated: Set<Int> = []
+        var measurementStartMs: Double?
+        var lastConfirmationMs: Double?
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     func sent(_ bytes: Int, stream: Int) {
-        guard bytes > 0 else { return }
         state.withLock { s in
-            let index = s.accepted.count - 1
-            s.pending[stream, default: [:]][index, default: 0] += bytes
+            guard bytes > 0 else { return }
+            s.pending[stream, default: 0] += bytes
         }
     }
 
-    /// À l'échéance du test, l'envoi en cours est une mesure côté client
-    /// seulement si ce flux a déjà reçu un 2xx. Un refus explicite prime toujours.
+    /// Verdict d'un POST de `bytes` octets parti à `startMs`. Seul un 2xx le confirme : refusé ou coupé,
+    /// il ne compte pas. La sonde du départ valide le flux sans qualifier un débit.
     @discardableResult
-    func complete(stream: Int, status: Int?, atDeadline: Bool = false, isProbe: Bool = false) -> Bool {
+    func complete(stream: Int, status: Int?, isProbe: Bool = false, bytes: Int = 0,
+                  startMs: Double = 0, endMs: Double = 0) -> Bool {
         state.withLock { s in
-            let pending = s.pending.removeValue(forKey: stream) ?? [:]
-            guard (200..<300).contains(status ?? 0)
-                    || (atDeadline && status == nil && s.validated.contains(stream)) else {
+            let pending = s.pending.removeValue(forKey: stream) ?? 0
+            guard (200..<300).contains(status ?? 0) else {
                 s.validated.remove(stream)
                 return false
             }
-            if !pending.isEmpty { s.validated.insert(stream) }
-            // Le POST initial consomme des données, mais ne qualifie à lui seul ni
-            // un débit, ni la fenêtre de latence en charge.
-            if isProbe { return true }
-            for (index, bytes) in pending { s.accepted[index] += bytes }
+            s.validated.insert(stream)
+            guard !isProbe, bytes > 0, endMs > startMs else { return true }
+            s.posts.append(Post(startMs: startMs, endMs: endMs, bytes: bytes))
+            s.liveConfirmed += pending
+            s.lastConfirmationMs = max(s.lastConfirmationMs ?? 0, endMs)
             return true
         }
     }
 
-    /// L'aiguille peut suivre un envoi en cours après validation du flux.
-    func tick(elapsedMs: Double) -> Int {
+    /// Fin de la chauffe : la mesure et l'aiguille ne comptent plus que la suite.
+    func beginMeasurement(atMs: Double) {
         state.withLock { s in
-            if elapsedMs > (s.starts.last ?? 0) {
-                s.starts.append(elapsedMs)
-                s.accepted.append(0)
-            }
-            var bytes = s.accepted.reduce(0, +)
-            for (stream, pending) in s.pending where s.validated.contains(stream) {
-                bytes += pending.values.reduce(0, +)
-            }
-            return bytes
+            s.measurementStartMs = atMs
+            s.liveConfirmed = 0
+            for stream in s.pending.keys { s.pending[stream] = 0 }
         }
     }
 
-    func samples(endMs: Double) -> SpeedtestSamplesBox {
-        let result = SpeedtestSamplesBox()
+    /// Pour l'aiguille : ce qui est confirmé, plus l'envoi en cours des flux validés (provisoire).
+    func liveBytes() -> Int {
         state.withLock { s in
-            for (i, start) in s.starts.enumerated() {
-                let end = i + 1 < s.starts.count ? s.starts[i + 1] : endMs
-                result.append(start: start, end: end, bytes: s.accepted[i])
-            }
+            s.liveConfirmed + s.pending.reduce(0) { $0 + (s.validated.contains($1.key) ? $1.value : 0) }
+        }
+    }
+
+    /// Fin de la fenêtre utile : la dernière confirmation, à condition qu'elle précède la fermeture d'au
+    /// plus `forgiveMs`. Un POST coupé ne pénalise donc pas le débit ; un silence plus long, si.
+    func measurementEnd(closeMs: Double, forgiveMs: Double) -> Double {
+        state.withLock { s in
+            guard let last = s.lastConfirmationMs else { return closeMs }
+            return min(closeMs, max(last, closeMs - forgiveMs))
+        }
+    }
+
+    /// Tout l'envoi depuis le départ, chauffe comprise.
+    func samples(endMs: Double) -> SpeedtestSamplesBox { samples(fromMs: 0, endMs: endMs) }
+
+    /// La fenêtre utile seule, le zéro étant la fin de la chauffe.
+    func usefulSamples(endMs: Double) -> SpeedtestSamplesBox {
+        samples(fromMs: state.withLock { $0.measurementStartMs ?? 0 }, endMs: endMs)
+    }
+
+    private func samples(fromMs: Double, endMs: Double) -> SpeedtestSamplesBox {
+        let result = SpeedtestSamplesBox()
+        let posts = state.withLock { $0.posts }
+        /// Octets arrivés à l'instant `t` ; arrondi sur le cumul, donc aucun octet perdu ni compté deux fois.
+        func arrived(by t: Double) -> Int {
+            Int(posts.reduce(0.0) { sum, post in
+                sum + Double(post.bytes) * min(1, max(0, (t - post.startMs) / (post.endMs - post.startMs)))
+            }.rounded())
+        }
+        var start = fromMs
+        var before = arrived(by: fromMs)
+        while start < endMs {
+            var end = min(endMs, start + SpeedtestEngineConfig.uploadSampleMs)
+            // Pas de miette en fin de fenêtre : le dernier intervalle l'absorbe.
+            if endMs - end < SpeedtestEngineConfig.uploadSampleMs / 2 { end = endMs }
+            let after = arrived(by: end)
+            result.append(start: start - fromMs, end: end - fromMs, bytes: after - before)
+            start = end
+            before = after
         }
         return result
     }

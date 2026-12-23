@@ -118,6 +118,13 @@ struct SessionTraceMapView: UIViewRepresentable {
         for st in locatedSpeedtests {
             rect = rect.union(MKMapRect(origin: MKMapPoint(st.coordinate), size: MKMapSize(width: 1, height: 1)))
         }
+        // Un point seul (ou deux points tout proches) : une fenêtre d'au moins 500 m, pas le zoom maximal.
+        if !rect.isNull {
+            let minSide = MKMapPointsPerMeterAtLatitude(MKMapPoint(x: rect.midX, y: rect.midY).coordinate.latitude) * 500
+            if rect.width < minSide || rect.height < minSide {
+                rect = rect.insetBy(dx: -max(0, (minSide - rect.width) / 2), dy: -max(0, (minSide - rect.height) / 2))
+            }
+        }
         if !rect.isNull, !(keepsUserViewport && context.coordinator.userMovedMap) {
             map.setVisibleMapRect(rect, edgePadding: fitPadding, animated: false)
             context.coordinator.didFit = true

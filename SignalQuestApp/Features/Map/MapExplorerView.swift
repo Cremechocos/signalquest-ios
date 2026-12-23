@@ -2566,8 +2566,11 @@ struct MapExplorerView: View {
             refreshMapRender()
             fetchTask = Task { await reloadCurrentRegion() }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .sqPrivacyZoneMapChanged).receive(on: DispatchQueue.main)) { _ in
-            handlePrivacyZoneMapChange()
+        .onReceive(NotificationCenter.default.publisher(for: .sqPrivacyZoneMapChanged)
+            .merge(with: NotificationCenter.default.publisher(for: .sqTripDeleted)).receive(on: DispatchQueue.main)) { notification in
+            guard notification.name == .sqTripDeleted else { return handlePrivacyZoneMapChange() }
+            // Trajet effacé : la carte ne le garde pas affiché (TRB-6).
+            if let id = notification.userInfo?["sessionId"] as? String, sessionFocus?.id == id { closeSessionFocus() }
         }
         .onChangeCompat(of: scenePhase) { _, phase in
             if phase == .background { colorScaleOpen = false }
@@ -2775,7 +2778,8 @@ struct MapExplorerView: View {
                 sessionFitToken &+= 1
                 let tests = await speedtests ?? []
                 guard !Task.isCancelled, sessionFocus?.id == request.id, !tests.isEmpty else { return }
-                sessionFocus?.speedtests = MapSessionFocus.speedtestFeatures(tests)
+                sessionFocus?.allSpeedtests = tests
+                sessionFocus?.applySpeedtests()
                 sessionFocus?.layerRevision &+= 1
             } catch {
                 guard !error.isCancellation, sessionFocus?.id == request.id else { return }
@@ -2806,6 +2810,8 @@ struct MapExplorerView: View {
         sessionFocus?.shownSeries = key
         sessionFocus?.measurements = measurements
         sessionFocus?.points = measurements.map(\.drawPoint)
+        // Les speedtests suivent la SIM montrée, comme le tracé.
+        sessionFocus?.applySpeedtests()
         sessionFocus?.revision &+= 1
         sessionFocus?.layerRevision &+= 1
     }
@@ -6994,6 +7000,8 @@ struct MapSessionFocus {
     var deviceModel: String?
     /// Speedtests du trajet, touchables comme sur la carte (masqués par le serveur).
     var speedtests: [SpeedtestFeature] = []
+    /// Tous ceux que le serveur a servis : `speedtests` n'en garde que ceux de la SIM montrée.
+    var allSpeedtests: [SessionSpeedtest] = []
     var phase: Phase = .loading
     /// Change quand le tracé change (il est redessiné).
     var revision = 0
@@ -7015,6 +7023,24 @@ struct MapSessionFocus {
             guard let operatorKey, !operatorKey.isEmpty else { return String(localized: "Réseau inconnu") }
             let name = SQBrand.operatorName(operatorKey) ?? operatorKey
             return operatorRank.map { "\(name) (\($0))" } ?? name
+        }
+    }
+
+    /// La série montrée, avec son réseau.
+    var shownSeriesInfo: Series? { series.first { $0.key == shownSeries } }
+
+    /// Recalcule les speedtests de la carte d'après la SIM montrée.
+    mutating func applySpeedtests() {
+        speedtests = Self.speedtestFeatures(Self.speedtests(allSpeedtests, series: shownSeriesInfo))
+    }
+
+    /// Les speedtests de la SIM montrée : ceux de son réseau, et ceux dont le réseau n'est pas connu (ils
+    /// restent visibles). Sans SIM choisie, ou sans réseau connu pour elle, tous.
+    static func speedtests(_ tests: [SessionSpeedtest], series: Series?) -> [SessionSpeedtest] {
+        guard let network = series?.operatorKey, !network.isEmpty else { return tests }
+        return tests.filter { test in
+            guard let key = test.operatorKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else { return true }
+            return key.caseInsensitiveCompare(network) == .orderedSame
         }
     }
 

@@ -339,47 +339,50 @@ extension SpeedtestBackendInteropTests {
         for stream in 0..<4 {
             upload.sent(750_000, stream: stream)
         }
-        XCTAssertEqual(upload.tick(elapsedMs: 3_100), 0)
+        XCTAssertEqual(upload.liveBytes(), 0)
         for (stream, status) in [413, 429, 503, nil].enumerated() {
-            XCTAssertFalse(upload.complete(stream: stream, status: status))
+            XCTAssertFalse(upload.complete(stream: stream, status: status, bytes: 750_000, startMs: 0, endMs: 3_000))
         }
-        XCTAssertEqual(upload.samples(endMs: 5_000).snapshotIntervals().map(\.bytes), [0, 0])
+        XCTAssertEqual(upload.samples(endMs: 5_000).snapshotIntervals().map(\.bytes).reduce(0, +), 0)
     }
 
-    func testHTTPUploadKeepsSuccessfulIntervalsAndExcludesRejectedStream() {
+    func testHTTPUploadKeepsConfirmedPostsAndExcludesRejectedStream() {
         let upload = SpeedtestHTTPUpload()
-        upload.sent(125_000, stream: 0)
+        upload.sent(16_384, stream: 0)
+        XCTAssertTrue(upload.complete(stream: 0, status: 204, isProbe: true, bytes: 16_384, startMs: 0, endMs: 50))
+        upload.sent(375_000, stream: 0)
         upload.sent(750_000, stream: 1)
-        XCTAssertEqual(upload.tick(elapsedMs: 1_000), 0)
-        upload.sent(250_000, stream: 0)
-        XCTAssertTrue(upload.complete(stream: 0, status: 204))
-        XCTAssertFalse(upload.complete(stream: 1, status: 413))
-        XCTAssertEqual(upload.tick(elapsedMs: 2_000), 375_000)
+        XCTAssertEqual(upload.liveBytes(), 375_000, "l'aiguille ignore un flux jamais validé")
+        XCTAssertTrue(upload.complete(stream: 0, status: 204, bytes: 375_000, startMs: 0, endMs: 3_000))
+        XCTAssertFalse(upload.complete(stream: 1, status: 413, bytes: 750_000, startMs: 0, endMs: 2_000))
         upload.sent(500_000, stream: 0)
-        XCTAssertFalse(upload.complete(stream: 0, status: 500, atDeadline: true))
+        XCTAssertFalse(upload.complete(stream: 0, status: 500, bytes: 500_000, startMs: 3_000, endMs: 4_000))
         let samples = upload.samples(endMs: 3_000)
-        XCTAssertEqual(samples.snapshotIntervals().map(\.bytes), [125_000, 250_000, 0])
-        XCTAssertEqual(samples.publicStats(windowMs: 1_000, graceMs: 0, endMs: 3_000).seriesMbps, [1, 2, 0])
+        XCTAssertEqual(samples.snapshotIntervals().map(\.bytes).reduce(0, +), 375_000)
+        for rate in samples.publicStats(windowMs: 1_000, graceMs: 0, endMs: 3_000).seriesMbps {
+            XCTAssertEqual(rate, 1, accuracy: 0.01, "réparti entre le départ et la réponse")
+        }
     }
 
     func testHTTPUploadProbeResponsesAloneCannotProduceAResult() {
         let upload = SpeedtestHTTPUpload()
         for stream in 0..<16 {
             upload.sent(16_384, stream: stream)
-            XCTAssertTrue(upload.complete(stream: stream, status: 204, isProbe: true))
+            XCTAssertTrue(upload.complete(stream: stream, status: 204, isProbe: true, bytes: 16_384, startMs: 0, endMs: 100))
         }
-        XCTAssertEqual(upload.tick(elapsedMs: 1_000), 0)
-        XCTAssertEqual(upload.samples(endMs: 5_000).snapshotIntervals().map(\.bytes), [0, 0])
+        XCTAssertEqual(upload.liveBytes(), 0)
+        XCTAssertEqual(upload.samples(endMs: 5_000).snapshotIntervals().map(\.bytes).reduce(0, +), 0)
     }
 
-    func testHTTPUploadDeadlineNeedsPriorAcceptanceOnThatStream() {
+    func testHTTPUploadCutAtDeadlineIsNeverCounted() {
+        // Un POST coupé à l'échéance n'a pas de verdict du serveur : ses octets ne comptent pas (SPD-2).
         let upload = SpeedtestHTTPUpload()
         upload.sent(16_384, stream: 1)
-        XCTAssertTrue(upload.complete(stream: 1, status: 200, isProbe: true))
+        XCTAssertTrue(upload.complete(stream: 1, status: 200, isProbe: true, bytes: 16_384, startMs: 0, endMs: 100))
         upload.sent(125_000, stream: 0)
         upload.sent(250_000, stream: 1)
-        XCTAssertFalse(upload.complete(stream: 0, status: nil, atDeadline: true))
-        XCTAssertTrue(upload.complete(stream: 1, status: nil, atDeadline: true))
-        XCTAssertEqual(upload.samples(endMs: 1_000).snapshotIntervals().map(\.bytes), [250_000])
+        XCTAssertFalse(upload.complete(stream: 0, status: nil))
+        XCTAssertFalse(upload.complete(stream: 1, status: nil))
+        XCTAssertEqual(upload.samples(endMs: 1_000).snapshotIntervals().map(\.bytes).reduce(0, +), 0)
     }
 }

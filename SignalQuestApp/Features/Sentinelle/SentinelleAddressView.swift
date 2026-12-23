@@ -16,6 +16,9 @@ struct SentinelleAddressView: View {
     @State private var seriesLoad = SentinelleSeriesLoadState()
     @State private var points: [SentinelleSeriesPoint]?
     @State private var servedFamily: SentinelleFamily?
+    /// Durée d'un point quand la fenêtre est agrégée (5 min, 1 h) : sert à compter les
+    /// secondes de coupure que le serveur envoie.
+    @State private var bucketSeconds: TimeInterval?
     @State private var seriesRetry = 0
     /// Instant sous le doigt : c'est LUI qui fait la navigation dans le temps,
     /// l'en-tête de la carte lisant alors cette mesure-là plutôt que la dernière.
@@ -152,9 +155,7 @@ struct SentinelleAddressView: View {
     // MARK: Verdict
 
     private func verdictCard(_ target: SentinelleTarget, _ address: SentinelleAddress) -> some View {
-        // Tant que les points ne sont pas arrivés, on ne conclut RIEN : sans
-        // cette nuance, une page qui charge annoncerait « aucune mesure ».
-        let state = points?.addressState
+        let state = verdictState
         return GlassCard {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 HStack(alignment: .top, spacing: SQSpace.sm2) {
@@ -184,6 +185,17 @@ struct SentinelleAddressView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// Le verdict se lit TOUJOURS sur les dernières mesures de la série de 24 h déjà en
+    /// mémoire pour la page, jamais sur la fenêtre du graphe : sur 7 ou 30 jours, les
+    /// points sont des seaux moyennés où un seul ping perdu suffit à écrire « répond
+    /// mal ». Tant que ces points ne sont pas arrivés, on ne conclut RIEN : une page qui
+    /// charge annoncerait « aucune mesure ».
+    private var verdictState: SentinelleAddressState? {
+        // La liste n'a pas pu lire cette série : celle de la page, si elle porte aussi sur 24 h.
+        guard let target, let recent = model.points[targetId] ?? (window == .h24 ? points : nil) else { return nil }
+        return recent.inFamily(family).currentState(staleAfter: target.staleAfter, probeIsStale: target.hasStaleProbe())
     }
 
     /// Dit à quelle famille se rapporte vraiment ce qu'on affiche.
@@ -232,6 +244,7 @@ struct SentinelleAddressView: View {
                         SentinelleLatencyChart(series: series, window: window, selected: $selected)
                             .frame(height: 148)
                         latencyFooter(series)
+                        if !series.unmeasured.isEmpty { SentinelleUnmeasuredNote() }
                     } else {
                         // Deux points ne font pas une courbe : plutôt que tracer
                         // un segment trompeur, on dit ce qui manque. Et « rien à
@@ -314,6 +327,7 @@ struct SentinelleAddressView: View {
         if series.isEmpty {
             return String(localized: "Aucune mesure en \(address.familyLabel) sur cette période. La sonde en produit une \(SentinelleWording.cadence(target?.intervalSec ?? 60)).")
         }
+        if !series.unmeasured.isEmpty { return SentinelleUnmeasuredNote.message }
         return String(localized: "Pas encore assez de mesures pour tracer une courbe.")
     }
 
@@ -321,7 +335,7 @@ struct SentinelleAddressView: View {
 
     @ViewBuilder
     private func metricsCard(_ address: SentinelleAddress) -> some View {
-        if let metrics = points?.addressMetrics {
+        if let metrics = points?.addressMetrics(bucketSeconds: bucketSeconds) {
             GlassCard {
                 VStack(alignment: .leading, spacing: SQSpace.sm) {
                     SentinelleSectionTitle(
@@ -568,7 +582,7 @@ struct SentinelleAddressView: View {
                     // Encre pleine : `labelTertiary` reste volontairement sous le
                     // seuil du texte (DesignTokenContrastTests).
                     Text(probeExplanation(target))
-                        .font(.footnote)
+                        .font(SQType.caption)
                         .foregroundStyle(SQColor.label)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
@@ -656,6 +670,7 @@ struct SentinelleAddressView: View {
         if clearPoints {
             points = nil
             servedFamily = nil
+            bucketSeconds = nil
             selected = nil
         }
         do {
@@ -670,6 +685,7 @@ struct SentinelleAddressView: View {
             // que cet écran doit rendre visible.
             points = response.family == nil ? response.points.inFamily(requestedFamily) : response.points
             servedFamily = response.family
+            bucketSeconds = response.bucketSeconds
         } catch is CancellationError {
             // Une tâche ANNULÉE n'a rien appris. Elle laissait pourtant un
             // tableau vide, et l'écran annonçait « Aucune mesure sur cette

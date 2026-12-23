@@ -350,9 +350,10 @@ final class AppServices: ObservableObject {
             invalidatePublicMap: { await mapService.invalidateTiles() }
         )
         speedtest = speedtestService
-        driveTripSummaries = DriveTripSummaryService(
+        let tripSummaries = DriveTripSummaryService(
             api: api, serverId: { await speedtestService.serverId(forClientId: $0) }
         )
+        driveTripSummaries = tripSummaries
         let monthlyRecapService = MonthlyRecapService(api: api)
         monthlyRecap = monthlyRecapService
         accountDataEraser.install {
@@ -370,7 +371,9 @@ final class AppServices: ObservableObject {
             refreshE2eeEpoch: { await liveShareMessaging.refreshLiveShareEpoch(conversationId: $0, after: $1) }
         )
         leaderboards = LeaderboardService(api: api)
-        let sessionsService = SessionsService(api: api)
+        let sessionsService = SessionsService(
+            api: api, discardPendingTrip: { await tripSummaries.discardTrip(clientTripId: $0) }
+        )
         sessions = sessionsService
         // Catalogue iPerf3 : on remonte d'abord le dernier connu DU DISQUE, sans
         // réseau — l'app dispose ainsi du bon catalogue dès le premier test, même

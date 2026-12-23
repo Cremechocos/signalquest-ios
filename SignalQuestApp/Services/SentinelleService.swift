@@ -37,6 +37,10 @@ struct SentinelleTargetsResponse: Decodable, Sendable {
 struct SentinelleDetailResponse: Decodable, Sendable {
     let target: SentinelleTarget
     let incidents: [SentinelleIncident]
+    /// Nombre de coupures COMPTÉ en base par le serveur. `incidents` est plafonné à 50 et
+    /// mêle toutes les natures d'incident : en tirer un décompte ferait plafonner « 50 ».
+    /// Absent d'un serveur plus ancien.
+    let outageCount: Int?
 }
 
 struct SentinelleSeriesResponse: Decodable, Sendable {
@@ -53,6 +57,16 @@ struct SentinelleSeriesResponse: Decodable, Sendable {
     /// mélangées). La comparer à celle demandée est le seul moyen honnête de
     /// savoir si le graphe montre bien CETTE adresse.
     var family: SentinelleFamily? { familyRaw.flatMap(SentinelleFamily.init(rawValue:)) }
+
+    /// Durée d'un point quand la réponse est agrégée (« 5m », « 1h »), nulle pour le brut :
+    /// sa cadence change en cours de route, on ne la suppose pas.
+    var bucketSeconds: TimeInterval? {
+        switch granularity {
+        case "5m": return 300
+        case "1h": return 3600
+        default: return nil
+        }
+    }
 }
 
 /// Adresse publique vue par le serveur.

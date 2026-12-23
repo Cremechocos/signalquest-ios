@@ -96,6 +96,14 @@ private struct ExperienceEntryView: View {
             .sqCardBackground()
 
             budgetCard
+            if let blocked = model.blockedMessage {
+                Text(verbatim: blocked)
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.dangerInk)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("experience.blocked")
+            }
             launchButton
             if let last = model.lastTest {
                 ExperienceLastTestLine(item: last)

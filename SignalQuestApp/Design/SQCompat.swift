@@ -341,8 +341,10 @@ extension View {
     /// Garde le balayage retour d'un écran poussé dont la barre de navigation
     /// est masquée (en-tête maison) : UIKit coupe ce geste avec la barre, et la
     /// messagerie ne se quittait plus que par le chevron (SOC-30).
-    func sqKeepsSwipeBack() -> some View {
-        background(SQSwipeBackEnabler().frame(width: 0, height: 0).accessibilityHidden(true))
+    ///
+    /// `onBlocked` : l'écran ne se quitte pas sans une réponse ; le geste la demande au lieu de fermer.
+    func sqKeepsSwipeBack(onBlocked: (() -> Void)? = nil) -> some View {
+        background(SQSwipeBackEnabler(onBlocked: onBlocked).frame(width: 0, height: 0).accessibilityHidden(true))
     }
 }
 
@@ -350,12 +352,15 @@ extension View {
 /// puis rend la main au délégué d'origine : les autres écrans gardent le
 /// comportement système.
 private struct SQSwipeBackEnabler: UIViewControllerRepresentable {
+    let onBlocked: (() -> Void)?
+
     func makeUIViewController(context: Context) -> Controller { Controller() }
-    func updateUIViewController(_ controller: Controller, context: Context) {}
+    func updateUIViewController(_ controller: Controller, context: Context) { controller.onBlocked = onBlocked }
 
     final class Controller: UIViewController, UIGestureRecognizerDelegate {
         private weak var recognizer: UIGestureRecognizer?
         private weak var previousDelegate: UIGestureRecognizerDelegate?
+        var onBlocked: (() -> Void)?
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
@@ -374,7 +379,10 @@ private struct SQSwipeBackEnabler: UIViewControllerRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            (navigationController?.viewControllers.count ?? 0) > 1
+            guard (navigationController?.viewControllers.count ?? 0) > 1 else { return false }
+            guard let onBlocked else { return true }
+            DispatchQueue.main.async(execute: onBlocked)
+            return false
         }
     }
 }

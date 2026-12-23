@@ -122,6 +122,21 @@ struct SentinelleBar: View {
     }
 }
 
+/// Légende des plages grises d'un graphe : notre sonde n'a pas pu mesurer.
+struct SentinelleUnmeasuredNote: View {
+    /// Rien à tracer, faute de sonde : la même vérité, sans parler d'une zone que l'écran ne montre pas.
+    static var message: String {
+        String(localized: "Nos serveurs n’ont pas pu mesurer sur cette période. Ta connexion n’est pas en cause.")
+    }
+
+    var body: some View {
+        Text("Zone grise : nos serveurs n’ont pas pu mesurer. Ta connexion n’est pas en cause.")
+            .font(SQType.micro)
+            .foregroundStyle(SQColor.labelSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 // MARK: - Saisie
 
 /// Champ de saisie de la DA : fond `SurfaceMuted`, rayon 14, aucune bordure.
@@ -487,14 +502,16 @@ enum SentinelleWording {
         case .up: return SQColor.success
         case .degraded: return SQColor.warning
         case .down: return SQColor.danger
-        case .unknown: return SQColor.labelTertiary
+        case .unknown, .stale: return SQColor.labelTertiary
         }
     }
 
     /// Phrase d'état d'une box, écrite du point de vue de l'utilisateur.
-    static func verdict(_ target: SentinelleTarget) -> String {
-        switch target.displayStatus {
+    static func verdict(_ target: SentinelleTarget, now: Date = Date()) -> String {
+        switch target.displayStatus(now: now) {
         case "paused": return String(localized: "\(target.label) · en pause")
+        // La sonde s'est tue : le dernier état connu ne se dit plus au présent.
+        case "stale": return String(localized: "\(target.label) · pas de mesure récente")
         case "up": return String(localized: "\(target.label) répond normalement.")
         case "down": return String(localized: "\(target.label) ne répond plus.")
         case "degraded": return String(localized: "\(target.label) répond mal.")
@@ -511,6 +528,7 @@ enum SentinelleWording {
         case .up: return String(localized: "\(target.label) répond en \(address.familyLabel).")
         case .degraded: return String(localized: "\(target.label) répond mal en \(address.familyLabel).")
         case .down: return String(localized: "Plus aucune réponse en \(address.familyLabel).")
+        case .stale: return String(localized: "Pas de mesure récente en \(address.familyLabel).")
         case .unknown: return String(localized: "Aucune mesure en \(address.familyLabel) pour l’instant.")
         // Mesures pas encore arrivées : on ne conclut RIEN, sinon une page qui
         // charge annoncerait « aucune mesure ».
@@ -525,6 +543,7 @@ enum SentinelleWording {
         case .up: return String(localized: "Répond\(rtt)")
         case .degraded: return String(localized: "Réponses irrégulières\(rtt)")
         case .down: return String(localized: "Ne répond plus")
+        case .stale: return String(localized: "Pas de mesure récente")
         case .unknown: return String(localized: "En attente de mesure")
         }
     }

@@ -18,7 +18,13 @@ struct NearbyNetworkQualityDetailSheet: View {
                 SQNotice(message: String(localized: "On retient le moins bon des deux critères : un réseau « au top » doit bien capter et être rapide.")
                          + " " + limitingText)
                 VStack(spacing: SQSpace.sm) {
-                    SQFactRow(label: String(localized: "Mesures"), value: quality.sampleCount.formatted(.number))
+                    // Deux sortes de mesures, jamais additionnées : points de couverture et speedtests (ACC-7).
+                    if quality.signalSampleCount > 0 {
+                        SQFactRow(label: signalSamplesLabel, value: quality.signalSampleCount.formatted(.number))
+                    }
+                    if quality.speedSampleCount > 0 {
+                        SQFactRow(label: speedSamplesLabel, value: quality.speedSampleCount.formatted(.number))
+                    }
                     SQFactRow(label: String(localized: "Rayon"), value: radiusText)
                     SQFactRow(label: String(localized: "Opérateur"), value: operatorSourceText)
                 }
@@ -44,6 +50,14 @@ struct NearbyNetworkQualityDetailSheet: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .sqHeader()
+    }
+
+    private var signalSamplesLabel: String {
+        quality.signalSampleCount == 1 ? String(localized: "Relevé de signal") : String(localized: "Relevés de signal")
+    }
+
+    private var speedSamplesLabel: String {
+        quality.speedSampleCount == 1 ? String(localized: "Speedtest") : String(localized: "Speedtests")
     }
 
     private var operatorSourceText: String {

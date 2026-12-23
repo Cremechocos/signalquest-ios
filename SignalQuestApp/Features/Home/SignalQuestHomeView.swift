@@ -333,6 +333,8 @@ struct SignalQuestHomeView: View {
                     latitude: location.coordinate.latitude,
                     longitude: location.coordinate.longitude,
                     radiusMeters: Self.nearbyRadiusMeters,
+                    // La carte de l'Accueil médiane tout l'historique : la feuille s'ouvre sur la même période.
+                    period: .all,
                     isChosenPoint: selectedPlace != nil
                 )
                 .environmentObject(services)
@@ -2057,7 +2059,8 @@ struct SignalQuestHomeView: View {
         userLocation = CLLocation(latitude: 45.764, longitude: 4.8357)
         networkQuality = NearbyNetworkQuality(
             level: .good, signalBand: .good, speedBand: .excellent, medianRsrpDbm: -85, medianDownloadMbps: 120,
-            operatorLabel: "Orange", operatorKey: "ORANGE", operatorSource: .ipAsn, sampleCount: 42, radiusMeters: 1000)
+            operatorLabel: "Orange", operatorKey: "ORANGE", operatorSource: .ipAsn, sampleCount: 42, radiusMeters: 1000,
+            signalSampleCount: 30, speedSampleCount: 12)
         nearbyOutages = HomeDemoData.outages
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["SQ_HOME_LAYOUT_QA_ELEVEN"] == "1" { nearbyOutages = [] }

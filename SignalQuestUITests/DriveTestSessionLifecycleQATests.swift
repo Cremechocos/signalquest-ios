@@ -162,7 +162,18 @@ final class DriveTestSessionLifecycleQATests: XCTestCase {
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"])
         try startSession(in: app)
 
+        // Un toucher de trop ne coupe plus un trajet : l'arrêt demande confirmation (TRB-1).
         app.buttons[stopLabel].firstMatch.tap()
+        let keepGoing = app.buttons["Continuer le trajet"].firstMatch
+        XCTAssertTrue(keepGoing.waitForExistence(timeout: 5), "L'arrêt demande confirmation")
+        keepGoing.tap()
+        XCTAssertTrue(keepGoing.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons[stopLabel].firstMatch.exists, "Continuer laisse rouler le trajet")
+
+        app.buttons[stopLabel].firstMatch.tap()
+        let confirm = app.buttons["Arrêter et enregistrer"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         XCTAssertTrue(
             app.buttons[stopLabel].firstMatch.waitForNonExistence(timeout: 8),
             "Le bouton d'arrêt reste affiché après un arrêt explicite"

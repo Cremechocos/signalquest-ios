@@ -124,6 +124,8 @@ struct CoverageSession: Decodable, Identifiable, Equatable {
     /// CV8 (#1228) : pays traversés, dans l'ordre de première apparition ; `[marketCode]`
     /// pour un trajet antérieur à la liste.
     let marketCodes: [String]
+    /// Partage de position en direct (Android ou site) : le serveur en fait une session, ce n'est pas un trajet.
+    let isLiveShare: Bool
 
     /// Trajet connu par son récap seulement : pas de points à montrer.
     var isSummaryOnly: Bool { driveSummary != nil && (totalPoints ?? 0) == 0 }
@@ -135,7 +137,7 @@ struct CoverageSession: Decodable, Identifiable, Equatable {
         case totalPoints, pointCount, distance
         case avgSignalStrength, minSignalStrength, maxSignalStrength
         case operators, technologies, technologiesDetected, showOnMap, seriesOperatorDisplay, deviceModel
-        case marketCodes, marketCode
+        case marketCodes, marketCode, isLiveShare
     }
 
     init(from decoder: Decoder) throws {
@@ -175,6 +177,7 @@ struct CoverageSession: Decodable, Identifiable, Equatable {
         }
         let codes = c.decodeLossyArray([String].self, forKey: .marketCodes)
         marketCodes = codes.isEmpty ? c.decodeFlexibleString(forKey: .marketCode).map { [$0] } ?? [] : codes
+        isLiveShare = ((try? c.decodeIfPresent(Bool.self, forKey: .isLiveShare)) ?? nil) ?? false
     }
 
     /// CV8 (décision d'Alexandre, 13/11) : « France · Suisse » sous le titre d'un trajet, à partir
@@ -248,6 +251,8 @@ struct CoverageSession: Decodable, Identifiable, Equatable {
         guard let d = resolvedDurationSeconds, d > 0 else { return nil }
         let minutes = Int(d / 60)
         if minutes < 60 { return "\(max(1, minutes)) min" }
+        // Deux points relevés à des jours d'écart : « 3 j 4 h » plutôt que « 76 h 12 ».
+        if minutes >= 24 * 60 { return String(localized: "\(minutes / (24 * 60)) j \(minutes % (24 * 60) / 60) h") }
         return String(format: "%d h %02d", minutes / 60, minutes % 60)
     }
 
@@ -1053,8 +1058,11 @@ struct SessionsListResponse: Decodable {
     /// Présent avec `?mapPoints=1` sur les API récentes ; nil reste compatible
     /// avec les versions déjà servies pendant un déploiement progressif.
     let mapPointSummary: SessionMapPointSummary?
+    /// Trajets du compte, partages en direct exclus (`totals.trajets`) ; nil sur un ancien serveur.
+    let tripTotal: Int?
 
-    enum CodingKeys: String, CodingKey { case sessions, pagination, mapPoints, mapPointSummary }
+    enum CodingKeys: String, CodingKey { case sessions, pagination, mapPoints, mapPointSummary, totals }
+    private enum TotalsKeys: String, CodingKey { case trajets }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1062,6 +1070,8 @@ struct SessionsListResponse: Decodable {
         pagination = try? c.decodeIfPresent(SessionsPagination.self, forKey: .pagination) ?? nil
         mapPoints = c.decodeLossyArray([CoverageSessionPoint].self, forKey: .mapPoints)
         mapPointSummary = try? c.decodeIfPresent(SessionMapPointSummary.self, forKey: .mapPointSummary)
+        tripTotal = (try? c.nestedContainer(keyedBy: TotalsKeys.self, forKey: .totals))
+            .flatMap { (try? $0.decodeIfPresent(Int.self, forKey: .trajets)) ?? nil }
     }
 }
 

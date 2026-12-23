@@ -13,6 +13,8 @@ struct UnifiedHistorySection<Speedtests: View>: View {
     let accountOnly: [SocialShareableSpeedtest]
     let accountHasMore: Bool
     let loadingMoreAccount: Bool
+    /// La page suivante du compte a échoué : le dire sous le bouton (AG1-2).
+    var accountMoreFailed = false
     let openLocal: (SpeedtestRunResult) -> Void
     let openAccount: (SocialShareableSpeedtest) -> Void
     let loadMoreAccount: () async -> Void
@@ -62,6 +64,9 @@ struct UnifiedHistorySection<Speedtests: View>: View {
                 moreButton {
                     if toLoad.account { await loadMoreAccount() }
                     if toLoad.experience { await experience.loadMore() }
+                }
+                if accountMoreFailed, toLoad.account {
+                    HistoryMoreFailureNotice(retry: loadMoreAccount)
                 }
             }
         }
@@ -184,6 +189,32 @@ struct UnifiedHistorySection<Speedtests: View>: View {
         .foregroundStyle(SQColor.accentInk)
         .disabled(loadingMore || loadingMoreAccount)
         .accessibilityIdentifier("history.more")
+    }
+}
+
+/// Sous « Voir plus de tests » : la page suivante n'est pas arrivée, et quoi faire (AG1-2).
+struct HistoryMoreFailureNotice: View {
+    let retry: () async -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
+            Text("La suite des tests n’a pas pu être chargée. Vérifie ta connexion, puis réessaie.")
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Réessayer") {
+                Haptics.selection()
+                Task { await retry() }
+            }
+            .font(SQFont.body(14, .bold))
+            .foregroundStyle(SQColor.accentInk)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("history.more.retry")
+        }
+        .padding(.horizontal, SQSpace.xs)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("history.more.failure")
     }
 }
 

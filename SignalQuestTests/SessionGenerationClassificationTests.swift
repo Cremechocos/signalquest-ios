@@ -221,13 +221,13 @@ final class SessionDetailProgressiveLoadingTests: XCTestCase {
             .http(status: status, code: nil, message: "", requestId: nil, retryAfter: retryAfter)
         }
         let notPublic = SharedSessionDetailView.message(for: http(404, nil))
-        XCTAssertEqual(notPublic, String(localized: "Cette session n’est plus publique."))
+        XCTAssertEqual(notPublic, String(localized: "Ce trajet n’est plus public."))
         let seconds = SharedSessionDetailView.message(for: http(429, 20))
-        XCTAssertEqual(seconds, String(localized: "Trop de sessions ouvertes. Réessaie dans \(20) s."))
+        XCTAssertEqual(seconds, String(localized: "Trop de trajets ouverts. Réessaie dans \(20) s."))
         XCTAssertEqual(SharedSessionDetailView.message(for: http(429, 300)),
-                       String(localized: "Trop de sessions ouvertes. Réessaie dans \(5) min."))
+                       String(localized: "Trop de trajets ouverts. Réessaie dans \(5) min."))
         XCTAssertEqual(SharedSessionDetailView.message(for: http(429, 40_000)),
-                       String(localized: "Trop de sessions ouvertes aujourd’hui. Réessaie plus tard."))
+                       String(localized: "Trop de trajets ouverts aujourd’hui. Réessaie plus tard."))
         XCTAssertNotEqual(notPublic, seconds)
     }
 

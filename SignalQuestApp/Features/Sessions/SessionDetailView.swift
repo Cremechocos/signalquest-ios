@@ -25,6 +25,11 @@ final class SessionDetailViewModel: ObservableObject {
     private var preloaded: CoverageSessionDetail?
     /// Appelé une fois, quand tous les points sont reçus.
     var onComplete: ((CoverageSessionDetail) -> Void)?
+    /// Suppression du trajet (propriétaire seulement) : en cours, et raison du dernier refus.
+    @Published private(set) var isDeleting = false
+    @Published private(set) var deleteError: String?
+    /// SIM choisie en touchant sa ligne dans l'analyse (trajet à plusieurs SIM) ; nil : la première.
+    @Published private(set) var chosenSeries: String?
 
     let session: CoverageSession
     /// Première page petite pour un affichage rapide, les suivantes plus grosses.
@@ -86,12 +91,13 @@ final class SessionDetailViewModel: ObservableObject {
     /// Celle du serveur couvre toute la session, même avant la dernière page.
     var generationBreakdown: [GenerationShare] {
         var counts: [String: Int] = [:]
-        if let shares = detail?.technologyBreakdown, !shares.isEmpty {
+        // Le détail du serveur couvre toutes les SIM : sur une SIM choisie, on compte ses points.
+        if seriesView.shown == nil, let shares = detail?.technologyBreakdown, !shares.isEmpty {
             for share in shares where share.points > 0 {
                 counts[Self.generationKey(share.technology), default: 0] += share.points
             }
         } else {
-            for p in detail?.points ?? [] { counts[Self.generationKey(p.tech), default: 0] += 1 }
+            for p in seriesView.points { counts[Self.generationKey(p.tech), default: 0] += 1 }
         }
         let total = counts.values.reduce(0, +)
         guard total > 0 else { return [] }
@@ -102,7 +108,7 @@ final class SessionDetailViewModel: ObservableObject {
     }
 
     var speedtests: [SessionSpeedtest] {
-        (detail?.speedtests ?? []).sorted { ($0.timestamp ?? .distantPast) < ($1.timestamp ?? .distantPast) }
+        seriesView.speedtests.sorted { ($0.timestamp ?? .distantPast) < ($1.timestamp ?? .distantPast) }
     }
 
     /// Synthèse speedtests (moyennes ↓/↑/ping + meilleur ↓) pour l'en-tête.
@@ -133,7 +139,7 @@ final class SessionDetailViewModel: ObservableObject {
 
     private func kilometers() -> (ids: [String: Int], points: [CoverageSessionPoint], km: [Double]) {
         if let cache = kilometerCache, cache.version == renderVersion { return (cache.ids, cache.points, cache.km) }
-        let points = (detail?.points ?? []).filter(\.hasValidCoordinate)
+        let points = seriesView.points.filter(\.hasValidCoordinate)
         var km: [Double] = []
         km.reserveCapacity(points.count)
         var total = 0.0
@@ -156,7 +162,7 @@ final class SessionDetailViewModel: ObservableObject {
     /// et non à chaque toucher (EXP-13).
     var taDoubts: [String: SessionTADoubt] {
         if let cache = doubtCache, cache.version == renderVersion { return cache.doubts }
-        let doubts = SessionTADoubt.reasons(in: detail?.points ?? [])
+        let doubts = SessionTADoubt.reasons(in: seriesView.points)
         doubtCache = (renderVersion, doubts)
         return doubts
     }
@@ -207,6 +213,95 @@ final class SessionDetailViewModel: ObservableObject {
         return best.map { k.km[$0.index] }
     }
 
+    /// Ce que la fiche montre d'un trajet à plusieurs SIM : les points, speedtests et antennes de la SIM
+    /// choisie, jamais les deux réseaux mêlés. Sans choix à faire (une seule SIM, ou analyse pas encore
+    /// arrivée), tout est montré comme avant.
+    struct SeriesView {
+        var choices: [MapSessionFocus.Series] = []
+        var shown: String?
+        var points: [CoverageSessionPoint] = []
+        var speedtests: [SessionSpeedtest] = []
+        var antennas: [ServingAntenna] = []
+    }
+
+    private var seriesCache: (version: UUID, view: SeriesView)?
+
+    /// Recalculé à chaque lot de points, au changement de SIM et à l'arrivée de l'analyse (`renderVersion`).
+    var seriesView: SeriesView {
+        if let cache = seriesCache, cache.version == renderVersion { return cache.view }
+        let all = detail?.points ?? []
+        var view = SeriesView(points: all, speedtests: detail?.speedtests ?? [], antennas: detail?.servingAntennas ?? [])
+        // L'ordre des SIM est celui de l'analyse, comme les lignes de la page et la carte du fil ; sans
+        // analyse (trajet de couverture, ou réponse pas encore là), celui des points déjà chargés.
+        if let detail {
+            let choices = MapSessionFocus.series(analysis: analysis?.operators ?? [], points: all.filter(\.hasValidCoordinate))
+            // Sans choix du membre, la SIM déjà montrée le reste : les points suivants ne la changent pas.
+            if let shown = SessionSeriesSelection.shown(chosenSeries ?? defaultSeries, among: choices.map(\.key)) {
+                if chosenSeries == nil { defaultSeries = shown }
+                view.choices = choices
+                view.shown = shown
+                view.points = MapSessionFocus.points(all, series: shown)
+                view.speedtests = MapSessionFocus.speedtests(detail.speedtests, series: choices.first { $0.key == shown })
+                view.antennas = Self.antennas(detail.servingAntennas, servedBy: view.points)
+            }
+        }
+        seriesCache = (renderVersion, view)
+        return view
+    }
+
+    private var defaultSeries: String?
+
+    var seriesChoices: [MapSessionFocus.Series] { seriesView.choices }
+    var shownSeries: String? { seriesView.shown }
+
+    func pointCount(of key: String) -> Int {
+        MapSessionFocus.points(detail?.points ?? [], series: key).count
+    }
+
+    func chooseSeries(_ key: String) {
+        guard key != seriesView.shown, seriesView.choices.contains(where: { $0.key == key }) else { return }
+        chosenSeries = key
+        renderVersion = UUID()
+    }
+
+    /// Les antennes dont le nœud (eNB ou gNB) sert au moins un de ces points ; une antenne sans nœud connu
+    /// reste, faute de pouvoir l'attribuer à une SIM.
+    nonisolated static func antennas(_ antennas: [ServingAntenna], servedBy points: [CoverageSessionPoint]) -> [ServingAntenna] {
+        let enbs = Set(points.compactMap(\.enb))
+        let gnbs = Set(points.compactMap(\.gnb))
+        return antennas.filter { antenna in
+            guard antenna.enb != nil || antenna.gnb != nil else { return true }
+            return antenna.enb.map(enbs.contains) == true || antenna.gnb.map(gnbs.contains) == true
+        }
+    }
+
+    /// Points et signal de la SIM choisie, pour la synthèse ; nil sans choix (le serveur a déjà tout calculé).
+    var seriesFigures: (count: Int, average: Double?, best: Double?, worst: Double?)? {
+        let view = seriesView
+        guard view.shown != nil else { return nil }
+        let values = view.points.compactMap(\.signalStrength).filter { $0 <= -44 && $0 > -140 }
+        let average = values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+        return (view.points.count, average, values.max(), values.min())
+    }
+
+    /// Efface le trajet sur le serveur. Vrai quand il est parti ; un refus le laisse en place et le dit.
+    func delete(service: SessionsServicing) async -> Bool {
+        guard isOwnSession, !isDeleting else { return false }
+        isDeleting = true
+        deleteError = nil
+        defer { isDeleting = false }
+        do {
+            try await service.deleteSession(id: session.id)
+        } catch {
+            if !error.isCancellation {
+                deleteError = String(localized: "Le trajet n’a pas été supprimé. \(error.userFacingMessage)")
+            }
+            return false
+        }
+        TripDeletion.didDelete(session)
+        return true
+    }
+
     /// Seulement pour un trajet Drive Test à points : un trajet iOS (récap seul)
     /// répondrait « no_points ». Un échec cache le bloc, sans message : le reste
     /// du détail suffit.
@@ -214,6 +309,8 @@ final class SessionDetailViewModel: ObservableObject {
         guard session.isDriveTest, !session.isSummaryOnly, analysis == nil else { return }
         guard let loaded = try? await service.sessionAnalysis(id: session.id), loaded.isDisplayable else { return }
         analysis = loaded
+        // La SIM montrée par défaut se décide avec l'analyse : la carte et la courbe se redessinent.
+        renderVersion = UUID()
     }
 
     func load(service: SessionsServicing) async {
@@ -343,11 +440,11 @@ final class SessionDetailViewModel: ObservableObject {
             if sample == nil {
                 identifyResult = isLoadingMorePoints
                     ? String(localized: "Points encore en chargement : réessaie dans un instant.")
-                    : String(localized: "Aucune mesure de ce nœud dans la session : identifie-le depuis les logs radio.")
+                    : String(localized: "Aucune mesure de ce nœud dans le trajet : identifie-le depuis les logs radio.")
                 Haptics.error()
                 return
             }
-            identifyResult = String(localized: "PLMN servant absent dans cette session : identifie ce nœud depuis les logs radio ou choisis explicitement son réseau.")
+            identifyResult = String(localized: "PLMN servant absent dans ce trajet : identifie ce nœud depuis les logs radio ou choisis explicitement son réseau.")
             Haptics.error()
             return
         }
@@ -399,8 +496,11 @@ struct SessionDetailView: View {
     @State private var showsFullMap = false
     @State private var signalSelection: SessionDetailViewModel.SignalSample?
     @State private var showsExport = false
+    @State private var confirmsDeletion = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
+    /// La liste qui a ouvert la fiche retire la ligne d'un trajet effacé d'ici.
+    private let onDeleted: ((CoverageSession) -> Void)?
 
     struct ValidationTarget: Identifiable {
         let id = UUID()
@@ -408,8 +508,9 @@ struct SessionDetailView: View {
         let operatorName: String?
     }
 
-    init(session: CoverageSession) {
+    init(session: CoverageSession, onDeleted: ((CoverageSession) -> Void)? = nil) {
         _model = StateObject(wrappedValue: SessionDetailViewModel(session: session))
+        self.onDeleted = onDeleted
     }
 
     init(preloaded detail: CoverageSessionDetail, complete: Bool, onComplete: @escaping (CoverageSessionDetail) -> Void) {
@@ -418,6 +519,7 @@ struct SessionDetailView: View {
             model.onComplete = onComplete
             return model
         }())
+        onDeleted = nil
     }
 
     private var title: String {
@@ -436,16 +538,21 @@ struct SessionDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 header
+                if let deleteError = model.deleteError {
+                    SQInlineError(message: deleteError)
+                }
                 traceSection
                 summaryCard
                 if let analysis = model.analysis {
                     SessionAnalysisCard(analysis: analysis,
-                                        operatorDisplays: model.detail?.session.seriesOperatorDisplay ?? [:])
+                                        operatorDisplays: model.detail?.session.seriesOperatorDisplay ?? [:],
+                                        shownSeries: model.shownSeries,
+                                        onSelectSeries: model.seriesChoices.count >= 2 ? { model.chooseSeries($0) } : nil)
                 }
                 generationSection
                 signalSection
                 speedtestsSection
-                if let antennas = model.detail?.servingAntennas, !antennas.isEmpty {
+                if case let antennas = model.seriesView.antennas, !antennas.isEmpty {
                     servingAntennasSection(antennas)
                 } else if model.detail != nil && !model.isLoading {
                     emptyAntennasHint
@@ -456,7 +563,7 @@ struct SessionDetailView: View {
                         .foregroundStyle(model.identifySucceeded ? SQColor.success : SQColor.dangerInk)
                 }
                 if let errorMessage = model.errorMessage {
-                    // Sans relance, il fallait quitter et rouvrir la session (AF-MES-09).
+                    // Sans relance, il fallait quitter et rouvrir le trajet (AF-MES-09).
                     ErrorStateView(title: "Détail indisponible", message: errorMessage) {
                         Task { await model.load(service: services.sessions) }
                     }
@@ -524,8 +631,17 @@ struct SessionDetailView: View {
                 Spacer(minLength: 0)
                 // L34 : l'export, pour le propriétaire seulement ; un trajet sans tracé n'a rien à exporter.
                 if model.isOwnSession && !model.session.isSummaryOnly {
-                    SQIconButton("square.and.arrow.up", label: "Exporter la session",
+                    SQIconButton("square.and.arrow.up", label: "Exporter le trajet",
                                  identifier: "sessionDetail.export") { showsExport = true }
+                }
+                // Le propriétaire efface son trajet, après confirmation (comme sur Android).
+                if model.isOwnSession {
+                    if model.isDeleting {
+                        SQSpinner().tint(SQColor.brandRed).frame(width: 44, height: 44)
+                    } else {
+                        SQIconButton("trash", label: "Supprimer ce trajet",
+                                     identifier: "sessionDetail.delete") { confirmsDeletion = true }
+                    }
                 }
             }
             VStack(alignment: .leading, spacing: SQSpace.xs) {
@@ -551,6 +667,18 @@ struct SessionDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sqConfirmation("Supprimer ce trajet ?", isPresented: $confirmsDeletion) {
+            SQAction("Supprimer le trajet", role: .destructive) {
+                Task {
+                    if await model.delete(service: services.sessions) {
+                        onDeleted?(model.session)
+                        dismiss()
+                    }
+                }
+            }
+        } message: {
+            TripDeletion.confirmationMessage
+        }
     }
 
     /// « Drive Test · samedi 10 octobre 2026 · 10:00 → 10:40 ».
@@ -580,6 +708,13 @@ struct SessionDetailView: View {
         let s = model.detail?.session ?? model.session
         let operators = s.operators.isEmpty ? model.session.operators : s.operators
         let technologies = s.technologies.isEmpty ? model.session.technologies : s.technologies
+        let figures = model.seriesFigures
+        let signal: (average: String?, best: Double?, worst: Double?)
+        if let figures {
+            signal = (average: figures.average.map { "\(Int($0)) dBm" }, best: figures.best, worst: figures.worst)
+        } else {
+            signal = (average: s.avgRsrpLabel, best: s.maxSignalStrength, worst: s.minSignalStrength)
+        }
         return VStack(alignment: .leading, spacing: SQSpace.md) {
             if let summary = (s.driveSummary ?? model.session.driveSummary), s.isSummaryOnly || model.session.isSummaryOnly {
                 // Trajet Drive Test sans tracé (MES-14) : tests et débits du récap.
@@ -596,24 +731,30 @@ struct SessionDetailView: View {
                     ])
                 }
             } else {
+                // Une SIM choisie : ses points et son signal, pas ceux des deux réseaux.
+                let count = figures?.count ?? s.totalPoints
                 kpiRow([
-                    (s.totalPoints.map { $0.formatted() } ?? "—", "Points"),
+                    (count.map { $0.formatted() } ?? "—", count == 1 ? "Point" : "Points"),
                     (s.distanceKm.map(Self.formatKm) ?? "—", "Distance"),
                     (s.durationLabel ?? "—", "Durée")
                 ])
             }
-            // iOS ne lit pas le RSRP : la ligne n'apparaît que si la session en porte un.
-            if let average = s.avgRsrpLabel {
+            // iOS ne lit pas le RSRP : la ligne n'apparaît que si le trajet en porte un.
+            if let average = signal.average {
                 Divider()
                 kpiRow([
                     (average, "RSRP moyen"),
-                    (Self.rsrpLabel(s.maxSignalStrength) ?? "—", "Meilleur"),
-                    (Self.rsrpLabel(s.minSignalStrength) ?? "—", "Pire")
+                    (Self.rsrpLabel(signal.best) ?? "—", "Meilleur"),
+                    (Self.rsrpLabel(signal.worst) ?? "—", "Pire")
                 ])
             }
             if !operators.isEmpty || !technologies.isEmpty {
                 Divider()
-                chipsRow(operators: operators, technologies: technologies)
+                if model.seriesChoices.count >= 2 {
+                    seriesPicker(operators: operators)
+                } else {
+                    chipsRow(operators: operators, technologies: technologies)
+                }
             }
         }
         .padding(SQSpace.lg)
@@ -653,6 +794,43 @@ struct SessionDetailView: View {
     }
 
     // MARK: Operators + technologies chips
+
+    /// Trajet à plusieurs SIM : les pastilles d'opérateur choisissent celle que la page montre, comme les
+    /// lignes de l'analyse. Pas de « Tous » : deux réseaux ne se moyennent pas (choix d'Alexandre du 21/12).
+    private func seriesPicker(operators: [SessionOperator]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: SQSpace.sm) {
+                ForEach(model.seriesChoices, id: \.key) { series in
+                    let isShown = series.key == model.shownSeries
+                    let color = Self.operatorColor(operators.first {
+                        $0.key.caseInsensitiveCompare(series.operatorKey ?? "") == .orderedSame
+                    }?.colorHex)
+                    Button {
+                        Haptics.selection()
+                        model.chooseSeries(series.key)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
+                            Text(verbatim: series.label).font(SQFont.body(13, .semibold, relativeTo: .caption))
+                            Text("\(model.pointCount(of: series.key)) points")
+                                .font(SQFont.body(12, relativeTo: .caption2))
+                                .foregroundStyle(SQColor.labelSecondary)
+                        }
+                        .foregroundStyle(SQColor.label)
+                        .padding(.horizontal, SQSpace.sm2).padding(.vertical, 5)
+                        .background(isShown ? color.opacity(0.14) : SQColor.surfaceMuted, in: Capsule(style: .continuous))
+                        .overlay { if isShown { Capsule(style: .continuous).strokeBorder(SQColor.label, lineWidth: 1.5) } }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SQPressButtonStyle())
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(isShown ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityIdentifier("sessionDetail.series")
+                }
+            }
+        }
+    }
 
     private func chipsRow(operators: [SessionOperator], technologies: [String]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -694,9 +872,9 @@ struct SessionDetailView: View {
     private var traceSection: some View {
         if let detail = model.detail, !(detail.points.isEmpty && detail.servingAntennas.isEmpty) {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
-                SessionTraceMapView(points: detail.points,
-                                    antennas: detail.servingAntennas,
-                                    speedtests: detail.speedtests,
+                SessionTraceMapView(points: model.seriesView.points,
+                                    antennas: model.seriesView.antennas,
+                                    speedtests: model.seriesView.speedtests,
                                     drawPath: model.session.isDriveTest,
                                     coloring: coloring.wrappedValue,
                                     renderID: model.renderVersion,
@@ -727,7 +905,7 @@ struct SessionDetailView: View {
                 }
             }
         } else if model.detail != nil && !model.isLoading {
-            Text("Aucun point géolocalisé pour cette session.")
+            Text("Aucun point géolocalisé pour ce trajet.")
                 .font(SQType.caption)
                 .foregroundStyle(SQColor.labelSecondary)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -1234,7 +1412,7 @@ struct SessionDetailView: View {
     }
 
     private var emptyAntennasHint: some View {
-        Label("Aucune antenne desservante résolue pour cette session.", systemImage: "antenna.radiowaves.left.and.right.slash")
+        Label("Aucune antenne desservante résolue pour ce trajet.", systemImage: "antenna.radiowaves.left.and.right.slash")
             .font(SQType.caption)
             .foregroundStyle(SQColor.labelSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1366,7 +1544,12 @@ private struct SessionSignalChart: View {
     func label(_ value: Double) -> String {
         switch axis {
         case .time:
-            return (start ?? Date()).addingTimeInterval(value).formatted(.dateTime.hour().minute())
+            let origin = start ?? Date()
+            let date = origin.addingTimeInterval(value)
+            // Des relevés d'un autre jour : l'heure seule ne dirait pas lequel.
+            return Calendar.current.isDate(date, inSameDayAs: origin)
+                ? date.formatted(.dateTime.hour().minute())
+                : date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
         case .distance:
             return SQUnits.routeMarker(kilometers: value, fractionDigits: 0...1)
         }
@@ -1479,7 +1662,11 @@ private struct SessionSignalReading: View {
     var body: some View {
         let quality = SQQualityScale.Signal(rsrp: sample.rsrp)
         var when: [String] = []
-        if let t = sample.point.timestamp { when.append(t.formatted(.dateTime.hour().minute())) }
+        if let t = sample.point.timestamp {
+            let sameDay = start.map { Calendar.current.isDate(t, inSameDayAs: $0) } ?? true
+            when.append(sameDay ? t.formatted(.dateTime.hour().minute())
+                                : t.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
+        }
         if showsKilometer {
             when.append(SQUnits.routeMarker(kilometers: sample.km))
         }
@@ -1664,9 +1851,10 @@ private struct SessionTraceFullScreen: View {
     @State private var renderID = UUID()
 
     var body: some View {
-        let detail = model.detail
-        let points = detail?.points ?? []
-        let groups = ServingSiteGroup.groups(detail?.servingAntennas ?? [])
+        // Les points, antennes et speedtests de la SIM choisie sur la fiche.
+        let view = model.seriesView
+        let points = view.points
+        let groups = ServingSiteGroup.groups(view.antennas)
         let selectedGroup = selectedSiteID.flatMap { id in groups.first { $0.id == id } }
         // Calculé une fois par rendu : il parcourt tous les points du trajet.
         let highlight: SessionTraceHighlight? = {
@@ -1689,13 +1877,13 @@ private struct SessionTraceFullScreen: View {
         // Antenne touchée en conflit (choix d'Alexandre, 11/11 16:15) : la carte ne garde que le
         // site retenu et les supports où le nœud est aussi validé, pour choisir le bon.
         let comparedGroup = selectedGroup.flatMap { conflictSites.isEmpty ? nil : $0 }
-        let mapAntennas = !showsAntennas ? [] : comparedGroup?.antennas ?? (detail?.servingAntennas ?? [])
+        let mapAntennas = !showsAntennas ? [] : comparedGroup?.antennas ?? view.antennas
         let mapCandidates = comparedGroup == nil ? candidateSites : candidateSites.filter { $0.conflict != nil }
         let comparedCoordinates = comparedGroup.map { [$0.coordinate] + conflictSites.map(\.coordinate) } ?? []
         let selectedCandidate = selectedCandidateID.flatMap { id in candidateSites.first { $0.id == id } }
         SessionTraceMapView(points: points,
                             antennas: mapAntennas,
-                            speedtests: showsSpeedtests ? (detail?.speedtests ?? []) : [],
+                            speedtests: showsSpeedtests ? view.speedtests : [],
                             drawPath: model.session.isDriveTest,
                             coloring: coloring,
                             renderID: renderID,
@@ -2550,7 +2738,7 @@ struct SharedSessionDetailView: View {
                 SQIconButton("chevron.left", label: "Retour", identifier: "sessionDetail.back") { dismiss() }
                 if let failure {
                     ErrorStateView(
-                        title: String(localized: "Session indisponible"),
+                        title: String(localized: "Trajet indisponible"),
                         message: failure,
                         retry: retryAt == nil ? { Task { await load() } } : nil
                     )
@@ -2598,13 +2786,13 @@ struct SharedSessionDetailView: View {
         }
         switch status {
         case 404:
-            return String(localized: "Cette session n’est plus publique.")
+            return String(localized: "Ce trajet n’est plus public.")
         case 429:
             let seconds = retryAfter ?? 60
-            if seconds < 90 { return String(localized: "Trop de sessions ouvertes. Réessaie dans \(max(seconds, 1)) s.") }
-            if seconds < 90 * 60 { return String(localized: "Trop de sessions ouvertes. Réessaie dans \((seconds + 59) / 60) min.") }
+            if seconds < 90 { return String(localized: "Trop de trajets ouverts. Réessaie dans \(max(seconds, 1)) s.") }
+            if seconds < 90 * 60 { return String(localized: "Trop de trajets ouverts. Réessaie dans \((seconds + 59) / 60) min.") }
             // Plafond du jour : un délai en heures ne dit rien de plus.
-            return String(localized: "Trop de sessions ouvertes aujourd’hui. Réessaie plus tard.")
+            return String(localized: "Trop de trajets ouverts aujourd’hui. Réessaie plus tard.")
         default:
             return error.userFacingMessage
         }

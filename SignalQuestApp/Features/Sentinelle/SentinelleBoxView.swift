@@ -31,6 +31,9 @@ struct SentinelleBoxView: View {
     /// toute la page, la relire coûterait une requête pour le même résultat.
     @State private var otherWindowPoints: [SentinelleSeriesPoint]?
     @State private var loadedWindow: SentinelleWindow?
+    /// La dernière lecture de la comparaison a échoué : à dire, jamais à lire « pas assez de mesures ».
+    @State private var comparisonFailed = false
+    @State private var comparisonRetry = 0
 
     /// Une adresse en cours de saisie : la famille visée, et la valeur existante
     /// s'il s'agit d'une correction.
@@ -159,13 +162,13 @@ struct SentinelleBoxView: View {
                 }
                 if let probe = SignalFormatters.date(target.lastProbeAt, includingTime: true, relative: true) {
                     Text("Dernière mesure \(probe).")
-                        .font(.footnote)
+                        .font(SQType.caption)
                         .foregroundStyle(SQColor.label)
                 }
                 // La cadence réelle de cette connexion, qui dépend du palier.
                 if let interval = target.intervalSec, !target.isPaused {
                     Text(String(localized: "Une mesure \(SentinelleWording.cadence(interval))."))
-                        .font(.footnote)
+                        .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
                 }
                 SentinelleSuspendedNote(target: target)
@@ -180,7 +183,7 @@ struct SentinelleBoxView: View {
                         await model.load()
                     }
                 }
-                SentinelleOutagesLine(incidents: incidents)
+                SentinelleOutagesLine(incidents: incidents, total: model.outageCounts[target.id])
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -214,7 +217,7 @@ struct SentinelleBoxView: View {
                 // Le bouton fait 44 pt : le titre garde sa place dans la carte.
                 .padding(.vertical, -SQSpace.sm)
                 Text("Les deux versions d’Internet, mesurées séparément : les superposer montre laquelle décroche.")
-                    .font(.footnote)
+                    .font(SQType.caption)
                     .foregroundStyle(SQColor.label)
                     .fixedSize(horizontal: false, vertical: true)
                 SentinelleWindowPicker(selection: $window)
@@ -243,16 +246,39 @@ struct SentinelleBoxView: View {
                     }
                     Spacer(minLength: 0)
                 }
+                if !SentinelleLatencySeries.unmeasuredSpans(in: comparisonPoints).isEmpty {
+                    SentinelleUnmeasuredNote()
+                }
+                if comparisonFailed, window != .h24 {
+                    // Les points affichés datent d'avant l'échec : on le dit, sans les retirer.
+                    Text("Actualisation impossible. Dernières mesures conservées.")
+                        .font(SQType.caption)
+                        .foregroundStyle(SQColor.dangerInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 // « Rien à tracer parce que rien n'a répondu » n'est PAS « rien à
                 // tracer parce qu'on vient de commencer » : le premier cas est la
                 // panne que cet écran doit rendre visible.
                 Text(series.contains(where: \.allLost)
                     ? String(localized: "Aucune réponse sur \(window.periodLabel), dans aucune des deux familles : il n’y a pas de latence à comparer.")
+                    : series.contains(where: { !$0.unmeasured.isEmpty }) ? SentinelleUnmeasuredNote.message
                     : String(localized: "Pas encore assez de mesures sur \(window.periodLabel) pour comparer les deux familles."))
                     .font(SQType.body)
                     .foregroundStyle(SQColor.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+        } else if comparisonFailed {
+            VStack(alignment: .leading, spacing: SQSpace.xs) {
+                Text("Impossible de charger les mesures. Réessaie.")
+                    .font(SQType.body)
+                    .foregroundStyle(SQColor.dangerInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Réessayer") { comparisonRetry += 1 }
+                    .font(SQFont.body(14, .semibold))
+                    .foregroundStyle(SQColor.accentInk)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("sentinelle.comparison.retry")
             }
         } else {
             SQSpinner()
@@ -266,7 +292,7 @@ struct SentinelleBoxView: View {
         // Les fenêtres longues (7 j et plus) pèsent des milliers de points : relues au plus toutes
         // les 5 minutes. La dernière heure reste lue à chaque cycle (TRB-4).
         let stamp = window == .h1 ? refreshed : (refreshed / SentinelleSeriesPlanner.fullReadInterval).rounded(.down)
-        return "\(window.rawValue)-\(stamp)"
+        return "\(window.rawValue)-\(stamp)-\(comparisonRetry)"
     }
 
     private func loadComparison() async {
@@ -275,19 +301,23 @@ struct SentinelleBoxView: View {
         // Repasser par « chargement » évite d'afficher un instant la courbe de
         // l'autre fenêtre — mais seulement quand la fenêtre a changé, sinon
         // chaque cycle de rafraîchissement ferait clignoter le graphe.
-        if loadedWindow != window { otherWindowPoints = nil }
+        if loadedWindow != window {
+            otherWindowPoints = nil
+            comparisonFailed = false
+        }
         do {
             let response = try await model.service.series(
                 targetId: targetId, window: window, family: nil
             )
             otherWindowPoints = response.points
             loadedWindow = window
-        } catch is CancellationError {
+            comparisonFailed = false
+        } catch {
             // Annulée ≠ vide : on garde ce qu'on avait plutôt que d'annoncer une
             // absence de mesure qu'on n'a pas constatée.
-            return
-        } catch {
-            otherWindowPoints = otherWindowPoints ?? []
+            guard !error.isCancellation else { return }
+            // Un échec n'est pas « pas assez de mesures » : on le dit, avec Réessayer.
+            comparisonFailed = true
         }
     }
 
@@ -368,7 +398,7 @@ struct SentinelleBoxView: View {
     /// deux cibles concurrentes sur une même ligne.
     private func addressRow(_ address: SentinelleAddress) -> some View {
         let familyPoints = points.inFamily(address.family)
-        let state = familyPoints.addressState
+        let state = familyPoints.currentState(staleAfter: target?.staleAfter, probeIsStale: target?.hasStaleProbe() == true)
         return Button {
             Haptics.light()
             openedFamily = address.family

@@ -19,6 +19,8 @@ import SwiftUI
 final class SentinelleViewModel: ObservableObject {
     @Published private(set) var targets: [SentinelleTarget] = []
     @Published private(set) var incidents: [String: [SentinelleIncident]] = [:]
+    /// Coupures comptées par le serveur, par box : la liste `incidents` est plafonnée.
+    @Published private(set) var outageCounts: [String: Int] = [:]
     @Published private(set) var points: [String: [SentinelleSeriesPoint]] = [:]
     @Published private(set) var quota: SentinelleQuota?
     /// Quotas du palier (`quotas.sentinelle`), nuls sur un serveur plus ancien.
@@ -118,12 +120,13 @@ final class SentinelleViewModel: ObservableObject {
             // vide avant le premier chiffre. Ils sont indépendants les uns des
             // autres : rien ne justifiait de les attendre l'un après l'autre.
             var collectedIncidents: [String: [SentinelleIncident]] = [:]
+            var collectedOutageCounts: [String: Int] = [:]
             var collectedPoints: [String: [SentinelleSeriesPoint]] = [:]
             // Lecture au vol (non silencieuse) : toujours les 24 h entières.
             let requestedAt = Date()
             var nextPlanner = seriesPlanner
 
-            await withTaskGroup(of: (String, [SentinelleIncident]?, [SentinelleSeriesPoint]?, SentinelleWindow).self) { group in
+            await withTaskGroup(of: (String, [SentinelleIncident]?, Int?, [SentinelleSeriesPoint]?, SentinelleWindow).self) { group in
                 for target in response.targets {
                     let window = nextPlanner.window(
                         for: target.id, now: requestedAt, forceFull: !silently || points[target.id] == nil
@@ -135,16 +138,19 @@ final class SentinelleViewModel: ObservableObject {
                         async let series = try? await service.series(
                             targetId: target.id, window: window, family: nil
                         )
-                        return (target.id, await detail?.incidents, await series?.points, window)
+                        let loaded = await detail
+                        return (target.id, loaded?.incidents, loaded?.outageCount, await series?.points, window)
                     }
                 }
-                for await (id, incidents, points, window) in group {
+                for await (id, incidents, outageCount, points, window) in group {
                     // Une requête en échec laisse la clé ABSENTE, et l'écran se
                     // tait. Retomber sur un tableau vide ferait dire « aucune
                     // coupure enregistrée » à une simple perte de réseau — une
                     // affirmation que la donnée ne soutient pas.
                     if let incidents { collectedIncidents[id] = incidents }
                     else if let previous = self.incidents[id] { collectedIncidents[id] = previous }
+                    if let outageCount { collectedOutageCounts[id] = outageCount }
+                    else if incidents == nil, let previous = self.outageCounts[id] { collectedOutageCounts[id] = previous }
                     if let points {
                         // La dernière heure se fond dans ce qu'on a déjà ; les 24 h le remplacent.
                         collectedPoints[id] = window == .h24
@@ -156,6 +162,7 @@ final class SentinelleViewModel: ObservableObject {
 
             guard loadGeneration == generation, !Task.isCancelled else { return }
             incidents = collectedIncidents
+            outageCounts = collectedOutageCounts
             points = collectedPoints
             nextPlanner.retain(Set(response.targets.map(\.id)))
             seriesPlanner = nextPlanner
@@ -179,6 +186,7 @@ final class SentinelleViewModel: ObservableObject {
             quota = nil
             tierQuotas = nil
             incidents = [:]
+            outageCounts = [:]
             points = [:]
             errorMessage = nil
         } catch {
@@ -689,7 +697,8 @@ struct SentinelleView: View {
                         SentinelleBoxCard(
                             target: target,
                             points: model.points[target.id] ?? [],
-                            incidents: model.incidents[target.id]
+                            incidents: model.incidents[target.id],
+                            outageCount: model.outageCounts[target.id]
                         )
                     }
                     .buttonStyle(SQPressButtonStyle())
@@ -792,6 +801,7 @@ struct SentinelleBoxCard: View {
     let target: SentinelleTarget
     let points: [SentinelleSeriesPoint]
     let incidents: [SentinelleIncident]?
+    var outageCount: Int? = nil
 
     var body: some View {
         GlassCard {
@@ -838,7 +848,7 @@ struct SentinelleBoxCard: View {
 
                 SentinelleDeadFamilyNote(target: target, points: points)
                 SentinelleSuspendedNote(target: target)
-                SentinelleOutagesLine(incidents: incidents)
+                SentinelleOutagesLine(incidents: incidents, total: outageCount)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -865,7 +875,10 @@ struct SentinelleDeadFamilyNote: View {
     let points: [SentinelleSeriesPoint]
 
     var body: some View {
-        let dead = target.addresses.filter { points.inFamily($0.family).addressState == .down }
+        // Sans mesure récente, on ne dit pas « ne répond plus » sur du passé.
+        let dead = target.addresses.filter {
+            points.inFamily($0.family).currentState(staleAfter: target.staleAfter) == .down
+        }
         if !dead.isEmpty, target.status != "down" {
             Text("\(ListFormatter.localizedString(byJoining: dead.map(\.familyLabel))) ne répond plus, l’autre famille tient la connexion.")
                 .font(SQType.caption)
@@ -907,13 +920,23 @@ struct SentinelleSuspendedNote: View {
 /// qui n'a simplement pas abouti.
 struct SentinelleOutagesLine: View {
     let incidents: [SentinelleIncident]?
+    /// Total compté par le serveur : le journal est plafonné et mêle d'autres incidents.
+    var total: Int? = nil
+
+    /// Le compteur du serveur prime : la liste, plafonnée, ne sert qu'à dater la dernière.
+    static func count(total: Int?, incidents: [SentinelleIncident]) -> Int {
+        total ?? incidents.filter(\.isOutage).count
+    }
 
     var body: some View {
         if let incidents {
             let outages = incidents.filter(\.isOutage)
-            let count = SentinelleWording.outages(outages.count)
-            Text(outages.isEmpty
+            let number = Self.count(total: total, incidents: incidents)
+            let count = SentinelleWording.outages(number)
+            Text(number == 0
                 ? String(localized: "Aucune coupure enregistrée.")
+                : outages.isEmpty
+                ? count
                 : String(localized: "\(count) · la dernière \(SentinelleWording.date(outages.first?.startedAt))"))
                 .font(SQType.caption)
                 .foregroundStyle(SQColor.labelSecondary)

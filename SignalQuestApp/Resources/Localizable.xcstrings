@@ -2260,40 +2260,6 @@
         }
       }
     },
-    "Ce test peut consommer plusieurs centaines de Mo." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce test peut consommer plusieurs centaines de Mo."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This test may use several hundred MB."
-          }
-        }
-      }
-    },
-    "%lld tests peuvent consommer plusieurs centaines de Mo chacun." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld tests peuvent consommer plusieurs centaines de Mo chacun."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld tests may use several hundred MB each."
-          }
-        }
-      }
-    },
     "Ajouter une vidéo" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15427,22 +15393,6 @@
         }
       }
     },
-    "Cette session n’est plus publique." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This session is no longer public."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette session n’est plus publique."
-          }
-        }
-      }
-    },
     "Cette vidéo dépasse 100 Mo. Choisis-en une plus courte." : {
       "localizations" : {
         "en" : {
@@ -17570,22 +17520,6 @@
         }
       }
     },
-    "Session indisponible" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Session unavailable"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Session indisponible"
-          }
-        }
-      }
-    },
     "Source : Observatoire ANFR. Les départements suivent l’opérateur choisi dans « Évolution »." : {
       "localizations" : {
         "en" : {
@@ -17614,90 +17548,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "consommés"
-          }
-        }
-      }
-    },
-    "SQFormal|Trop de sessions ouvertes aujourd’hui. Réessaie plus tard." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trop de sessions ouvertes aujourd’hui. Réessayez plus tard."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
-    "SQFormal|Trop de sessions ouvertes. Réessaie dans %lld min." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trop de sessions ouvertes. Réessayez dans %lld min."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
-    "SQFormal|Trop de sessions ouvertes. Réessaie dans %lld s." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trop de sessions ouvertes. Réessayez dans %lld s."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
-    "Trop de sessions ouvertes aujourd’hui. Réessaie plus tard." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Too many sessions opened today. Try again later."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trop de sessions ouvertes aujourd’hui. Réessaie plus tard."
-          }
-        }
-      }
-    },
-    "Trop de sessions ouvertes. Réessaie dans %lld min." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Too many sessions opened. Try again in %lld min."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trop de sessions ouvertes. Réessaie dans %lld min."
-          }
-        }
-      }
-    },
-    "Trop de sessions ouvertes. Réessaie dans %lld s." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Too many sessions opened. Try again in %lld s."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trop de sessions ouvertes. Réessaie dans %lld s."
           }
         }
       }
@@ -22759,34 +22609,6 @@
           }
         }
       }
-    },
-    "Aucune des sessions de cette page n’a de position. Passe à la page suivante." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "None of the sessions on this page has a location. Go to the next page."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune des sessions de cette page n’a de position. Passe à la page suivante."
-          }
-        }
-      }
-    },
-    "SQFormal|Aucune des sessions de cette page n’a de position. Passe à la page suivante." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune des sessions de cette page n’a de position. Passez à la page suivante."
-          }
-        }
-      },
-      "shouldTranslate" : false
     },
     "Aucune photo dans cette conversation." : {
       "localizations" : {
@@ -28630,62 +28452,6 @@
         }
       }
     },
-    "Lance un Drive Test ou une session de couverture dans l’app Android : tes trajets apparaîtront ici." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start a Drive Test or a coverage session in the Android app: your trips will appear here."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lance un Drive Test ou une session de couverture dans l’app Android : tes trajets apparaîtront ici."
-          }
-        }
-      }
-    },
-    "SQFormal|Lance un Drive Test ou une session de couverture dans l’app Android : tes trajets apparaîtront ici." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lancez un Drive Test ou une session de couverture dans l’app Android : vos trajets apparaîtront ici."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
-    "Lance une session de couverture : chaque point relevé apparaîtra ici, y compris ceux faits avec l’app Android." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start a coverage session: every point you record will show up here, including those from the Android app."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lance une session de couverture : chaque point relevé apparaîtra ici, y compris ceux faits avec l’app Android."
-          }
-        }
-      }
-    },
-    "SQFormal|Lance une session de couverture : chaque point relevé apparaîtra ici, y compris ceux faits avec l’app Android." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lancez une session de couverture : chaque point relevé apparaîtra ici, y compris ceux faits avec l’app Android."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "Latence %@" : {
       "localizations" : {
         "en" : {
@@ -31873,35 +31639,6 @@
         }
       }
     },
-    "PLMN servant absent dans cette session : identifie ce nœud depuis les logs radio ou choisis explicitement son réseau." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No serving PLMN in this session: identify this node from the radio logs, or pick its network yourself."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PLMN servant absent dans cette session : identifie ce nœud depuis les logs radio ou choisis explicitement son réseau."
-          }
-        }
-      }
-    },
-    "SQFormal|PLMN servant absent dans cette session : identifie ce nœud depuis les logs radio ou choisis explicitement son réseau." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PLMN servant absent dans cette session : identifiez ce nœud depuis les logs radio ou choisissez explicitement son réseau."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "Page précédente" : {
       "localizations" : {
         "en" : {
@@ -34444,38 +34181,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Serveurs iPerf3 injoignables — test via Cloudflare"
-          }
-        }
-      }
-    },
-    "Sessions %lld à %lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sessions %1$lld to %2$lld"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sessions %lld à %lld"
-          }
-        }
-      }
-    },
-    "Sessions %lld à %lld sur %lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sessions %1$lld to %2$lld of %3$lld"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sessions %lld à %lld sur %lld"
           }
         }
       }
@@ -52510,22 +52215,6 @@
         }
       }
     },
-    "Aucun point géolocalisé pour cette session." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No geolocated point for this session."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun point géolocalisé pour cette session."
-          }
-        }
-      }
-    },
     "Aucun post" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -53047,22 +52736,6 @@
         }
       },
       "shouldTranslate" : false
-    },
-    "Aucune antenne desservante résolue pour cette session." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No serving antenna resolved for this session."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune antenne desservante résolue pour cette session."
-          }
-        }
-      }
     },
     "Aucune antenne suivie" : {
       "extractionState" : "manual",
@@ -79661,35 +79334,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Points encore en chargement : réessayez dans un instant."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
-    "Aucune mesure de ce nœud dans la session : identifie-le depuis les logs radio." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No measurement of this node in the session: identify it from the radio logs."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune mesure de ce nœud dans la session : identifie-le depuis les logs radio."
-          }
-        }
-      }
-    },
-    "SQFormal|Aucune mesure de ce nœud dans la session : identifie-le depuis les logs radio." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune mesure de ce nœud dans la session : identifiez-le depuis les logs radio."
           }
         }
       },
@@ -129726,23 +129370,6 @@
         }
       }
     },
-    "Exporter la session" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export the session"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exporter la session"
-          }
-        }
-      }
-    },
     "Tableur (CSV)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -129810,35 +129437,6 @@
           }
         }
       }
-    },
-    "Le fichier reprend ce que la page te montre. Si tu caches le début et la fin de tes trajets, il les retire aussi, comme pour les autres. Tous tes points bruts : Réglages, « Mes points (CSV) »." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The file holds what the page shows you. If you hide the start and end of your trips, it removes them too, as for everyone else. All your raw points: Settings, “My points (CSV)”."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le fichier reprend ce que la page te montre. Si tu caches le début et la fin de tes trajets, il les retire aussi, comme pour les autres. Tous tes points bruts : Réglages, « Mes points (CSV) »."
-          }
-        }
-      }
-    },
-    "SQFormal|Le fichier reprend ce que la page te montre. Si tu caches le début et la fin de tes trajets, il les retire aussi, comme pour les autres. Tous tes points bruts : Réglages, « Mes points (CSV) »." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le fichier reprend ce que la page vous montre. Si vous cachez le début et la fin de vos trajets, il les retire aussi, comme pour les autres. Tous vos points bruts : Réglages, « Mes points (CSV) »."
-          }
-        }
-      },
-      "shouldTranslate" : false
     },
     "Export impossible" : {
       "extractionState" : "manual",
@@ -129945,23 +129543,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SIM %lld"
-          }
-        }
-      }
-    },
-    "SignalQuest · session « %@ » · exportée le %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SignalQuest · session “%1$@” · exported %2$@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SignalQuest · session « %1$@ » · exportée le %2$@"
           }
         }
       }
@@ -133336,6 +132917,792 @@
           }
         }
       }
+    },
+    "Réseau très lent : moins de 100 Ko reçus pendant le test." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Very slow network: less than 100 KB received during the test."
+          }
+        }
+      }
+    },
+    "Envoi non mesuré : il s’est figé pendant le test." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload not measured: it froze during the test."
+          }
+        }
+      }
+    },
+    "Envoi non mesuré : la connexion s’est interrompue." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload not measured: the connection was interrupted."
+          }
+        }
+      }
+    },
+    "Envoi non mesuré : trop peu de données ont passé." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload not measured: too little data got through."
+          }
+        }
+      }
+    },
+    "Le réseau est très lent : presque rien n’a pu être reçu. Réessaie dans un instant." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The network is very slow: almost nothing could be received. Try again in a moment."
+          }
+        }
+      }
+    },
+    "SQFormal|Le réseau est très lent : presque rien n’a pu être reçu. Réessaie dans un instant." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le réseau est très lent : presque rien n’a pu être reçu. Réessayez dans un instant."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Un test d’expérience est en cours. Attends sa fin avant de lancer une autre mesure." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An experience test is running. Wait for it to finish before starting another measurement."
+          }
+        }
+      }
+    },
+    "SQFormal|Un test d’expérience est en cours. Attends sa fin avant de lancer une autre mesure." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un test d’expérience est en cours. Attendez sa fin avant de lancer une autre mesure."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce test peut consommer jusqu’à environ %@ en 5G très rapide." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This test can use up to about %@ on very fast 5G."
+          }
+        }
+      }
+    },
+    "%lld tests peuvent consommer jusqu’à environ %@ chacun en 5G très rapide." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld tests can each use up to about %@ on very fast 5G."
+          }
+        }
+      }
+    },
+    "La suite des tests n’a pas pu être chargée. Vérifie ta connexion, puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The next tests couldn’t be loaded. Check your connection, then try again."
+          }
+        }
+      }
+    },
+    "SQFormal|La suite des tests n’a pas pu être chargée. Vérifie ta connexion, puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La suite des tests n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Relevé de signal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signal reading"
+          }
+        }
+      }
+    },
+    "Relevés de signal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signal readings"
+          }
+        }
+      }
+    },
+    "Arrêter le trajet ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop the trip?"
+          }
+        }
+      }
+    },
+    "Le trajet s’arrête et s’enregistre. Pour reprendre, il faudra lancer un nouveau trajet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The trip stops and is saved. To keep going, you’ll need to start a new trip."
+          }
+        }
+      }
+    },
+    "Arrêter et enregistrer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop and save"
+          }
+        }
+      }
+    },
+    "Continuer le trajet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep going"
+          }
+        }
+      }
+    },
+    "Arrêter le trajet ? Il sera enregistré." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop the trip? It will be saved."
+          }
+        }
+      }
+    },
+    "Continuer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue"
+          }
+        }
+      }
+    },
+    "En pause — GPS introuvable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused — GPS not found"
+          }
+        }
+      }
+    },
+    "Supprimer ce trajet ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this trip?"
+          }
+        }
+      }
+    },
+    "Supprimer le trajet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete trip"
+          }
+        }
+      }
+    },
+    "Supprimer ce trajet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this trip"
+          }
+        }
+      }
+    },
+    "Le trajet n’a pas été supprimé. %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The trip wasn’t deleted. %@"
+          }
+        }
+      }
+    },
+    "Lance un Drive Test : ton trajet apparaîtra ici, comme ceux enregistrés avec l’app Android." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a Drive Test: your trip will appear here, like those recorded with the Android app."
+          }
+        }
+      }
+    },
+    "SQFormal|Lance un Drive Test : ton trajet apparaîtra ici, comme ceux enregistrés avec l’app Android." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lancez un Drive Test : votre trajet apparaîtra ici, comme ceux enregistrés avec l’app Android."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Cette carte montre les points relevés avec l’app Android. L’iPhone enregistre tes speedtests et tes trajets, mais pas de points de couverture." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This map shows points recorded with the Android app. The iPhone records your speedtests and trips, but no coverage points."
+          }
+        }
+      }
+    },
+    "SQFormal|Cette carte montre les points relevés avec l’app Android. L’iPhone enregistre tes speedtests et tes trajets, mais pas de points de couverture." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette carte montre les points relevés avec l’app Android. L’iPhone enregistre vos speedtests et vos trajets, mais pas de points de couverture."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Aucun des trajets de cette page n’a de position. Passe à la page suivante." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None of the trips on this page has a location. Go to the next page."
+          }
+        }
+      }
+    },
+    "SQFormal|Aucun des trajets de cette page n’a de position. Passe à la page suivante." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun des trajets de cette page n’a de position. Passez à la page suivante."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Trajets %lld à %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trips %1$lld to %2$lld"
+          }
+        }
+      }
+    },
+    "Trajets %lld à %lld sur %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trips %1$lld to %2$lld of %3$lld"
+          }
+        }
+      }
+    },
+    "Point" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Point"
+          }
+        }
+      }
+    },
+    "%lld j %lld h" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld d %2$lld h"
+          }
+        }
+      }
+    },
+    "Le fichier n’a pas pu être créé. Libère de la place sur l’iPhone, puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file couldn’t be created. Free up space on your iPhone, then try again."
+          }
+        }
+      }
+    },
+    "SQFormal|Le fichier n’a pas pu être créé. Libère de la place sur l’iPhone, puis réessaie." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier n’a pas pu être créé. Libérez de la place sur l’iPhone, puis réessayez."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Le fichier reprend tous les points du trajet. Sur un trajet à plusieurs SIM, une colonne SIM les distingue. Si tu caches le début et la fin de tes trajets, il les retire aussi, comme pour les autres. Tous tes points bruts : Réglages, « Mes points (CSV) »." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file contains every point of the trip. On a trip with several SIMs, a SIM column tells them apart. If you hide the start and end of your trips, it removes them too, like the others. All your raw points: Settings, “My points (CSV)”."
+          }
+        }
+      }
+    },
+    "SQFormal|Le fichier reprend tous les points du trajet. Sur un trajet à plusieurs SIM, une colonne SIM les distingue. Si tu caches le début et la fin de tes trajets, il les retire aussi, comme pour les autres. Tous tes points bruts : Réglages, « Mes points (CSV) »." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier reprend tous les points du trajet. Sur un trajet à plusieurs SIM, une colonne SIM les distingue. Si vous cachez le début et la fin de vos trajets, il les retire aussi, comme pour les autres. Tous vos points bruts : Réglages, « Mes points (CSV) »."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Exporter le trajet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export the trip"
+          }
+        }
+      }
+    },
+    "Sans SIM identifiée" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No identified SIM"
+          }
+        }
+      }
+    },
+    "Certains points n’ont pas de SIM identifiée : ils n’ont pas de numéro de SIM dans ce fichier." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some points have no identified SIM: they have no SIM number in this file."
+          }
+        }
+      }
+    },
+    "SignalQuest · trajet « %@ » · exporté le %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SignalQuest · trip “%1$@” · exported %2$@"
+          }
+        }
+      }
+    },
+    "Aucune mesure de ce nœud dans le trajet : identifie-le depuis les logs radio." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No measurement of this node in the trip: identify it from the radio logs."
+          }
+        }
+      }
+    },
+    "SQFormal|Aucune mesure de ce nœud dans le trajet : identifie-le depuis les logs radio." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune mesure de ce nœud dans le trajet : identifiez-le depuis les logs radio."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "PLMN servant absent dans ce trajet : identifie ce nœud depuis les logs radio ou choisis explicitement son réseau." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No serving PLMN in this trip: identify this node from the radio logs, or pick its network yourself."
+          }
+        }
+      }
+    },
+    "SQFormal|PLMN servant absent dans ce trajet : identifie ce nœud depuis les logs radio ou choisis explicitement son réseau." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PLMN servant absent dans ce trajet : identifiez ce nœud depuis les logs radio ou choisissez explicitement son réseau."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Aucun point géolocalisé pour ce trajet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No geolocated point for this trip."
+          }
+        }
+      }
+    },
+    "Aucune antenne desservante résolue pour ce trajet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No serving cell site resolved for this trip."
+          }
+        }
+      }
+    },
+    "Trajet indisponible" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trip unavailable"
+          }
+        }
+      }
+    },
+    "Ce trajet n’est plus public." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This trip is no longer public."
+          }
+        }
+      }
+    },
+    "Trop de trajets ouverts. Réessaie dans %lld s." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many trips opened. Try again in %lld s."
+          }
+        }
+      }
+    },
+    "SQFormal|Trop de trajets ouverts. Réessaie dans %lld s." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de trajets ouverts. Réessayez dans %lld s."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Trop de trajets ouverts. Réessaie dans %lld min." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many trips opened. Try again in %lld min."
+          }
+        }
+      }
+    },
+    "SQFormal|Trop de trajets ouverts. Réessaie dans %lld min." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de trajets ouverts. Réessayez dans %lld min."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Trop de trajets ouverts aujourd’hui. Réessaie plus tard." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many trips opened today. Try again later."
+          }
+        }
+      }
+    },
+    "SQFormal|Trop de trajets ouverts aujourd’hui. Réessaie plus tard." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de trajets ouverts aujourd’hui. Réessayez plus tard."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ · pas de mesure récente" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · no recent measurement"
+          }
+        }
+      }
+    },
+    "Pas de mesure récente en %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recent %@ measurement."
+          }
+        }
+      }
+    },
+    "Pas de mesure récente" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recent measurement"
+          }
+        }
+      }
+    },
+    "Zone grise : nos serveurs n’ont pas pu mesurer. Ta connexion n’est pas en cause." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shaded area: our servers couldn’t measure. Your connection isn’t the cause."
+          }
+        }
+      }
+    },
+    "SQFormal|Zone grise : nos serveurs n’ont pas pu mesurer. Ta connexion n’est pas en cause." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zone grise : nos serveurs n’ont pas pu mesurer. Votre connexion n’est pas en cause."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Le serveur a refusé ce réglage : il est revenu à sa valeur enregistrée." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server refused this setting: it went back to its saved value."
+          }
+        }
+      }
+    },
+    "Batterie à %lld %%. Le trajet s’arrêtera à 5 %% si l’iPhone n’est pas en charge." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery at %lld%%. The trip will stop at 5%% if your iPhone isn’t charging."
+          }
+        }
+      }
+    },
+    "Batterie très faible : le trajet est arrêté et enregistré." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery very low: the trip was stopped and saved."
+          }
+        }
+      }
+    },
+    "Batterie très faible : le trajet est arrêté. Il ne contenait rien à enregistrer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery very low: the trip was stopped. There was nothing in it to save."
+          }
+        }
+      }
+    },
+    "Le trajet, ses points de mesure, ses annotations, sa publication dans le fil et son lien de partage sont effacés. Tes speedtests restent dans ton historique. Cette action est définitive." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The trip, its measurement points, its notes, its post in the feed and its share link are deleted. Your speedtests stay in your history. This can’t be undone."
+          }
+        }
+      }
+    },
+    "SQFormal|Le trajet, ses points de mesure, ses annotations, sa publication dans le fil et son lien de partage sont effacés. Tes speedtests restent dans ton historique. Cette action est définitive." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le trajet, ses points de mesure, ses annotations, sa publication dans le fil et son lien de partage sont effacés. Vos speedtests restent dans votre historique. Cette action est définitive."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Nos serveurs n’ont pas pu mesurer sur cette période. Ta connexion n’est pas en cause." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Our servers couldn’t measure during this period. Your connection isn’t the cause."
+          }
+        }
+      }
+    },
+    "SQFormal|Nos serveurs n’ont pas pu mesurer sur cette période. Ta connexion n’est pas en cause." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nos serveurs n’ont pas pu mesurer sur cette période. Votre connexion n’est pas en cause."
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

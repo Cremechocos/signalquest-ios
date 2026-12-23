@@ -85,9 +85,29 @@ struct SentinelleTarget: Decodable, Identifiable, Hashable, Sendable {
     /// En pause par le palier, et non par la personne.
     var isPausedByPlan: Bool { isPaused && pausedReason == "plan" }
 
+    /// Silence de la sonde au-delà duquel on ne parle plus de l'état : trois cycles
+    /// manqués à la cadence annoncée par le serveur, jamais moins de deux minutes
+    /// (le rafraîchissement de l'écran prend déjà vingt secondes). Sans cadence
+    /// servie, la plus lente (300 s) : mieux vaut conclure tard que crier au loup.
+    var staleAfter: TimeInterval { Swift.max(Double(intervalSec ?? 300) * 3, 120) }
+
+    /// Vrai quand la dernière mesure est trop vieille pour dire où en est la box.
+    /// Faux sans date lisible : on n'invente pas un silence.
+    func hasStaleProbe(now: Date = Date()) -> Bool {
+        guard !isPaused, let lastProbeAt, let date = SQDateParsing.parse(lastProbeAt) else { return false }
+        return now.timeIntervalSince(date) > staleAfter
+    }
+
     /// État à afficher : une connexion en pause garde le dernier état mesuré,
-    /// qui ne dit plus rien de la box.
-    var displayStatus: String { isPaused ? "paused" : status }
+    /// qui ne dit plus rien de la box ; il en va de même quand la sonde s'est tue
+    /// (« stale »), sauf si l'état servi est déjà « en attente ».
+    func displayStatus(now: Date) -> String {
+        if isPaused { return "paused" }
+        if ["up", "degraded", "down"].contains(status), hasStaleProbe(now: now) { return "stale" }
+        return status
+    }
+
+    var displayStatus: String { displayStatus(now: Date()) }
 
     /// Adresse affichable : le nom d'hôte prime, il est plus parlant qu'une IP.
     var displayAddress: String { hostname ?? ipv4 ?? ipv6 ?? "—" }
@@ -254,11 +274,14 @@ struct SentinelleSeriesPoint: Decodable, Identifiable, Sendable {
     let rttP95Ms: Double?
     let rttMaxMs: Double?
     let jitterMs: Double?
+    /// Vrai quand c'est NOTRE sonde qui n'a pas pu mesurer (le serveur envoie alors
+    /// `lossPct` nul) : ce n'est pas une coupure de la connexion.
+    let unmeasured: Bool?
 
     enum CodingKeys: String, CodingKey {
         case at
         case familyRaw = "family"
-        case lossPct, downSeconds, rttMinMs, rttAvgMs, rttP50Ms, rttP95Ms, rttMaxMs, jitterMs
+        case lossPct, downSeconds, rttMinMs, rttAvgMs, rttP50Ms, rttP95Ms, rttMaxMs, jitterMs, unmeasured
     }
 
     var id: String { "\(familyRaw ?? "?")-\(at.timeIntervalSince1970)" }
@@ -270,6 +293,12 @@ struct SentinelleSeriesPoint: Decodable, Identifiable, Sendable {
     var rttMs: Double? { rttAvgMs ?? rttP50Ms }
 
     var isLost: Bool { (lossPct ?? 0) >= 100 }
+
+    var isUnmeasured: Bool { unmeasured == true }
+
+    /// Une perte connue : sans elle on ne sait ni « répond » ni « ne répond plus »,
+    /// et le point ne compte dans aucun chiffre de disponibilité.
+    var hasMeasure: Bool { lossPct != nil && !isUnmeasured }
 }
 
 // MARK: - Relevé de chemin
@@ -449,6 +478,8 @@ enum SentinelleAddressState: Sendable {
     case up
     case degraded
     case down
+    /// La dernière mesure est trop vieille : on ne dit pas « répond » sur du passé.
+    case stale
     /// Pas de mesure = pas de verdict. C'est le cas d'une famille tout juste
     /// ajoutée, et celui d'une adresse que la sonde n'a jamais atteinte.
     case unknown
@@ -473,22 +504,49 @@ extension Array where Element == SentinelleSeriesPoint {
     ///
     /// On regarde les trois derniers points plutôt que le seul dernier : un
     /// paquet perdu isolé est la respiration normale d'un réseau, pas une panne.
-    var addressState: SentinelleAddressState {
-        let recent = suffix(3)
-        if recent.isEmpty { return .unknown }
+    /// Les cycles non mesurés par la sonde ne comptent pas : ils ne disent rien
+    /// de la ligne.
+    var addressState: SentinelleAddressState { currentState(staleAfter: nil) }
+
+    /// Même lecture, avec un délai de péremption : une dernière mesure plus vieille que
+    /// `staleAfter` (cadence de la box) ne dit plus rien de l'état présent.
+    ///
+    /// `probeIsStale` : la box a déjà été mesurée, mais plus depuis longtemps. Aucun point sur la
+    /// période ne veut alors pas dire « en attente » d'une première mesure.
+    func currentState(now: Date = Date(), staleAfter: TimeInterval?, probeIsStale: Bool = false) -> SentinelleAddressState {
+        let recent = filter(\.hasMeasure).suffix(3)
+        guard let last = recent.last else { return probeIsStale ? .stale : .unknown }
+        if let staleAfter, now.timeIntervalSince(last.at) > staleAfter { return .stale }
         if recent.allSatisfy(\.isLost) { return .down }
         if recent.contains(where: { ($0.lossPct ?? 0) > 0 }) { return .degraded }
-        if recent.contains(where: { $0.lossPct != nil }) { return .up }
-        return .unknown
+        return .up
     }
 
     /// Agrégats d'UNE famille, sur ses seuls points.
-    var addressMetrics: SentinelleMetrics? {
-        guard !isEmpty else { return nil }
-        let answered = filter { !$0.isLost }
-        let losses = compactMap(\.lossPct)
+    var addressMetrics: SentinelleMetrics? { addressMetrics(bucketSeconds: nil) }
+
+    /// Sur une fenêtre longue, un point est un seau agrégé (`bucketSeconds`) : il n'est
+    /// « perdu » qu'à 100 % de perte, et une coupure partielle passait inaperçue. Le
+    /// serveur y joint `downSeconds`, les secondes de coupure de la box dans ce seau :
+    /// on les compte, sans jamais descendre sous un seau entièrement perdu (la famille
+    /// seule peut être tombée pendant que la box répond).
+    func addressMetrics(bucketSeconds: TimeInterval?) -> SentinelleMetrics? {
+        let measured = filter(\.hasMeasure)
+        guard !measured.isEmpty else { return nil }
+        let answered = measured.filter { !$0.isLost }
+        let losses = measured.compactMap(\.lossPct)
+
+        let uptime: Double
+        if let bucketSeconds, bucketSeconds > 0, measured.contains(where: { $0.downSeconds != nil }) {
+            let down = measured.reduce(0.0) { sum, point in
+                sum + (point.isLost ? bucketSeconds : Swift.min(Double(point.downSeconds ?? 0), bucketSeconds))
+            }
+            uptime = Swift.max(0, 100 - down * 100 / (Double(measured.count) * bucketSeconds))
+        } else {
+            uptime = Double(answered.count) * 100 / Double(measured.count)
+        }
         return SentinelleMetrics(
-            uptimePct: Double(answered.count) * 100 / Double(count),
+            uptimePct: uptime,
             // Latence et gigue ne se moyennent que sur ce qui a répondu.
             rttMs: answered.compactMap(\.rttMs).average,
             jitterMs: answered.compactMap(\.jitterMs).average,
@@ -502,11 +560,13 @@ extension Array where Element == SentinelleSeriesPoint {
     /// arrivent une fois par famille et par instant : compter chaque échec IPv6
     /// comme de l'indisponibilité ferait tomber la disponibilité à 50 % alors
     /// que la ligne n'a jamais cessé de fonctionner en IPv4. On regroupe donc
-    /// par instant, et l'instant n'est perdu que si TOUTES y ont échoué.
+    /// par instant, et l'instant n'est perdu que si TOUTES y ont échoué. Un
+    /// instant que la sonde n'a pas mesuré n'est ni perdu ni gagné : il sort du calcul.
     var boxMetrics: SentinelleMetrics? {
-        guard !isEmpty else { return nil }
+        let measured = filter(\.hasMeasure)
+        guard !measured.isEmpty else { return nil }
         var bestLossByInstant: [Date: Double] = [:]
-        for point in self {
+        for point in measured {
             let loss = point.lossPct ?? 100
             if let previous = bestLossByInstant[point.at] {
                 bestLossByInstant[point.at] = Swift.min(previous, loss)
@@ -514,16 +574,18 @@ extension Array where Element == SentinelleSeriesPoint {
                 bestLossByInstant[point.at] = loss
             }
         }
-        guard !bestLossByInstant.isEmpty else { return nil }
 
-        let answered = filter { !$0.isLost }
+        let answered = measured.filter { !$0.isLost }
+        // La perte retenue est celle de la MEILLEURE famille, même raison : la
+        // moyenne de chaque famille sur la période, puis la plus basse des deux.
+        let lossByFamily = Dictionary(grouping: measured, by: \.family)
+            .compactMap { $0.value.compactMap(\.lossPct).average }
         return SentinelleMetrics(
             uptimePct: Double(bestLossByInstant.values.filter { $0 < 100 }.count) * 100
                 / Double(bestLossByInstant.count),
             rttMs: answered.compactMap(\.rttMs).average,
             jitterMs: answered.compactMap(\.jitterMs).average,
-            // La perte retenue est celle de la MEILLEURE famille, même raison.
-            lossPct: compactMap(\.lossPct).min()
+            lossPct: lossByFamily.min()
         )
     }
 }
@@ -712,11 +774,28 @@ enum SentinelleShareDuration: CaseIterable, Identifiable, Sendable {
 
     /// Une échéance ne se compare pas à la seconde : elle a été posée il y a un
     /// moment et le temps a passé depuis. On retient l'option la plus proche, à
-    /// une heure près, plutôt que de n'en surligner aucune.
+    /// une heure près, plutôt que de n'en surligner aucune. La date se lit avec
+    /// le lecteur commun : le serveur l'envoie avec ses millisecondes.
     func matches(_ expiresAt: String?) -> Bool {
         guard let hours else { return expiresAt == nil }
-        guard let expiresAt, let date = ISO8601DateFormatter().date(from: expiresAt) else { return false }
+        guard let expiresAt, let date = SQDateParsing.parse(expiresAt) else { return false }
         let remaining = date.timeIntervalSinceNow / 3600
         return abs(remaining - Double(hours)) < 1
+    }
+
+    /// L'option à surligner pour l'échéance servie.
+    ///
+    /// « Sans limite » seulement quand le serveur n'envoie aucune échéance. Une échéance
+    /// qui court encore se range sur la plus courte durée proposée qui la contient (24 h
+    /// choisies il y a dix heures en valent encore 14) ; une date illisible ne surligne
+    /// rien plutôt que de promettre un lien éternel.
+    static func current(for expiresAt: String?, now: Date = Date()) -> SentinelleShareDuration? {
+        guard let expiresAt, !expiresAt.isEmpty else { return .unlimited }
+        guard let date = SQDateParsing.parse(expiresAt) else { return nil }
+        let remaining = date.timeIntervalSince(now) / 3600
+        for option in [SentinelleShareDuration.day, .week] {
+            if let hours = option.hours, remaining <= Double(hours) + 1 { return option }
+        }
+        return .month
     }
 }

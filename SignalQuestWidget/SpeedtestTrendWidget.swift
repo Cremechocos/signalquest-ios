@@ -35,16 +35,21 @@ struct SpeedtestTrendEntryView: View {
     var entry: SpeedtestTrendEntry
 
     private var series: [SpeedtestWidgetSnapshot] {
-        // Du plus ancien au plus récent pour lire le graphique de gauche à droite.
-        Array(entry.recent.prefix(10).reversed())
+        Self.series(from: entry.recent)
     }
 
+    /// Les tests dessinés : du plus ancien au plus récent pour lire le graphique de gauche à droite.
+    static func series(from recent: [SpeedtestWidgetSnapshot]) -> [SpeedtestWidgetSnapshot] {
+        Array(recent.prefix(10).reversed())
+    }
+
+    // Moyenne et record portent sur les barres dessinées, jamais sur des tests hors du graphique (EXP-4).
     private var avg: Double {
-        guard !entry.recent.isEmpty else { return 0 }
-        return entry.recent.map(\.downloadMbps).reduce(0, +) / Double(entry.recent.count)
+        guard !series.isEmpty else { return 0 }
+        return series.map(\.downloadMbps).reduce(0, +) / Double(series.count)
     }
 
-    private var best: Double { entry.recent.map(\.downloadMbps).max() ?? 0 }
+    private var best: Double { series.map(\.downloadMbps).max() ?? 0 }
 
     var body: some View {
         Group {
@@ -89,7 +94,7 @@ struct SpeedtestTrendEntryView: View {
                     .foregroundStyle(WidgetPalette.labelSecondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Text("\(entry.recent.count) test")
+                Text("\(series.count) test")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(WidgetPalette.labelSecondary)
                     .monospacedDigit()

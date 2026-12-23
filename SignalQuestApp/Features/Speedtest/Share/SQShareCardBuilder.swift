@@ -361,18 +361,24 @@ enum SQShareCardBuilder {
     private static func city(for result: SpeedtestRunResult) -> String {
         if let city = result.city?.shareTrimmed { return city }
         guard let address = result.address?.shareTrimmed else { return "" }
-        let parts = address
-            .components(separatedBy: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-        // Un segment « 69003 Lyon » porte la commune après le code postal.
-        for part in parts {
+        return city(fromAddress: address)
+    }
+
+    /// Seul un segment « 69003 Lyon » porte une commune sûre. Sans lui (adresse
+    /// étrangère, géocodage partiel), rien : le premier morceau est souvent la rue.
+    static func city(fromAddress address: String) -> String {
+        let streetWords: Set<String> = [
+            "rue", "avenue", "av", "av.", "boulevard", "bd", "chemin", "route", "allée", "allee", "impasse",
+            "place", "quai", "cours", "passage", "square", "street", "road", "rd", "lane", "drive",
+            "via", "calle", "strasse", "straße",
+        ]
+        for part in address.components(separatedBy: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) {
             guard let zip = part.range(of: #"^\d{5}\s+"#, options: .regularExpression) else { continue }
             let city = part[zip.upperBound...].trimmingCharacters(in: .whitespaces)
-            if !city.isEmpty { return city }
+            let first = city.split(separator: " ").first.map { $0.lowercased() } ?? ""
+            if !city.isEmpty, !streetWords.contains(first) { return city }
         }
-        // Sinon le premier segment qui ne soit pas une voie numérotée.
-        if parts.count > 1, parts[0].contains(where: \.isNumber) { return parts[1] }
-        return parts.first ?? ""
+        return ""
     }
 
     // MARK: - Formats

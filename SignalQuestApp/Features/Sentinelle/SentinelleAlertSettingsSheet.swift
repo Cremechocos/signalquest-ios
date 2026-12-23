@@ -148,7 +148,7 @@ struct SentinelleAlertSettingsSheet: View {
                     .accessibilityIdentifier("sentinelle.webhook.test")
                     if !canTest {
                         Text("Enregistre l’adresse avant de tester le webhook.")
-                            .font(.footnote)
+                            .font(SQType.caption)
                             .foregroundStyle(SQColor.label)
                     }
                 }
@@ -157,7 +157,7 @@ struct SentinelleAlertSettingsSheet: View {
                     // Le verdict reste DANS la section, sous le champ : on le lit
                     // pendant qu'on corrige l'URL juste au-dessus.
                     Text(verdict.message)
-                        .font(.footnote)
+                        .font(SQType.caption)
                         .foregroundStyle(verdict.ok ? SQColor.label : SQColor.dangerInk)
                         .accessibilityIdentifier("sentinelle.webhook.verdict")
                 }
@@ -203,6 +203,7 @@ struct SentinelleAlertSettingsSheet: View {
         guard !isSaving else { return }
         isSaving = true
         defer { isSaving = false }
+        var refused = false
         while let changes = edits?.next {
             do {
                 let response = try await service.savePreferences(changes)
@@ -214,13 +215,34 @@ struct SentinelleAlertSettingsSheet: View {
                    webhookDraft.trimmingCharacters(in: .whitespaces) == submittedURL {
                     webhookDraft = response.preferences.webhookUrl ?? ""
                 }
-                saveError = nil
+                if !refused { saveError = nil }
             } catch {
-                // La tête de file et tous les choix suivants restent visibles.
+                if Self.isDefinitiveRefusal(error) {
+                    // Le serveur a refusé cette valeur : la renvoyer ne changerait rien et
+                    // bloquerait les suivantes. On l'abandonne, l'écran revient à la valeur
+                    // enregistrée, et les réglages suivants partent.
+                    guard var current = edits else { return }
+                    current.abandonNext()
+                    edits = current
+                    if changes.webhookUrl != nil { webhookDraft = current.draft.webhookUrl ?? "" }
+                    refused = true
+                    saveError = String(localized: "Le serveur a refusé ce réglage : il est revenu à sa valeur enregistrée.")
+                    continue
+                }
+                // Panne passagère : la tête de file et tous les choix suivants restent visibles.
                 saveError = String(localized: "Enregistrement non confirmé. Vérifie les valeurs et réessaie.")
                 return
             }
         }
+    }
+
+    /// Un refus que renvoyer la même valeur ne lèvera pas : requête rejetée (4xx), hors
+    /// session expirée, délai dépassé et limitation de débit qui passent d'eux-mêmes, ou
+    /// Premium absent.
+    static func isDefinitiveRefusal(_ error: Error) -> Bool {
+        if error is SentinelleAccessDenied { return true }
+        guard case APIError.http(let status, _, _, _, _) = error else { return false }
+        return (400..<500).contains(status) && ![401, 408, 425, 429].contains(status)
     }
 
     static func validWebhookURL(_ value: String) -> Bool {
@@ -287,6 +309,13 @@ struct SentinellePreferenceEditQueue {
     mutating func acknowledge(_ saved: SentinellePreferences) {
         if !pending.isEmpty { pending.removeFirst() }
         refresh(saved)
+    }
+
+    /// Le serveur a refusé la tête de file : on la retire, sans toucher aux suivantes, et
+    /// l'affichage revient à la valeur confirmée (les choix suivants restent appliqués).
+    mutating func abandonNext() {
+        if !pending.isEmpty { pending.removeFirst() }
+        refresh(confirmed)
     }
 
     mutating func refresh(_ saved: SentinellePreferences) {

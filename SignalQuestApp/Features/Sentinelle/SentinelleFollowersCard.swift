@@ -14,6 +14,8 @@ struct SentinelleFollowersCard: View {
     @State private var busy: String?
     @State private var shared: Bool?
     @State private var expiresAt: String?
+    /// La fin du lien a été relue ou changée ici : « sans limite » (nil) l'emporte alors sur la liste.
+    @State private var expiryKnown = false
     @State private var slug: String?
     @State private var sharing = false
     @State private var copied = false
@@ -79,7 +81,7 @@ struct SentinelleFollowersCard: View {
                 .foregroundStyle(SQColor.labelSecondary)
 
             if active.isEmpty {
-                Text(target.isPublic == true
+                Text(isShared
                      ? String(localized: "Personne pour l’instant. Partage le lien pour qu’un proche puisse suivre.")
                      : String(localized: "Personne. Le partage est désactivé."))
                     .font(SQFont.body(13))
@@ -212,17 +214,24 @@ struct SentinelleFollowersCard: View {
                     .foregroundStyle(SQColor.labelSecondary)
                     .padding(.top, SQSpace.xs)
 
-                MapSegmented(selection: Binding<SentinelleShareDuration>(
-                    get: {
-                        SentinelleShareDuration.allCases.first { $0.matches(currentExpiry) }
-                            ?? .unlimited
-                    },
+                // Rien n'est surligné quand l'échéance servie est illisible : « sans limite »
+                // se lit seulement quand le serveur n'en envoie aucune.
+                MapSegmented(selection: Binding<SentinelleShareDuration?>(
+                    get: { SentinelleShareDuration.current(for: currentExpiry) },
                     set: { option in
+                        guard let option else { return }
                         Task { @MainActor in await setSharing(.init(publicExpiresInHours: .some(option.hours))) }
                     }
-                ), options: SentinelleShareDuration.allCases.map { ($0, $0.label) },
+                ), options: SentinelleShareDuration.allCases.map { (Optional($0), $0.label) },
                    identifier: "sentinelle.share.duration")
                 .disabled(sharing)
+
+                // La date de fin se lit : les trois durées sont des repères, l'échéance fait foi.
+                if let end = currentExpiry, let date = SignalFormatters.date(end, includingTime: true) {
+                    Text("expire le \(date)")
+                        .font(SQFont.body(12))
+                        .foregroundStyle(SQColor.labelSecondary)
+                }
             }
 
             // L32 : tous les liens ouverts sans compte, cette box comprise, au même endroit.
@@ -239,7 +248,7 @@ struct SentinelleFollowersCard: View {
         }
     }
 
-    private var currentExpiry: String? { expiresAt ?? target.publicExpiresAt }
+    private var currentExpiry: String? { expiryKnown ? expiresAt : target.publicExpiresAt }
 
     private var shareURL: URL? {
         guard let value = slug ?? target.publicSlug else { return nil }
@@ -251,6 +260,7 @@ struct SentinelleFollowersCard: View {
         guard let updated = try? await service.detail(targetId: target.id).target else { return }
         shared = updated.isPublic
         expiresAt = updated.publicExpiresAt
+        expiryKnown = true
         slug = updated.publicSlug
         copied = false
     }
@@ -265,6 +275,7 @@ struct SentinelleFollowersCard: View {
             let updated = try await service.setSharing(targetId: target.id, changes: changes)
             shared = updated.isPublic
             expiresAt = updated.publicExpiresAt
+            expiryKnown = true
             slug = updated.publicSlug
             // Le lien change à chaque réactivation : un « Copié » hérité du
             // précédent laisserait croire qu'on tient le bon.

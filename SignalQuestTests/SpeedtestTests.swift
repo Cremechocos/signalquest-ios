@@ -13,7 +13,8 @@ final class SpeedtestTests: XCTestCase {
         }
         XCTAssertNil(SpeedtestDataNotice.message(for: wifi(constrained: false), tests: 1))
         let mobile = try XCTUnwrap(SpeedtestDataNotice.message(for: .demoCellular, tests: 1))
-        XCTAssertEqual(mobile, String(localized: "Ce test peut consommer plusieurs centaines de Mo."))
+        let amount = SpeedtestDataNotice.amount(megabytes: SpeedtestDataNotice.maxMegabytes(durationSeconds: 10))
+        XCTAssertEqual(mobile, String(localized: "Ce test peut consommer jusqu’à environ \(amount) en 5G très rapide."))
         let burst = try XCTUnwrap(SpeedtestDataNotice.message(for: .demoCellular, tests: 10))
         XCTAssertTrue(burst.contains("10"))
         XCTAssertNotEqual(mobile, burst)
