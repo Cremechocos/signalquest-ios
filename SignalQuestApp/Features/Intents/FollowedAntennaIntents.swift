@@ -18,16 +18,14 @@ struct FollowedAntennaEntity: AppEntity {
         DisplayRepresentation(title: "\(title)", subtitle: "\(subtitle)")
     }
 
-    /// Même présentation que la liste des antennes suivies du Profil.
-    init(_ favorite: FavoriteAntenna) {
+    /// Même présentation que la liste des antennes suivies du Profil : noms du registre, pays en
+    /// toutes lettres, tous les opérateurs suivis sur le site.
+    init(_ favorite: FavoriteAntenna, siblings: [FavoriteAntenna] = [], registry: MarketRegistryPayload? = nil) {
         id = favorite.id
         siteId = favorite.siteId
         market = favorite.market
         title = favorite.displayName
-        subtitle = [favorite.operator, favorite.market]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " · ")
+        subtitle = favorite.subtitle(siblings: siblings, registry: registry)
     }
 }
 
@@ -35,8 +33,9 @@ struct FollowedAntennaQuery: EntityQuery {
     @MainActor
     func entities(for identifiers: [FollowedAntennaEntity.ID]) async throws -> [FollowedAntennaEntity] {
         let favorites = await Self.favorites()
+        let registry = await AppServicesHolder.services.markets.registry()
         return identifiers.compactMap { id in
-            favorites.first { $0.id == id }.map(FollowedAntennaEntity.init)
+            favorites.first { $0.id == id }.map { FollowedAntennaEntity($0, siblings: favorites, registry: registry) }
         }
     }
 
@@ -44,7 +43,10 @@ struct FollowedAntennaQuery: EntityQuery {
     @MainActor
     func suggestedEntities() async throws -> [FollowedAntennaEntity] {
         var seen = Set<String>()
-        return await Self.favorites().filter { seen.insert($0.id).inserted }.map(FollowedAntennaEntity.init)
+        let favorites = await Self.favorites()
+        let registry = await AppServicesHolder.services.markets.registry()
+        return favorites.filter { seen.insert($0.id).inserted }
+            .map { FollowedAntennaEntity($0, siblings: favorites, registry: registry) }
     }
 
     @MainActor

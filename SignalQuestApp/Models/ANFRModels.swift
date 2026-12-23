@@ -334,6 +334,8 @@ struct ANFRStats: Decodable, Sendable {
     let latestDate: String?
     /// `FR` ou `DROM` ; absent des réponses d'avant le contrat DROM.
     let market: String?
+    /// Le serveur a signalé une source illisible : un opérateur ou une bande peut manquer.
+    let isPartial: Bool
     /// Série temporelle nationale (un point par date × opérateur × bande).
     let series: [ANFRStatsPoint]
     /// Dernier relevé par opérateur × bande, avec deltas hebdo.
@@ -357,6 +359,7 @@ struct ANFRStats: Decodable, Sendable {
         let meta = try? c.nestedContainer(keyedBy: MetaKeys.self, forKey: .meta)
         latestDate = meta?.optional(String.self, .latestDate)
         market = meta?.optional(String.self, .market)
+        isPartial = meta?.value(Bool.self, .partial, false) ?? false
 
         if let national = try? c.nestedContainer(keyedBy: NationalKeys.self, forKey: .national) {
             series = national.value([ANFRStatsPoint].self, .series, [])
@@ -384,7 +387,7 @@ struct ANFRStats: Decodable, Sendable {
         operators = filters?.value([ANFRServedOperator].self, .operators, []).compactMap(\.statsOperator) ?? []
     }
 
-    private enum MetaKeys: String, CodingKey { case latestDate, market }
+    private enum MetaKeys: String, CodingKey { case latestDate, market, partial }
     private enum NationalKeys: String, CodingKey { case series, latest }
     private enum TerritoryKeys: String, CodingKey { case regions, departments, provinces, crozon }
     private enum FilterKeys: String, CodingKey { case operators }
@@ -392,9 +395,10 @@ struct ANFRStats: Decodable, Sendable {
     /// Constructeur direct (données de démo).
     init(latestDate: String?, series: [ANFRStatsPoint], latest: [ANFRStatsLatest], regions: [ANFRTerritoryMetric],
          market: String? = nil, departments: [ANFRTerritoryMetric] = [], provinces: [ANFRTerritoryMetric] = [],
-         operators: [ANFRStatsOperator] = []) {
+         operators: [ANFRStatsOperator] = [], isPartial: Bool = false) {
         self.latestDate = latestDate
         self.market = market
+        self.isPartial = isPartial
         self.series = series
         self.latest = latest
         self.regions = regions
@@ -465,6 +469,9 @@ struct ANFRStatsLatest: Decodable, Sendable, Identifiable {
 
     var id: String { "\(operatorKey)|\(band)" }
 
+    /// Sites comptés : en service, ou avec le projeté.
+    func count(projected: Bool) -> Int { projected ? total : operational }
+
     enum CodingKeys: String, CodingKey {
         case date, operatorLabel, band, bandLabel, technology, operational, projected, total
         case operatorKey = "operator"
@@ -512,6 +519,9 @@ struct ANFRTerritoryMetric: Decodable, Sendable, Identifiable {
     let total: Int
 
     var id: String { "\(key)|\(operatorKey)|\(band)" }
+
+    /// Sites comptés : en service, ou avec le projeté.
+    func count(projected: Bool) -> Int { projected ? total : operational }
 
     enum CodingKeys: String, CodingKey {
         case key, label, band, technology, operational, total

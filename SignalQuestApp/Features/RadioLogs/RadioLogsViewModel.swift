@@ -607,6 +607,17 @@ final class RadioLogsViewModel: ObservableObject {
 
     // MARK: « C'est lui »
 
+    /// « C'est lui » refusé parce que l'opérateur du relevé manque sur ce support : la vue propose
+    /// de le déclarer, comme la feuille d'identification (OP-DECL-1).
+    struct PendingDeclaration: Identifiable {
+        let id = UUID()
+        let site: RadioLogSite
+        let offer: OperatorDeclarationOffer
+        let request: IdentifyDirectRequest
+    }
+
+    @Published var pendingDeclaration: PendingDeclaration?
+
     /// Confirme d'un geste le support que le serveur propose, sans ouvrir la feuille.
     /// Même requête que la feuille (`identify/direct`) : seule l'étape de choix est
     /// sautée, et la confirmation reste demandée par la vue avant l'appel.
@@ -632,7 +643,15 @@ final class RadioLogsViewModel: ObservableObject {
             isServerHypothesis: true
         )
         do {
-            let result = try await identify.identify(RadioLogIdentifyPicker.request(for: site, candidate: candidate))
+            let request = RadioLogIdentifyPicker.request(for: site, candidate: candidate)
+            let result: IdentifyResult
+            switch try await identify.identifyOfferingDeclaration(request) {
+            case .identified(let identified):
+                result = identified
+            case .declarable(let offer):
+                pendingDeclaration = PendingDeclaration(site: site, offer: offer, request: request)
+                return
+            }
             guard result.success else {
                 toast = result.message ?? String(localized: "Identification non confirmée par le serveur.")
                 Haptics.error()

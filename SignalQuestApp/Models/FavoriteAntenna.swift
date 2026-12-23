@@ -87,6 +87,33 @@ struct FavoriteAntenna: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+extension FavoriteAntenna {
+    /// Nom du pays dans la langue de l'app ; le code brut tant que le registre n'a pas répondu.
+    static func countryName(market: String, registry: MarketRegistryPayload?) -> String {
+        let entry = registry?.market(forCode: market)
+        let code = (entry?.countryCode ?? market).trimmingCharacters(in: .whitespaces).uppercased()
+        return Locale.current.localizedString(forRegionCode: code) ?? entry?.label ?? market
+    }
+
+    /// Le nom de l'opérateur suivi, comme l'écrit le registre du marché ; `nil` sans opérateur.
+    func operatorDisplayName(registry: MarketRegistryPayload?) -> String? {
+        guard let name = `operator`?.nilIfBlank else { return nil }
+        return MarketRegistryEntry.operatorLabel(name, in: registry?.market(forCode: market))
+    }
+
+    /// « Bouygues Telecom · France » : la présentation de la liste du Profil, pour les raccourcis.
+    /// Un site suivi chez plusieurs opérateurs les nomme tous (`siblings` : les suivis du site).
+    func subtitle(siblings: [FavoriteAntenna] = [], registry: MarketRegistryPayload?) -> String {
+        var names: [String] = []
+        for favorite in [self] + siblings.filter({ $0.id == id && $0.followKey != followKey }) {
+            if let name = favorite.operatorDisplayName(registry: registry), !names.contains(name) { names.append(name) }
+        }
+        return [names.isEmpty ? nil : names.joined(separator: ", "), Self.countryName(market: market, registry: registry)]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+    }
+}
+
 /// `GET /api/android/favorite-antennas`.
 ///
 /// La préférence de notification voyage AVEC la liste : le serveur la sert au même endroit parce

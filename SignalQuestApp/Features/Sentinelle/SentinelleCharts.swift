@@ -182,11 +182,9 @@ struct SentinelleLatencyChart: View {
                 Rectangle()
                     .fill(Color.clear)
                     .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in scrub(to: value.location.x, proxy, geometry) }
-                            .onEnded { _ in if !keepsReading { selected = nil } }
-                    )
+                    .sqChartScrub(keepsReading ? .fullScreen : .page,
+                                  onScrub: { scrub(to: $0.x, proxy, geometry) },
+                                  onEnded: { if !keepsReading { selected = nil } })
             }
         }
         // Le tracé n'est pas lisible par VoiceOver : on le résume, faute de quoi
@@ -345,11 +343,9 @@ struct SentinelleFamilyChart: View {
                     Rectangle()
                         .fill(Color.clear)
                         .contentShape(Rectangle())
-                        .gesture(
-                            DragGesture(minimumDistance: 0)
-                                .onChanged { value in scrub(to: value.location.x, proxy, geometry, series) }
-                                .onEnded { _ in if !keepsReading { readAt = nil } }
-                        )
+                        .sqChartScrub(keepsReading ? .fullScreen : .page,
+                                      onScrub: { scrub(to: $0.x, proxy, geometry, series) },
+                                      onEnded: { if !keepsReading { readAt = nil } })
                 }
             }
             .frame(height: height)

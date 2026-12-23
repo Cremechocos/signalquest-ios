@@ -328,6 +328,43 @@ final class MapFilterSelectionTests: XCTestCase {
         XCTAssertFalse(model.consumeInitialSelectionObservation(model.filterSelection(layers: [])))
     }
 
+    /// Même pays, même opérateur : SwiftUI n'observe rien, le premier réglage du membre ne doit pas
+    /// être pris pour la sélection de départ (AG4-3).
+    func testAnUnchangedStartupSelectionNeverSwallowsTheFirstChoice() async throws {
+        let payload = try registry()
+        let model = makeModel(markets: LocatedFilterMarkets(payload: payload, locatedCode: "CA"))
+        model.registryMarkets = payload.markets
+        model.marketFilter = "CA"
+        let network = NetworkPathMonitor()
+        defer { network.stop(); model.endInitialSelection() }
+        let location = makeLocation(latitude: 45.5019, longitude: -73.5674)
+        await model.resolveInitialSelection(networkPath: network, networkOperator: NoNetworkOperator(), location: location)
+        let resolved = model.operatorFilter
+        model.endInitialSelection()
+
+        let reopened = makeModel(markets: LocatedFilterMarkets(payload: payload, locatedCode: "CA"))
+        reopened.registryMarkets = payload.markets
+        reopened.marketFilter = "CA"
+        reopened.operatorFilter = resolved
+        await reopened.resolveInitialSelection(networkPath: network, networkOperator: NoNetworkOperator(), location: location)
+        reopened.endInitialSelection()
+        XCTAssertEqual(reopened.operatorFilter, resolved)
+        XCTAssertFalse(reopened.consumeInitialSelectionObservation(reopened.filterSelection(layers: [.speedtest])))
+    }
+
+    /// Plusieurs réseaux : les tuiles d'antennes sont demandées pour eux, triés, pas pour « Tous ».
+    func testSeveralOperatorsAreAskedToTheAntennaTiles() throws {
+        let payload = try registry()
+        let model = makeModel(markets: LocatedFilterMarkets(payload: payload, locatedCode: "FR"))
+        model.registryMarkets = payload.markets
+        _ = try XCTUnwrap(model.applyFilterSelection(.defaults(market: "FR", operatorName: "SFR")))
+        XCTAssertEqual(model.antennaTileOperators, "SFR")
+        model.chooseOperatorsManually(["SFR", "ORANGE"])
+        XCTAssertEqual(model.antennaTileOperators, "ORANGE,SFR")
+        model.chooseOperatorsManually(Set(model.operatorOptions))
+        XCTAssertEqual(model.antennaTileOperators.uppercased(), "ALL")
+    }
+
     func testChangingCountryOrCarrierClearsAnIncompatibleSiteFocus() throws {
         let payload = try registry()
         let model = makeModel(markets: LocatedFilterMarkets(payload: payload, locatedCode: "FR"))

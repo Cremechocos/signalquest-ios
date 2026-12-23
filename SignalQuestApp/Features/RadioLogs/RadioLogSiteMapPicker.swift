@@ -67,12 +67,18 @@ struct RadioLogSiteMapPicker: View {
     var customSites: CustomSitesServicing?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @EnvironmentObject private var router: AppRouter
 
     @State private var region: MKCoordinateRegion
     @State private var visible: [AntennaSite] = []
     @State private var selected: AntennaSite?
     @State private var isLoading = false
     @State private var loadError: String?
+    /// Vrai quand la requête elle-même a échoué (réseau, serveur) : « Réessayer » ne se propose
+    /// ni pour un zoom trop large, ni pour un pays inconnu.
+    @State private var loadFailed = false
+    /// Avis de création (position officielle proche), affiché une fois la feuille refermée.
+    @State private var createdNotice: String?
     /// Clé de la zone déjà chargée, arrondie : évite de recharger à chaque
     /// micro-déplacement de la carte.
     @State private var loadedKey: String?
@@ -90,6 +96,8 @@ struct RadioLogSiteMapPicker: View {
     /// Le recadrage sur les anneaux n'a lieu qu'une fois : après, la carte appartient à
     /// l'utilisateur et la lui reprendre en pleine exploration serait insupportable.
     @State private var didFrameOnRings = false
+    /// « Voir cette position » ouvre la carte : la feuille qui présente ce sélecteur se ferme aussi.
+    private let onLeave: () -> Void
     /// Renseigné une fois l'écriture acceptée par le serveur.
     let onIdentified: (String) -> Void
 
@@ -98,12 +106,14 @@ struct RadioLogSiteMapPicker: View {
         picker: RadioLogIdentifyPicker,
         antennas: AntennasServicing,
         customSites: CustomSitesServicing? = nil,
+        onLeave: @escaping () -> Void,
         onIdentified: @escaping (String) -> Void
     ) {
         self.site = site
         self.picker = picker
         self.antennas = antennas
         self.customSites = customSites
+        self.onLeave = onLeave
         self.onIdentified = onIdentified
         let aroundRecord = MKCoordinateRegion(
             center: CLLocationCoordinate2D(
@@ -166,6 +176,16 @@ struct RadioLogSiteMapPicker: View {
                         onWrongSite: { dispute in
                             activeDispute = dispute
                             showsCreateSite = false
+                        },
+                        onNotice: { createdNotice = $0 },
+                        onViewOfficial: { official in
+                            showsCreateSite = false
+                            dismiss()
+                            onLeave()
+                            // Laisser les feuilles se fermer avant de changer d'onglet.
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                                router.route(toSite: official.siteKey, market: official.market)
+                            }
                         },
                         onCreated: {
                             activeDispute = nil
@@ -275,6 +295,7 @@ struct RadioLogSiteMapPicker: View {
         Button {
             if pin.isOrigin { return }
             selected = pin.antenna
+            createdNotice = nil
             Haptics.selection()
         } label: {
             if pin.isOrigin {
@@ -302,6 +323,7 @@ struct RadioLogSiteMapPicker: View {
                 Button {
                     if pin.isOrigin { return }
                     selected = pin.antenna
+                    createdNotice = nil
                     Haptics.selection()
                 } label: {
                     if pin.isOrigin {
@@ -525,7 +547,7 @@ struct RadioLogSiteMapPicker: View {
                         .foregroundStyle(P.muted)
                         .padding(.top, M.siteMetaTop)
                 }
-            } else {
+            } else if loadError == nil || !visible.isEmpty {
                 Text(emptyHint)
                     .font(SQFont.body(M.siteMetaSize))
                     .foregroundStyle(P.muted)
@@ -536,6 +558,21 @@ struct RadioLogSiteMapPicker: View {
                 Text(loadError)
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.warning)
+                    .padding(.top, M.siteMetaTop)
+                if loadFailed {
+                    RadioLogActionButton(label: "Réessayer", ghost: true) {
+                        loadedKey = nil
+                        Task { await loadIfNeeded() }
+                    }
+                    .padding(.top, M.ctaGap)
+                }
+            }
+
+            if let createdNotice {
+                Text(createdNotice)
+                    .font(SQType.caption)
+                    .foregroundStyle(P.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, M.siteMetaTop)
             }
 
@@ -575,7 +612,7 @@ struct RadioLogSiteMapPicker: View {
             // Créer le site : la seule issue quand le référentiel ne connaît RIEN ici. Sans ce
             // geste, l'écran n'avait ni antenne à désigner, ni moyen d'en ajouter une — et les
             // anneaux TA, qui disent pourtant où elle se trouve, ne servaient à rien.
-            if customSites != nil, visible.isEmpty, !isLoading {
+            if customSites != nil, hasEmptyAnswer {
                 RadioLogActionButton(label: "Créer le site ici", ghost: true) {
                     showsCreateSite = true
                 }
@@ -590,8 +627,23 @@ struct RadioLogSiteMapPicker: View {
         .padding(SQSpace.md)
     }
 
+    /// Une zone vide ne se conclut qu'après une réponse du serveur pour la zone affichée : un
+    /// échec, un zoom trop large ou un pays inconnu ne disent rien des antennes qui s'y trouvent.
+    static func isEmptyAnswer(
+        visibleIsEmpty: Bool, isLoading: Bool, loadError: String?, loadedKey: String?, regionKey: String
+    ) -> Bool {
+        visibleIsEmpty && !isLoading && loadError == nil && loadedKey == regionKey
+    }
+
+    private var hasEmptyAnswer: Bool {
+        Self.isEmptyAnswer(
+            visibleIsEmpty: visible.isEmpty, isLoading: isLoading, loadError: loadError,
+            loadedKey: loadedKey, regionKey: regionKey
+        )
+    }
+
     private var emptyHint: String {
-        guard visible.isEmpty, !isLoading else { return String(localized: "Touche une antenne sur la carte pour la choisir.") }
+        guard hasEmptyAnswer else { return String(localized: "Touche une antenne sur la carte pour la choisir.") }
         return customSites != nil
             ? String(localized: "Aucune antenne connue ici. Crée le site à l'endroit désigné par tes anneaux.")
             : String(localized: "Aucune antenne dans cette zone. Déplace la carte.")
@@ -672,11 +724,13 @@ struct RadioLogSiteMapPicker: View {
         // demande plutôt de zoomer, plus honnête qu'une carte qui rame.
         guard region.span.latitudeDelta < 0.5 else {
             visible = []
+            loadFailed = false
             loadError = String(localized: "Zoome pour afficher les antennes.")
             return
         }
         isLoading = true
         loadError = nil
+        loadFailed = false
         defer { isLoading = false }
 
         guard let market = site.resolvedMarketCode else {
@@ -736,7 +790,10 @@ struct RadioLogSiteMapPicker: View {
             // à ce qui a réellement échoué.
             loadError = nil
         } catch {
-            if !error.isCancellation { loadError = error.userFacingMessage }
+            if !error.isCancellation {
+                loadError = error.userFacingMessage
+                loadFailed = true
+            }
         }
     }
 

@@ -177,13 +177,21 @@ struct AntennaReport: Decodable, Identifiable, Equatable {
         case confirmCount, disputeCount, communityConfirmed
     }
 
+    /// Le motif tel que saisi : le serveur ajoute à la suite un bloc « --- Contexte Radio
+    /// (auto-capturé) --- », utile à la modération et retiré à l'affichage, comme sur le Web.
+    static func typedReason(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let typed = raw.components(separatedBy: "--- Contexte Radio")[0].trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty ? nil : typed
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         siteId = (try? c.decodeIfPresent(String.self, forKey: .siteId)) ?? ""
         // Un `reportType` inconnu ne doit pas casser toute la liste : repli sur `.other`.
         reportType = (try? c.decodeIfPresent(AntennaReportType.self, forKey: .reportType)) ?? .other
-        reason = try? c.decodeIfPresent(String.self, forKey: .reason)
+        reason = Self.typedReason(try? c.decodeIfPresent(String.self, forKey: .reason))
         currentValue = try? c.decodeIfPresent(String.self, forKey: .currentValue)
         suggestedValue = try? c.decodeIfPresent(String.self, forKey: .suggestedValue)
         sector = try? c.decodeIfPresent(Int.self, forKey: .sector)
@@ -251,7 +259,7 @@ struct AntennaReport: Decodable, Identifiable, Equatable {
 
 /// Corps JSON de `POST /api/antennas/reports`. Les champs optionnels à `nil` sont
 /// omis (Codable synthétise `encodeIfPresent` pour les optionnels). `radioContext`
-/// n'est pas transmis : iOS ne lit aucune métrique radio (cf. CLAUDE.md).
+/// ne porte que l'opérateur de la fiche : iOS ne lit aucune métrique radio (cf. CLAUDE.md).
 struct AntennaReportSubmission: Encodable {
     let siteId: String
     let reportType: String
@@ -260,6 +268,19 @@ struct AntennaReportSubmission: Encodable {
     let reason: String?
     let sector: Int?
     let sectorAzimuth: Int?
+    var radioContext: OperatorContext?
+
+    /// La seule porte du serveur vers l'opérateur d'un signalement (`radioContext.operator`).
+    struct OperatorContext: Encodable, Equatable {
+        let `operator`: String
+    }
+
+    /// Contexte joint pour l'opérateur de la fiche ; rien pour « ALL » ou une clé vide.
+    static func operatorContext(_ operatorName: String?) -> OperatorContext? {
+        guard let name = operatorName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, name.caseInsensitiveCompare("ALL") != .orderedSame else { return nil }
+        return OperatorContext(operator: name)
+    }
 }
 
 extension AntennaReportSubmission {

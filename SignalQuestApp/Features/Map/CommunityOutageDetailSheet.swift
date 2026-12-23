@@ -208,6 +208,11 @@ struct CommunityOutageDetailSheet: View {
             alertReadiness = await alertCheck.readiness()
             alertsResult = nil
         }
+        if case .alreadyThere = outcome,
+           let place = await OutageWatchPlace.existingPlace(for: outage, in: services.privacy) {
+            // La ligne dit le lieu qui couvre déjà la panne ; rien à annuler ni à activer ici.
+            placeFromHere = place
+        }
         showWatchNotice(outcome)
     }
 

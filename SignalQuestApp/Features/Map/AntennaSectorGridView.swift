@@ -304,7 +304,7 @@ struct AntennaSectorGridView: View {
                 // pointe. L'azimut tient une colonne fixe — sans elle, l'œil ne
                 // retrouve plus la direction d'une ligne à l'autre.
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(fhBeams.prefix(8)) { beam in
+                    ForEach(Array(fhBeams.enumerated()), id: \.offset) { _, beam in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text("\(Int(beam.azimuth.rounded()))°")
                                 .font(SQFont.archivo(12, .bold))

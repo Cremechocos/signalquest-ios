@@ -61,6 +61,13 @@ struct AntennaSite: Decodable, Identifiable, Equatable {
         return Self.isHexSiteKey(id) ? id : (siteId ?? id)
     }
 
+    /// Identifiant sous lequel la fiche lit : la clé d'écriture au Canada, le `sup_id` ailleurs
+    /// (partagé entre les opérateurs d'un support). Les identifications relues ici doivent
+    /// porter la même clé que celles qu'on écrit.
+    func readSiteId(market: String) -> String {
+        market.uppercased() == "CA" ? writeSiteId : siteId ?? id
+    }
+
     /// Empreinte hexadécimale de 40 caractères d'un site (ISED, communauté).
     static func isHexSiteKey(_ value: String) -> Bool {
         value.range(of: #"^[0-9a-fA-F]{40}$"#, options: .regularExpression) != nil
@@ -759,7 +766,15 @@ struct AntennaCoreDetails: Decodable, Equatable {
         }
 
         var labels: [String] {
-            fiveG.map { "5G \($0)" } + lte.map { "4G \($0)" }
+            fiveG.map { Self.label($0, generation: "5G") } + lte.map { Self.label($0, generation: "4G") }
+        }
+
+        /// Le serveur envoie le nom complet (« 5G NR 2100 », « LTE 800 ») : on le garde, comme pour
+        /// les bandes en service. Une fréquence seule (« 800 ») reçoit sa génération.
+        static func label(_ raw: String, generation: String) -> String {
+            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, !name.contains(where: \.isLetter) else { return name }
+            return "\(generation) \(name)"
         }
     }
 

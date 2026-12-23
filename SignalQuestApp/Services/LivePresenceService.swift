@@ -43,8 +43,10 @@ final class LivePresenceService: ObservableObject {
     private var presenceRevision = UUID()
     private var refreshGeneration = UUID()
     private var loopGeneration = UUID()
-    /// Carte des amis actuellement à l'écran (pilote `mapOpenOnly`).
-    private var mapVisible = false
+    /// Cartes des amis actuellement à l'écran, une par fenêtre (pilote `mapOpenOnly`) : fermer
+    /// l'une ne coupe pas la position tant qu'une autre reste ouverte.
+    private var visibleMaps: Set<String> = []
+    var mapVisible: Bool { !visibleMaps.isEmpty }
     private var sceneIsForeground = true
 
     private var loopTask: Task<Void, Never>?
@@ -205,14 +207,14 @@ final class LivePresenceService: ObservableObject {
     }
 
     /// La carte des amis est apparue (calque « Amis » potentiellement actif).
-    func mapDidAppear() {
-        mapVisible = true
+    func mapDidAppear(id: String = "map") {
+        visibleMaps.insert(id)
         reevaluate()
     }
 
     /// La carte des amis a disparu.
-    func mapDidDisappear() {
-        mapVisible = false
+    func mapDidDisappear(id: String = "map") {
+        visibleMaps.remove(id)
         reevaluate()
     }
 

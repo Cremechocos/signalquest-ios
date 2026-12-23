@@ -396,12 +396,19 @@ final class MapHTTPRuntimeQATests: XCTestCase {
         try await waitForMapGeometry { abs(centerMeasure.frame.midX - beforePanX) > 10 }
         XCTAssertTrue(centerMeasure.isHittable && eastMeasure.isHittable, "Both references must remain visible before measuring the zoom")
         let beforePinch = abs(eastMeasure.frame.midX - centerMeasure.frame.midX)
-        map.pinch(withScale: 1.25, velocity: 1)
+        // Le geste simulé perd parfois la moitié de son amplitude (×1,11 filmé pour ×1,25 demandé) :
+        // assez ample pour rester loin du seuil.
+        map.pinch(withScale: 1.6, velocity: 1)
         try await waitForMapGeometry { abs(eastMeasure.frame.midX - centerMeasure.frame.midX) > beforePinch + 8 }
         XCTAssertTrue(operatorState(in: app).hasPrefix("SFR"))
         capture(app, name: "map-speedtests-after-pan-and-pinch")
 
         let selectedMeasure = app.buttons.matching(NSPredicate(format: "label == %@", "Mesure de débit 200\u{00A0}Mb/s")).firstMatch
+        // Un double toucher zoome : il n'ouvre pas la mesure touchée (MPA-5).
+        let frame = selectedMeasure.frame
+        map.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX - map.frame.minX, dy: frame.midY - map.frame.minY)).doubleTap()
+        XCTAssertFalse(app.scrollViews["map.item.content"].waitForExistence(timeout: 2), "A double tap must zoom, not open a measurement")
         try tap(selectedMeasure, in: app)
         XCTAssertTrue(app.scrollViews["map.item.content"].waitForExistence(timeout: 10), "Tapping the visible measurement must open its detail")
         capture(app, name: "map-speedtest-touch-selection")

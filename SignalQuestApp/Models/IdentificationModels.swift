@@ -979,9 +979,10 @@ enum IdentificationReview {
     }
 
     /// En arrivant, « À vérifier » s'il reste quelque chose, sinon « Toutes » ; « Vérifiées »
-    /// n'existe pas sans la revue servie.
-    static func effectiveFilter(chosen: Filter?, counts: Counts, supported: Bool) -> Filter {
-        let filter = chosen ?? (counts.priority > 0 ? .priority : .all)
+    /// n'existe pas sans la revue servie. `defaultFilter` : le choix déjà fait à l'arrivée, qui ne
+    /// bouge plus quand d'autres pages changent les comptes.
+    static func effectiveFilter(chosen: Filter?, counts: Counts, supported: Bool, defaultFilter: Filter? = nil) -> Filter {
+        let filter = chosen ?? defaultFilter ?? (counts.priority > 0 ? .priority : .all)
         return filter == .verified && !supported ? .all : filter
     }
 

@@ -237,6 +237,8 @@ final class DriveTestViewModel: ObservableObject {
     private var stationaryAnchor = DriveTestCadence.StationaryAnchor()
     /// Session en pause parce que l'appareil ne bouge plus.
     @Published private(set) var isPausedStationary = false
+    /// Veille de l'arrêt automatique d'un trajet oublié à l'arrêt (AG5-1).
+    private var idleWatchTask: Task<Void, Never>?
     /// Dernière publication des valeurs en direct (MES-07).
     private var lastLiveReadoutAt: Date = .distantPast
     /// Dernier résumé écrit pour le widget (MES-28).
@@ -508,15 +510,18 @@ final class DriveTestViewModel: ObservableObject {
             if !isPausedForWiFi { sessionTask = Task { await runLoop() } }
         }
         observeConnectionForPause()
+        startIdleWatch()
         // L'utilisateur peut démarrer sans fix GPS récent : la source opérateur
         // doit quand même être re-détectée pour cette nouvelle session.
         Task { await resolveSimOperatorIfNeeded() }
     }
 
-    func stop() {
+    func stop(endedAt: Date = Date()) {
         activeAttempt = nil
         sessionTask?.cancel()
         sessionTask = nil
+        idleWatchTask?.cancel()
+        idleWatchTask = nil
         pathCancellable?.cancel()
         pathCancellable = nil
         if isRunning {
@@ -530,7 +535,7 @@ final class DriveTestViewModel: ObservableObject {
             }
             background.end()
             statusLabel = String(localized: "Arrêté")
-            let recap = makeSessionRecap()
+            let recap = makeSessionRecap(endedAt: endedAt)
             if recap.isWorthKeeping {
                 recap.save()
                 lastSessionRecap = recap
@@ -1051,6 +1056,45 @@ final class DriveTestViewModel: ObservableObject {
         return false
     }
 
+    /// Un trajet resté 30 minutes à l'arrêt (pause « à l'arrêt » ou pause Wi-Fi) s'arrête
+    /// comme avec le bouton : trajet enregistré, GPS et Live Activity éteints. Une veille à
+    /// part, car la boucle des tests ne tourne pas pendant la pause Wi-Fi. Même règle pour
+    /// un trajet lancé depuis CarPlay ; un guidage garde son propre suivi de position.
+    private func startIdleWatch() {
+        idleWatchTask?.cancel()
+        idleWatchTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(DriveTestCadence.autoStopCheckSeconds) * 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                self?.stopIfLeftIdle()
+            }
+        }
+    }
+
+    private func stopIfLeftIdle() {
+        guard isRunning else { return }
+        let now = Date()
+        guard DriveTestCadence.mustStopForInactivity(
+            stationarySeconds: stationaryAnchor.stationarySeconds(now: now),
+            testRunning: activeAttempt != nil
+        ) else { return }
+        let endedAt = DriveTestCadence.inactivityEndDate(
+            stationarySince: stationaryAnchor.location?.timestamp, startedAt: sessionStartedAt, now: now)
+        let kept = makeSessionRecap(endedAt: endedAt).isWorthKeeping
+        // Écran verrouillé, le GPS coupé laisse iOS suspendre l'app dans la seconde : le temps de
+        // prévenir et d'envoyer le trajet. Sans réseau, il reste dans la file.
+        let farewell = BackgroundTaskScope()
+        farewell.begin(name: "drivetest.idleStop")
+        stop(endedAt: endedAt)
+        errorMessage = DriveTestIdleStopNotification.message(kept: kept)
+        Task {
+            await DriveTestIdleStopNotification.postIfNeeded(kept: kept)
+            try? await Task.sleep(for: .seconds(15))
+            PendingQueueBackgroundTasks.queueDidFill()
+            farewell.end()
+        }
+    }
+
     /// Positions du trajet : dernière position connue et ancre d'immobilité.
     private func receiveTripFix(_ location: CLLocation) {
         guard isRunning else { return }
@@ -1090,8 +1134,8 @@ final class DriveTestViewModel: ObservableObject {
     /// Bilan honnête : ce qui a été enregistré, et ce qui cloche le cas échéant.
     /// `testCount` inclut les tentatives échouées ou interrompues ; seul
     /// l'accumulateur compte les mesures réellement terminées.
-    private func makeSessionRecap() -> SessionRecap {
-        SessionRecap(endedAt: Date(), distanceMeters: distanceMeters, testCount: accumulator.count,
+    private func makeSessionRecap(endedAt: Date = Date()) -> SessionRecap {
+        SessionRecap(endedAt: endedAt, distanceMeters: distanceMeters, testCount: accumulator.count,
                      bytes: sessionBytes, stoppedByDataCap: stoppedByDataCap,
                      vpnActive: !stoppedByDataCap && (vpnSeenDuringSession || VPNDetector.isActive()),
                      startedAt: sessionStartedAt,

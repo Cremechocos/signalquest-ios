@@ -298,3 +298,63 @@ struct CoverageBandFilterUnavailable: Error, LocalizedError {
         String(localized: "Le filtre de fréquence n’est pas disponible pour ces données. Zoome ou retire ce filtre pour les consulter.")
     }
 }
+
+/// Compare une bande choisie à un texte libre d'une mesure ou d'un site (« B20 », « 1800 MHz »,
+/// « 5G n78 »). Le texte est lu par NUMÉROS entiers : 800 n'est pas dans 1800, n7 n'est pas n78.
+enum MapBandText {
+    /// Fréquences centrales courantes (MHz) d'une bande, quand le texte ne donne que la fréquence.
+    private static func frequencies(for band: Int) -> Set<Int> {
+        switch band {
+        case 1: return [2100]
+        case 3: return [1800]
+        case 7: return [2600]
+        case 20: return [800]
+        case 28: return [700]
+        case 78: return [3500]
+        default: return []
+        }
+    }
+
+    /// Préfixes d'étiquette admis pour une bande : B pour la 4G, n pour la 5G.
+    private static func labelPrefixes(for band: Int) -> Set<Character> {
+        switch band {
+        case 3, 7, 20: return ["b"]
+        case 78: return ["n"]
+        default: return ["b", "n"]
+        }
+    }
+
+    private static let label = try? NSRegularExpression(pattern: "(?<![a-z0-9])([bn])[\\s_-]?(\\d{1,3})(?![0-9])")
+    private static let frequency = try? NSRegularExpression(pattern: "(?<![0-9.,])(\\d+(?:[.,]\\d+)?)\\s*(mhz|ghz)?")
+
+    static func matches(_ text: String, band: Int) -> Bool {
+        let value = text.lowercased()
+        let range = NSRange(value.startIndex..., in: value)
+        let prefixes = labelPrefixes(for: band)
+        for match in label?.matches(in: value, range: range) ?? [] {
+            guard let prefixRange = Range(match.range(at: 1), in: value), let numberRange = Range(match.range(at: 2), in: value),
+                  let prefix = value[prefixRange].first, Int(value[numberRange]) == band else { continue }
+            if prefixes.contains(prefix) { return true }
+        }
+        let wanted = frequencies(for: band)
+        guard !wanted.isEmpty else { return false }
+        for match in frequency?.matches(in: value, range: range) ?? [] {
+            guard let numberRange = Range(match.range(at: 1), in: value),
+                  var number = Double(value[numberRange].replacingOccurrences(of: ",", with: ".")) else { continue }
+            let unit = Range(match.range(at: 2), in: value).map { String(value[$0]) }
+            if unit == "ghz" { number *= 1000 }
+            // Sans unité, seul un nombre de fréquence plausible compte (pas « 5 » de 5G, ni « 20 » de B20).
+            if unit == nil, number < 600 { continue }
+            if wanted.contains(Int(number.rounded())) { return true }
+        }
+        return false
+    }
+
+    /// Une mesure ou un site répond-il aux bandes choisies ? Quand sa bande est connue, elle seule décide ;
+    /// sinon on lit ses textes. Aucune bande choisie : tout passe.
+    static func matches(band: Int?, texts: [String], selected: Set<Int>) -> Bool {
+        guard !selected.isEmpty else { return true }
+        if let band { return selected.contains(band) }
+        return selected.contains { chosen in texts.contains { matches($0, band: chosen) } }
+    }
+}

@@ -256,6 +256,26 @@ struct RadioLogsView: View {
         } message: {
             Text("Les \(model.logCount) relevés synchronisés seront effacés du serveur et de cet appareil. Les identifications que tu as faites, elles, sont conservées.")
         }
+        .background {
+            if let pending = model.pendingDeclaration {
+                RadioLogDeclarationHost(
+                    pending: pending,
+                    service: services.radioLogs,
+                    identify: services.identify,
+                    antennas: services.antennas,
+                    onIdentified: { siteId, notice in
+                        model.markIdentified(pending.site, siteId: siteId)
+                        model.toast = notice ?? String(localized: "Site identifié.")
+                        model.pendingDeclaration = nil
+                    },
+                    onFailed: { message in
+                        model.toast = message
+                        model.pendingDeclaration = nil
+                    }
+                )
+                .id(pending.id)
+            }
+        }
         .overlay(alignment: .bottom) { toastOverlay }
     }
 

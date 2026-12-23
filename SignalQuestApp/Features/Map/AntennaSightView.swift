@@ -239,7 +239,7 @@ struct AntennaSightCard: View {
     private var summaryCaption: some View {
         if permitsProfile, model.displayKey == sightTaskKey, let verdict = model.verdict {
             Label {
-                Text(verdictHeadline(verdict.level)).foregroundStyle(SQColor.label)
+                Text(verdictHeadline(verdict.level) + assumedHeightSuffix).foregroundStyle(SQColor.label)
             } icon: {
                 Image(systemName: verdictIcon(verdict.level)).foregroundStyle(verdictColor(verdict.level))
             }
@@ -646,11 +646,16 @@ struct AntennaSightCard: View {
         }
     }
 
+    /// Sans hauteur connue, la visée suppose une hauteur par défaut : le verdict doit le dire.
+    private var assumedHeightSuffix: String {
+        antennaHeightMeters == nil ? " · " + String(localized: "hauteur estimée") : ""
+    }
+
     /// Ce que le calcul a pris en compte, et où se trouve l'obstacle.
     private func verdictDetail(_ verdict: AntennaSightGeometry.SightVerdict) -> String {
-        let scope = verdict.includesBuildings
+        let scope = (verdict.includesBuildings
             ? String(localized: "Relief et bâtiments pris en compte")
-            : String(localized: "Relief seul pris en compte")
+            : String(localized: "Relief seul pris en compte")) + assumedHeightSuffix
         guard verdict.level != .clear, let distance = verdict.obstacleDistanceMeters else { return scope }
         let overshoot = verdict.obstacleOvershootMeters.map { " (+\(Int($0.rounded())) m)" } ?? ""
         return String(localized: "Obstacle à \(SQUnits.distance(meters: distance))") + overshoot + " · " + scope

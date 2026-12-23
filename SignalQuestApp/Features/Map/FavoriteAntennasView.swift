@@ -172,9 +172,7 @@ struct FavoriteAntennasView: View {
 
     /// Nom du pays dans la langue de l'app ; le code brut tant que le registre n'a pas répondu.
     private func marketName(_ market: String) -> String {
-        let entry = registry?.market(forCode: market)
-        let code = (entry?.countryCode ?? market).trimmingCharacters(in: .whitespaces).uppercased()
-        return Locale.current.localizedString(forRegionCode: code) ?? entry?.label ?? market
+        FavoriteAntenna.countryName(market: market, registry: registry)
     }
 
     /// La couleur de l'opérateur, le nom, puis l'opérateur, le pays et la

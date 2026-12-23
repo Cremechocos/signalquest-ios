@@ -75,7 +75,7 @@ struct OutageDetailSheet: View {
                     if let op = site.operator {
                         Text(verbatim: operatorLabel(op)).sqKicker()
                     }
-                    Text(site.commune?.capitalized ?? site.siteId ?? String(localized: "Site en panne"))
+                    Text(Self.placeName(site.commune) ?? site.siteId ?? String(localized: "Site en panne"))
                         .font(SQType.title)
                         .foregroundStyle(SQColor.label)
                         .fixedSize(horizontal: false, vertical: true)
@@ -98,18 +98,28 @@ struct OutageDetailSheet: View {
     }
 
     /// « · Isère · Auvergne-Rhône-Alpes », vide si ni l'un ni l'autre n'est servi.
-    var placeSuffix: String {
-        [site.departement, site.region]
-            .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+    var placeSuffix: String { Self.placeSuffix(department: site.departement, region: site.region) }
+
+    static func placeSuffix(department: String?, region: String?) -> String {
+        [department, region]
+            .compactMap { placeName($0) }
             .map { " · \($0)" }
             .joined()
     }
 
+    /// Commune, département ou région remis en casse française, comme l'adresse du site : les
+    /// capitales de l'ANFR (« AUVERGNE-RHONE-ALPES ») ou « Sur » en capitale ne se disent pas.
+    static func placeName(_ raw: String?) -> String? {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        return ANFRText.city(name)
+    }
+
     var datesSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            infoRow("Début", formattedDate(site.startedAt))
-            infoRow("Rétablissement prévu", formattedDate(site.estimatedEnd) ?? String(localized: "Non communiqué"))
+            infoRows([
+                ("Début", formattedDate(site.startedAt)),
+                ("Rétablissement prévu", formattedDate(site.estimatedEnd) ?? String(localized: "Non communiqué")),
+            ])
         }
         .padding(.vertical, SQSpace.xs)
         .sqCardBackground()
@@ -298,7 +308,7 @@ struct OutageDetailSheet: View {
                     }
                 } else if let approx = site.approxAddress {
                     infoRow("Adresse approchée", String(localized: "Vers \(approx.label)"))
-                    infoRow("Commune", site.commune?.capitalized)
+                    infoRow("Commune", Self.placeName(site.commune))
                     Text("Source : Base Adresse Nationale")
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
@@ -306,7 +316,7 @@ struct OutageDetailSheet: View {
                         .padding(.vertical, SQSpace.sm)
                 } else {
                     infoRow("Support", String(localized: "non trouvé à moins de \(SQUnits.distance(meters: 120))"))
-                    infoRow("Commune", site.commune?.capitalized)
+                    infoRow("Commune", Self.placeName(site.commune))
                 }
             }
             .padding(.vertical, SQSpace.xs)
@@ -341,17 +351,28 @@ struct OutageDetailSheet: View {
         VStack(alignment: .leading, spacing: SQSpace.xs2) {
         Text("Détail opérationnel").sqKicker().accessibilityAddTraits(.isHeader)
         VStack(alignment: .leading, spacing: 0) {
-            infoRow("Raison", reasonText)
-            if let detail = site.detail, detail != reasonText { infoRow("Détail", detail) }
-            infoRow("Code site", site.siteId)
+            infoRows([
+                ("Raison", reasonText),
+                ("Détail", site.detail.flatMap { $0 != reasonText ? $0 : nil }),
+                ("Code site", site.siteId),
+            ])
         }
         .padding(.vertical, SQSpace.xs)
         .sqCardBackground()
         }
     }
 
+    /// Les lignes servies, séparées entre elles : pas de trait sous la dernière.
     @ViewBuilder
-    func infoRow(_ label: String, _ value: String?) -> some View {
+    func infoRows(_ rows: [(String, String?)]) -> some View {
+        let filled = rows.filter { !($0.1 ?? "").isEmpty }
+        ForEach(Array(filled.enumerated()), id: \.offset) { index, row in
+            infoRow(row.0, row.1, divider: index < filled.count - 1)
+        }
+    }
+
+    @ViewBuilder
+    func infoRow(_ label: String, _ value: String?, divider: Bool = true) -> some View {
         if let value, !value.isEmpty {
             HStack(alignment: .top) {
                 Text(LocalizedStringKey(label))
@@ -367,7 +388,7 @@ struct OutageDetailSheet: View {
             .padding(.horizontal, SQSpace.md)
             .padding(.vertical, SQSpace.sm + 1)
             .accessibilityElement(children: .combine)
-            Divider().padding(.leading, SQSpace.md)
+            if divider { Divider().padding(.leading, SQSpace.md) }
         }
     }
 
@@ -491,6 +512,8 @@ struct OutageDetailSheet: View {
         out.locale = Locale.autoupdatingCurrent
         out.dateStyle = .medium
         out.timeStyle = raw.contains("T") ? .short : .none
+        // Jour seul lu en UTC : le dire en UTC, sinon la veille aux Antilles ou au Canada.
+        if !raw.contains("T") { out.timeZone = TimeZone(secondsFromGMT: 0) }
         return out.string(from: date)
     }
 }

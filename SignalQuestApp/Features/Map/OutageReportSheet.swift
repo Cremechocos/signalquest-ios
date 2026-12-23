@@ -328,9 +328,9 @@ struct OutageReportSheet: View {
             return String(localized: "Position inconnue : le signalement partira si tu as déjà relevé du signal ici.")
         }
         guard let accuracyMeters else {
-            return String(localized: "Tu es à \(distanceMeters) m du site.")
+            return String(localized: "Tu es à \(SQUnits.distance(meters: Double(distanceMeters))) du site.")
         }
-        return String(localized: "Tu es à \(distanceMeters) m du site, à \(accuracyMeters) m près.")
+        return String(localized: "Tu es à \(SQUnits.distance(meters: Double(distanceMeters))) du site, à \(SQUnits.distance(meters: Double(accuracyMeters))) près.")
     }
 
     /// Aplat du bouton : le jeton `danger` (plus profond que la teinte de marqueur) pour « plus rien »,

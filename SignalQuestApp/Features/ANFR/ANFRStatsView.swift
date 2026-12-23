@@ -217,13 +217,35 @@ final class ANFRStatsViewModel: ObservableObject {
         .sorted { $0.value > $1.value }
     }
 
-    /// Détail par bande (n78 / n1 / n28 / 4G…) pour l'opérateur sélectionné.
+    /// Détail par bande (n78 / n1 / n28 / 4G…) pour l'opérateur sélectionné : toutes
+    /// ses bandes, la plus fournie d'abord, sans ligne à zéro (comme « Par opérateur »). « Tous
+    /// réseaux » (Canada) est un total, pas une bande : le haut de la page le dit déjà.
     var bandBreakdown: [ANFRStatsLatest] {
         guard let stats else { return [] }
+        let order = filters.map(\.key)
         return stats.latest
-            .filter { $0.operatorKey == selectedOperator.key }
-            .filter { headlineBands.contains($0.band) }
-            .sorted { $0.operational > $1.operational }
+            .filter { $0.operatorKey == selectedOperator.key && $0.band != "all" }
+            .filter { ($0.count(projected: showProjected)) > 0 }
+            .sorted {
+                let (a, b) = ($0.count(projected: showProjected), $1.count(projected: showProjected))
+                if a != b { return a > b }
+                return (order.firstIndex(of: $0.band) ?? order.count) < (order.firstIndex(of: $1.band) ?? order.count)
+            }
+    }
+
+    /// Nom d'une bande dans la langue de l'app (celui des pastilles) ; le libellé du serveur sinon.
+    func bandName(_ row: ANFRStatsLatest) -> String {
+        filters.first { $0.key == row.band }?.label ?? row.bandLabel
+    }
+
+    /// Les six premiers territoires de l'opérateur et de la bande choisis, au même
+    /// décompte que le reste de l'écran (« Avec projeté » compris).
+    var topTerritories: [ANFRTerritoryMetric] {
+        territories
+            .filter { $0.operatorKey == selectedOperator.key && selectedFilter.bands.contains($0.band) }
+            .sorted { $0.count(projected: showProjected) > $1.count(projected: showProjected) }
+            .prefix(6)
+            .map { $0 }
     }
 
     /// Série temporelle de l'opérateur sélectionné, sur la bande filtrée.
@@ -337,9 +359,11 @@ struct ANFRStatsView: View {
                         .sqFadeUp()
                     trendSection
                         .sqFadeUp()
-                    bandSection
-                        .sqFadeUp()
-                    if !topRegions.isEmpty {
+                    if !model.bandBreakdown.isEmpty {
+                        bandSection
+                            .sqFadeUp()
+                    }
+                    if !model.topTerritories.isEmpty {
                         regionsSection
                             .sqFadeUp()
                     }
@@ -354,6 +378,13 @@ struct ANFRStatsView: View {
                         .foregroundStyle(SQColor.labelSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, SQSpace.xs)
+                    if stats.isPartial {
+                        Text("Relevé incomplet : il peut manquer des chiffres.")
+                            .font(SQType.caption)
+                            .foregroundStyle(SQColor.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, SQSpace.xs)
+                    }
                 } else if model.errorMessage != nil {
                     ErrorStateView(title: "Statistiques indisponibles", message: friendlyError) {
                         Task { await model.refresh() }
@@ -437,7 +468,8 @@ struct ANFRStatsView: View {
                         showShare = true
                     }
                 }
-                if model.stats != nil {
+                // Après un échec, le choix du territoire reste possible : il n'y a plus que lui pour sortir de l'impasse.
+                if model.stats != nil || (model.errorMessage != nil && model.offersOverseas) {
                     SQIconButton("slider.horizontal.3", label: "Filtres", identifier: "anfr.stats.filters") {
                         showFilters = true
                     }
@@ -915,8 +947,8 @@ struct ANFRStatsView: View {
             VStack(spacing: SQSpace.xs) {
                 ForEach(model.bandBreakdown) { band in
                     SQFactRow(
-                        label: band.bandLabel,
-                        value: (model.showProjected ? band.total : band.operational).formatted(.number.grouping(.automatic))
+                        label: model.bandName(band),
+                        value: band.count(projected: model.showProjected).formatted(.number.grouping(.automatic))
                     )
                 }
             }
@@ -926,8 +958,9 @@ struct ANFRStatsView: View {
     // MARK: Régions (top)
 
     private var regionsSection: some View {
-        let rows = topRegions
-        let maxValue = max(rows.map(\.operational).max() ?? 1, 1)
+        let rows = model.topTerritories
+        let projected = model.showProjected
+        let maxValue = max(rows.map { $0.count(projected: projected) }.max() ?? 1, 1)
         let title: LocalizedStringKey
         switch model.market {
         case .fr: title = "Top régions · \(model.selectedOperator.label) \(model.selectedFilter.label)"
@@ -957,13 +990,13 @@ struct ANFRStatsView: View {
                                     .lineLimit(stacked ? nil : 2)
                                     .fixedSize(horizontal: false, vertical: stacked)
                                 if !stacked { Spacer(minLength: SQSpace.sm) }
-                                Text(region.operational, format: .number.grouping(.automatic))
+                                Text(region.count(projected: projected), format: .number.grouping(.automatic))
                                     .font(SQType.subhead(.bold))
                                     .monospacedDigit()
                                     .foregroundStyle(SQColor.label)
                             }
                             bar(
-                                fraction: appeared ? Double(region.operational) / Double(maxValue) : 0,
+                                fraction: appeared ? Double(region.count(projected: projected)) / Double(maxValue) : 0,
                                 color: model.selectedOperator.color, height: 5
                             )
                         }
@@ -973,14 +1006,6 @@ struct ANFRStatsView: View {
                 }
             }
         }
-    }
-
-    private var topRegions: [ANFRTerritoryMetric] {
-        return model.territories
-            .filter { $0.operatorKey == model.selectedOperator.key && model.selectedFilter.bands.contains($0.band) }
-            .sorted { $0.operational > $1.operational }
-            .prefix(6)
-            .map { $0 }
     }
 
     // MARK: Helpers
@@ -1181,24 +1206,9 @@ private struct ANFRTrendChart: View {
                             .fill(Color.clear)
                             .contentShape(Rectangle())
                             .onTapGesture { onTap?() }
-                            // Plein écran : le doigt lit une valeur dès qu'il se pose.
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { value in scrub(value.location.x) },
-                                including: isExpanded ? .all : .none
-                            )
-                            // Dans la page : un appui long d'abord, sinon le doigt qui passe
-                            // sur le graphique fait défiler la page au lieu de lire une valeur.
-                            .gesture(
-                                LongPressGesture(minimumDuration: 0.25)
-                                    .sequenced(before: DragGesture(minimumDistance: 0))
-                                    .onChanged { value in
-                                        guard case .second(true, let drag?) = value else { return }
-                                        scrub(drag.location.x)
-                                    }
-                                    .onEnded { _ in selection = nil },
-                                including: isExpanded ? .none : .all
-                            )
+                            // Plein écran : la valeur lue reste après le doigt.
+                            .sqChartScrub(isExpanded ? .fullScreen : .page, holdsFirstBeforeiOS18: true, onScrub: { scrub($0.x) },
+                                          onEnded: { if !isExpanded { selection = nil } })
                         if isExpanded, let selection, let x = proxy.position(forX: selection) {
                             tooltip(at: selection)
                                 .offset(

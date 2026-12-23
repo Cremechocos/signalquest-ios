@@ -29,12 +29,32 @@ enum DriveTestCadence {
     static let secondsBetweenTestsWithoutFix = 30
     /// Pause automatique après 3 minutes sans s'éloigner de l'ancre.
     static let stationarySecondsBeforePause = 180
+    /// Arrêt du trajet après 30 minutes sans s'éloigner de l'ancre (AG5-1) : un trajet
+    /// oublié ne garde plus le GPS allumé sans fin.
+    static let stationarySecondsBeforeAutoStop = 1_800
+    /// Fréquence de la vérification de l'arrêt automatique.
+    static let autoStopCheckSeconds = 30
     /// Pause « à l'arrêt » : la boucle d'attente se réveille moins souvent (AG5-1).
     static let pausedPollSeconds = 3
 
     /// Délai avant de réévaluer la cadence : une seconde en roulant, plus long à l'arrêt.
     static func pollSeconds(after decision: Decision) -> Int {
         decision == .pausedStationary ? pausedPollSeconds : 1
+    }
+
+    /// Faut-il arrêter le trajet parce qu'il est resté à l'arrêt ? Jamais pendant un
+    /// test de débit en cours : il se termine d'abord. Vaut aussi pour la pause Wi-Fi.
+    static func mustStopForInactivity(stationarySeconds: Int?, testRunning: Bool) -> Bool {
+        guard !testRunning, let stationarySeconds else { return false }
+        return stationarySeconds >= stationarySecondsBeforeAutoStop
+    }
+
+    /// Heure de fin d'un trajet arrêté à l'arrêt : le dernier mouvement, pas l'instant
+    /// de la vérification. Jamais avant le départ, jamais dans le futur.
+    static func inactivityEndDate(stationarySince: Date?, startedAt: Date?, now: Date) -> Date {
+        var end = min(stationarySince ?? now, now)
+        if let startedAt { end = max(end, startedAt) }
+        return end
     }
 
     /// Rayon autour de l'ancre en deçà duquel l'appareil est considéré immobile :

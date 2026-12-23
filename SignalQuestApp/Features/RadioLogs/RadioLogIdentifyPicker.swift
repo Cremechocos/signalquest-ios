@@ -180,6 +180,8 @@ final class RadioLogIdentifyPicker: ObservableObject {
         let (entries, matching) = await Task.detached(priority: .userInitiated) { () -> ([RadioLogEntry], [RadioLogEntry]) in
             let all = cached ?? service.cachedSnapshot().entries
             let matching = all.filter { entry in
+                // Même numéro de nœud chez un autre réseau : un autre site, ses relevés ne comptent pas ici.
+                if !RadioLogSiteBuilder.isOnNetwork(entry, of: site) { return false }
                 switch kind {
                 case .enb: return entry.enb == node
                 case .gnb: return entry.gnb == node
@@ -563,6 +565,14 @@ final class RadioLogIdentifyPicker: ObservableObject {
         )
         offerDeclaration(OperatorDeclarationOffer(operatorKey: candidate.declarableOperator),
                          request: Self.request(for: site, candidate: target), site: site)
+    }
+
+    /// Proposition venue d'un refus obtenu hors de ce sélecteur (« C'est lui » dans la liste).
+    func presentDeclaration(_ offer: OperatorDeclarationOffer, request: IdentifyDirectRequest, site: RadioLogSite) {
+        errorMessage = nil
+        submitError = nil
+        declarationNotice = nil
+        offerDeclaration(offer, request: request, site: site)
     }
 
     private func offerDeclaration(_ offer: OperatorDeclarationOffer, request: IdentifyDirectRequest, site: RadioLogSite) {

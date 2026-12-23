@@ -411,11 +411,14 @@ final class MapSnapshotService: MapSnapshotServicing {
                 return community == .off ? key : key + ":community=\(community.rawValue)"
             },
             endpoint: { tile in
+                // « ORANGE,SFR » : plusieurs réseaux, que le serveur filtre avant de compter ses groupes.
+                let several = operatorName.contains(",")
                 var query = [
                     URLQueryItem(name: "market", value: market),
-                    URLQueryItem(name: "operator", value: operatorName),
+                    URLQueryItem(name: "operator", value: several ? "ALL" : operatorName),
                     URLQueryItem(name: "withAzimuth", value: withAzimuth ? "true" : "false")
                 ]
+                if several { query.append(URLQueryItem(name: "operators", value: operatorName)) }
                 query.append(contentsOf: Self.bandQueryItems(bands))
                 if community != .off { query.append(URLQueryItem(name: "community", value: community.rawValue)) }
                 return APIEndpoint(

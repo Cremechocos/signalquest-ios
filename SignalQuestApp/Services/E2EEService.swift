@@ -2520,6 +2520,26 @@ final class E2EEV2EpochKeyStore: @unchecked Sendable {
         return current
     }
 
+    /// Le coffre ne garde AUCUNE clé pour cette époque (epoch-key-missing-v1). Une clé
+    /// restaurée ou illisible compte comme présente ; un coffre verrouillé lève l'erreur :
+    /// ni l'un ni l'autre n'autorise une rotation.
+    func isEpochKeyAbsent(conversationId: String, epochNumber: Int, ownerNamespace: String) throws -> Bool {
+        guard allowsOwner(ownerNamespace) else { throw E2EEV2DeviceIdentityError.unauthenticated }
+        guard epochNumber > 0 else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        let historyKey = historyStorageKey(
+            ownerNamespace: ownerNamespace, conversationId: conversationId, epochNumber: epochNumber
+        )
+        if try tokenStore.string(for: historyKey) != nil { return false }
+        guard let raw = try tokenStore.string(
+            for: storageKey(ownerNamespace: ownerNamespace, conversationId: conversationId)
+        ) else { return true }
+        // Ancien enregistrement courant : absent seulement s'il est lisible et d'un autre numéro.
+        guard let current = parse(raw) else { return false }
+        return current.conversationId != conversationId || current.epochNumber != epochNumber
+    }
+
     /// Époques dont la clé restaurée attend sa confirmation (§2.8).
     func restoredEpochNumbers(conversationId: String, ownerNamespace: String) throws -> [Int] {
         guard allowsOwner(ownerNamespace) else { throw E2EEV2DeviceIdentityError.unauthenticated }

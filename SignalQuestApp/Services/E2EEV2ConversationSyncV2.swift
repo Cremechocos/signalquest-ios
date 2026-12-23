@@ -98,11 +98,17 @@ final class E2EEV2ConversationSyncV2: @unchecked Sendable {
     /// `devices` couvre chaque auteur de la chaîne, anciens membres compris : un
     /// changement signé par un appareil inconnu de l'annuaire fait échouer la
     /// relecture, fermée par défaut.
+    ///
+    /// `reopenKeyOfEpoch` : l'époque courante gardée est celle-ci et son coffre n'en a
+    /// plus la clé (epoch-key-missing-v1) ; si le serveur sert encore l'enveloppe de cet
+    /// appareil pour elle, elle est rouverte avec les mêmes vérifications que d'habitude
+    /// et sa clé gardée à nouveau. Sinon, rien ne change.
     func sync(
         conversationId: String,
         isGroup: Bool,
         devices: E2EEV2CertifiedDeviceSet,
-        expectedOwnerScopeId: String
+        expectedOwnerScopeId: String,
+        reopenKeyOfEpoch: Int? = nil
     ) async -> E2EEV2ConversationSyncResult {
         guard let session = expectedSession ?? LocalAccountScope.sessionSnapshot(), session.isCurrent,
               session.ownerScopeId == expectedOwnerScopeId, expectedOwnerScopeId.hasPrefix("user:"),
@@ -256,7 +262,10 @@ final class E2EEV2ConversationSyncV2: @unchecked Sendable {
         } catch {
             return .failure(localError("e2ee-sync-state-unavailable"))
         }
-        if let knownEpoch, served.accepted.epochNumber <= knownEpoch.epochNumber {
+        let reopening = reopenKeyOfEpoch != nil && reopenKeyOfEpoch == knownEpoch?.epochNumber
+            && served.accepted.epochNumber == knownEpoch?.epochNumber && served.envelope != nil
+            && served.accepted.epochId == knownEpoch?.epochId
+        if let knownEpoch, !reopening, served.accepted.epochNumber <= knownEpoch.epochNumber {
             // Accusé perdu, du créateur comme d'un destinataire : le serveur sert
             // encore notre enveloppe d'une époque dont la clé est gardée. L'accusé,
             // idempotent, se rejoue à chaque relève jusqu'à `envelope: null` (E.2, v0.4.26).
@@ -275,6 +284,43 @@ final class E2EEV2ConversationSyncV2: @unchecked Sendable {
                 Array(all.prefix(number)), conversationId: conversationId, isGroup: isGroup,
                 genesisLength: genesis.membershipChangeNumber, verifiedCount: all.count, signingKey: signingKey
             )
+        }
+        if reopening, let knownEpoch {
+            switch E2EEV2EpochVerifierV2.open(
+                served, conversationId: conversationId, ownUserId: String(expectedOwnerScopeId.dropFirst("user:".count)),
+                ownDeviceId: device.deviceId, genesis: genesis,
+                previousMembershipChangeNumber: knownEpoch.membershipChangeNumber, devices: epochSigners,
+                membershipAt: membershipAt,
+                firstAutoEpochNumber: E2EEAutoConversationMarkers().guardNumber(
+                    local: knownEpoch.firstAutoEpochNumber, conversationId: conversationId, ownerScopeId: expectedOwnerScopeId
+                ),
+                nowMs: nowMs(),
+                unwrap: { [identityStore] in try identityStore.unwrapEpochKey(delivery: $0, ownerNamespace: ownerNamespace) }
+            ) {
+            case .needsMembershipSync: return .failure(localError("e2ee-membership-behind"))
+            case .logBehind(let userIds): return .failure(E2EEV2EpochVerifierV2.logBehindFailure(userIds, devices: devices))
+            case .notRecipient, .invalid: return .upToDate(epochNumber: knownEpoch.epochNumber)
+            case .opened(var epochKey, let manifest, _, let use):
+                defer { epochKey.resetBytes(in: 0..<epochKey.count) }
+                // Même engagement que l'époque gardée, et utilisable pour l'envoi : sinon la clé ne revient pas.
+                guard use == .send, knownEpoch.keyCommitmentB64 == nil || manifest.keyCommitmentB64 == knownEpoch.keyCommitmentB64 else {
+                    return .upToDate(epochNumber: knownEpoch.epochNumber)
+                }
+                guard (try? keyStore.put(
+                    recordInput: .init(
+                        conversationId: conversationId, epochId: served.accepted.epochId,
+                        epochNumber: served.accepted.epochNumber, keyCommitmentB64: manifest.keyCommitmentB64
+                    ),
+                    epochKey: epochKey, ownerNamespace: ownerNamespace, expectedSession: session
+                )) == true else { return .failure(localError("e2ee-received-epoch-storage-failed")) }
+                if session.isCurrent {
+                    _ = await bound.postJSON(
+                        path: "\(base)/epochs/\(manifest.epochNumber)/ack", body: Data(),
+                        expectedOwnerScopeId: expectedOwnerScopeId, capabilitySet: .message
+                    )
+                }
+                return .received(epochNumber: manifest.epochNumber)
+            }
         }
         // Époques dont la clé vient d'être gardée : accusées en fin de relève (E.2).
         var kept: [Int] = []

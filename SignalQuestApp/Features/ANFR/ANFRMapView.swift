@@ -707,11 +707,12 @@ final class ANFRMapViewModel: ObservableObject {
         weeks = supportsLite ? loaded : loaded.filter { !ANFRMapPolicy.isFullStateDate($0.date) }
     }
 
-    /// « Réessayer » : relit le relevé ET les dates d'archive, que le premier
-    /// chargement a pu manquer.
+    /// « Réessayer » : relit les dates d'archive, que le premier chargement a pu
+    /// manquer, puis le relevé : un mois canadien se lit depuis l'extrait précédent,
+    /// qu'on ne connaît pas sans elles.
     func reload() async {
-        await startSnapshotLoad()
         if availableDates.isEmpty { await loadArchiveDates() }
+        await startSnapshotLoad()
         if weeks.isEmpty { await loadWeeks() }
     }
 

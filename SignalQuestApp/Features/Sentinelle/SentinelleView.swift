@@ -610,7 +610,9 @@ struct SentinelleView: View {
         guard !model.targets.isEmpty else { return nil }
         var parts: [String] = []
         if let quota = model.quota {
-            parts.append(String(localized: "\(quota.used) connexions sur \(quota.max)"))
+            parts.append(quota.used == 1
+                ? String(localized: "1 connexion sur \(quota.max)")
+                : String(localized: "\(quota.used) connexions sur \(quota.max)"))
         }
         let down = model.targets.filter { $0.displayStatus == "down" }.count
         if down > 0 { parts.append(String(localized: "\(down) ne répond plus")) }

@@ -97,8 +97,14 @@ final class MyIdentificationsViewModel: ObservableObject {
     @Published private(set) var keepingGroupId: String?
     private var groupsById: [String: IdentifiedNodeGroup] = [:]
 
+    /// Onglet par défaut, figé une fois la première page et la liste à vérifier lues : une page
+    /// suivante ne doit pas faire changer d'onglet sous le doigt.
+    private var defaultReviewFilter: IdentificationReview.Filter?
+
     var reviewFilter: IdentificationReview.Filter {
-        IdentificationReview.effectiveFilter(chosen: chosenReviewFilter, counts: reviewCounts, supported: reviewSupported)
+        IdentificationReview.effectiveFilter(
+            chosen: chosenReviewFilter, counts: reviewCounts, supported: reviewSupported, defaultFilter: defaultReviewFilter
+        )
     }
 
     /// Les onglets de revue n'apparaissent que si le serveur sert la revue ou une ligne à vérifier.
@@ -165,6 +171,9 @@ final class MyIdentificationsViewModel: ObservableObject {
         reviewed = IdentificationReview.review(all, items: items, flags: reviewFlags ?? [])
         reviewCounts = IdentificationReview.counts(Array(reviewed.values))
         reviewSupported = IdentificationReview.reviewSupported(all)
+        if defaultReviewFilter == nil, pagesReceived > 0, reviewFlags != nil || reviewFlagsFailed {
+            defaultReviewFilter = IdentificationReview.effectiveFilter(chosen: nil, counts: reviewCounts, supported: reviewSupported)
+        }
         supportCount = IdentificationReview.supportCount(all)
         let shown = IdentifiedNodeGroup.group(filtered)
         filteredGroups = showsReview ? IdentificationReview.ordered(shown, reviewed: reviewed, filter: reviewFilter) : shown
@@ -476,7 +485,8 @@ struct MyIdentificationsView: View {
 
             // Toutes les déclarations, sous le seul filtre « Toutes » : elles ne sont ni 4G ni 5G
             // à elles seules, et aucune n'est en conflit.
-            if model.filter == .all && !model.conflictOnly && !model.declarations.isEmpty {
+            if model.filter == .all && !model.conflictOnly && !model.declarations.isEmpty
+                && (!model.showsReview || model.reviewFilter == .all) {
                 Section {
                     ForEach(model.declarations) { declaration in
                         MyOperatorDeclarationRow(
@@ -501,7 +511,8 @@ struct MyIdentificationsView: View {
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
-            } else if model.filteredGroups.isEmpty && !model.isLoading {
+            } else if model.filteredGroups.isEmpty && !model.isLoading && !model.hasMore {
+                // Tant qu'il reste des pages, une liste vide ne conclut rien : la ligne « suite » les charge.
                 Group {
                     if model.showsReview && model.reviewFilter == .priority {
                         reviewDoneState

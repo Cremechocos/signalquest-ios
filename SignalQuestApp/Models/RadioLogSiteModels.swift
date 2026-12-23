@@ -359,6 +359,15 @@ enum RadioLogSiteBuilder {
         return nil
     }
 
+    /// Le relevé a-t-il été pris sur le réseau de ce site ? Même PLMN servant que dans `build` :
+    /// deux réseaux (deux SIM, une frontière, un réseau partagé) peuvent porter le même numéro
+    /// d'eNB sans former un seul site. Un site sans PLMN ne reçoit que des relevés sans PLMN (deux
+    /// réseaux tous deux inconnus ne se distinguent pas ici).
+    static func isOnNetwork(_ entry: RadioLogEntry, of site: RadioLogSite) -> Bool {
+        let plmn = entry.plmnEvidence.components
+        return !entry.isDeleted && plmn?.mcc == site.mcc && plmn?.mnc == site.mnc
+    }
+
     /// Relevés qui ont formé une cellule, retrouvés par la clé même de `build` : la fiche d'une
     /// cellule lit exactement ses lignes. Les plus récentes d'abord.
     static func entries(of cell: RadioLogCell, from entries: [RadioLogEntry]) -> [RadioLogEntry] {

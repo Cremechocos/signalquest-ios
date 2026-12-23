@@ -217,15 +217,21 @@ struct PlannedDetailSheet: View {
             infoRow("Département", site.departement)
             infoRow("Code INSEE", site.insee)
             infoRow("Coordonnées", coordinatesLabel)
-            infoRow("Support", anfr?.siteInfo.supportType ?? anfr?.technical.supportType)
-            infoRow("Hauteur du support", anfr?.siteInfo.displayedSupportHeightMeters.map { SQUnits.height(meters: $0) })
-            infoRow("Propriétaire du support", anfr?.siteInfo.supportOwner)
-            infoRow("Activation 5G prévue", formattedDate(site.date5g))
-            infoRow(String(localized: "Mise en service"), formattedDate(site.activation?.lastInServiceDate))
+            infoRow("Support", nearestSupport(anfr?.siteInfo.supportType ?? anfr?.technical.supportType))
+            infoRow("Hauteur du support", nearestSupport(anfr?.siteInfo.displayedSupportHeightMeters.map { SQUnits.height(meters: $0) }))
+            infoRow("Propriétaire du support", nearestSupport(anfr?.siteInfo.supportOwner))
+            infoRow("Activation 5G prévue", formattedDate(site.date5g, dayOnly: true))
+            infoRow(String(localized: "Mise en service"), formattedDate(site.activation?.lastInServiceDate, dayOnly: true))
             infoRow("Mise à jour de l'opérateur", formattedDate(site.sourceUpdatedAt))
         }
         .padding(.vertical, SQSpace.xs)
         .sqCardBackground()
+    }
+
+    /// Appariement par proximité : ces trois lignes décrivent un autre support, voisin du site.
+    private func nearestSupport(_ value: String?) -> String? {
+        guard let value, !value.isEmpty, isProximityMatch else { return value }
+        return String(localized: "\(value) (support le plus proche)")
     }
 
     private var matchLabel: String? {
@@ -346,12 +352,15 @@ struct PlannedDetailSheet: View {
         }
     }
 
-    private func formattedDate(_ date: Date?) -> String? {
+    /// `dayOnly` : date du registre sans heure, lue à minuit UTC et dite en UTC (le fuseau de
+    /// l'appareil afficherait la veille aux Antilles, en Guyane ou au Canada).
+    private func formattedDate(_ date: Date?, dayOnly: Bool = false) -> String? {
         guard let date else { return nil }
         let out = DateFormatter()
         out.locale = Locale.autoupdatingCurrent
         out.dateStyle = .medium
         out.timeStyle = .none
+        if dayOnly { out.timeZone = TimeZone(secondsFromGMT: 0) }
         return out.string(from: date)
     }
 }

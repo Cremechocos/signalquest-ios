@@ -533,8 +533,9 @@ struct RadioLogSiteDetailView: View {
         let kind = site.kind
         let node = site.node
         let service = self.service
+        let site = self.site
         let loaded = await Task.detached(priority: .userInitiated) { () -> [Reading] in
-            Self.readings(from: service.cachedSnapshot().entries, kind: kind, node: node)
+            Self.readings(from: service.cachedSnapshot().entries, kind: kind, node: node, onNetworkOf: site)
         }.value
         readings = loaded
 
@@ -550,9 +551,14 @@ struct RadioLogSiteDetailView: View {
     }
 
     /// Relevés positionnés du nœud, les plus récents d'abord, bornés.
-    nonisolated static func readings(from entries: [RadioLogEntry], kind: RadioLogNodeKind, node: String) -> [Reading] {
+    /// Avec `site`, seuls les relevés de son réseau comptent (même numéro de nœud chez un autre
+    /// opérateur : un autre site).
+    nonisolated static func readings(
+        from entries: [RadioLogEntry], kind: RadioLogNodeKind, node: String, onNetworkOf site: RadioLogSite? = nil
+    ) -> [Reading] {
         entries
             .filter { entry in
+                if let site, !RadioLogSiteBuilder.isOnNetwork(entry, of: site) { return false }
                 switch kind {
                 case .enb: return entry.enb == node
                 case .gnb: return entry.gnb == node

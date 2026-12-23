@@ -38,6 +38,47 @@ struct OperatorDeclarationPromptModifier: ViewModifier {
     }
 }
 
+/// Porte la proposition « Le déclarer ? » d'un « C'est lui » refusé dans la liste : même alerte,
+/// même sélecteur que la feuille d'identification, sans ouvrir celle-ci.
+struct RadioLogDeclarationHost: View {
+    @StateObject private var picker: RadioLogIdentifyPicker
+    let pending: RadioLogsViewModel.PendingDeclaration
+    let onIdentified: (String, String?) -> Void
+    let onFailed: (String) -> Void
+    @State private var didPresent = false
+
+    init(
+        pending: RadioLogsViewModel.PendingDeclaration,
+        service: RadioLogsServicing,
+        identify: IdentifyServicing,
+        antennas: AntennasServicing,
+        onIdentified: @escaping (String, String?) -> Void,
+        onFailed: @escaping (String) -> Void
+    ) {
+        self.pending = pending
+        self.onIdentified = onIdentified
+        self.onFailed = onFailed
+        _picker = StateObject(wrappedValue: RadioLogIdentifyPicker(service: service, identify: identify, antennas: antennas))
+    }
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .operatorDeclarationPrompt(picker: picker) { siteId in
+                onIdentified(siteId, picker.declarationNotice)
+            }
+            .task {
+                guard !didPresent else { return }
+                didPresent = true
+                picker.presentDeclaration(pending.offer, request: pending.request, site: pending.site)
+            }
+            .onChange(of: picker.submitError) { message in
+                if let message { onFailed(message) }
+            }
+    }
+}
+
 extension View {
     /// Propose de déclarer l'opérateur manquant quand identify/direct le permet.
     func operatorDeclarationPrompt(

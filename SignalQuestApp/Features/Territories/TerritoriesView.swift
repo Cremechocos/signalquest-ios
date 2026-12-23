@@ -902,7 +902,10 @@ struct TerritoryCellListSheet: View {
                         .foregroundStyle(SQColor.accentInk)
                 }
             }
-            Text("\(cell.pointsCount) mesures · \(cell.userCount) contributeurs")
+            // Deux clés à variantes singulier/pluriel : « 1 mesure · 1 contributeur ».
+            let measures = String(localized: "\(cell.pointsCount) mesures")
+            let contributors = String(localized: "\(cell.userCount) contributeurs")
+            Text(verbatim: "\(measures) · \(contributors)")
                 .font(SQType.caption)
                 .foregroundStyle(SQColor.labelSecondary)
             if let position = position(of: cell) {

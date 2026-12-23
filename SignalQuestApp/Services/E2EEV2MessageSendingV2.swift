@@ -337,6 +337,22 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
 
     private static let lock = NSLock()
 
+    /// Échec local rendu quand l'époque courante est saine mais que le coffre n'a AUCUNE clé
+    /// pour elle (epoch-key-missing-v1) : la messagerie relit l'époque, puis tourne au plus
+    /// une fois. Un coffre verrouillé ne passe jamais par là.
+    static let epochKeyMissingMessage = "e2ee-epoch-key-missing"
+
+    static func isEpochKeyMissing(_ failure: E2EEV2TransportFailure) -> Bool {
+        failure.kind == .localState && failure.message == epochKeyMissingMessage
+    }
+
+    /// Avant de réserver un compteur ou de signer : la clé de l'époque doit exister.
+    private func requireEpochKey(conversationId: String, epochNumber: Int, ownerNamespace: String) throws {
+        if try keyStore.isEpochKeyAbsent(
+            conversationId: conversationId, epochNumber: epochNumber, ownerNamespace: ownerNamespace
+        ) { throw SendFailure(reason: Self.epochKeyMissingMessage) }
+    }
+
     /// Ce que l'intersection des appareils comptés (§12) ne contient pas pour
     /// ce message : version d'enveloppe, de charge, ou son type ; `intersection`
     /// si elle est indisponible.
@@ -408,6 +424,7 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
                 throw SendFailure(reason: "e2ee-pending-send-invalid")
             }
             defer { fk.resetBytes(in: 0..<fk.count) }
+            try requireEpochKey(conversationId: conversationId, epochNumber: current.epochNumber, ownerNamespace: ownerNamespace)
             return .pending(try prepare(
                 payload: payload, fk: fk, counter: known.counter, ttlSeconds: known.ttlSeconds,
                 conversationId: conversationId, clientRequestId: clientRequestId, epochNumber: current.epochNumber,
@@ -424,6 +441,8 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
         guard (try? E2EEV2ContentPayloadV2.parse(probe)) != nil else {
             throw SendFailure(reason: "invalid-e2ee-message-draft")
         }
+        // Avant de réserver un compteur : sans clé, rien ne sera signé.
+        try requireEpochKey(conversationId: conversationId, epochNumber: current.epochNumber, ownerNamespace: ownerNamespace)
         let counter: Int
         do {
             counter = try stateStore.reserveSendCounter(

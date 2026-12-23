@@ -123,6 +123,16 @@ enum E2EEV2ThreadPresenter {
     /// Durée de la ligne « les appareils de X ont changé ».
     static let deviceChangeWindowMs: Int64 = 7 * 24 * 3_600_000
 
+    /// L'auteur d'un message. Dans un groupe, il a pu partir : l'annuaire ne le connaît plus, et sa
+    /// bulle n'avait ni nom ni avatar. Sans annuaire (rien de chargé), aucun nom n'est supposé.
+    static func author(
+        _ userId: String, members: [String: MessageUser], isGroup: Bool, ownUserId: String?
+    ) -> MessageUser? {
+        if let known = members[userId] { return known }
+        guard isGroup, !members.isEmpty, userId != ownUserId else { return nil }
+        return MessageUser(id: userId, name: String(localized: "Ancien membre"), email: "", avatarUrl: nil)
+    }
+
     /// `members` : nom et avatar par utilisateur ; `deviceOwners` : l'utilisateur
     /// de chaque appareil certifié, pour nommer qui a des messages manquants ;
     /// `refusals` : les membres dont l'annuaire n'a pas cru l'identité, en tête
@@ -230,7 +240,7 @@ enum E2EEV2ThreadPresenter {
                 expiresAt: stored.expiresAtMs.map(date),
                 replyToId: stored.replyToRef,
                 threadReplyCount: nil,
-                sender: members[stored.senderUserId],
+                sender: author(stored.senderUserId, members: members, isGroup: isGroup, ownUserId: ownUserId),
                 attachments: attachments,
                 reactions: result.snapshot.reactions[stored.messageRef]?.map {
                     MessageReaction(emoji: $0.emoji, userId: $0.userId)

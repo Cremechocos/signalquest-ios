@@ -440,6 +440,28 @@ final class ServingAntennaSiteIdTests: XCTestCase {
         XCTAssertEqual(french.map(\.writeSiteId), ["37199"], "Même site rendu pour SFR, Bouygues et ALL : une seule fois")
     }
 
+    /// Plusieurs réseaux avec un filtre de bande : une seule demande, que le serveur filtre avant sa limite.
+    func testListAsksForSeveralOperatorsInOneRequest() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let api = APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()),
+                            session: URLSession(configuration: config))
+        let sent = SentPaths()
+        MockURLProtocol.requestHandler = { request in
+            sent.append(request.url?.query?.removingPercentEncoding ?? "")
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                    Data(#"{ "antennas": [] }"#.utf8))
+        }
+        defer { MockURLProtocol.requestHandler = nil }
+        _ = try await AntennasService(api: api).list(
+            bbox: BoundingBox(north: 46, south: 45, east: 5, west: 4), market: "FR", operatorName: "ORANGE,SFR", technologies: ["5G"]
+        )
+        XCTAssertEqual(sent.paths.count, 1)
+        let query = try XCTUnwrap(sent.paths.first)
+        XCTAssertTrue(query.contains("operator=ALL"), query)
+        XCTAssertTrue(query.contains("operators=ORANGE,SFR"), query)
+    }
+
     func testSearchResultIsWrittenUnderItsSiteKeyToo() throws {
         let hex = "3f2a9c1e4b5d6f708192a3b4c5d6e7f801234567"
         let canadian = try JSONDecoder().decode(AntennaSite.self, from: Data("""

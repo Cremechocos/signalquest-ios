@@ -1311,16 +1311,7 @@ private struct ZoneAntennasSection: View {
 
     private func rowAccessibility(name: String, item: ANFRZoneOperator, leads: Set<String>,
                                   capabilities: ANFRZoneCapabilities) -> String {
-        guard capabilities.generations else {
-            return capabilities.planned
-                ? String(localized: "\(name) : en service \(item.active), en projet \(item.planned).")
-                : String(localized: "\(name) : en service \(item.active).")
-        }
-        let generations = item.generations.ordered.map { "\($0.label) \($0.count)" }.joined(separator: ", ")
-        let row = String(localized: "\(name) : en service \(item.active), en projet \(item.planned). \(generations).")
-        guard !leads.isEmpty else { return row }
-        let best = ["2G", "3G", "4G", "5G"].filter(leads.contains).joined(separator: ", ")
-        return row + " " + String(localized: "Le plus de sites en \(best).")
+        ZoneOperatorSpeech.row(name: name, item: item, leads: leads, capabilities: capabilities)
     }
 
     // MARK: Détail par bande
@@ -1574,5 +1565,23 @@ private struct MapBackgroundInteraction: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// Phrase VoiceOver d'une rangée d'opérateur de la comparaison.
+enum ZoneOperatorSpeech {
+    /// « en projet » n'est dit que là où le marché publie les projets : l'écran masque cette ligne
+    /// ailleurs, VoiceOver ne doit pas l'annoncer à 0.
+    static func row(name: String, item: ANFRZoneOperator, leads: Set<String>,
+                    capabilities: ANFRZoneCapabilities) -> String {
+        let base = capabilities.planned
+            ? String(localized: "\(name) : en service \(item.active), en projet \(item.planned).")
+            : String(localized: "\(name) : en service \(item.active).")
+        guard capabilities.generations else { return base }
+        let generations = item.generations.ordered.map { "\($0.label) \($0.count)" }.joined(separator: ", ")
+        let row = base + " \(generations)."
+        guard !leads.isEmpty else { return row }
+        let best = ["2G", "3G", "4G", "5G"].filter(leads.contains).joined(separator: ", ")
+        return row + " " + String(localized: "Le plus de sites en \(best).")
     }
 }

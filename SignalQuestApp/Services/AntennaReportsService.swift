@@ -16,6 +16,7 @@ protocol AntennaReportsServicing: Sendable {
         reason: String?,
         sector: Int?,
         sectorAzimuth: Int?,
+        operatorName: String?,
         submissionID: UUID
     ) async throws -> AntennaReportSubmissionResult
 
@@ -48,6 +49,7 @@ final class AntennaReportsService: AntennaReportsServicing {
         reason: String?,
         sector: Int?,
         sectorAzimuth: Int?,
+        operatorName: String?,
         submissionID: UUID
     ) async throws -> AntennaReportSubmissionResult {
         let body = AntennaReportSubmission(
@@ -57,7 +59,8 @@ final class AntennaReportsService: AntennaReportsServicing {
             suggestedValue: suggestedValue.nonBlank,
             reason: reason.nonBlank,
             sector: sector,
-            sectorAzimuth: sectorAzimuth
+            sectorAzimuth: sectorAzimuth,
+            radioContext: AntennaReportSubmission.operatorContext(operatorName)
         )
         // Clé d'idempotence : `submissionID` est créé une fois à l'ouverture de la
         // feuille, donc un double-tap « Envoyer » ou un renvoi après une réponse

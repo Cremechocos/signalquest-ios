@@ -85,7 +85,7 @@ struct OperatorIncidentCard: View {
                 // et sur un toit urbain elle désigne parfois le pylône voisin. Le taire ferait
                 // passer une estimation pour une déclaration nominative.
                 if incident.isGeoMatch, let meters = incident.matchDistanceMeters {
-                    Text("Incident rattaché à ce site par proximité (\(meters) m).")
+                    Text("Incident rattaché à ce site par proximité (\(SQUnits.distance(meters: Double(meters)))).")
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
                         .fixedSize(horizontal: false, vertical: true)

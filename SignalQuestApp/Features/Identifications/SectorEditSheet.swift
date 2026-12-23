@@ -722,8 +722,9 @@ struct SelectableSectorRadar: View {
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
+            // Un toucher seulement : un défilement qui commence sur le radar ne choisit rien.
             .gesture(
-                DragGesture(minimumDistance: 0)
+                SpatialTapGesture()
                     .onEnded { value in
                         if let hit = hitTest(value.location, center: center, radius: radius) {
                             selectedIndex = hit

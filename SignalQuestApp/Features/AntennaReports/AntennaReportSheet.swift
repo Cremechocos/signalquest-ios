@@ -290,6 +290,7 @@ struct AntennaReportSheet: View {
                 reason: reason,
                 sector: sectorFields.sector,
                 sectorAzimuth: sectorFields.sectorAzimuth,
+                operatorName: operatorName,
                 submissionID: submissionID
             )
             Haptics.success()

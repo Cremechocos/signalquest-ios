@@ -17,6 +17,11 @@ enum AntennaSightGeometry {
     /// liaison se comporte comme en visibilité directe (règle des 60 %, ITU-R P.526).
     static let fresnelClearanceRatio = 0.6
 
+    /// Rayon moyen de la Terre et facteur de réfraction standard (k = 4/3) : la ligne de visée
+    /// radio suit un rayon terrestre effectif de k·R.
+    static let earthRadiusMeters = 6_371_000.0
+    static let standardRefractionK = 4.0 / 3.0
+
     // MARK: Angles
 
     /// Angle d'élévation, en degrés, du sommet de l'antenne vu depuis l'observateur.
@@ -79,6 +84,13 @@ enum AntennaSightGeometry {
         }
     }
 
+    /// Bosse de la Terre, en mètres, au point situé à `d1` de l'observateur et `d2` de l'antenne :
+    /// d1·d2 / (2·k·R). Nulle aux extrémités ; 0,4 m à 5 km, 1,5 m à 10 km, 13 m à 30 km (k = 4/3).
+    static func earthBulgeMeters(d1: Double, d2: Double) -> Double {
+        guard d1 > 0, d2 > 0, d1.isFinite, d2.isFinite else { return 0 }
+        return d1 * d2 / (2 * standardRefractionK * earthRadiusMeters)
+    }
+
     /// Rayon de la première zone de Fresnel, en mètres, au point situé à `d1` de
     /// l'émetteur et `d2` du récepteur : √(λ·d1·d2 / (d1+d2)).
     static func fresnelRadius(d1: Double, d2: Double, frequencyMhz: Double) -> Double {
@@ -96,7 +108,8 @@ enum AntennaSightGeometry {
         let groundMeters: Double
         /// Hauteur du bâti au-dessus du sol (0 si aucun/inconnu).
         let clutterMeters: Double
-        /// Altitude de la droite observateur → sommet de l'antenne.
+        /// Altitude de la droite observateur → sommet de l'antenne, abaissée de la bosse de la Terre
+        /// (rayon effectif 4/3).
         let sightLineMeters: Double
         /// Rayon de la première zone de Fresnel à cet endroit.
         let fresnelRadiusMeters: Double
@@ -156,7 +169,8 @@ enum AntennaSightGeometry {
                 distanceMeters: d1,
                 groundMeters: groundMeters,
                 clutterMeters: max(0, clutterHeights.indices.contains(index) ? (clutterHeights[index] ?? 0) : 0),
-                sightLineMeters: observerTop + (antennaTop - observerTop) * ratio,
+                // La bosse de la Terre remonte le sol : on abaisse d'autant la ligne de visée.
+                sightLineMeters: observerTop + (antennaTop - observerTop) * ratio - earthBulgeMeters(d1: d1, d2: d2),
                 fresnelRadiusMeters: fresnelRadius(d1: d1, d2: d2, frequencyMhz: frequencyMhz)
             )
         }

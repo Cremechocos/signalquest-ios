@@ -325,11 +325,43 @@ final class E2EEV2ConversationStateStore: @unchecked Sendable {
         defer { Self.lock.unlock() }
         for key in try tokenStore.keys(withPrefix: Self.prefix(ownerNamespace: ownerNamespace))
         where key.hasSuffix(":current") || key.hasSuffix(":accepted") || key.hasSuffix(":counter") || key.contains(":send:")
-            || key.hasSuffix(":sent") || key.hasSuffix(":membership-pending")
+            || key.hasSuffix(":sent") || key.hasSuffix(":membership-pending") || key.hasSuffix(":missing-key-rotation")
             // Genèses et créations en attente, signées par l'identité remplacée.
             || key.hasSuffix(":pending") {
             try tokenStore.remove(key)
         }
+    }
+
+    /// Délai minimal entre deux rotations forcées pour clé d'époque absente, par conversation
+    /// et par appareil (epoch-key-missing-v1).
+    static let missingKeyRotationMinimumIntervalMs: Int64 = 600_000
+
+    /// Une rotation forcée pour clé absente est-elle permise ? Une heure gardée dans le
+    /// futur (horloge reculée) ne bloque pas.
+    static func mayRotateForMissingKey(lastAtMs: Int64?, nowMs: Int64) -> Bool {
+        guard let lastAtMs else { return true }
+        return nowMs < lastAtMs || nowMs - lastAtMs >= missingKeyRotationMinimumIntervalMs
+    }
+
+    func lastMissingKeyRotationMs(conversationId: String, ownerNamespace: String) throws -> Int64? {
+        guard allowsOwner(ownerNamespace) else { throw Failure.otherAccount }
+        guard let raw = try tokenStore.string(for: missingKeyRotationKey(conversationId: conversationId, ownerNamespace: ownerNamespace))
+        else { return nil }
+        return Int64(raw)
+    }
+
+    /// Gardée avant la tentative : un échec compte comme une rotation, et la valeur survit
+    /// à un redémarrage.
+    func recordMissingKeyRotation(atMs: Int64, conversationId: String, ownerNamespace: String) throws {
+        guard allowsOwner(ownerNamespace) else { throw Failure.otherAccount }
+        try tokenStore.set(
+            String(atMs), for: missingKeyRotationKey(conversationId: conversationId, ownerNamespace: ownerNamespace),
+            accessibility: .afterFirstUnlock
+        )
+    }
+
+    private func missingKeyRotationKey(conversationId: String, ownerNamespace: String) -> String {
+        key(conversationId: conversationId, ownerNamespace: ownerNamespace) + ":missing-key-rotation"
     }
 
     /// Réserve le compteur du prochain message de cet appareil (§4.3) : avant

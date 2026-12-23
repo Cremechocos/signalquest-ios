@@ -132,6 +132,8 @@ final class MapExplorerViewModel: ObservableObject {
     @Published private(set) var friendsVersion = 0
     @Published var isLoading = false
     @Published var errorMessage: String?
+    /// `errorMessage` ne vient que du snapshot (couche Amis, validations, trajets), d'aucune autre couche.
+    @Published private(set) var errorComesFromSnapshotOnly = false
     @Published private(set) var hasCurrentResponse = false
     @Published private(set) var tileLoadIssues: [MapDisplayItem.Kind: MapTileLoadIssue] = [:]
     @Published private(set) var displayLimitMessages: [String] = []
@@ -191,6 +193,8 @@ final class MapExplorerViewModel: ObservableObject {
     @Published var isSearching = false
     /// Dernière recherche en échec (réseau/géocodage) → message distinct de « aucun résultat ».
     @Published var searchFailed = false
+    /// La recherche de sites a échoué alors que des lieux ont répondu : à dire, sans conclure que le site n'existe pas.
+    @Published var searchSitesUnavailable = false
     /// Marchés sélectionnables du registre (picker manuel).
     @Published var registryMarkets: [MarketRegistryEntry] = []
     /// Entrée du registre correspondant au marché courant.
@@ -229,6 +233,7 @@ final class MapExplorerViewModel: ObservableObject {
         let session: UUID
         let market: String
         let operatorName: String
+        let operatorSet: Set<String>
         let technologies: Set<String>
         let bands: Set<Int>
         let bandMatch: BandMatchMode
@@ -268,7 +273,7 @@ final class MapExplorerViewModel: ObservableObject {
 
     private func loadContext(filters: Set<MapDisplayItem.Kind>, lightweight: Bool) -> LoadContext {
         LoadContext(
-            session: mapService.sessionIdentifier, market: marketFilter, operatorName: operatorFilter,
+            session: mapService.sessionIdentifier, market: marketFilter, operatorName: operatorFilter, operatorSet: operatorSet,
             technologies: techFilters, bands: bandFilters, bandMatch: bandMatch, focus: coverageFocus,
             sharing: sharingFilters, includeObserved: includeObservedSites,
             photosFriendsOnly: photosFriendsOnly, speedtestDays: speedtestDays, coverageDays: coverageDays, filters: filters,
@@ -286,6 +291,7 @@ final class MapExplorerViewModel: ObservableObject {
         activeLoad = (id, context)
         discardIncompatibleData(for: context)
         errorMessage = nil
+        errorComesFromSnapshotOnly = false
         hasCurrentResponse = false
         tileLoadIssues = [:]
         displayLimitMessages = []
@@ -328,6 +334,13 @@ final class MapExplorerViewModel: ObservableObject {
             && context == loadContext(filters: context.filters, lightweight: context.lightweight)
     }
 
+    /// Les photos déjà chargées gardent leur sens ? « Amis seulement » en change : celles de tous restent à l'écran
+    /// si le rechargement échoue, et le filtre semblerait ne rien faire.
+    nonisolated static func keepsPublicPhotos(sameMarket: Bool, samePhotoLayer: Bool, sameFriendLayer: Bool,
+                                              previousFriendsOnly: Bool?, nextFriendsOnly: Bool) -> Bool {
+        sameMarket && samePhotoLayer && sameFriendLayer && previousFriendsOnly == nextFriendsOnly
+    }
+
     /// Keep a failed layer's previous data only if its meaning has not changed.
     /// Moving the camera can retain nearby data; changing owner or attribution cannot.
     private func discardIncompatibleData(for next: LoadContext) {
@@ -352,8 +365,9 @@ final class MapExplorerViewModel: ObservableObject {
             deactivateFriendsStream()
             friendsVersion &+= 1
         }
+        // Les tuiles d'antennes sont servies pour les réseaux choisis : un autre choix les rend incomplètes.
         if !sameCommunity || !sameLayer(.antenna) || previous?.technologies != next.technologies
-            || previous?.sharing != next.sharing || previous?.bandMatch != next.bandMatch {
+            || previous?.operatorSet != next.operatorSet || previous?.sharing != next.sharing || previous?.bandMatch != next.bandMatch {
             antennas = []
             antennaClusters = []
             retainedAntennaTiles = []
@@ -381,7 +395,10 @@ final class MapExplorerViewModel: ObservableObject {
         if !sameOperator || !sameLayer(.outage) || !sameLayer(.antenna) || !sameLayer(.customSite) {
             communityOutages = []
         }
-        if !sameMarket || !sameLayer(.photo) || !sameLayer(.friend) { publicPhotos = [] }
+        if !Self.keepsPublicPhotos(sameMarket: sameMarket, samePhotoLayer: sameLayer(.photo), sameFriendLayer: sameLayer(.friend),
+                                   previousFriendsOnly: previous?.photosFriendsOnly, nextFriendsOnly: next.photosFriendsOnly) {
+            publicPhotos = []
+        }
         bumpData()
     }
 
@@ -482,7 +499,10 @@ final class MapExplorerViewModel: ObservableObject {
         initialResolvedFromManual = hasManualCountry
         marketBeforeInitialResolution = previousMarket
         initialSelectionInProgress = true
-        initialSelectionToObserve = (code, selectedOperator)
+        // Sans changement de pays ni d'opérateur, SwiftUI n'observera rien : le jeton resterait
+        // armé et avalerait le premier réglage du membre (la couche ne se rechargerait pas).
+        initialSelectionToObserve = Self.selectionToObserve(code: code, operatorName: selectedOperator,
+                                                            currentMarket: marketFilter, currentOperator: operatorFilter)
         currentMarketEntry = entry
         currentDromRegion = code.uppercased() == "DROM" ? dromRegion : nil
         marketFilter = code
@@ -551,6 +571,12 @@ final class MapExplorerViewModel: ObservableObject {
     /// Un lien ou une alerte vient de cadrer la carte : la région de départ, connue jusqu'à
     /// 4 s plus tard, ne la ramène plus ailleurs.
     func skipInitialMapRegion() { initialCameraConsumed = true }
+
+    /// La sélection de départ à attendre côté SwiftUI : aucune quand elle est déjà celle en place.
+    nonisolated static func selectionToObserve(code: String, operatorName: String,
+                                               currentMarket: String, currentOperator: String) -> (market: String, operatorName: String)? {
+        currentMarket == code && currentOperator == operatorName ? nil : (code, operatorName)
+    }
 
     /// SwiftUI observes the country after the startup task has returned. Keep
     /// its origin until that observation so it cannot recenter over the GPS fix.
@@ -697,6 +723,69 @@ final class MapExplorerViewModel: ObservableObject {
     func matchesOperatorSet(keys: [String]) -> Bool {
         guard operatorSet.count >= 2 else { return true }
         return keys.contains { operatorSet.contains($0.uppercased()) }
+    }
+
+    /// Opérateurs demandés aux tuiles d'antennes : le choix multiple entier, « ORANGE,SFR », pour que
+    /// les groupes soient comptés juste ; ailleurs l'opérateur unique, ou « Tous ».
+    var antennaTileOperators: String {
+        operatorSet.count >= 2 ? operatorSet.sorted().joined(separator: ",") : operatorFilter
+    }
+
+    /// Noms (minuscules) sous lesquels un flux écrit les réseaux choisis : clé, nom court ou nom complet.
+    /// `nil` hors choix multiple.
+    var operatorSetNames: Set<String>? {
+        guard operatorSet.count >= 2 else { return nil }
+        return Set(operatorSet.flatMap { key in
+            [key, operatorShortLabel(key), operatorLabel(key)].map { Self.comparableOperatorName($0) }
+        })
+    }
+
+    nonisolated static func comparableOperatorName(_ raw: String) -> String {
+        (SQBrand.operatorName(raw) ?? raw).lowercased()
+    }
+
+    /// Même règle pour les flux qui nomment l'opérateur en texte (prévus, pannes, sites ajoutés).
+    /// Un flux sans opérateur ne peut pas prouver qu'il est des réseaux choisis : il est écarté.
+    /// Les noms choisis ne sont calculés qu'une fois par liste.
+    private func inOperatorSet<Item>(_ items: [Item], names: (Item) -> [String?]) -> [Item] {
+        guard let chosen = operatorSetNames else { return items }
+        return items.filter { Self.matches(names: names($0), chosen: chosen) }
+    }
+
+    nonisolated static func matches(names: [String?], chosen: Set<String>) -> Bool {
+        names.contains { name in
+            guard let name, !name.isEmpty else { return false }
+            return chosen.contains(comparableOperatorName(name))
+        }
+    }
+
+    /// Groupe d'antennes restreint aux réseaux choisis : son compte et ses couleurs ne viennent que
+    /// d'eux. `nil` : le groupe n'en compte aucune, il disparaît. Sans détail par opérateur (serveur
+    /// d'avant), le groupe reste tel que servi.
+    nonisolated static func clusterShare(counts: [String: Int]?, total: Int, chosen: Set<String>)
+        -> (count: Int, operatorKeys: [String])? {
+        guard chosen.count >= 2, let counts else { return (total, counts.map { Array($0.keys) } ?? []) }
+        let kept = counts.filter { chosen.contains($0.key.uppercased()) && $0.value > 0 }
+        guard !kept.isEmpty else { return nil }
+        // Un site partagé est compté chez chacun de ses opérateurs : jamais plus que le groupe.
+        return (min(total, kept.values.reduce(0, +)), Array(kept.keys))
+    }
+
+    var visiblePlannedSites: [PlannedSiteLive] {
+        inOperatorSet(plannedSites) { [$0.operator] }
+    }
+
+    var visibleOutages: [OutageSiteLive] {
+        inOperatorSet(outages) { [$0.operator] }
+    }
+
+    var visibleCommunityOutages: [CommunityOutage] {
+        inOperatorSet(communityOutages) { [$0.operatorKey] }
+    }
+
+    var visibleCommunitySites: [AndroidCommunitySiteMarker] {
+        let markers = communitySiteTiles.flatMap(\.markers)
+        return inOperatorSet(markers) { [$0.operatorKey] }
     }
 
     func chooseOperatorManually(_ key: String) {
@@ -868,11 +957,12 @@ final class MapExplorerViewModel: ObservableObject {
     }
 
     /// Bandeau passager en haut de la carte (changement de marché, site introuvable).
-    func showMarketNotice(_ text: String) {
+    /// `seconds` : une phrase à lire (doublon possible) reste plus longtemps qu'un changement de pays.
+    func showMarketNotice(_ text: String, seconds: Double = 2) {
         noticeTask?.cancel()
         marketSwitchNotice = text
         noticeTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.marketSwitchNotice = nil
         }
@@ -977,6 +1067,7 @@ final class MapExplorerViewModel: ObservableObject {
             }
             #endif
             errorMessage = nil
+            errorComesFromSnapshotOnly = false
             bumpData()
             return
         }
@@ -989,6 +1080,7 @@ final class MapExplorerViewModel: ObservableObject {
         let outagesSvc = communityOutageService
         let market = marketFilter
         let op = operatorFilter
+        let antennaOperators = antennaTileOperators
         let techs = techFilters
         let bands = bandFilters
         let bandMatchMode = bandMatch
@@ -1111,7 +1203,7 @@ final class MapExplorerViewModel: ObservableObject {
                     guard wantsAntenna else { return (nil, [], nil) }
                     if !usesAdvancedAntennaFilters {
                         let result = await MapTileLayerResult.load {
-                            try await svc.antennaTiles(bounds: bounds, zoom: zoom, market: market, operatorName: op, withAzimuth: true,
+                            try await svc.antennaTiles(bounds: bounds, zoom: zoom, market: market, operatorName: antennaOperators, withAzimuth: true,
                                                        bands: bands, community: communityInAntennaTiles)
                         }
                         if result.tiles != nil { return (result, nil, result.errorMessage) }
@@ -1122,7 +1214,7 @@ final class MapExplorerViewModel: ObservableObject {
                         var parts: [[AntennaSite]] = []
                         for segment in querySegments {
                             guard !Task.isCancelled, svc.sessionIdentifier == sessionID else { return (nil, nil, nil) }
-                            parts.append(try await antennasSvc.list(bbox: segment.asBoundingBox, market: market, operatorName: op,
+                            parts.append(try await antennasSvc.list(bbox: segment.asBoundingBox, market: market, operatorName: antennaOperators,
                                 technologies: techs, bands: bands, bandMatch: bandMatchMode, sharing: sharing))
                         }
                         return (nil, MapSnapshotMerging.unique(parts, id: \.id), nil)
@@ -1377,7 +1469,9 @@ final class MapExplorerViewModel: ObservableObject {
 
         // Error priority is stable regardless of the order of arrival. Failed
         // layers retain their data; successful empty results were already applied.
-        var layerError = snap.error
+        // Les erreurs des autres couches sont suivies à part : l'erreur du snapshot (amis) garde la priorité,
+        // mais on sait ainsi quand elle est la seule.
+        var layerError: String?
         if let error = antenna.error { layerError = layerError ?? error }
         if let error = community.errorMessage { layerError = layerError ?? error }
         if let error = custom.errorMessage { layerError = layerError ?? error }
@@ -1410,10 +1504,12 @@ final class MapExplorerViewModel: ObservableObject {
         let tileMessages = tileLoadIssues.sorted { $0.key.rawValue < $1.key.rawValue }.map {
             MapTileLoadIssue.layerName($0.key) + ": " + $0.value.message
         }
-        errorMessage = tileMessages.isEmpty ? layerError : tileMessages.joined(separator: "\n")
+        let overallError = snap.error ?? layerError
+        errorMessage = tileMessages.isEmpty ? overallError : tileMessages.joined(separator: "\n")
+        errorComesFromSnapshotOnly = tileMessages.isEmpty && snap.error != nil && layerError == nil
         // Couche « Pannes » éteinte : une source d'incidents absente (Canada) ou en panne ne rend
         // pas la carte incomplète, sinon « Chargement interrompu » restait affiché pour rien.
-        hasCurrentResponse = layerError == nil && snap.snapshot != nil
+        hasCurrentResponse = overallError == nil && snap.snapshot != nil
             && (antenna.tiles != nil || antenna.list != nil)
             && community.tiles != nil && custom.tiles != nil && speedtest.tiles != nil
             && planned.value?.availability.isComplete == true
@@ -1545,17 +1641,17 @@ final class MapExplorerViewModel: ObservableObject {
         searchTask?.cancel()
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else {
-            searchResults = []; isSearching = false; searchFailed = false
+            searchResults = []; isSearching = false; searchFailed = false; searchSitesUnavailable = false
             return
         }
         if let remembered = searchMemory.results(for: searchMemoryKey(q)) {
-            searchResults = remembered; isSearching = false; searchFailed = false
+            searchResults = remembered; isSearching = false; searchFailed = false; searchSitesUnavailable = false
             return
         }
         // En recherche dès la frappe : pendant l'anti-rebond, la liste encore vide
         // affichait « Aucun résultat » avant même d'avoir cherché (UI-14).
         isSearching = true
-        searchFailed = false
+        searchFailed = false; searchSitesUnavailable = false
         searchTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }
@@ -1586,11 +1682,11 @@ final class MapExplorerViewModel: ObservableObject {
     private func performSearch(_ q: String) async {
         let memoryKey = searchMemoryKey(q)
         if let remembered = searchMemory.results(for: memoryKey) {
-            searchResults = remembered; isSearching = false; searchFailed = false
+            searchResults = remembered; isSearching = false; searchFailed = false; searchSitesUnavailable = false
             return
         }
         isSearching = true
-        searchFailed = false
+        searchFailed = false; searchSitesUnavailable = false
         // `nil` : la recherche d'antennes a échoué ; `[]` : elle n'a rien trouvé.
         // Sous deux caractères, le serveur répond toujours une liste vide : la
         // requête n'est pas envoyée (audit perf, R1).
@@ -1612,6 +1708,7 @@ final class MapExplorerViewModel: ObservableObject {
         // « Indisponible » seulement si la recherche a échoué : une requête
         // sans résultat n'est pas une panne (AF-CARTE-02).
         searchFailed = merged.isEmpty && !q.isEmpty && antennas == nil
+        searchSitesUnavailable = !merged.isEmpty && antennas == nil
         isSearching = false
     }
 
@@ -1762,10 +1859,12 @@ final class MapExplorerViewModel: ObservableObject {
     }
 
     var visibleCustomSites: [AndroidCustomSiteMarker] {
-        Self.customSites(
+        let sites = Self.customSites(
             Self.visibleCustomSites(merged: mergedCustomSites, mergedTiles: communityTileKeys, separate: customSiteTiles),
             matchingTechnologies: techFilters, bands: bandFilters, sharing: sharingFilters
         )
+        // Le propriétaire du site peut être une société de tours : les réseaux qu'il héberge comptent.
+        return inOperatorSet(sites) { [$0.operatorKey, $0.radio?.operatorName] + $0.operators }
     }
 
     static func antennaSite(from marker: AndroidCustomSiteMarker) -> AntennaSite {
@@ -1837,17 +1936,20 @@ final class MapExplorerViewModel: ObservableObject {
 private enum MapLocationIssue {
     case denied
     case unavailable
+    /// « Position exacte » coupée dans Réglages : le point peut être à plusieurs kilomètres.
+    case approximate
 
     var message: String {
         switch self {
         case .denied: return String(localized: "Localisation désactivée. Active-la dans Réglages > SignalQuest pour te localiser sur la carte.")
         case .unavailable: return String(localized: "Position actuelle indisponible")
+        case .approximate: return String(localized: "Position approximative : active « Position exacte » dans Réglages pour te localiser précisément.")
         }
     }
 
     var actionTitle: String {
         switch self {
-        case .denied: return String(localized: "Ouvrir les Réglages")
+        case .denied, .approximate: return String(localized: "Ouvrir les Réglages")
         case .unavailable: return String(localized: "Réessayer la position")
         }
     }
@@ -1949,6 +2051,10 @@ struct MapExplorerView: View {
     /// Échec du recentrage GPS : un état à part de `model.errorMessage`, dont le
     /// « Réessayer » recharge la carte et non la position.
     @State private var locationIssue: MapLocationIssue?
+    /// Identité de cette carte pour la présence : une par fenêtre.
+    @State private var livePresenceMapID = UUID().uuidString
+    /// L'avis de position approximative ne se montre qu'une fois par ouverture de la carte.
+    @State private var approximateLocationNoticeShown = false
     /// Demande de position arrivée à échéance pendant la fenêtre d'autorisation :
     /// le recentrage reprend dès que l'accès est accordé, sans message d'échec.
     @State private var recentersWhenAuthorized = false
@@ -2110,7 +2216,7 @@ struct MapExplorerView: View {
                     // Laisser la feuille se fermer avant d'en présenter une autre (iOS 16).
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { openLinkedSite(check) }
                 },
-                onNotice: { model.showMarketNotice($0) },
+                onNotice: { model.showMarketNotice($0, seconds: 7) },
                 onViewOfficial: { site in
                     cellsForNewSite = []
                     // Même chemin qu'un site officiel : recherche exacte de la siteKey dans son marché.
@@ -2193,7 +2299,7 @@ struct MapExplorerView: View {
                 onApply: applyFilterSelection
             )
             .presentationDetents([.medium, .large], selection: $filterSheetDetent)
-            .sqSheet()
+            .sqSheet(background: SQColor.bg)
         }
         .sqPresent(isPresented: $showLayersSheet, onDismiss: openPendingANFR) {
             MapLayersSheet(
@@ -2233,7 +2339,7 @@ struct MapExplorerView: View {
                     ? nil : { exportVisibleSites() }
             )
             .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-            .sqSheet()
+            .sqSheet(background: SQColor.bg)
         }
         .task {
             // QA (DEBUG) : pré-active les couches pour capturer leurs couleurs.
@@ -2395,7 +2501,7 @@ struct MapExplorerView: View {
         .onDisappear {
             colorScaleOpen = false
             viewportGate.pause()
-            services.livePresence.mapDidDisappear()
+            services.livePresence.mapDidDisappear(id: livePresenceMapID)
             fetchTask?.cancel()
             model.cancelPendingLoad()
             model.deactivateFriendsStream()
@@ -2410,9 +2516,12 @@ struct MapExplorerView: View {
         .onChangeCompat(of: colorScaleSource == nil) { _, hidden in
             if hidden { colorScaleOpen = false }
         }
-        .onChangeCompat(of: model.operatorSet) { _, _ in
-            // Plusieurs opérateurs : mêmes données « Tous », autre tri à l'affichage.
+        .onChangeCompat(of: [model.marketFilter] + model.operatorSet.sorted()) { previous, current in
+            // Un autre pays vide aussi ce choix : la caméra y va et charge elle-même.
+            guard previous.first == current.first else { return }
+            // Plusieurs opérateurs : tri immédiat à l'affichage, puis les antennes de ces réseaux.
             refreshMapRender()
+            if !model.initialSelectionInProgress { scheduleCurrentViewport() }
         }
         .onChangeCompat(of: coverageByGeneration) { _, _ in
             // Bascule Signal ↔ Génération : recolore la couche sans recharger le réseau.
@@ -2526,7 +2635,7 @@ struct MapExplorerView: View {
             if seenPrivacyZoneMapRevision != SQPrivacyZoneMapChange.revision {
                 handlePrivacyZoneMapChange()
             }
-            services.livePresence.mapDidAppear()
+            services.livePresence.mapDidAppear(id: livePresenceMapID)
             Task { await services.livePresence.refreshSharingSettings() }
             focusFromRouterIfNeeded()
             openCommunityOutageFromRouterIfNeeded()
@@ -2925,12 +3034,12 @@ struct MapExplorerView: View {
     /// Le panneau complet n'apparaît que s'il a quelque chose à montrer : des amis, ou un flux en
     /// panne qu'on peut relancer. Sans ami, un simple « Inactif · 0/0 » masquait le haut de la carte.
     private var showsFriendsStatusPanel: Bool {
-        !model.liveFriends.isEmpty || effectiveFriendsConnectionState == .unavailable
+        !model.liveFriends.isEmpty || friendsFailedWithoutFriends
     }
 
     /// Flux ouvert mais personne ne partage : une pastille discrète le dit, sans bande pleine largeur.
     private var showsFriendsEmptyPill: Bool {
-        model.liveFriends.isEmpty
+        model.liveFriends.isEmpty && !friendsFailedWithoutFriends
             && (effectiveFriendsConnectionState == .live || effectiveFriendsConnectionState == .fallback)
     }
 
@@ -2973,33 +3082,68 @@ struct MapExplorerView: View {
         }
     }
 
+    /// Seule la couche Amis a échoué : ni les antennes ni une autre couche, et rien d'autre à l'écran
+    /// ne vient de la même réponse (validations, trajets).
+    private var onlyFriendsFailed: Bool {
+        model.errorComesFromSnapshotOnly && model.errorMessage != nil && filters.contains(.friend)
+            && !filters.contains(.validation) && !filters.contains(.session)
+            && sessionFocus == nil && services.auth.hasStoredCredentials()
+    }
+
+    /// Aucun ami connu, et ni la liste ni le flux n'ont répondu : un seul petit message avec
+    /// « Réessayer », sans compteur « 0/0 », ni « aucun ami » (faux ici), ni texte du serveur.
+    private var friendsFailedWithoutFriends: Bool {
+        guard model.liveFriends.isEmpty else { return false }
+        return effectiveFriendsConnectionState == .unavailable
+            || (onlyFriendsFailed && effectiveFriendsConnectionState != .live && effectiveFriendsConnectionState != .fallback)
+    }
+
+    /// Le panneau des amis porte déjà l'échec : le bandeau d'erreur de la carte ne le répète pas.
+    private var friendsPanelOwnsFailure: Bool { onlyFriendsFailed && friendsFailedWithoutFriends }
+
     private var friendsStatusPanel: some View {
         let presentation = friendsConnectionPresentation
+        let failedWithoutFriends = friendsFailedWithoutFriends
         return VStack(alignment: .leading, spacing: SQSpace.sm) {
             HStack(spacing: SQSpace.sm) {
-                if effectiveFriendsConnectionState == .connecting {
+                if effectiveFriendsConnectionState == .connecting, !failedWithoutFriends {
                     SQSpinner()
                         .controlSize(.mini)
                         .tint(presentation.color)
                         .accessibilityHidden(true)
                 } else {
-                    Image(systemName: presentation.icon)
+                    Image(systemName: failedWithoutFriends ? "exclamationmark.triangle.fill" : presentation.icon)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(presentation.color)
+                        .foregroundStyle(failedWithoutFriends ? SQColor.warning : presentation.color)
                 }
-                Text(presentation.label)
-                    .font(.subheadline.weight(.semibold))
+                Text(failedWithoutFriends ? String(localized: "Les amis n’ont pas pu être chargés.") : presentation.label)
+                    .font(SQType.subhead(.semibold))
                     .foregroundStyle(SQColor.label)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("map.friends.state")
                 Spacer(minLength: SQSpace.sm)
-                Text("\(friendsWithRecentLocation.count)/\(model.liveFriends.count) localisés")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(SQColor.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("map.friends.count")
-                if effectiveFriendsConnectionState == .unavailable {
+                if !failedWithoutFriends {
+                    Text("\(friendsWithRecentLocation.count)/\(model.liveFriends.count) localisés")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(SQColor.label)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("map.friends.count")
+                }
+                if failedWithoutFriends {
+                    Button {
+                        friendsStreamGeneration &+= 1
+                        fetchTask = Task { await reloadCurrentRegion(forced: false) }
+                    } label: {
+                        Text("Réessayer")
+                            .font(SQType.callout(.semibold))
+                            .foregroundStyle(SQColor.label)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("map.friends.retry")
+                } else if effectiveFriendsConnectionState == .unavailable {
                     Button {
                         friendsStreamGeneration &+= 1
                     } label: {
@@ -3013,7 +3157,10 @@ struct MapExplorerView: View {
                 }
             }
 
-            if model.liveFriends.isEmpty {
+            if failedWithoutFriends {
+                // Rien à filtrer : la ligne du haut dit tout.
+                EmptyView()
+            } else if model.liveFriends.isEmpty {
                 Text(effectiveFriendsConnectionState == .connecting
                      ? String(localized: "Connexion à la carte des amis…")
                      : String(localized: "Aucun ami ne partage de position récente."))
@@ -3041,7 +3188,7 @@ struct MapExplorerView: View {
                 }
             }
 
-            if effectiveFriendsConnectionState == .unavailable,
+            if effectiveFriendsConnectionState == .unavailable, !failedWithoutFriends,
                let error = model.friendsConnectionError,
                !error.isEmpty {
                 Text(error)
@@ -3246,6 +3393,7 @@ struct MapExplorerView: View {
                 .font(SQFont.body(14, .semibold))
                 .foregroundStyle(SQColor.label)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, SQSpace.sm)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 Haptics.light()
@@ -3868,11 +4016,17 @@ struct MapExplorerView: View {
         case location(MapLocationIssue)
         case error(String)
         case info(String, icon: String)
+        case empty
     }
 
     private var statusNotice: MapStatusNotice? {
+        if let issue = locationIssue, issue != .approximate { return .location(issue) }
+        if let error = model.errorMessage {
+            // L'échec des amis a son propre petit message : pas de second bandeau par-dessus.
+            return friendsPanelOwnsFailure ? nil : .error(error)
+        }
+        // Une simple précision : elle ne cache jamais une erreur et son « Réessayer ».
         if let issue = locationIssue { return .location(issue) }
-        if let error = model.errorMessage { return .error(error) }
         // Le contrôle « Vue partielle » porte cet état et son explication.
         if !limitMessages.isEmpty { return nil }
         if viewportGate.admitted == nil {
@@ -3887,9 +4041,7 @@ struct MapExplorerView: View {
         if showsEmptyCellsNotice && (!nothingShown || shownLayers == [.communitySite]) {
             return .info(String(localized: "Aucune cellule repérée par la communauté ici pour l’instant."), icon: "scope")
         }
-        if nothingShown {
-            return .info(String(localized: "Aucun résultat reçu pour cette vue et ces filtres."), icon: "map")
-        }
+        if nothingShown { return .empty }
         if !model.isLoading && !model.hasCurrentResponse {
             return .info(String(localized: "Chargement interrompu. Déplace la carte pour réessayer."), icon: "arrow.clockwise")
         }
@@ -3914,7 +4066,7 @@ struct MapExplorerView: View {
                 mapToast(issue.message, icon: "location.slash", tint: SQColor.warning)
                 Button(issue.actionTitle) {
                     switch issue {
-                    case .denied:
+                    case .denied, .approximate:
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     case .unavailable:
                         centerOnCurrentLocation()
@@ -3929,15 +4081,32 @@ struct MapExplorerView: View {
         case .error(let error)?:
             VStack(spacing: SQSpace.xs) {
                 mapToast(error, icon: "exclamationmark.triangle.fill", tint: SQColor.warning)
-                Button("Réessayer") { fetchTask = Task { await reloadCurrentRegion() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(SQColor.brandRed)
-                    .foregroundStyle(SQColor.onAccent)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("map.status.retry")
+                GradientButton("Réessayer", systemImage: "arrow.clockwise", style: .secondary) {
+                    fetchTask = Task { await reloadCurrentRegion() }
+                }
+                .frame(maxWidth: 240)
+                .accessibilityIdentifier("map.status.retry")
             }
         case .info(let text, let icon)?:
             mapToast(text, icon: icon, tint: SQColor.labelSecondary)
+        case .empty?:
+            VStack(spacing: SQSpace.xs) {
+                mapToast(String(localized: "Rien à afficher ici."), icon: "map", tint: SQColor.labelSecondary)
+                // Un geste utile : retirer les filtres s'il y en a, sinon voir plus large.
+                if activeFilterCount > 0 {
+                    GradientButton("Réinitialiser les filtres", systemImage: "arrow.counterclockwise", style: .secondary) {
+                        clearRefinementFilters()
+                    }
+                    .frame(maxWidth: 240)
+                    .accessibilityIdentifier("map.status.clearFilters")
+                } else if mapZoom > 3 {
+                    GradientButton("Dézoomer", systemImage: "minus.magnifyingglass", style: .secondary) {
+                        requestCamera(center: mapCenter, zoom: max(mapZoom - 2, 3))
+                    }
+                    .frame(maxWidth: 240)
+                    .accessibilityIdentifier("map.status.zoomOut")
+                }
+            }
         case nil:
             EmptyView()
         }
@@ -3997,6 +4166,17 @@ struct MapExplorerView: View {
 
     private var activeFilterCount: Int { filterSelection.activeRefinementCount }
 
+    /// Retire les affinements (technologies, bandes, partage, fenêtres, statuts) ; pays, réseau et couches restent.
+    private func clearRefinementFilters() {
+        let current = filterSelection
+        var next = MapFilterSelection.defaults(market: current.market, operatorName: current.operatorName)
+        next.layers = current.layers
+        next.photosFriendsOnly = current.photosFriendsOnly
+        next.azimuthStyle = current.azimuthStyle
+        if let entry = model.currentMarketEntry { next = next.normalized(for: entry, dromRegion: model.currentDromRegion) }
+        _ = applyFilterSelection(next)
+    }
+
     /// Écran ANFR demandé depuis la feuille Carte, ouvert une fois celle-ci fermée.
     private func openPendingANFR() {
         guard let destination = pendingANFR else { return }
@@ -4041,6 +4221,13 @@ struct MapExplorerView: View {
             if let location = await services.location.currentLocation(timeoutSeconds: 8) {
                 let coordinate = location.coordinate
                 requestCamera(center: coordinate, zoom: 15)
+                // Position approximative : dite une fois, sans bloquer la carte (le toast s'efface seul).
+                if CLLocationManager().accuracyAuthorization == .reducedAccuracy, !approximateLocationNoticeShown {
+                    approximateLocationNoticeShown = true
+                    locationIssue = .approximate
+                    try? await Task.sleep(nanoseconds: 12_000_000_000)
+                    if locationIssue == .approximate { locationIssue = nil }
+                }
             } else {
                 // Distinguer le refus d'autorisation (l'utilisateur peut agir) d'une
                 // simple indisponibilité, au lieu d'un message générique opaque (UXP-08).
@@ -4077,8 +4264,37 @@ struct MapExplorerView: View {
                 if !places.isEmpty {
                     searchSection("Lieux", count: nil, results: places) { selectSearchResult($0) }
                 }
+                if model.searchSitesUnavailable { searchSitesRetryRow }
             }
         }
+    }
+
+    /// Les lieux ont répondu mais pas les sites : une ligne le dit, avec « Réessayer ».
+    private var searchSitesRetryRow: some View {
+        HStack(spacing: SQSpace.sm) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(SQColor.warning)
+                .accessibilityHidden(true)
+            Text("Les antennes n’ont pas pu être cherchées.")
+                .font(SQType.subhead(.regular))
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: SQSpace.xs)
+            Button {
+                Haptics.light()
+                Task { await model.search() }
+            } label: {
+                Text("Réessayer")
+                    .font(SQType.callout(.semibold))
+                    .foregroundStyle(SQColor.ink2)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(SQPressButtonStyle())
+            .accessibilityIdentifier("map.search.sitesRetry")
+        }
+        .padding(.top, SQSpace.xs)
     }
 
     /// Carte blanche à la taille du contenu ; elle défile seulement quand
@@ -4398,6 +4614,7 @@ struct MapExplorerView: View {
         model.searchResults = []
         model.isSearching = false
         model.searchFailed = false
+        model.searchSitesUnavailable = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
@@ -4636,11 +4853,14 @@ struct MapExplorerView: View {
         }
         payloads += friendPayloads
         if filters.contains(.antenna) {
-            payloads += model.antennaClusters.map { cluster in
-                MapAnnotationPayload(
+            payloads += model.antennaClusters.compactMap { cluster -> MapAnnotationPayload? in
+                // « Plusieurs réseaux » : le groupe ne compte et ne colore que les réseaux choisis.
+                guard let share = MapExplorerViewModel.clusterShare(counts: cluster.operatorCounts, total: cluster.count,
+                                                                    chosen: model.operatorSet) else { return nil }
+                return MapAnnotationPayload(
                     id: "antenna-cluster-\(cluster.id)",
                     kind: .antenna,
-                    title: String(localized: "\(cluster.count) antennes"),
+                    title: String(localized: "\(share.count) antennes"),
                     subtitle: String(localized: "Zoomer pour les détails"),
                     coordinate: CLLocationCoordinate2D(latitude: cluster.lat, longitude: cluster.lng),
                     metric: "cluster",
@@ -4650,14 +4870,14 @@ struct MapExplorerView: View {
                         tech: cluster.tech,
                         timestamp: cluster.latestTimestamp,
                         operatorName: model.operatorSet.count >= 2 ? model.operatorSummaryLabel : model.operatorLabel(model.operatorFilter),
-                        clusterCount: cluster.count
+                        clusterCount: share.count
                     ),
                     antennaId: nil,
-                    clusterCount: cluster.count,
+                    clusterCount: share.count,
                     azimuths: [],
                     showsAzimuths: false,
                     tint: model.operatorFilter.uppercased() == "ALL" ? nil : model.operatorAccent(model.operatorFilter),
-                    operatorTints: antennaClusterTints(operatorKeys: cluster.operatorCounts.map { Array($0.keys) } ?? [])
+                    operatorTints: antennaClusterTints(operatorKeys: share.operatorKeys)
                 )
             }
             // Badges de panne : uniquement quand le filtre « Pannes » est ÉTEINT.
@@ -4696,7 +4916,7 @@ struct MapExplorerView: View {
                         .filter { !$0.isEmpty }
                         .joined(separator: " · "),
                     coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
-                    metric: site.height.map { "\(Int($0)) m" },
+                    metric: site.height.map { SQUnits.height(meters: $0) },
                     backendId: site.siteId ?? site.id,
                     details: nil,
                     antennaId: site.id,
@@ -4704,10 +4924,11 @@ struct MapExplorerView: View {
                     azimuths: sharedAzimuthsApply(to: site) ? [] : site.azimuths,
                     showsAzimuths: mapZoom >= 13,
                     // Filtré sur un opérateur, un site partagé (ZB, Crozon) prend sa
-                    // couleur : son premier opérateur peut être l'autre partenaire.
+                    // couleur : son premier opérateur peut être l'autre partenaire. De même
+                    // en « Plusieurs réseaux » : la couleur d'un réseau choisi.
                     tint: model.operatorAccent(
                         model.operatorFilter.uppercased() == "ALL"
-                            ? (site.operators.first ?? model.operatorFilter)
+                            ? (tintedOperators(of: site).first ?? site.operators.first ?? model.operatorFilter)
                             : model.operatorFilter
                     ),
                     contributionPhotos: site.photoCount,
@@ -4744,7 +4965,7 @@ struct MapExplorerView: View {
     /// `site.siteId ?? site.id` comme `targetId`.
     private var communityOutageMarksBySite: [String: CommunityOutageMark] {
         var marks: [String: CommunityOutageMark] = [:]
-        for outage in model.communityOutages where outage.state.isVisible && !outage.targetId.isEmpty {
+        for outage in model.visibleCommunityOutages where outage.state.isVisible && !outage.targetId.isEmpty {
             let mark = CommunityOutageMark(severity: outage.severity, confirmed: outage.state == .confirmed)
             // Un site peut porter deux pannes (deux opérateurs). Le badge unique
             // affiche alors la plus grave, puis la mieux établie — sinon il
@@ -4787,11 +5008,11 @@ struct MapExplorerView: View {
     ///
     /// Ce calcul ne tourne qu'à cette reconstruction (`refreshMapRender`), pas à chaque rendu.
     private var operatorIncidentMarksByAntenna: [String: OperatorIncidentMark] {
-        guard !model.outages.isEmpty, !model.antennas.isEmpty else { return [:] }
+        guard !model.visibleOutages.isEmpty, !model.antennas.isEmpty else { return [:] }
         let radius = Self.operatorIncidentMatchRadiusMeters
         // Dépliés une fois : re-déballer `lat`/`lon` et re-normaliser `issueType` au cœur de la
         // boucle interne coûterait autant que la distance elle-même.
-        let incidents: [(lat: Double, lon: Double, issueType: String)] = model.outages.compactMap {
+        let incidents: [(lat: Double, lon: Double, issueType: String)] = model.visibleOutages.compactMap {
             guard let lat = $0.lat, let lon = $0.lon else { return nil }
             return (lat, lon, ($0.issueType ?? "down").lowercased())
         }
@@ -4832,7 +5053,7 @@ struct MapExplorerView: View {
         guard filters.contains(.outage) else { return [] }
         let pairs = outagePairs
         let merged = mergedOutages
-        let individual = model.communityOutages.compactMap { outage -> MapAnnotationPayload? in
+        let individual = model.visibleCommunityOutages.compactMap { outage -> MapAnnotationPayload? in
             guard outage.state.isVisible else { return nil }
             // Fondue dans son incident, qui la porte et l'ouvre depuis sa fiche (OUTAGE-MERGE §3).
             guard !merged.hidden.contains(outage.id) else { return nil }
@@ -4882,7 +5103,7 @@ struct MapExplorerView: View {
     /// (ambre ↑), déclaré / prévu (blanc), comme Android.
     private var plannedPayloads: [MapAnnotationPayload] {
         guard filters.contains(.planned) else { return [] }
-        let individual = model.plannedSites.compactMap { site -> MapAnnotationPayload? in
+        let individual = model.visiblePlannedSites.compactMap { site -> MapAnnotationPayload? in
             guard matchesSelectedBands(in: plannedBandSearchFields(site)) else { return nil }
             guard let lat = site.lat, let lon = site.lon else { return nil }
             let status = site.activation?.status ?? .planned
@@ -4904,7 +5125,7 @@ struct MapExplorerView: View {
                 id: "planned-\(site.id)",
                 kind: .planned,
                 title: site.codeSite ?? String(localized: "Site prévisionnel"),
-                subtitle: [site.operator, site.commune].compactMap { $0 }.joined(separator: " · "),
+                subtitle: [site.operator, site.commune.map(ANFRText.city)].compactMap { $0 }.joined(separator: " · "),
                 coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon),
                 metric: techLine.isEmpty ? nil : techLine,
                 backendId: site.codeSite ?? site.id,
@@ -4932,7 +5153,7 @@ struct MapExplorerView: View {
         guard filters.contains(.outage) else { return [] }
         let pairs = outagePairs
         let merged = mergedOutages
-        let individual = model.outages.compactMap { site -> MapAnnotationPayload? in
+        let individual = model.visibleOutages.compactMap { site -> MapAnnotationPayload? in
             guard matchesSelectedOutageBands(site) else { return nil }
             guard let lat = site.lat, let lon = site.lon else { return nil }
             let kindKey = (site.issueType ?? "down").lowercased()
@@ -4940,9 +5161,10 @@ struct MapExplorerView: View {
                 id: "outage-\(site.id)",
                 kind: .outage,
                 title: site.siteId ?? String(localized: "Site en panne"),
-                subtitle: [site.operator, site.commune].compactMap { $0 }.joined(separator: " · "),
+                subtitle: [site.operator, site.commune.map(ANFRText.city)].compactMap { $0 }.joined(separator: " · "),
                 coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon),
-                metric: site.status,
+                // Lu par VoiceOver : des mots, pas le code du flux (« INT », « MAINT »).
+                metric: OperatorIncidentCard.issueLabel(for: kindKey),
                 backendId: site.siteId ?? site.id,
                 details: MapItemDetails(
                     operatorName: site.operator,
@@ -4971,10 +5193,10 @@ struct MapExplorerView: View {
         guard !filters.contains(.antenna) else { return ([], []) }
         // Une panne fondue dans son incident n'a plus de marqueur : rien à écarter.
         let hidden = mergedOutages.hidden
-        let community = model.communityOutages.filter {
+        let community = model.visibleCommunityOutages.filter {
             $0.state.isVisible && ($0.latitude != 0 || $0.longitude != 0) && !hidden.contains($0.id)
         }
-        let incidents = model.outages.compactMap { site -> (id: String, lat: Double, lon: Double)? in
+        let incidents = model.visibleOutages.compactMap { site -> (id: String, lat: Double, lon: Double)? in
             guard matchesSelectedOutageBands(site), let lat = site.lat, let lon = site.lon else { return nil }
             return (site.id, lat, lon)
         }
@@ -4993,10 +5215,10 @@ struct MapExplorerView: View {
     private var mergedOutages: (hidden: Set<String>, carriers: Set<String>) {
         guard filters.contains(.outage) else { return ([], []) }
         return Self.mergedOutages(
-            community: model.communityOutages.filter { $0.state.isVisible }.map {
+            community: model.visibleCommunityOutages.filter { $0.state.isVisible }.map {
                 ($0.id, $0.operatorIncident.flatMap { $0.matchConfidence.isSure ? $0.key : nil })
             },
-            incidents: model.outages.compactMap { site -> (id: String, key: String)? in
+            incidents: model.visibleOutages.compactMap { site -> (id: String, key: String)? in
                 guard matchesSelectedOutageBands(site), site.lat != nil, site.lon != nil,
                       let key = site.incidentKey else { return nil }
                 return (site.id, key)
@@ -5178,11 +5400,7 @@ struct MapExplorerView: View {
         guard filters.contains(.speedtest) else { return [] }
         let techs = model.techFilters
         // Plusieurs opérateurs : la mesure porte un nom affiché (« Orange »), ramené au nom complet.
-        let operatorNames: Set<String>? = model.operatorSet.count >= 2
-            ? Set(model.operatorSet.flatMap { key in
-                [key, model.operatorShortLabel(key), model.operatorLabel(key)].map { (SQBrand.operatorName($0) ?? $0).lowercased() }
-            })
-            : nil
+        let operatorNames = model.operatorSetNames
         var seen = Set<String>()
         var features: [SpeedtestFeature] = []
         for tile in model.speedtestTiles {
@@ -5192,7 +5410,7 @@ struct MapExplorerView: View {
                     guard let name = marker.operator, operatorNames.contains((SQBrand.operatorName(name) ?? name).lowercased()) else { continue }
                 }
                 if !techs.isEmpty, !Self.speedtestMatchesTech(marker.tech, selected: techs) { continue }
-                guard matchesSelectedBand(marker.band) || matchesSelectedBands(in: [marker.frequency, marker.tech].compactMap { $0 }) else { continue }
+                guard matchesSelectedBands(band: marker.band, in: [marker.frequency, marker.tech].compactMap { $0 }) else { continue }
                 features.append(
                     SpeedtestFeature(
                         id: marker.id,
@@ -5218,7 +5436,7 @@ struct MapExplorerView: View {
             (model.isCommunityOnlyMarket && filters.contains(.antenna))
         guard showsLayer else { return [] }
         var seen = Set<String>()
-        let payloads: [MapAnnotationPayload] = model.communitySiteTiles.flatMap(\.markers).compactMap { marker in
+        let payloads: [MapAnnotationPayload] = model.visibleCommunitySites.compactMap { marker in
             guard seen.insert(marker.id).inserted else { return nil }
             guard marker.lat != 0 || marker.lng != 0 else { return nil }
             let isProbable = marker.candidateKind == "community_probable"
@@ -5576,7 +5794,7 @@ struct MapExplorerView: View {
                 // Couche SIGNAL : exclure la couverture iOS génération-seule (source == "ios",
                 // sans RSRP) ; la couche génération les conserve. Parité tuiles/points.
                 guard coverageByGeneration || point.source != "ios" else { return false }
-                return matchesSelectedBand(point.band) || matchesSelectedBands(in: [point.frequency, point.technology, point.networkType].compactMap { $0 })
+                return matchesSelectedBands(band: point.band, in: [point.frequency, point.technology, point.networkType].compactMap { $0 })
             }
             // Mode génération : dédupliquer les frères NSA co-localisés (le repli
             // `CoverageHeatPoint` n'a PAS de `groupId` → clé = coordonnée) et ne garder
@@ -5659,12 +5877,6 @@ struct MapExplorerView: View {
         return true
     }
 
-    private func matchesSelectedBand(_ band: Int?) -> Bool {
-        guard !model.bandFilters.isEmpty else { return true }
-        guard let band else { return false }
-        return model.bandFilters.contains(band)
-    }
-
     /// Couleurs des opérateurs d'un site, pour le camembert des sites partagés.
     ///
     /// Vide dès qu'un opérateur précis est sélectionné : le backend ne renvoie
@@ -5673,10 +5885,16 @@ struct MapExplorerView: View {
     /// c'est juste le filtre qui masque les autres.
     private func operatorTints(for site: AntennaSite) -> [Color] {
         guard model.operatorFilter.uppercased() == "ALL", site.operators.count > 1 else { return [] }
+        let shown = tintedOperators(of: site)
+        return shown.count > 1 ? shown.map { model.operatorAccent($0) } : []
+    }
+
+    /// Opérateurs du site sans doublon, restreints aux réseaux choisis en « Plusieurs réseaux ».
+    private func tintedOperators(of site: AntennaSite) -> [String] {
         var seen = Set<String>()
         return site.operators
             .filter { seen.insert($0.uppercased()).inserted }
-            .map { model.operatorAccent($0) }
+            .filter { model.operatorSet.count < 2 || model.matchesOperatorSet(keys: [$0]) }
     }
 
     /// Indices, dans `operatorTints`, des opérateurs qui émettent en 5G.
@@ -5688,8 +5906,7 @@ struct MapExplorerView: View {
     private func fiveGTintIndices(for site: AntennaSite) -> [Int] {
         let tints = operatorTints(for: site)
         guard tints.count > 1, !site.operators5G.isEmpty else { return [] }
-        var seen = Set<String>()
-        let ordered = site.operators.filter { seen.insert($0.uppercased()).inserted }
+        let ordered = tintedOperators(of: site)
         let fiveG = Set(site.operators5G.map { $0.uppercased() })
         return ordered.enumerated()
             .filter { $0.offset < tints.count && fiveG.contains($0.element.uppercased()) }
@@ -5709,7 +5926,7 @@ struct MapExplorerView: View {
     private func azimuthBeams(for site: AntennaSite) -> [AzimuthBeam] {
         guard sharedAzimuthsApply(to: site) else { return [] }
         return MapExplorerViewModel.groupAzimuthBeams(
-            operators: site.operators,
+            operators: tintedOperators(of: site),
             azimuthsByOperator: site.azimuthsByOperator,
             tint: { [model] key in model.operatorAccent(key) }
         )
@@ -5725,14 +5942,12 @@ struct MapExplorerView: View {
     }
 
     private func matchesSelectedBands(in values: [String]) -> Bool {
-        guard !model.bandFilters.isEmpty else { return true }
-        let normalizedValues = values.map(Self.normalizedBandSearchText)
-        return model.bandFilters.contains { band in
-            let tokens = Self.bandSearchTokens(for: band)
-            return normalizedValues.contains { value in
-                tokens.contains { token in value.contains(token) }
-            }
-        }
+        MapBandText.matches(band: nil, texts: values, selected: model.bandFilters)
+    }
+
+    /// Bande connue : elle seule décide ; sinon les textes de la mesure.
+    private func matchesSelectedBands(band: Int?, in values: [String]) -> Bool {
+        MapBandText.matches(band: band, texts: values, selected: model.bandFilters)
     }
 
     private func plannedBandSearchFields(_ site: PlannedSiteLive) -> [String] {
@@ -5763,18 +5978,6 @@ struct MapExplorerView: View {
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "-", with: "")
             .replacingOccurrences(of: "_", with: "")
-    }
-
-    private static func bandSearchTokens(for band: Int) -> [String] {
-        switch band {
-        case 1: return ["b1", "n1", "2100"]
-        case 3: return ["b3", "1800"]
-        case 7: return ["b7", "2600"]
-        case 20: return ["b20", "800"]
-        case 28: return ["b28", "n28", "700"]
-        case 78: return ["n78", "3500", "3.5", "35ghz"]
-        default: return ["b\(band)", "n\(band)"]
-        }
     }
 
     private static func generationLabels(forBand band: Int) -> [String] {
@@ -6013,7 +6216,10 @@ struct MapExplorerView: View {
                     .clipShape(RoundedRectangle(cornerRadius: SQRadius.xl, style: .continuous))
                     .sqShadowSoft()
                     .padding(.leading, SQSpace.lg)
-                    .padding(.vertical, SQSpace.sm)
+                    .padding(.top, SQSpace.sm)
+                    // Le panneau s'arrête au-dessus du dock, au niveau des contrôles de la carte :
+                    // ses dernières lignes (signaler une panne, une erreur) passaient dessous.
+                    .padding(.bottom, SQDock.floatingContentInset)
             }
             .transition(.move(edge: .leading).combined(with: .opacity))
         }
@@ -6048,7 +6254,7 @@ struct MapExplorerView: View {
             caption: distance,
             operators: site.operators.map { MapPhotoSite.Operator(label: model.operatorLabel($0), color: model.operatorAccent($0)) },
             technologies: site.technologies,
-            height: site.height.map { "\(Int($0.rounded())) m" }
+            height: site.height.map { SQUnits.height(meters: $0) }
         )
     }
 
@@ -6327,7 +6533,7 @@ struct MapExplorerView: View {
             if result.isPending {
                 model.showMarketNotice(String(localized: "Proposition enregistrée. Elle sera envoyée automatiquement dès que la connexion le permettra."))
             } else {
-                if let notice = result.nearbyOfficialNotice { model.showMarketNotice(notice) }
+                if let notice = result.nearbyOfficialNotice { model.showMarketNotice(notice, seconds: 7) }
                 await reloadCurrentRegion()
             }
         } catch is CustomSiteAlreadyLinkedError {

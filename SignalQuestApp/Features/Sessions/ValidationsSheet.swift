@@ -17,6 +17,19 @@ final class ValidationsViewModel: ObservableObject {
         self.service = service
     }
 
+    /// Ce que la feuille montre : « vide » seulement quand la réponse est arrivée vide.
+    enum Display: Equatable {
+        case loading, content, empty
+        case failed(String)
+    }
+
+    var display: Display {
+        if let validations, !validations.isEmpty { return .content }
+        if validations == nil, let errorMessage { return isLoading ? .loading : .failed(errorMessage) }
+        if validations == nil || isLoading { return .loading }
+        return .empty
+    }
+
     func load() async {
         isLoading = true
         errorMessage = nil
@@ -61,19 +74,29 @@ struct ValidationsSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 header
-                if let v = model.validations, !v.isEmpty {
-                    group("eNB (4G)", short: "eNB", "enb", v.enb)
-                    group("PCI", short: "PCI", "pci", v.pci)
-                    group("Cell ID", short: "Cell ID", "cellid", v.cellid)
-                    group("gNB (5G)", short: "gNB", "gnb", v.gnb)
-                } else if !model.isLoading {
+                switch model.display {
+                case .content:
+                    if let v = model.validations {
+                        group("eNB (4G)", short: "eNB", "enb", v.enb)
+                        group("PCI", short: "PCI", "pci", v.pci)
+                        group("Cell ID", short: "Cell ID", "cellid", v.cellid)
+                        group("gNB (5G)", short: "gNB", "gnb", v.gnb)
+                    }
+                case .failed(let message):
+                    // Lecture échouée : pas de réponse, donc pas de « Aucune validation ».
+                    ErrorStateView(title: "Validations indisponibles", message: message) {
+                        Task { await model.load() }
+                    }
+                case .empty:
                     EmptyStateView(
                         title: "Aucune validation",
                         message: "Aucune validation pour ce site. Sois le premier à confirmer ses identifiants.",
                         systemImage: "checkmark.seal"
                     )
+                case .loading:
+                    EmptyView()
                 }
-                if let errorMessage = model.errorMessage {
+                if let errorMessage = model.errorMessage, model.validations != nil {
                     Label(errorMessage, systemImage: "exclamationmark.triangle")
                         .font(SQType.caption).foregroundStyle(OutageTint.degradedInk)
                 }

@@ -174,6 +174,16 @@ final class CommunityInAntennaTilesTests: XCTestCase {
                                                    withAzimuth: true, bands: [])
         XCTAssertFalse(plain.isEmpty)
         XCTAssertFalse(CommunityTileURLProtocol.queries.contains { $0.contains("community") }, "la requête d'avant, sans paramètre")
+        XCTAssertFalse(CommunityTileURLProtocol.queries.contains { $0.contains("operators=") })
+
+        // Plusieurs réseaux : le serveur reçoit la liste, et compte ses groupes sur eux seuls.
+        CommunityTileURLProtocol.reset()
+        _ = try await service.antennaTiles(bounds: bounds, zoom: 14, market: "FR", operatorName: "ORANGE,SFR",
+                                           withAzimuth: true, bands: [])
+        XCTAssertFalse(CommunityTileURLProtocol.queries.isEmpty)
+        XCTAssertTrue(CommunityTileURLProtocol.queries.allSatisfy {
+            $0.contains("operator=ALL") && ($0.removingPercentEncoding ?? $0).contains("operators=ORANGE,SFR")
+        }, "\(CommunityTileURLProtocol.queries)")
     }
 }
 

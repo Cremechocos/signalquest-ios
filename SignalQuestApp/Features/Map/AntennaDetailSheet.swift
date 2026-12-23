@@ -246,7 +246,7 @@ struct AntennaDetailSheet: View {
     /// entre titulaires : la site_key hex-40, que la route accepte aussi, désigne le bon
     /// site. En France, le sup_id reste commun aux opérateurs d'un support partagé.
     private var detailsSiteId: String {
-        market.uppercased() == "CA" ? site.writeSiteId : site.siteId ?? site.id
+        site.readSiteId(market: market)
     }
 
     init(
@@ -472,9 +472,19 @@ struct AntennaDetailSheet: View {
 
     /// « Ajouter une photo » : disponible quelle que soit la présence de photos
     /// existantes. Réutilise `PhotoService.uploadPhoto` (siteId/anfr/opérateur).
-    private var addPhotoContent: some View {
+    private var addPhotoContent: AnyView {
         let uploading = model.isUploadingPhoto
-        return VStack(alignment: .leading, spacing: SQSpace.sm) {
+        if isGuest {
+            return AnyView(
+                VStack(spacing: 0) {
+                    reportRow("Connecte-toi pour ajouter une photo.", icon: "person.crop.circle",
+                              identifier: "antenna.detail.addPhotoGuest") { openSignIn() }
+                }
+                .padding(.horizontal, SQSpace.md)
+                .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+            )
+        }
+        return AnyView(VStack(alignment: .leading, spacing: SQSpace.sm) {
             PhotosPicker(selection: $photoPickerItem, matching: .images) {
                 HStack(spacing: SQSpace.sm) {
                     if uploading {
@@ -499,7 +509,7 @@ struct AntennaDetailSheet: View {
                     .foregroundStyle(message.contains("merci") ? SQColor.success : SQColor.dangerInk)
             }
         }
-        .foregroundStyle(SQColor.label)
+        .foregroundStyle(SQColor.label))
     }
 
     private var photoOperatorChoices: [String] {
@@ -1049,18 +1059,19 @@ struct AntennaDetailSheet: View {
                 communityBlock(details, proxy)
             }
             // Les cellules que le membre a placées ici, à corriger sans passer par les logs.
-            SiteIdentificationsSection(siteId: site.siteId ?? site.id, service: services.identify,
+            // Relues sous la clé où elles s'écrivent (au Canada, l'empreinte du site).
+            SiteIdentificationsSection(siteId: detailsSiteId, service: services.identify,
                                        sectorCounts: model.details?.core?.cellIdentifiers)
-                .id(site.siteId ?? site.id)
+                .id(detailsSiteId)
             // SECTOR-ORIGIN r1.3 : les lignes que le membre a votées, avec leur « Je confirme ».
             SectorVoterSection(
-                identifiers: model.details?.core?.cellIdentifiers, siteId: site.siteId ?? site.id,
+                identifiers: model.details?.core?.cellIdentifiers, siteId: detailsSiteId,
                 marketCode: market, service: services.identify, isOnline: services.networkPath.isOnline
             ) {
                 await model.load(id: detailsSiteId, market: market, operatorName: selectedOperator, anfrCode: site.anfrCode)
                 return model.details?.core?.cellIdentifiers
             }
-            .id(site.siteId ?? site.id)
+            .id(detailsSiteId)
             sightCard
             // OFFICIAL-NEARBY r1 §3 : la Suisse sert sa classe de puissance, sa limite et son
             // type d'installation ; Bruxelles, le nombre d'opérateurs. Une ligne par champ servi.
@@ -1431,7 +1442,7 @@ struct AntennaDetailSheet: View {
         guard supportOperators.count > 1, !others.isEmpty else { return }
         loadingOtherOperators.formUnion(others)
         let service = services.antennas
-        let id = site.siteId ?? site.id
+        let id = detailsSiteId
         let anfrCode = site.anfrCode
         let market = market
         await withTaskGroup(of: (String, AntennaDetails?).self) { group in
@@ -1515,19 +1526,36 @@ struct AntennaDetailSheet: View {
     /// Les signalements, en lignes au bas de l'onglet plutôt qu'en grande carte.
     private var reportRows: some View {
         VStack(spacing: 0) {
-            if !outages.contains(where: { $0.state.isVisible }) {
-                reportRow("Signaler une panne", icon: "exclamationmark.triangle", identifier: "antenna.detail.reportOutage") {
-                    showOutageReport = true
+            if isGuest {
+                // Un invité n'a pas de session : le dire avant le formulaire, pas après l'envoi.
+                reportRow("Connecte-toi pour signaler une panne ou une erreur sur ce site.", icon: "person.crop.circle",
+                          identifier: "antenna.detail.reportGuest") { openSignIn() }
+            } else {
+                if !outages.contains(where: { $0.state.isVisible }) {
+                    reportRow("Signaler une panne", icon: "exclamationmark.triangle", identifier: "antenna.detail.reportOutage") {
+                        showOutageReport = true
+                    }
+                    Rectangle().fill(SQColor.separator).frame(height: 1)
                 }
-                Rectangle().fill(SQColor.separator).frame(height: 1)
-            }
-            reportRow("Signaler une erreur sur ce site", icon: "exclamationmark.bubble", identifier: "antenna.detail.reportError") {
-                reportInitialType = .other
-                showReportSheet = true
+                reportRow("Signaler une erreur sur ce site", icon: "exclamationmark.bubble", identifier: "antenna.detail.reportError") {
+                    reportInitialType = .other
+                    showReportSheet = true
+                }
             }
         }
         .padding(.horizontal, SQSpace.md)
         .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+    }
+
+    /// Pas de session (invité) : les envois seraient refusés par « Session expirée ».
+    private var isGuest: Bool {
+        !(AppEnvironment.usesDemoData || LocalAccountScope.sessionSnapshot() != nil)
+    }
+
+    /// La connexion vit dans ton espace : la fiche se ferme pour le laisser voir.
+    private func openSignIn() {
+        close()
+        services.router.openAccountSpace()
     }
 
     private func reportRow(_ title: String, icon: String, identifier: String, action: @escaping () -> Void) -> some View {
@@ -2131,6 +2159,7 @@ struct AntennaDetailSheet: View {
                     // corrige depuis la fiche même, sans chercher le bon type.
                     Button {
                         Haptics.light()
+                        if isGuest { return openSignIn() }
                         reportInitialType = .incorrectLeader
                         showReportSheet = true
                     } label: {
@@ -2256,7 +2285,7 @@ struct AntennaDetailSheet: View {
                     "Faisceau hertzien",
                     core.fhBeams.isEmpty
                         ? core.technical.hasFh.map { $0 ? String(localized: "Oui, direction non publiée") : String(localized: "Aucun") }
-                        : core.fhBeams.prefix(12).map { "\(Int($0.azimuth.rounded()))°" }.joined(separator: " · ")
+                        : core.fhBeams.map { "\(Int($0.azimuth.rounded()))°" }.joined(separator: " · ")
                 )
                 detailRow("Statut", core.displayStatus, corrected: corrected(core, operatorField: "status"))
                 ForEach(lifecycleDates(core), id: \.0) { label, value in
@@ -2564,8 +2593,8 @@ struct AzimuthFanView: View {
             )
 
             // Secteurs : faisceau ~65°, même convention que les marqueurs carte
-            // (azimut 0° = nord, sens horaire).
-            for azimuth in azimuths.prefix(8) {
+            // (azimut 0° = nord, sens horaire). Tous dessinés : le texte annonce leur nombre.
+            for azimuth in azimuths {
                 let halfBeam = 32.5
                 let start = Angle.degrees(azimuth - 90 - halfBeam)
                 let end = Angle.degrees(azimuth - 90 + halfBeam)
@@ -2600,7 +2629,7 @@ struct AzimuthFanView: View {
             // part du centre, franchit le cercle — le lien continue bien au-delà
             // du site — et se termine par une courte barre perpendiculaire : la
             // parabole vue de côté. Aucune icône, juste la géométrie du bond.
-            for azimuth in fhAzimuths.prefix(8) {
+            for azimuth in fhAzimuths {
                 let radians = (azimuth - 90) * .pi / 180
                 let dx = CGFloat(cos(radians))
                 let dy = CGFloat(sin(radians))

@@ -150,7 +150,8 @@ struct SectorConfirmTarget: Identifiable, Equatable, Sendable {
 }
 
 /// Le geste « Je confirme » : 8 s pendant lesquelles rien ne part (« Annuler » ne coûte aucun
-/// appel), puis l'appel, puis une relecture des lignes du membre pour afficher les statuts servis.
+/// appel ; fermer la fiche n'annule pas, l'appel part à la fin du décompte), puis l'appel, puis
+/// une relecture des lignes du membre pour afficher les statuts servis.
 @MainActor
 final class SectorConfirmModel: ObservableObject {
     enum Phase: Equatable {
@@ -204,14 +205,18 @@ final class SectorConfirmModel: ObservableObject {
         phase = .counting(target, secondsLeft: Self.delay)
         UIAccessibility.post(notification: .announcement,
                              argument: "\(SectorStatusText.pending(target)). \(SectorStatusText.countdown(Self.delay))")
-        task = Task { [weak self] in
+        // Référence forte, voulue : fermer la fiche ne retire pas le geste annoncé (« confirmé »),
+        // il part à la fin du décompte. « Annuler » reste possible tant que la fiche est ouverte.
+        let account = LocalAccountScope.sessionSnapshot()
+        task = Task {
             for remaining in stride(from: Self.delay - 1, through: 0, by: -1) {
-                guard let self else { return }
                 do { try await self.sleep(1_000_000_000) } catch { return }
                 guard !Task.isCancelled, case .counting = self.phase else { return }
                 if remaining > 0 { self.phase = .counting(target, secondsLeft: remaining) }
             }
-            await self?.send(target, reload: reload)
+            // Déconnexion pendant le décompte : jamais au nom d'un autre compte.
+            if let account, !account.isCurrent { return self.phase = .idle }
+            await self.send(target, reload: reload)
         }
     }
 

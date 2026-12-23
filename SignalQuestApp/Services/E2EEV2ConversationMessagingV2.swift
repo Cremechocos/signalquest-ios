@@ -40,6 +40,7 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
 
     private let transport: E2EEV2APITransport
     private let stateStore: E2EEV2ConversationStateStore
+    private let keyStore: E2EEV2EpochKeyStore
     private let ledgerStore: E2EEV2MessageLedgerStore
     private let messageStore: E2EEV2MessageStoreV2
     private let syncer: E2EEV2ConversationSyncV2
@@ -68,6 +69,7 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
     ) {
         self.notificationMirror = notificationMirror
         self.stateStore = stateStore
+        self.keyStore = keyStore
         self.ledgerStore = ledgerStore
         self.messageStore = messageStore
         self.expectedSession = expectedSession
@@ -299,6 +301,8 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
         }
         let mirrorGeneration = notificationMirror?.invalidate(conversationId)
         var last = E2EEV2MessageSendResultV2.needsEpoch
+        // epoch-key-missing-v1 : une seule relecture, une seule rotation par appel, jamais de boucle.
+        var triedMissingKey = false
         for _ in 0..<Self.maxSendRounds {
             guard let context = try? membershipContext(conversationId: conversationId, isGroup: isGroup) else {
                 return .failure(localError("e2ee-send-state-unavailable"))
@@ -328,6 +332,13 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
                 if case .failure(let error) = await syncer.sync(
                     conversationId: conversationId, isGroup: isGroup, devices: devices, expectedOwnerScopeId: expectedOwnerScopeId
                 ) { return .failure(error) }
+            case .failure(let error) where E2EEV2MessageSenderV2.isEpochKeyMissing(error):
+                guard !triedMissingKey else { return last }
+                triedMissingKey = true
+                if let outcome = await recoverMissingEpochKey(
+                    conversationId: conversationId, isGroup: isGroup, devices: devices,
+                    expectedOwnerScopeId: expectedOwnerScopeId
+                ) { return outcome }
             case .sent, .alreadyAccepted:
                 updateMirror(conversationId: conversationId, isGroup: isGroup, devices: devices, generation: mirrorGeneration)
                 return last
@@ -336,6 +347,91 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
             }
         }
         return last
+    }
+
+    /// Tourner seulement si le serveur sert encore l'époque dont la clé manque (epochNumberUnchanged).
+    static func mayForceRotation(after reread: E2EEV2ConversationSyncResult, missingEpoch: Int) -> Bool {
+        reread == .upToDate(epochNumber: missingEpoch)
+    }
+
+    /// Clé locale de l'époque courante ABSENTE alors que l'époque est saine
+    /// (epoch-key-missing-v1). Relit d'abord l'époque et l'enveloppe de cet appareil ; si
+    /// elle s'ouvre, l'époque est gardée. Sinon une seule rotation forcée, au plus une par
+    /// conversation et par appareil toutes les 10 minutes, échec compris. `nil` : l'envoi
+    /// reprend, avec le même `clientRequestId`. Coffre verrouillé ou illisible : erreur, jamais
+    /// de rotation.
+    private func recoverMissingEpochKey(
+        conversationId: String,
+        isGroup: Bool,
+        devices: E2EEV2CertifiedDeviceSet,
+        expectedOwnerScopeId: String
+    ) async -> E2EEV2MessageSendResultV2? {
+        guard let session = expectedSession ?? LocalAccountScope.sessionSnapshot(), session.isCurrent,
+              session.ownerScopeId == expectedOwnerScopeId else {
+            return .failure(localError("e2ee-send-state-unavailable"))
+        }
+        let ownerNamespace = session.ownerNamespace
+        let missing: Int
+        do {
+            guard let epoch = try stateStore.currentEpoch(conversationId: conversationId, ownerNamespace: ownerNamespace) else {
+                return .failure(localError("e2ee-send-state-unavailable"))
+            }
+            missing = epoch.epochNumber
+        } catch {
+            return .failure(localError("e2ee-send-state-unavailable"))
+        }
+        // 1. Relire l'époque courante du serveur. Une époque plus récente est gardée par la relève.
+        let reread = await syncer.sync(
+            conversationId: conversationId, isGroup: isGroup, devices: devices,
+            expectedOwnerScopeId: expectedOwnerScopeId, reopenKeyOfEpoch: missing
+        )
+        if case .failure(let error) = reread { return .failure(error) }
+        // 2. L'époque a changé, ou la clé est revenue : on garde l'époque, sans tourner.
+        do {
+            guard let current = try stateStore.currentEpoch(conversationId: conversationId, ownerNamespace: ownerNamespace),
+                  current.epochNumber == missing else { return nil }
+            guard try keyStore.isEpochKeyAbsent(
+                conversationId: conversationId, epochNumber: missing, ownerNamespace: ownerNamespace
+            ) else { return nil }
+            // Le serveur en est à une autre époque, que cet appareil ne peut pas ouvrir : tourner sur
+            // l'ancienne serait refusé et userait l'essai. L'envoi attend la prochaine relève.
+            guard Self.mayForceRotation(after: reread, missingEpoch: missing) else {
+                return .failure(localError(E2EEV2MessageSenderV2.epochKeyMissingMessage))
+            }
+            // 3. Au plus une rotation forcée toutes les 10 minutes ; l'heure est gardée avant l'essai.
+            let attemptMs = nowMs()
+            guard E2EEV2ConversationStateStore.mayRotateForMissingKey(
+                lastAtMs: try stateStore.lastMissingKeyRotationMs(conversationId: conversationId, ownerNamespace: ownerNamespace),
+                nowMs: attemptMs
+            ) else { return .failure(localError(E2EEV2MessageSenderV2.epochKeyMissingMessage)) }
+            try stateStore.recordMissingKeyRotation(
+                atMs: attemptMs, conversationId: conversationId, ownerNamespace: ownerNamespace
+            )
+        } catch {
+            return .failure(localError("e2ee-send-state-unavailable"))
+        }
+        // 4. Une rotation forcée par le chemin habituel, avec tous ses refus. Une chaîne en retard
+        //    se resynchronise puis la même tentative reprend : rien n'a encore été créé.
+        for _ in 0..<2 {
+            guard let context = try? membershipContext(conversationId: conversationId, isGroup: isGroup) else {
+                return .failure(localError("e2ee-send-state-unavailable"))
+            }
+            switch await rotator.rotateIfNeeded(
+                conversationId: conversationId, membership: context.head, membershipAt: context.membershipAt,
+                devices: devices, expectedOwnerScopeId: expectedOwnerScopeId, messageCount: context.messageCount,
+                force: true
+            ) {
+            case .failure(let error): return .failure(error)
+            case .membersNotTrusted(let untrusted): return .membersNotTrusted(untrusted)
+            case .upToDate, .rotated, .adopted: return nil
+            case .needsMembershipSync:
+                if case .failure(let error) = await syncer.sync(
+                    conversationId: conversationId, isGroup: isGroup, devices: devices,
+                    expectedOwnerScopeId: expectedOwnerScopeId
+                ) { return .failure(error) }
+            }
+        }
+        return .failure(localError(E2EEV2MessageSenderV2.epochKeyMissingMessage))
     }
 
     // MARK: Programmés chiffrés (E2EE-AUTO §7.8 F)

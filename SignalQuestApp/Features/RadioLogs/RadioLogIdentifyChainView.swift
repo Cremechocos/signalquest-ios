@@ -172,7 +172,7 @@ struct RadioLogIdentifyChainView: View {
             recenterOnSelection()
         }
         .sqPresent(isPresented: $showsMapPicker) {
-            RadioLogSiteMapPicker(site: site, picker: picker, antennas: antennas, customSites: customSites) { siteId in
+            RadioLogSiteMapPicker(site: site, picker: picker, antennas: antennas, customSites: customSites, onLeave: { dismiss() }) { siteId in
                 // Dans la file, on enchaîne : le site suivant est ce qu'on attend.
                 onIdentified(site, siteId)
                 identifiedCount += 1

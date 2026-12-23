@@ -1564,6 +1564,8 @@ struct AndroidCustomSiteMarker: Decodable, Identifiable, Equatable, Sendable {
     /// l'émet. Plus fiable que `radio.operator`, qui peut être un nom libre.
     let operatorKey: String?
     let radio: AndroidCustomSiteRadio?
+    /// Tous les réseaux du site : propriétaire, hébergés, radios relevées. Vide : serveur d'avant.
+    var operators: [String] = []
     /// Générations connues du site (« 4G », « 5G »), radios par opérateur comprises
     /// (COMMUNITY-TILES r2, § 3 et § 7). Vide : inconnues, ou serveur d'avant.
     var technologies: [String] = []
@@ -1573,7 +1575,7 @@ struct AndroidCustomSiteMarker: Decodable, Identifiable, Equatable, Sendable {
         case createdByDisplayName, createdAt, photoCount, primaryPhotoUrl
         case validationStatus, radio
         case operatorKey, infraOwnerOperator
-        case technologies
+        case operators, technologies
     }
 
     init(from decoder: Decoder) throws {
@@ -1593,6 +1595,7 @@ struct AndroidCustomSiteMarker: Decodable, Identifiable, Equatable, Sendable {
         operatorKey = c.decodeFlexibleString(forKey: .operatorKey)
             ?? c.decodeFlexibleString(forKey: .infraOwnerOperator)
         radio = (try? c.decodeIfPresent(AndroidCustomSiteRadio.self, forKey: .radio)) ?? nil
+        operators = c.decodeLossyArray([String].self, forKey: .operators)
         technologies = c.decodeLossyArray([String].self, forKey: .technologies)
     }
 

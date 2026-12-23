@@ -50,6 +50,16 @@ final class E2EEV2ThreadPresentationTests: XCTestCase {
         XCTAssertTrue(thread.notices.isEmpty)
     }
 
+    /// Un membre parti du groupe garde un nom lisible ; ailleurs, rien n'est supposé.
+    func testAMemberWhoLeftTheGroupIsStillNamed() {
+        let left = E2EEV2ThreadPresenter.author("user_parti", members: [bruno.id: bruno], isGroup: true, ownUserId: carla.id)
+        XCTAssertEqual(left?.displayName, String(localized: "Ancien membre"))
+        XCTAssertEqual(E2EEV2ThreadPresenter.author(bruno.id, members: [bruno.id: bruno], isGroup: true, ownUserId: nil)?.displayName, "Bruno")
+        XCTAssertNil(E2EEV2ThreadPresenter.author(carla.id, members: [bruno.id: bruno], isGroup: true, ownUserId: carla.id), "Moi")
+        XCTAssertNil(E2EEV2ThreadPresenter.author("user_parti", members: [:], isGroup: true, ownUserId: nil), "Annuaire pas encore lu")
+        XCTAssertNil(E2EEV2ThreadPresenter.author("user_parti", members: [bruno.id: bruno], isGroup: false, ownUserId: nil))
+    }
+
     /// P03 : seuls les derniers messages deviennent des bulles ; les plus anciens se présentent à la demande.
     func testOnlyTheLatestMessagesArePresentedWhenAWindowIsGiven() {
         let all = (1...5).map { index in

@@ -1438,15 +1438,9 @@ private struct SessionSignalChart: View {
                             onTap?()
                         }
                     })
-                    .gesture(
-                        DragGesture(minimumDistance: isExpanded ? 0 : 8)
-                            .onChanged { value in
-                                select(at: value.location.x - plot.origin.x, proxy: proxy)
-                            }
-                            .onEnded { _ in
-                                if !isExpanded { selection = nil }
-                            }
-                    )
+                    .sqChartScrub(isExpanded ? .fullScreen : .page,
+                                  onScrub: { select(at: $0.x - plot.origin.x, proxy: proxy) },
+                                  onEnded: { if !isExpanded { selection = nil } })
             }
         }
         .accessibilityElement(children: .ignore)

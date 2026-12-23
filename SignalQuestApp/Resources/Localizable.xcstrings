@@ -6562,15 +6562,39 @@
     "%lld écartés : %@" : {
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld set aside: %@"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld set aside: %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld set aside: %@"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld écartés : %@"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld écarté : %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld écartés : %@"
+                }
+              }
+            }
           }
         }
       }
@@ -6578,15 +6602,39 @@
     "%lld écartés" : {
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld set aside"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld set aside"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld set aside"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld écartés"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld écarté"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld écartés"
+                }
+              }
+            }
           }
         }
       }
@@ -19129,15 +19177,39 @@
     "%lld actifs" : {
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld active"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld active"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld active"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld actifs"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld actif"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld actifs"
+                }
+              }
+            }
           }
         }
       }
@@ -19791,22 +19863,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "%lld mesures · %lld contributeurs" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld measurements · %lld contributors"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld mesures · %lld contributeurs"
           }
         }
       }
@@ -52585,22 +52641,6 @@
         }
       }
     },
-    "Aucun résultat reçu pour cette vue et ces filtres." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No results received for this view and these filters."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun résultat reçu pour cette vue et ces filtres."
-          }
-        }
-      }
-    },
     "Aucun secteur" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -67015,23 +67055,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Incident"
-          }
-        }
-      }
-    },
-    "Incident rattaché à ce site par proximité (%lld m)." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Incident matched to this site by proximity (%lld m)."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Incident rattaché à ce site par proximité (%lld m)."
           }
         }
       }
@@ -92429,64 +92452,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vous êtes dans le lobe du secteur %1$lld° (écart %2$lld°)"
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
-    "Tu es à %lld m du site, à %lld m près." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You are %lld m from the site, give or take %lld m."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu es à %lld m du site, à %lld m près."
-          }
-        }
-      }
-    },
-    "SQFormal|Tu es à %lld m du site, à %lld m près." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vous êtes à %lld m du site, à %lld m près."
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
-    "Tu es à %lld m du site." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You are %lld m from the site."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu es à %lld m du site."
-          }
-        }
-      }
-    },
-    "SQFormal|Tu es à %lld m du site." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vous êtes à %lld m du site."
           }
         }
       },
@@ -133057,6 +133022,317 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This reminder stays on this device. The notification doesn’t show the message."
+          }
+        }
+      }
+    },
+    "Les amis n’ont pas pu être chargés." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Friends couldn’t be loaded."
+          }
+        }
+      }
+    },
+    "Rien à afficher ici." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to show here."
+          }
+        }
+      }
+    },
+    "Dézoomer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoom out"
+          }
+        }
+      }
+    },
+    "Les antennes n’ont pas pu être cherchées." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cell sites couldn’t be searched."
+          }
+        }
+      }
+    },
+    "Position approximative : active « Position exacte » dans Réglages pour te localiser précisément." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approximate location: turn on “Precise Location” in Settings to locate yourself accurately."
+          }
+        }
+      }
+    },
+    "SQFormal|Position approximative : active « Position exacte » dans Réglages pour te localiser précisément." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Position approximative : activez « Position exacte » dans Réglages pour vous localiser précisément."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Tu es à %@ du site." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are %@ from the site."
+          }
+        }
+      }
+    },
+    "SQFormal|Tu es à %@ du site." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous êtes à %@ du site."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Tu es à %@ du site, à %@ près." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are %1$@ from the site, give or take %2$@."
+          }
+        }
+      }
+    },
+    "SQFormal|Tu es à %@ du site, à %@ près." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous êtes à %1$@ du site, à %2$@ près."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Incident rattaché à ce site par proximité (%@)." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incident matched to this site by proximity (%@)."
+          }
+        }
+      }
+    },
+    "Connecte-toi pour signaler une panne ou une erreur sur ce site." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to report an outage or an error on this site."
+          }
+        }
+      }
+    },
+    "SQFormal|Connecte-toi pour signaler une panne ou une erreur sur ce site." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous pour signaler une panne ou une erreur sur ce site."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Connecte-toi pour ajouter une photo." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to add a photo."
+          }
+        }
+      }
+    },
+    "SQFormal|Connecte-toi pour ajouter une photo." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectez-vous pour ajouter une photo."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "%@ (support le plus proche)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (nearest site)"
+          }
+        }
+      }
+    },
+    "hauteur estimée" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "estimated height"
+          }
+        }
+      }
+    },
+    "Validations indisponibles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Validations unavailable"
+          }
+        }
+      }
+    },
+    "1 connexion sur %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 of %lld connections"
+          }
+        }
+      }
+    },
+    "Relevé incomplet : il peut manquer des chiffres." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incomplete data: some figures may be missing."
+          }
+        }
+      }
+    },
+    "30 minutes sans bouger : le trajet est arrêté et enregistré. Pour continuer, lance un nouveau trajet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 minutes without moving: the trip was stopped and saved. To keep going, start a new trip."
+          }
+        }
+      }
+    },
+    "SQFormal|30 minutes sans bouger : le trajet est arrêté et enregistré. Pour continuer, lance un nouveau trajet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 minutes sans bouger : le trajet est arrêté et enregistré. Pour continuer, lancez un nouveau trajet."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "30 minutes sans bouger : le trajet est arrêté. Il ne contenait rien à enregistrer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 minutes without moving: the trip was stopped. There was nothing in it to save."
+          }
+        }
+      }
+    },
+    "%lld contributeurs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld contributor"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld contributors"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld contributeur"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld contributeurs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Ancien membre" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Former member"
           }
         }
       }

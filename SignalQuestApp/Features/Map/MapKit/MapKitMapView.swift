@@ -783,8 +783,32 @@ struct MapKitMapView: UIViewRepresentable {
             map.setVisibleMapRect(fitted, edgePadding: padding, animated: true)
         }
 
+        /// Un double toucher zoome (MapKit) : le premier toucher attend ce délai avant d'ouvrir la
+        /// mesure touchée, et un second l'annule. Pas de second `UITapGestureRecognizer` sur la
+        /// carte : ses gestes restent ceux de MapKit, sans rien qui attende les mêmes touches.
+        static let doubleTapWindow: TimeInterval = 0.35
+        private var lastTapAt: Date?
+        private var pendingOpen: Task<Void, Never>?
+
+        static func isDoubleTap(previous: Date?, now: Date) -> Bool {
+            guard let previous else { return false }
+            return now >= previous && now.timeIntervalSince(previous) < doubleTapWindow
+        }
+
+        private func openUnlessDoubleTap(_ payload: MapAnnotationPayload) {
+            pendingOpen = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(Self.doubleTapWindow * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                self?.onSelect(payload)
+            }
+        }
+
         @objc func handleSpeedtestTap(_ recognizer: UITapGestureRecognizer) {
-            guard recognizer.state == .ended, let map = recognizer.view as? MKMapView,
+            guard recognizer.state == .ended else { return }
+            let now = Date(), isSecondTap = Self.isDoubleTap(previous: lastTapAt, now: now)
+            lastTapAt = now
+            pendingOpen?.cancel()
+            guard !isSecondTap, let map = recognizer.view as? MKMapView,
                   !latestSpeedtestFeatures.isEmpty || !sessionTraceMeasurements.isEmpty else { return }
             let tap = recognizer.location(in: map)
             // Un tap sur un marqueur (antenne, photo, ami) est déjà traité par
@@ -802,7 +826,7 @@ struct MapKitMapView: UIViewRepresentable {
                 let d = hypot(p.x - tap.x, p.y - tap.y)
                 if d < bestDist { bestDist = d; best = f }
             }
-            if let best { onSelect(Self.speedtestPayload(from: best)); return }
+            if let best { openUnlessDoubleTap(Self.speedtestPayload(from: best)); return }
             // Trajet vu seul : un point de couverture ouvre sa fiche, comme un speedtest (12/11).
             var nearest: SessionMeasurement?
             var nearestDist: CGFloat = 22
@@ -811,7 +835,7 @@ struct MapKitMapView: UIViewRepresentable {
                 let d = hypot(p.x - tap.x, p.y - tap.y)
                 if d < nearestDist { nearestDist = d; nearest = measurement }
             }
-            if let nearest { onSelect(Self.coveragePayload(from: nearest, deviceModel: sessionTraceDeviceModel)) }
+            if let nearest { openUnlessDoubleTap(Self.coveragePayload(from: nearest, deviceModel: sessionTraceDeviceModel)) }
         }
 
         /// Mesure d'un trajet → fiche « Couverture » de la carte, lue sur la mesure entière

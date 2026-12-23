@@ -122,7 +122,10 @@ final class AntennasService: AntennasServicing {
     ) async throws -> [AntennaSite] {
         var query = bbox.queryItems
         query.append(URLQueryItem(name: "market", value: market))
-        query.append(URLQueryItem(name: "operator", value: op))
+        // « ORANGE,SFR » : plusieurs réseaux, que le serveur filtre avant sa limite de 1 200 sites.
+        let several = op.contains(",")
+        query.append(URLQueryItem(name: "operator", value: several ? "ALL" : op))
+        if several { query.append(URLQueryItem(name: "operators", value: op)) }
         query.append(URLQueryItem(name: "minimal", value: "1"))
         query.append(URLQueryItem(name: "limit", value: "1200"))
         if !technologies.isEmpty {

@@ -147,7 +147,7 @@ struct RadioLogIdentifySheet: View {
                 ))
             }
             .sqPresent(isPresented: $showsMapPicker) {
-                RadioLogSiteMapPicker(site: site, picker: picker, antennas: antennas, customSites: customSites) { siteId in
+                RadioLogSiteMapPicker(site: site, picker: picker, antennas: antennas, customSites: customSites, onLeave: { dismiss() }) { siteId in
                     // On NE referme PAS : on revient ici pour dire à quel site le
                     // nœud est désormais rattaché. C'est la réponse à la question
                     // que l'écran posait.

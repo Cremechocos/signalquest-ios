@@ -164,6 +164,17 @@ extension OutageWatchPlace {
         }
     }
 
+    /// Le lieu du membre déjà posé à la position de la panne (le serveur refuse un doublon) : sa
+    /// ligne dit son nom au lieu de reproposer le bouton. `nil` si la lecture échoue.
+    static func existingPlace(for outage: CommunityOutage, in zones: PrivacyServicing) async -> OutagePlaceRef? {
+        guard let stored = try? await zones.zones() else { return nil }
+        let match = stored.first { zone in
+            guard let latitude = zone.latitude, let longitude = zone.longitude else { return false }
+            return abs(latitude - outage.latitude) < 1e-6 && abs(longitude - outage.longitude) < 1e-6
+        }
+        return match.map { OutagePlaceRef(zoneId: $0.id, name: $0.name) }
+    }
+
     /// « Annuler » : retire le lieu tout juste créé. Rend la phrase d'un échec, sinon `nil`.
     static func undo(_ place: OutagePlaceRef, in zones: PrivacyServicing) async -> String? {
         do {
@@ -536,8 +547,8 @@ final class CommunityOutagesListViewModel: ObservableObject {
 
     /// Confirme ou dément depuis la liste.
     ///
-    /// Recharge plutôt que de retoucher la ligne : un vote peut faire basculer l'état de la panne
-    /// — et donc les boutons de la ligne d'à côté —, et seul le serveur sait quand.
+    /// Relit la seule panne votée et remplace sa ligne : la liste garde sa place. Si la lecture
+    /// échoue, retour à la liste entière, que seul le serveur sait ordonner.
     func vote(outageId: String, kind: String, location: CLLocation? = nil) async {
         // Un second appui pendant le vote envoyait une seconde voix, refusée
         // alors que la première avait réussi (AF-CARTE-05).
@@ -556,11 +567,25 @@ final class CommunityOutagesListViewModel: ObservableObject {
                 accuracyMeters: location.flatMap { $0.horizontalAccuracy > 0 ? $0.horizontalAccuracy : nil }
             )
             guard requestedContext == context, !Task.isCancelled else { return }
+            if let fresh = try? await service.detail(outageId: outageId) {
+                guard requestedContext == context, !Task.isCancelled else { return }
+                // Une panne que le vote a rétablie ou mise en veille peut quitter la liste : le serveur le dit.
+                let unchanged = outages.first { $0.id == outageId }?.state == fresh.state
+                if unchanged || fresh.state.isVisible, replaceRow(with: fresh) { return }
+            }
             await reload()
         } catch {
             guard requestedContext == context, !Task.isCancelled, !error.isCancellation else { return }
             errorMessage = OutageWriteError.message(for: error)
         }
+    }
+
+    /// Remplace la ligne de même identifiant ; `false` si la liste ne la porte plus.
+    @discardableResult
+    func replaceRow(with outage: CommunityOutage) -> Bool {
+        guard let index = outages.firstIndex(where: { $0.id == outage.id }) else { return false }
+        outages[index] = outage
+        return true
     }
 
     /// L'auteur referme sa panne.
@@ -594,6 +619,10 @@ final class CommunityOutagesListViewModel: ObservableObject {
         defer { if watchingOutageId == outage.id { watchingOutageId = nil } }
         let outcome = await OutageWatchPlace.create(for: outage, in: zones)
         guard requestedContext == context, !Task.isCancelled, let outcome else { return nil }
+        if case .alreadyThere = outcome, let place = await OutageWatchPlace.existingPlace(for: outage, in: zones) {
+            guard requestedContext == context, !Task.isCancelled else { return nil }
+            createdPlaces[outage.id] = place
+        }
         if let place = outcome.place {
             createdPlaces[outage.id] = place
             // Le lieu peut désormais servir de filtre : relu au prochain chargement.

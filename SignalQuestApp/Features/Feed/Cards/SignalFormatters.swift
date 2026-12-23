@@ -52,6 +52,16 @@ enum SignalFormatters {
         return formatter
     }()
 
+    /// Jour seul du registre : lu à minuit UTC, il se dit en UTC (aux Antilles ou au Canada, le
+    /// fuseau de l'appareil afficherait la veille).
+    nonisolated private static let utcDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter
+    }()
+
     nonisolated private static let dayTimeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
@@ -78,7 +88,21 @@ enum SignalFormatters {
     static func date(_ value: String?, includingTime: Bool = false, relative: Bool = false) -> String? {
         guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         guard let date = SQDateParsing.parse(value) ?? spacedTimestamp(value) else { return value }
+        if isDayOnly(value) {
+            if relative, abs(date.timeIntervalSinceNow) < 30 * 24 * 60 * 60 {
+                return relativeFormatter.localizedString(for: date, relativeTo: Date())
+            }
+            return utcDayFormatter.string(from: date)
+        }
         return self.date(date, includingTime: includingTime, relative: relative)
+    }
+
+    /// « 2019-04-01 » : une date sans heure ni fuseau.
+    static func isDayOnly(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bytes = Array(trimmed.utf8)
+        guard bytes.count == 10, bytes[4] == 45, bytes[7] == 45 else { return false }
+        return bytes.enumerated().allSatisfy { $0.offset == 4 || $0.offset == 7 || (48...57).contains($0.element) }
     }
 
     /// Horodatage PostgreSQL sans fuseau, à espace et jusqu'à 6 décimales (« 2026-11-12
