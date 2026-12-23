@@ -876,11 +876,11 @@ final class CallManager: NSObject, ObservableObject {
         )
     }
 
-    /// Le correspondant est déjà en appel : le serveur l'a dit à la création, avant
+    /// Le correspondant est déjà en appel, ou son téléphone sonne : le serveur l'a dit à la création, avant
     /// toute salle. « Rappeler » reste proposé.
     private func busyNotice(for call: ActiveCall) -> EndNotice {
         EndNotice(
-            title: String(localized: "Occupé : cette personne est déjà en appel"),
+            title: String(localized: "Occupé : cette personne a déjà un autre appel"),
             message: nil,
             handle: call.handle,
             conversationId: call.conversationId,

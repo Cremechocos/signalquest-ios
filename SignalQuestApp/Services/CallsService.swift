@@ -30,10 +30,10 @@ struct CallSession: Decodable, Identifiable, Equatable {
     let myStatus: String?
 
     /// Motif de fin posé par le serveur à la création d'un appel. Seul « busy »
-    /// existe : le correspondant est déjà en appel. Absent dans tous les autres cas.
+    /// existe : le correspondant est déjà en appel, ou son téléphone sonne. Absent dans tous les autres cas.
     private(set) var endReason: String? = nil
 
-    /// Le correspondant est déjà en appel : aucune salle à rejoindre, aucun appel
+    /// Le correspondant est déjà en appel, ou son téléphone sonne : aucune salle à rejoindre, aucun appel
     /// à terminer, le serveur referme l'appel de lui-même. Une autre valeur, ou
     /// aucune, laisse l'appel suivre son cours.
     var isBusy: Bool { endReason == "busy" }

@@ -396,6 +396,106 @@ final class CallReliabilityTests: XCTestCase {
         #endif
     }
 
+    /// Le serveur média remplit lui-même une piste qui s'arrête ou se coupe. Seul ce cas attend.
+    func testOnlyARemoteDecryptionFailureMayBeServerFiller() {
+        XCTAssertTrue(E2EEV2CallCryptorPolicy.mayBeFiller(.decryption_failed, isRemote: true))
+        XCTAssertFalse(E2EEV2CallCryptorPolicy.mayBeFiller(.decryption_failed, isRemote: false), "ma propre piste")
+        for state in [E2EEState.new, .ok, .missing_key, .encryption_failed, .internal_error, .key_ratcheted] {
+            XCTAssertFalse(E2EEV2CallCryptorPolicy.mayBeFiller(state, isRemote: true), "\(state)")
+        }
+    }
+
+    private func verifiedTrio() -> E2EEV2LiveKitVerification {
+        let verification = E2EEV2LiveKitVerification()
+        for (participant, track) in [("alice", "TR_a"), ("bruno", "TR_b"), ("chloe", "TR_c")] {
+            verification.expect(participantID: participant, trackID: track)
+            verification.update(track, state: .ok)
+        }
+        XCTAssertTrue(verification.isVerified)
+        return verification
+    }
+
+    /// L'état tardif d'une piste retirée ne concerne plus l'appel ; une piste jamais annoncée reste un échec.
+    func testALateStateOfARemovedTrackDoesNotFailTheCall() {
+        let verification = verifiedTrio()
+        XCTAssertEqual(verification.update("TR_b", state: .decryption_failed, at: 100), .tracked(owner: "bruno"),
+                       "Le propriétaire est lu avec l'état : le départ peut suivre avant le jugement")
+        XCTAssertFalse(verification.isTrackVerified("TR_b"), "Son image n'est plus montrée")
+        XCTAssertTrue(verification.isVerified, "Rien d'indéchiffrable n'est rendu : le cadenas attend le verdict")
+        verification.removeParticipant("bruno")
+        verification.remove(participantID: "bruno", trackID: "TR_b")
+        XCTAssertEqual(verification.update("TR_b", state: .decryption_failed, at: 101), .removed)
+        XCTAssertFalse(verification.hasFailed("TR_b", at: 200))
+        XCTAssertTrue(verification.isVerified, "Les deux autres restent vérifiés")
+        XCTAssertEqual(verification.update("TR_inconnue", state: .ok), .unknown)
+        XCTAssertFalse(verification.isVerified, "Une piste jamais annoncée reste un échec")
+    }
+
+    /// Une piste ouverte et indéchiffrable coupe l'appel après son délai, sauf si elle se rétablit.
+    func testAnOpenUndecryptableTrackFailsAfterItsGrace() {
+        let verification = verifiedTrio()
+        verification.update("TR_b", state: .decryption_failed, at: 100)
+        XCTAssertFalse(verification.hasFailed("TR_b", at: 104))
+        XCTAssertTrue(verification.hasFailed("TR_b", at: 105))
+        verification.update("TR_b", state: .ok, at: 106)
+        XCTAssertFalse(verification.hasFailed("TR_b", at: 200))
+        XCTAssertTrue(verification.isVerified)
+    }
+
+    /// Micro coupé : les silences du serveur ne comptent pas, que l'échec arrive avant ou après l'annonce.
+    func testServerSilenceOnAMutedMicrophoneIsNotAFailure() {
+        for failureFirst in [true, false] {
+            let verification = verifiedTrio()
+            if failureFirst { verification.update("TR_b", state: .decryption_failed, at: 100) }
+            XCTAssertFalse(verification.setMuted("TR_b", true, at: 100.1))
+            if !failureFirst { verification.update("TR_b", state: .decryption_failed, at: 100.2) }
+            XCTAssertTrue(verification.isVerified, "Rien d'indéchiffrable n'est rendu : toujours vérifié")
+            XCTAssertFalse(verification.isTrackVerified("TR_b"), "La piste, elle, n'est pas montrée")
+            XCTAssertFalse(verification.hasFailed("TR_b", at: 10_000), "Un long silence ne coupe pas")
+
+            XCTAssertTrue(verification.setMuted("TR_b", false, at: 200), "Remis : à juger")
+            XCTAssertFalse(verification.hasFailed("TR_b", at: 209))
+            XCTAssertTrue(verification.hasFailed("TR_b", at: 210), "Toujours rien de déchiffré : l'appel s'arrête")
+            verification.update("TR_b", state: .ok, at: 200.3)
+            XCTAssertFalse(verification.hasFailed("TR_b", at: 210))
+            XCTAssertTrue(verification.isTrackVerified("TR_b"))
+            // L'excuse ne vaut qu'une fois : ouverte, la piste retrouve le délai court.
+            verification.update("TR_b", state: .decryption_failed, at: 300)
+            XCTAssertTrue(verification.hasFailed("TR_b", at: 305))
+        }
+    }
+
+    /// Une piste jamais déchiffrée n'a droit à aucun cadenas, même pendant le délai.
+    func testATrackNeverDecryptedIsNeverCalledVerified() {
+        let verification = E2EEV2LiveKitVerification()
+        verification.expect(participantID: "alice", trackID: "TR_a")
+        verification.expect(participantID: "bruno", trackID: "TR_b")
+        verification.update("TR_a", state: .ok)
+        verification.update("TR_b", state: .decryption_failed, at: 100)
+        XCTAssertFalse(verification.isVerified)
+        XCTAssertTrue(verification.hasFailed("TR_b", at: 105))
+    }
+
+    /// Une coupure de réseau au mauvais moment n'est pas un échec : le délai repart à la reconnexion.
+    func testReconnectingGivesAFailingTrackANewDelay() {
+        let verification = verifiedTrio()
+        verification.update("TR_b", state: .decryption_failed, at: 100)
+        XCTAssertEqual(verification.postponeVerdicts(at: 104), ["TR_b"])
+        XCTAssertFalse(verification.hasFailed("TR_b", at: 113))
+        XCTAssertTrue(verification.hasFailed("TR_b", at: 114))
+        _ = verification.setMuted("TR_b", true, at: 115)
+        XCTAssertEqual(verification.postponeVerdicts(at: 116), [], "Micro coupé : rien à juger")
+    }
+
+    /// Une coupure n'excuse que l'échec de déchiffrement : une clé manquante reste un échec.
+    func testMutingDoesNotExcuseAnyOtherFailure() {
+        let verification = verifiedTrio()
+        _ = verification.setMuted("TR_b", true)
+        verification.update("TR_b", state: .missing_key)
+        XCTAssertFalse(verification.isVerified)
+        XCTAssertFalse(verification.setMuted("TR_inconnue", true), "Piste jamais annoncée : ignorée")
+    }
+
     func testE2EECryptorRejectsRatchetRevokedOrMissingKeys() {
         #if canImport(LiveKit)
         let verification = E2EEV2LiveKitVerification()

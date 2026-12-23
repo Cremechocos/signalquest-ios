@@ -1,6 +1,6 @@
 # Chiffrement de bout en bout complet — spécification commune (v2)
 
-> Statut : **proposition v0.4.39**, à valider par les sessions iOS, Android et
+> Statut : **proposition v0.4.40**, à valider par les sessions iOS, Android et
 > serveur (qui porte aussi le web) avant tout développement. Le chantier
 > démarre au plan 3. Son **jalon A**, des appels chiffrés de bout en bout sur
 > iOS, Android et le web, est la condition de la bêta TestFlight iOS des
@@ -202,6 +202,9 @@
 >   démarrage ; la clé d'accord et l'UIK restent soumises au déverrouillage ;
 >   la clé de l'époque courante suit la règle des aperçus (§2.6). Aucun
 >   vecteur ne change.
+> - v0.4.40 (23/12/2026) : remplissage du serveur média (§10.4). Un micro coupé
+>   ou une personne qui part ne met plus fin à un appel chiffré. Constaté puis
+>   accordé par les sessions iOS et Android.
 > - v0.4.39 (20/10/2026), proposition : réactions chiffrées, avancées du
 >   jalon B à la demande d'Alexandre (D.16). Enveloppe v3, avec deux champs
 >   signés, `delivery` (`message` ou `annotation`) et `notifyUserId`. Une
@@ -1405,7 +1408,22 @@ version qui expose `discardFrameWhenCryptorNotReady` et
     jeton LiveKit, que choisit le serveur. À défaut : « Participant ».
   - Vecteur : `call-join-proof-v1`.
 - Les états d'erreur (clé manquante, échec de chiffrement ou de
-  déchiffrement, erreur interne) retirent le cadenas et l'annoncent.
+  déchiffrement, erreur interne) retirent le cadenas et l'annoncent : l'appel
+  prend fin aussitôt. Une seule exception, le remplissage du serveur.
+- **Remplissage du serveur** (accord iOS et Android du 23/12/2026) :
+  livekit-server fabrique quelques images quand une personne s'en va, et
+  quelques silences quand elle coupe son micro. Le marqueur SIF étant
+  neutralisé (§10.3), ils donnent un échec de déchiffrement, parfois avant
+  l'annonce du départ ou de la coupure. Le SDK les jette : rien n'en est rendu.
+  - Sur une piste distante coupée, cet échec ne compte pas.
+  - Au retour du micro ou de la caméra, une trame déchiffrée est attendue
+    10 secondes ; sinon l'appel prend fin.
+  - Sur une piste ouverte, l'appel prend fin après 5 secondes si la personne
+    est toujours là et la piste toujours en échec. D'ici là, elle n'est pas
+    rendue.
+  - Le cadenas reste jusqu'au verdict pour une piste coupée ou déjà déchiffrée
+    une fois ; jamais pour une piste qui ne l'a jamais été.
+  - iOS ne juge pas pendant une reconnexion rapide, que son SDK annonce.
 - Pas d'enregistrement composite, de transcription ni de résumé par le serveur
   pour un appel chiffré.
 - Limite à écrire : avec une clé partagée, tout détenteur de l'époque peut

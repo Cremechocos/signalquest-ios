@@ -132214,13 +132214,13 @@
       },
       "shouldTranslate" : false
     },
-    "Occupé : cette personne est déjà en appel" : {
+    "Occupé : cette personne a déjà un autre appel" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Busy: this person is already on a call"
+            "value" : "Busy: this person already has another call"
           }
         }
       }

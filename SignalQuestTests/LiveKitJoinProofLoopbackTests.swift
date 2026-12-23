@@ -242,6 +242,113 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
         XCTAssertEqual(aliceClient.state, .connected)
     }
 
+    /// Une personne en vidéo raccroche : le serveur envoie quelques images de remplissage sur ses
+    /// pistes, qui ne se déchiffrent pas. C'est un départ, pas un échec de vérification.
+    @MainActor
+    func testHangingUpAVideoCallIsNotATrustLoss() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, _) = try await join(url, call, as: bruno, trusting: directory)
+        try await waitUntil("preuves échangées") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+        try await brunoClient.debugPublishSyntheticVideo(frame: try pixelBuffer())
+        try await waitUntil("vidéo chiffrée montrée", timeout: 15) {
+            aliceClient.remoteVideos.contains { $0.participantID == bruno.identity }
+        }
+        await brunoClient.disconnect()
+        try await Task.sleep(for: .seconds(7))
+        XCTAssertEqual(aliceLog.losses, [], "Un départ n'est pas une vérification échouée")
+    }
+
+    /// Une image d'une personne toujours là ne se déchiffre pas : ce n'est pas un départ. Elle disparaît
+    /// tout de suite, et l'appel prend fin passé le délai. (Changer une vraie clé ne le montrerait pas :
+    /// l'app d'en face raccroche la première, sur le canal de données.)
+    @MainActor
+    func testUndecryptableVideoFromSomeoneStillThereEndsTheCall() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, _) = try await join(url, call, as: bruno, trusting: directory)
+        try await waitUntil("preuves échangées") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+        try await brunoClient.debugPublishSyntheticVideo(frame: try pixelBuffer())
+        try await waitUntil("vidéo chiffrée montrée", timeout: 15) {
+            aliceClient.remoteVideos.contains { $0.participantID == bruno.identity }
+        }
+        aliceClient.debugFailDecryption(of: bruno.identity)
+        XCTAssertTrue(aliceClient.remoteVideos.isEmpty, "L'image n'est plus montrée")
+        XCTAssertEqual(aliceLog.losses, [], "Pas encore jugé : il est peut-être en train de partir")
+        try await waitUntil("appel coupé", timeout: 9) { !aliceLog.losses.isEmpty }
+        XCTAssertEqual(aliceLog.losses, [.verification])
+        XCTAssertEqual(aliceClient.state, .ended)
+    }
+
+    /// Couper sa caméra ou son micro, puis les remettre, n'est ni un départ ni un échec : le serveur
+    /// peut envoyer des images ou des silences de remplissage à ce moment-là.
+    @MainActor
+    func testMutingCameraThenMicrophoneKeepsTheCall() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, brunoLog) = try await join(url, call, as: bruno, trusting: directory)
+        try await waitUntil("preuves échangées") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+        try await brunoClient.debugPublishSyntheticVideo(frame: try pixelBuffer())
+        try await waitUntil("vidéo déchiffrée", timeout: 15) { aliceClient.debugVerifiedTracks(of: bruno.identity) == 1 }
+        for source in [Track.Source.camera, .microphone] {
+            if source == .microphone {
+                // Les appels se ferment avant le retour au vrai matériel : l'inverse fait planter WebRTC.
+                addTeardownBlock {
+                    await brunoClient.disconnect()
+                    await aliceClient.disconnect()
+                    try? AudioManager.shared.setManualRenderingMode(false)
+                }
+                try await brunoClient.debugPublishSyntheticMicrophone()
+                try await waitUntil("son déchiffré", timeout: 15) { aliceClient.debugVerifiedTracks(of: bruno.identity) == 2 }
+            }
+            await brunoClient.debugSetLocalTrack(source, enabled: false)
+            try await Task.sleep(for: .seconds(7))
+            XCTAssertEqual(aliceLog.losses + brunoLog.losses, [], "\(source) coupé")
+            XCTAssertTrue(aliceClient.isE2EEVerified, "\(source) coupé : toujours vérifié")
+            await brunoClient.debugSetLocalTrack(source, enabled: true)
+            let expected = source == .camera ? 1 : 2
+            try await waitUntil("\(source) remis et déchiffré", timeout: 8) {
+                aliceClient.debugVerifiedTracks(of: bruno.identity) == expected
+            }
+            try await Task.sleep(for: .seconds(11))
+            XCTAssertEqual(aliceLog.losses + brunoLog.losses, [], "\(source) remis")
+            XCTAssertTrue(aliceClient.isE2EEVerified, "\(source) remis : toujours vérifié")
+        }
+    }
+
+    /// À trois, le départ d'une personne en vidéo laisse les deux autres en appel, toujours vérifiés.
+    @MainActor
+    func testSomeoneLeavingAGroupVideoCallKeepsTheOthers() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno"), chloe = device("chloe")
+        let directory = [alice, bruno, chloe]
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, _) = try await join(url, call, as: bruno, trusting: directory)
+        let (chloeClient, chloeLog) = try await join(url, call, as: chloe, trusting: directory)
+        try await waitUntil("trois preuves échangées", timeout: 15) {
+            aliceClient.isE2EEVerified && brunoClient.isE2EEVerified && chloeClient.isE2EEVerified
+        }
+        try await brunoClient.debugPublishSyntheticVideo(frame: try pixelBuffer())
+        try await waitUntil("vidéo chiffrée montrée aux deux autres", timeout: 15) {
+            [aliceClient, chloeClient].allSatisfy { $0.remoteVideos.contains { $0.participantID == bruno.identity } }
+        }
+        await brunoClient.disconnect()
+        try await Task.sleep(for: .seconds(7))
+        XCTAssertEqual(aliceLog.losses + chloeLog.losses, [], "Le départ de Bruno ne coupe pas les autres")
+        XCTAssertEqual([aliceClient.state, chloeClient.state], [.connected, .connected])
+        XCTAssertTrue(aliceClient.isE2EEVerified && chloeClient.isE2EEVerified, "Toujours vérifiés à deux")
+    }
+
     /// Un arrivant tardif dans un appel à deux déjà prouvé : les trois se
     /// prouvent, grâce aux rediffusions, sans couper l'appel.
     @MainActor

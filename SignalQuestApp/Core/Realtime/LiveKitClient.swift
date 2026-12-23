@@ -398,12 +398,12 @@ final class LiveKitClient: ObservableObject {
                 onMediaChanged: { [weak self] in
                     Task { @MainActor in self?.refreshRemoteMedia() }
                 },
+                // Le cadenas se lit dans la tâche, jamais avant : deux événements proches arriveraient dans le désordre.
                 onParticipantExpected: { [weak self] participantID in
                     e2eeSession?.verification.expectParticipant(participantID)
                     e2eeSession?.joinVerifier?.expect(participantID, at: Date())
-                    let verified = e2eeSession?.verification.isVerified ?? false
                     Task { @MainActor in
-                        self?.isE2EEVerified = verified
+                        self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false
                         guard e2eeSession?.joinVerifier != nil else { return }
                         self?.scheduleJoinProofDeadline()
                         // Le nouvel arrivant n'a pas reçu notre preuve de jonction.
@@ -413,8 +413,7 @@ final class LiveKitClient: ObservableObject {
                 onParticipantRemoved: { [weak self] participantID in
                     e2eeSession?.joinVerifier?.remove(participantID)
                     e2eeSession?.verification.removeParticipant(participantID)
-                    let verified = e2eeSession?.verification.isVerified ?? false
-                    Task { @MainActor in self?.isE2EEVerified = verified }
+                    Task { @MainActor in self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false }
                 },
                 onCryptorExpected: { [weak self] participantID, trackID, encryptionType in
                     // Une piste publiée ou reçue en clair dans un appel chiffré
@@ -427,23 +426,31 @@ final class LiveKitClient: ObservableObject {
                         return
                     }
                     e2eeSession?.verification.expect(participantID: participantID, trackID: trackID)
-                    let verified = e2eeSession?.verification.isVerified ?? false
-                    Task { @MainActor in self?.isE2EEVerified = verified }
+                    Task { @MainActor in self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false }
                 },
                 onCryptorRemoved: { [weak self] participantID, trackID in
                     e2eeSession?.verification.remove(participantID: participantID, trackID: trackID)
-                    let verified = e2eeSession?.verification.isVerified ?? false
-                    Task { @MainActor in self?.isE2EEVerified = verified }
+                    Task { @MainActor in self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false }
                 },
                 onCryptorState: { [weak self] trackID, state in
-                    e2eeSession?.verification.update(trackID, state: state)
-                    let verified = e2eeSession?.verification.isVerified ?? false
+                    // État tardif d'une piste déjà retirée : il ne concerne plus l'appel.
+                    let update = e2eeSession?.verification.update(trackID, state: state)
+                    if update == .removed { return }
                     let terminal = E2EEV2CallCryptorPolicy.isTerminalFailure(state)
                     Task { @MainActor in
-                        self?.isE2EEVerified = verified
-                        if terminal { self?.handleE2EETrustLoss() }
+                        self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false
+                        if terminal { self?.judgeCryptorFailure(state, trackID: trackID, update: update, verification: e2eeSession?.verification) }
                         // Une piste n'est montrée qu'une fois déchiffrée (« OK »).
                         self?.refreshRemoteMedia()
+                    }
+                },
+                onRemoteMuted: { [weak self] trackID, muted in
+                    let toJudge = e2eeSession?.verification.setMuted(trackID, muted) ?? false
+                    Task { @MainActor in
+                        guard let self, let verification = e2eeSession?.verification else { return }
+                        self.isE2EEVerified = verification.isVerified
+                        guard toJudge else { return }
+                        self.judgeLater(trackID, after: E2EEV2CallCryptorPolicy.unmuteGrace, verification: verification)
                     }
                 },
                 onCryptorGlobalFailure: { [weak self] in
@@ -512,9 +519,8 @@ final class LiveKitClient: ObservableObject {
                                 return
                             }
                             e2eeSession?.verification.markJoinProven(senderIdentity)
-                            let verified = e2eeSession?.verification.isVerified ?? false
                             Task { @MainActor in
-                                self?.isE2EEVerified = verified
+                                self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false
                                 self?.refreshRemoteMedia()
                                 await self?.enforceRemoteTracks()
                                 // Réponse à sa première preuve : notre preuve lui
@@ -527,9 +533,8 @@ final class LiveKitClient: ObservableObject {
                     } else if let senderIdentity {
                         e2eeSession?.verification.markDataVerified(senderIdentity)
                     }
-                    let verified = e2eeSession?.verification.isVerified ?? false
                     Task { @MainActor in
-                        self?.isE2EEVerified = verified
+                        self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false
                         self?.onDataReceived?(senderIdentity, data, topic)
                     }
                 }
@@ -768,6 +773,12 @@ final class LiveKitClient: ObservableObject {
             isReconnecting = true
         } else {
             isReconnecting = false
+            #if canImport(LiveKit)
+            guard let verification = activeE2eeSession?.verification else { return }
+            for track in verification.postponeVerdicts() {
+                judgeLater(track, after: E2EEV2CallCryptorPolicy.unmuteGrace, verification: verification)
+            }
+            #endif
         }
     }
 
@@ -909,6 +920,38 @@ final class LiveKitClient: ObservableObject {
         }
     }
 
+    /// Banc local : publie un micro sans matériel (rendu manuel du SDK : du silence, chiffré comme une voix).
+    func debugPublishSyntheticMicrophone() async throws {
+        guard let room, let session = activeE2eeSession else { throw LiveKitError(.invalidState, message: "room absente") }
+        try AudioManager.shared.setManualRenderingMode(true)
+        try AudioManager.shared.setEngineAvailability(.default)
+        try await publishEncrypted(await LocalAudioTrack.createTrack(), in: room, session: session)
+    }
+
+    /// Banc local : coupe ou remet le micro ou la caméra, par le même chemin que les boutons.
+    func debugSetLocalTrack(_ source: Track.Source, enabled: Bool) async {
+        guard let room, let session = activeE2eeSession else { return }
+        await setEncryptedLocalTrack(source, enabled: enabled, in: room, session: session, media: nil)
+    }
+
+    /// Banc local : pistes de ce participant dont l'image ou le son se déchiffre.
+    func debugVerifiedTracks(of participantID: String) -> Int {
+        guard let verification = activeE2eeSession?.verification else { return 0 }
+        return room?.remoteParticipants.values.first { $0.identity?.stringValue == participantID }?
+            .trackPublications.values.filter { verification.isTrackVerified($0.sid.stringValue) }.count ?? 0
+    }
+
+    /// Banc : une image de ce participant ne se déchiffre plus, comme l'annoncerait le SDK.
+    func debugFailDecryption(of participantID: String) {
+        guard let verification = activeE2eeSession?.verification,
+              let track = room?.remoteParticipants.values.first(where: { $0.identity?.stringValue == participantID })?
+                  .trackPublications.values.first?.sid.stringValue else { return }
+        let update = verification.update(track, state: .decryption_failed)
+        isE2EEVerified = verification.isVerified
+        judgeCryptorFailure(.decryption_failed, trackID: track, update: update, verification: verification)
+        refreshRemoteMedia()
+    }
+
     /// Banc local : pour chaque participant distant, s'il a une piste abonnée.
     func debugRemoteSubscriptions() -> [String: Bool] {
         guard let room else { return [:] }
@@ -929,9 +972,37 @@ final class LiveKitClient: ObservableObject {
     }
     #endif
 
+#if canImport(LiveKit)
+    /// Un échec de déchiffrement peut n'être que le remplissage du serveur (`E2EEV2CallCryptorPolicy.fillerGrace`) :
+    /// il est jugé après un délai. Tout autre échec coupe tout de suite.
+    /// `update` dit à qui était la piste quand l'état est arrivé : elle peut avoir été retirée depuis.
+    private func judgeCryptorFailure(_ state: E2EEState, trackID: String, update: E2EEV2LiveKitVerification.TrackUpdate?,
+                                     verification: E2EEV2LiveKitVerification?) {
+        let localIdentity = room?.localParticipant.identity?.stringValue
+        guard let verification, case .tracked(let owner)? = update,
+              E2EEV2CallCryptorPolicy.mayBeFiller(state, isRemote: localIdentity != nil && owner != localIdentity) else {
+            handleE2EETrustLoss()
+            return
+        }
+        judgeLater(trackID, after: E2EEV2CallCryptorPolicy.fillerGrace, verification: verification)
+    }
+
+    /// L'appel prend fin si, passé le délai, la piste est toujours là, ouverte et indéchiffrable.
+    private func judgeLater(_ trackID: String, after delay: TimeInterval, verification: E2EEV2LiveKitVerification) {
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64((delay + 0.1) * 1_000_000_000))
+            // Pendant une reconnexion, rien n'arrive : `setReconnecting` redonnera un délai.
+            guard let self, !self.isReconnecting, self.activeE2eeSession?.verification === verification,
+                  verification.hasFailed(trackID, at: ProcessInfo.processInfo.systemUptime) else { return }
+            self.handleE2EETrustLoss()
+        }
+    }
+#endif
+
     private func handleE2EETrustLoss(_ reason: E2EEV2CallTrustLoss = .verification) {
 #if canImport(LiveKit)
-        guard activeE2eeSession != nil else { return }
+        // Raccrocher vide la room, et le SDK le lit comme un échec : l'appel se termine déjà.
+        guard activeE2eeSession != nil, !isTearingDown else { return }
         isE2EEVerified = false
         mediaErrorMessage = "La vérification du chiffrement média a échoué."
         switch state {
@@ -1477,6 +1548,7 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
     private let onCryptorExpected: @Sendable (String, String, EncryptionType) -> Void
     private let onCryptorRemoved: @Sendable (String, String) -> Void
     private let onCryptorState: @Sendable (String, E2EEState) -> Void
+    private let onRemoteMuted: @Sendable (String, Bool) -> Void
     private let onCryptorGlobalFailure: @Sendable () -> Void
     private let onDataDecryptionFailure: @Sendable () -> Void
     private let onDataReceived: @Sendable (String?, Data, String, EncryptionType) -> Void
@@ -1492,6 +1564,7 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
         onCryptorExpected: @escaping @Sendable (String, String, EncryptionType) -> Void,
         onCryptorRemoved: @escaping @Sendable (String, String) -> Void,
         onCryptorState: @escaping @Sendable (String, E2EEState) -> Void,
+        onRemoteMuted: @escaping @Sendable (String, Bool) -> Void,
         onCryptorGlobalFailure: @escaping @Sendable () -> Void,
         onDataDecryptionFailure: @escaping @Sendable () -> Void,
         onDataReceived: @escaping @Sendable (String?, Data, String, EncryptionType) -> Void
@@ -1506,6 +1579,7 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
         self.onCryptorExpected = onCryptorExpected
         self.onCryptorRemoved = onCryptorRemoved
         self.onCryptorState = onCryptorState
+        self.onRemoteMuted = onRemoteMuted
         self.onCryptorGlobalFailure = onCryptorGlobalFailure
         self.onDataDecryptionFailure = onDataDecryptionFailure
         self.onDataReceived = onDataReceived
@@ -1557,6 +1631,8 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
             return
         }
         onCryptorExpected(identity, publication.sid.stringValue, publication.encryptionType)
+        // Une personne arrivée micro coupé : aucun événement ne l'annonce.
+        onRemoteMuted(publication.sid.stringValue, publication.isMuted)
         onMediaChanged()
     }
     func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) {
@@ -1601,7 +1677,10 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
     ) {
         onDataReceived(participant?.identity?.stringValue, data, topic, encryptionType)
     }
-    func room(_ room: Room, participant: Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool) { onMediaChanged() }
+    func room(_ room: Room, participant: Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool) {
+        if participant is RemoteParticipant { onRemoteMuted(trackPublication.sid.stringValue, isMuted) }
+        onMediaChanged()
+    }
 }
 
 /// Réseau partagé pendant un appel (D.11, v0.4.33) : paquet `radio_data`,
@@ -1747,6 +1826,19 @@ enum E2EEV2CallCryptorPolicy {
             return true
         }
     }
+
+    /// Le serveur média fabrique lui-même quelques images quand une personne s'en va, et quelques
+    /// silences quand elle coupe son micro. Son marqueur neutralisé (§10.3), ce remplissage ne se déchiffre
+    /// pas ; le SDK le jette, rien n'en est rendu. L'échec d'une piste distante n'est donc jugé qu'après ce
+    /// délai, le temps que le départ ou la coupure soit annoncé (règle commune avec Android).
+    static let fillerGrace: TimeInterval = 5
+    /// Micro ou caméra remis : délai pour recevoir une première trame déchiffrée.
+    static let unmuteGrace: TimeInterval = 10
+
+    /// Seul cet état, sur une piste distante, peut venir du remplissage ; tout autre échec coupe tout de suite.
+    static func mayBeFiller(_ state: E2EEState, isRemote: Bool) -> Bool {
+        isRemote && state == .decryption_failed
+    }
 }
 
 enum E2EEV2CallMediaPolicy {
@@ -1774,7 +1866,14 @@ final class E2EEV2LiveKitVerification: @unchecked Sendable {
     private let lock = NSLock()
     private var expectedParticipants = Set<String>()
     private var trackOwners: [String: String] = [:]
+    private var removedTracks = Set<String>()
     private var states: [String: E2EEState] = [:]
+    private var mutedTracks = Set<String>()
+    /// Échecs attribués au remplissage du serveur jusqu'au verdict : rien n'en est rendu, le cadenas reste.
+    /// Réservé aux pistes coupées et à celles qui se déchiffraient déjà.
+    private var excusedTracks = Set<String>()
+    /// Heure du verdict d'une piste ouverte et indéchiffrable (horloge système).
+    private var verdictAt: [String: TimeInterval] = [:]
     private var dataVerifiedParticipants = Set<String>()
     /// Gardées à la reconnexion : l'appareil d'une identité ne change pas.
     private var provenParticipants = Set<String>()
@@ -1800,13 +1899,14 @@ final class E2EEV2LiveKitVerification: @unchecked Sendable {
         expectedParticipants.remove(participantID)
         dataVerifiedParticipants.remove(participantID)
         provenParticipants.remove(participantID)
-        let removedTracks = trackOwners.compactMap { trackID, owner in
+        let ownedTracks = trackOwners.compactMap { trackID, owner in
             owner == participantID ? trackID : nil
         }
-        removedTracks.forEach {
+        ownedTracks.forEach {
             trackOwners.removeValue(forKey: $0)
-            states.removeValue(forKey: $0)
+            forget($0)
         }
+        removedTracks.formUnion(ownedTracks)
     }
 
     func expect(participantID: String, trackID: String) {
@@ -1822,28 +1922,96 @@ final class E2EEV2LiveKitVerification: @unchecked Sendable {
             return
         }
         trackOwners[trackID] = participantID
+        removedTracks.remove(trackID)
         if states[trackID] == nil { states[trackID] = .new }
     }
 
-    func update(_ trackID: String, state: E2EEState) {
+    enum TrackUpdate: Equatable {
+        case tracked(owner: String)
+        /// Suivie, puis retirée : son état tardif ne compte plus.
+        case removed
+        /// Jamais annoncée : un échec.
+        case unknown
+    }
+
+    /// Note l'état d'une piste et dit à qui elle est, d'un seul tenant : un départ peut arriver au même instant.
+    @discardableResult
+    func update(_ trackID: String, state: E2EEState,
+                at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TrackUpdate {
         lock.lock()
         defer { lock.unlock() }
-        guard validIdentifier(trackID), trackOwners[trackID] != nil else {
+        if removedTracks.contains(trackID) { return .removed }
+        guard validIdentifier(trackID), let owner = trackOwners[trackID] else {
             globalFailure = true
-            return
+            return .unknown
         }
-        states[trackID] = state
+        let previous = states.updateValue(state, forKey: trackID)
+        guard state == .decryption_failed else {
+            excusedTracks.remove(trackID)
+            verdictAt.removeValue(forKey: trackID)
+            return .tracked(owner: owner)
+        }
+        let muted = mutedTracks.contains(trackID)
+        if muted || previous == .ok { excusedTracks.insert(trackID) }
+        if !muted, verdictAt[trackID] == nil { verdictAt[trackID] = now + E2EEV2CallCryptorPolicy.fillerGrace }
+        return .tracked(owner: owner)
+    }
+
+    /// Micro ou caméra d'un autre participant, coupé ou remis. Rend vrai si la piste est remise en échec :
+    /// elle est alors à juger après `unmuteGrace`.
+    func setMuted(_ trackID: String, _ muted: Bool,
+                  at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard trackOwners[trackID] != nil else { return false }
+        let failed = states[trackID] == .decryption_failed
+        if muted {
+            mutedTracks.insert(trackID)
+            verdictAt.removeValue(forKey: trackID)
+            if failed { excusedTracks.insert(trackID) }
+            return false
+        }
+        guard mutedTracks.remove(trackID) != nil, failed else { return false }
+        verdictAt[trackID] = now + E2EEV2CallCryptorPolicy.unmuteGrace
+        return true
+    }
+
+    /// Fin d'une reconnexion : rien n'arrivait pendant la coupure, les pistes en échec ont un nouveau délai.
+    func postponeVerdicts(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        let tracks = Array(verdictAt.keys)
+        for track in tracks { verdictAt[track] = now + E2EEV2CallCryptorPolicy.unmuteGrace }
+        return tracks
+    }
+
+    /// Piste toujours là, ouverte et indéchiffrable à l'heure de son verdict.
+    func hasFailed(_ trackID: String, at now: TimeInterval) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard states[trackID] == .decryption_failed, let verdict = verdictAt[trackID] else { return false }
+        return now >= verdict
+    }
+
+    /// Sous le verrou : plus rien d'une piste retirée.
+    private func forget(_ trackID: String) {
+        states.removeValue(forKey: trackID)
+        mutedTracks.remove(trackID)
+        excusedTracks.remove(trackID)
+        verdictAt.removeValue(forKey: trackID)
     }
 
     func remove(participantID: String, trackID: String) {
         lock.lock()
         defer { lock.unlock() }
+        guard !removedTracks.contains(trackID) else { return }
         guard trackOwners[trackID] == participantID else {
             globalFailure = true
             return
         }
         trackOwners.removeValue(forKey: trackID)
-        states.removeValue(forKey: trackID)
+        forget(trackID)
+        removedTracks.insert(trackID)
     }
 
     func markDataVerified(_ participantID: String) {
@@ -1899,7 +2067,11 @@ final class E2EEV2LiveKitVerification: @unchecked Sendable {
         defer { lock.unlock() }
         expectedParticipants.removeAll()
         trackOwners.removeAll()
+        removedTracks.removeAll()
         states.removeAll()
+        mutedTracks.removeAll()
+        excusedTracks.removeAll()
+        verdictAt.removeAll()
         dataVerifiedParticipants.removeAll()
         provenParticipants.removeAll()
         globalFailure = false
@@ -1919,7 +2091,7 @@ final class E2EEV2LiveKitVerification: @unchecked Sendable {
             }
             return participantTracks.allSatisfy { trackID in
                 guard let state = states[trackID] else { return false }
-                return E2EEV2CallCryptorPolicy.isVerified(state)
+                return E2EEV2CallCryptorPolicy.isVerified(state) || excusedTracks.contains(trackID)
             }
         }
     }
