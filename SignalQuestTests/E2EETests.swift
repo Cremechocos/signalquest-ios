@@ -1081,10 +1081,10 @@ final class E2EETests: XCTestCase {
         verification.update("remote-video", state: .ok)
         XCTAssertTrue(verification.isVerified)
         // Peut n'être que le remplissage du serveur (§10.4, v0.4.40) : plus rendue tout de suite, jugée 5 s après.
-        verification.update("remote-track", state: .decryption_failed, at: 100)
+        verification.update("remote-track", state: .decryption_failed)
         XCTAssertFalse(verification.isTrackVerified("remote-track"))
-        XCTAssertFalse(verification.hasFailed("remote-track", at: 104))
-        XCTAssertTrue(verification.hasFailed("remote-track", at: 105))
+        XCTAssertEqual(verification.count(4, on: "remote-track"), .waiting)
+        XCTAssertEqual(verification.count(1, on: "remote-track"), .failed)
         verification.update("remote-track", state: .missing_key)
         XCTAssertFalse(verification.isVerified, "Tout autre échec retire le cadenas aussitôt")
         verification.failGlobally()

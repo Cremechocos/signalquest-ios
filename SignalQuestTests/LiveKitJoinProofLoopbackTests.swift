@@ -286,6 +286,33 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
         XCTAssertEqual(aliceClient.state, .ended)
     }
 
+    /// Le réseau d'en face tombe pendant une attente : plus aucun paquet, l'appel continue au-delà du délai.
+    /// Les paquets reviennent et rien ne se déchiffre : il prend fin sur le temps qui restait (v0.4.42).
+    @MainActor
+    func testAnOutageDuringTheWaitDoesNotEndTheCall() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, _) = try await join(url, call, as: bruno, trusting: directory)
+        try await waitUntil("preuves échangées") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+        try await brunoClient.debugPublishSyntheticVideo(frame: try pixelBuffer())
+        try await waitUntil("vidéo chiffrée montrée", timeout: 15) {
+            aliceClient.remoteVideos.contains { $0.participantID == bruno.identity }
+        }
+        brunoClient.debugVideoPaused = true
+        try await Task.sleep(for: .seconds(1))
+        aliceClient.debugFailDecryption(of: bruno.identity)
+        try await Task.sleep(for: .seconds(14))
+        XCTAssertEqual(aliceLog.losses, [], "Rien n'arrive : rien à juger")
+        XCTAssertEqual(aliceClient.state, .connected)
+        XCTAssertTrue(aliceClient.remoteVideos.isEmpty, "Et rien n'est montré")
+        brunoClient.debugVideoPaused = false
+        try await waitUntil("appel coupé", timeout: 10) { !aliceLog.losses.isEmpty }
+        XCTAssertEqual(aliceLog.losses, [.verification])
+    }
+
     /// Couper sa caméra ou son micro, puis les remettre, n'est ni un départ ni un échec : le serveur
     /// peut envoyer des images ou des silences de remplissage à ce moment-là.
     @MainActor

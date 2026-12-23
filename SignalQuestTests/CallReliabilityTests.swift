@@ -418,14 +418,14 @@ final class CallReliabilityTests: XCTestCase {
     /// L'état tardif d'une piste retirée ne concerne plus l'appel ; une piste jamais annoncée reste un échec.
     func testALateStateOfARemovedTrackDoesNotFailTheCall() {
         let verification = verifiedTrio()
-        XCTAssertEqual(verification.update("TR_b", state: .decryption_failed, at: 100), .tracked(owner: "bruno"),
+        XCTAssertEqual(verification.update("TR_b", state: .decryption_failed), .tracked(owner: "bruno"),
                        "Le propriétaire est lu avec l'état : le départ peut suivre avant le jugement")
         XCTAssertFalse(verification.isTrackVerified("TR_b"), "Son image n'est plus montrée")
         XCTAssertTrue(verification.isVerified, "Rien d'indéchiffrable n'est rendu : le cadenas attend le verdict")
         verification.removeParticipant("bruno")
         verification.remove(participantID: "bruno", trackID: "TR_b")
-        XCTAssertEqual(verification.update("TR_b", state: .decryption_failed, at: 101), .removed)
-        XCTAssertFalse(verification.hasFailed("TR_b", at: 200))
+        XCTAssertEqual(verification.update("TR_b", state: .decryption_failed), .removed)
+        XCTAssertEqual(verification.count(100, on: "TR_b"), .settled)
         XCTAssertTrue(verification.isVerified, "Les deux autres restent vérifiés")
         XCTAssertEqual(verification.update("TR_inconnue", state: .ok), .unknown)
         XCTAssertFalse(verification.isVerified, "Une piste jamais annoncée reste un échec")
@@ -434,11 +434,11 @@ final class CallReliabilityTests: XCTestCase {
     /// Une piste ouverte et indéchiffrable coupe l'appel après son délai, sauf si elle se rétablit.
     func testAnOpenUndecryptableTrackFailsAfterItsGrace() {
         let verification = verifiedTrio()
-        verification.update("TR_b", state: .decryption_failed, at: 100)
-        XCTAssertFalse(verification.hasFailed("TR_b", at: 104))
-        XCTAssertTrue(verification.hasFailed("TR_b", at: 105))
-        verification.update("TR_b", state: .ok, at: 106)
-        XCTAssertFalse(verification.hasFailed("TR_b", at: 200))
+        verification.update("TR_b", state: .decryption_failed)
+        XCTAssertEqual(verification.count(4, on: "TR_b"), .waiting)
+        XCTAssertEqual(verification.count(1, on: "TR_b"), .failed)
+        verification.update("TR_b", state: .ok)
+        XCTAssertEqual(verification.count(100, on: "TR_b"), .settled)
         XCTAssertTrue(verification.isVerified)
     }
 
@@ -446,22 +446,22 @@ final class CallReliabilityTests: XCTestCase {
     func testServerSilenceOnAMutedMicrophoneIsNotAFailure() {
         for failureFirst in [true, false] {
             let verification = verifiedTrio()
-            if failureFirst { verification.update("TR_b", state: .decryption_failed, at: 100) }
-            XCTAssertFalse(verification.setMuted("TR_b", true, at: 100.1))
-            if !failureFirst { verification.update("TR_b", state: .decryption_failed, at: 100.2) }
+            if failureFirst { verification.update("TR_b", state: .decryption_failed) }
+            XCTAssertFalse(verification.setMuted("TR_b", true))
+            if !failureFirst { verification.update("TR_b", state: .decryption_failed) }
             XCTAssertTrue(verification.isVerified, "Rien d'indéchiffrable n'est rendu : toujours vérifié")
             XCTAssertFalse(verification.isTrackVerified("TR_b"), "La piste, elle, n'est pas montrée")
-            XCTAssertFalse(verification.hasFailed("TR_b", at: 10_000), "Un long silence ne coupe pas")
+            XCTAssertEqual(verification.count(10_000, on: "TR_b"), .settled, "Un long silence ne coupe pas")
 
-            XCTAssertTrue(verification.setMuted("TR_b", false, at: 200), "Remis : à juger")
-            XCTAssertFalse(verification.hasFailed("TR_b", at: 209))
-            XCTAssertTrue(verification.hasFailed("TR_b", at: 210), "Toujours rien de déchiffré : l'appel s'arrête")
-            verification.update("TR_b", state: .ok, at: 200.3)
-            XCTAssertFalse(verification.hasFailed("TR_b", at: 210))
+            XCTAssertTrue(verification.setMuted("TR_b", false), "Remis : à juger")
+            XCTAssertEqual(verification.count(9, on: "TR_b"), .waiting)
+            XCTAssertEqual(verification.count(1, on: "TR_b"), .failed, "Toujours rien de déchiffré : l'appel s'arrête")
+            verification.update("TR_b", state: .ok)
+            XCTAssertEqual(verification.count(10, on: "TR_b"), .settled)
             XCTAssertTrue(verification.isTrackVerified("TR_b"))
             // L'excuse ne vaut qu'une fois : ouverte, la piste retrouve le délai court.
-            verification.update("TR_b", state: .decryption_failed, at: 300)
-            XCTAssertTrue(verification.hasFailed("TR_b", at: 305))
+            verification.update("TR_b", state: .decryption_failed)
+            XCTAssertEqual(verification.count(5, on: "TR_b"), .failed)
         }
     }
 
@@ -471,20 +471,83 @@ final class CallReliabilityTests: XCTestCase {
         verification.expect(participantID: "alice", trackID: "TR_a")
         verification.expect(participantID: "bruno", trackID: "TR_b")
         verification.update("TR_a", state: .ok)
-        verification.update("TR_b", state: .decryption_failed, at: 100)
+        verification.update("TR_b", state: .decryption_failed)
         XCTAssertFalse(verification.isVerified)
-        XCTAssertTrue(verification.hasFailed("TR_b", at: 105))
+        XCTAssertEqual(verification.count(5, on: "TR_b"), .failed)
     }
 
     /// Une coupure de réseau au mauvais moment n'est pas un échec : le délai repart à la reconnexion.
     func testReconnectingGivesAFailingTrackANewDelay() {
         let verification = verifiedTrio()
-        verification.update("TR_b", state: .decryption_failed, at: 100)
-        XCTAssertEqual(verification.postponeVerdicts(at: 104), ["TR_b"])
-        XCTAssertFalse(verification.hasFailed("TR_b", at: 113))
-        XCTAssertTrue(verification.hasFailed("TR_b", at: 114))
-        _ = verification.setMuted("TR_b", true, at: 115)
-        XCTAssertEqual(verification.postponeVerdicts(at: 116), [], "Micro coupé : rien à juger")
+        verification.update("TR_b", state: .decryption_failed)
+        XCTAssertEqual(verification.count(4, on: "TR_b"), .waiting)
+        XCTAssertEqual(verification.postponeVerdicts(), ["TR_b"])
+        XCTAssertEqual(verification.count(9, on: "TR_b"), .waiting)
+        XCTAssertEqual(verification.count(1, on: "TR_b"), .failed)
+        _ = verification.setMuted("TR_b", true)
+        XCTAssertEqual(verification.postponeVerdicts(), [], "Micro coupé : rien à juger")
+    }
+
+    // MARK: Attente comptée en secondes de paquets (§10.4, v0.4.42)
+
+    private typealias Reading = E2EEV2CallPacketClock.Reading
+
+    /// Les paquets arrivent : tout le temps compte, y compris celui d'avant le premier relevé.
+    func testTimeCountsWhilePacketsArrive() {
+        var clock = E2EEV2CallPacketClock()
+        XCTAssertEqual(clock.counted(1, reading: nil), 0, "Pas encore de relevé")
+        XCTAssertEqual(clock.counted(1, reading: Reading(packets: 40, takenAt: 1)), 0, "Rien à comparer")
+        XCTAssertEqual(clock.counted(1, reading: Reading(packets: 90, takenAt: 2)), 3)
+        XCTAssertEqual(clock.counted(1, reading: Reading(packets: 91, takenAt: 3)), 1, "Un seul paquet suffit")
+    }
+
+    /// Coupure de réseau : les relevés continuent, les paquets non. Rien ne compte, puis l'attente reprend.
+    func testANetworkOutageDoesNotCount() {
+        var clock = E2EEV2CallPacketClock()
+        _ = clock.counted(1, reading: Reading(packets: 40, takenAt: 1))
+        for second in 2...60 {
+            XCTAssertEqual(clock.counted(1, reading: Reading(packets: 40, takenAt: Double(second))), 0)
+        }
+        XCTAssertEqual(clock.counted(1, reading: Reading(packets: 41, takenAt: 61)), 1)
+    }
+
+    /// Le relevé peut avoir une seconde de retard sur l'attente : le même relu ne vaut ni paquet, ni silence.
+    func testARepeatedReadingWaitsForTheNextOne() {
+        var clock = E2EEV2CallPacketClock()
+        _ = clock.counted(1, reading: Reading(packets: 40, takenAt: 1))
+        XCTAssertEqual(clock.counted(1, reading: Reading(packets: 40, takenAt: 1)), 0)
+        XCTAssertEqual(clock.counted(1, reading: Reading(packets: 80, takenAt: 2)), 3)
+        XCTAssertEqual(clock.counted(1, reading: Reading(packets: 80, takenAt: 2)), 0)
+        XCTAssertEqual(clock.counted(1, reading: Reading(packets: 80, takenAt: 3)), 0, "Silence : le temps gardé est oublié")
+        XCTAssertEqual(clock.counted(1, reading: Reading(packets: 99, takenAt: 4)), 1)
+    }
+
+    /// Compteur illisible ou figé : le temps compte toujours, un échec réel n'est jamais oublié.
+    func testAnUnreadableCounterStillCounts() {
+        var absent = E2EEV2CallPacketClock()
+        XCTAssertEqual((0..<9).reduce(0.0) { total, _ in total + absent.counted(1, reading: nil) }, 9)
+        var frozen = E2EEV2CallPacketClock()
+        XCTAssertEqual((0..<10).reduce(0.0) { total, _ in
+            total + frozen.counted(1, reading: Reading(packets: 40, takenAt: 1))
+        }, 9, accuracy: 1)
+    }
+
+    /// Ensemble : vingt secondes de coupure au retour du micro, puis l'échec réel est jugé sur ce qui reste.
+    func testAnOutagePausesTheWaitWithoutRestartingIt() {
+        let verification = verifiedTrio()
+        _ = verification.setMuted("TR_b", true)
+        verification.update("TR_b", state: .decryption_failed)
+        XCTAssertTrue(verification.setMuted("TR_b", false))
+        var clock = E2EEV2CallPacketClock()
+        var packets: UInt64 = 0
+        func second(_ time: Int, arriving: Bool) -> E2EEV2LiveKitVerification.Wait {
+            if arriving { packets += 30 }
+            return verification.count(clock.counted(1, reading: Reading(packets: packets, takenAt: Double(time))), on: "TR_b")
+        }
+        for time in 1...6 { XCTAssertEqual(second(time, arriving: true), .waiting) }
+        for time in 7...26 { XCTAssertEqual(second(time, arriving: false), .waiting) }
+        for time in 27...29 { XCTAssertEqual(second(time, arriving: true), .waiting) }
+        XCTAssertEqual(second(30, arriving: true), .failed)
     }
 
     /// Une coupure n'excuse que l'échec de déchiffrement : une clé manquante reste un échec.

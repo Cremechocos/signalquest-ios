@@ -202,6 +202,10 @@
 >   démarrage ; la clé d'accord et l'UIK restent soumises au déverrouillage ;
 >   la clé de l'époque courante suit la règle des aperçus (§2.6). Aucun
 >   vecteur ne change.
+> - v0.4.42 (23/12/2026) : attente du remplissage (§10.4). Les 5 et 10 secondes
+>   ne comptent que le temps où des paquets de la piste arrivent : une coupure
+>   de réseau ne met plus fin à un appel chiffré. Décision d'Alexandre du
+>   23/12, pour iOS et Android.
 > - v0.4.40 (23/12/2026) : remplissage du serveur média (§10.4). Un micro coupé
 >   ou une personne qui part ne met plus fin à un appel chiffré. Constaté puis
 >   accordé par les sessions iOS et Android.
@@ -1421,6 +1425,15 @@ version qui expose `discardFrameWhenCryptorNotReady` et
   - Sur une piste ouverte, l'appel prend fin après 5 secondes si la personne
     est toujours là et la piste toujours en échec. D'ici là, elle n'est pas
     rendue.
+  - Ces deux délais ne comptent que les secondes pendant lesquelles au moins un
+    paquet de la piste est arrivé. Sans paquet, il n'y a rien à déchiffrer, donc
+    rien à juger ni à rendre : l'attente reprend quand les paquets reviennent,
+    sans repartir de zéro.
+  - Si le compteur de paquets n'est pas lisible, le temps compte toujours : un
+    échec réel n'est jamais oublié. Un compteur dont le relevé n'avance plus
+    pendant 3 secondes est tenu pour illisible (iOS).
+  - Tant que l'attente dure, rien de la piste n'est rendu. Un déchiffrement
+    réussi l'annule ; le départ de la personne ou la coupure de la piste aussi.
   - Le cadenas reste jusqu'au verdict pour une piste coupée ou déjà déchiffrée
     une fois ; jamais pour une piste qui ne l'a jamais été.
   - iOS ne juge pas pendant une reconnexion rapide, que son SDK annonce.
