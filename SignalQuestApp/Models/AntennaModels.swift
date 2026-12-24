@@ -305,6 +305,17 @@ struct AntennaSite: Decodable, Identifiable, Equatable {
     }
 }
 
+extension AntennaSite {
+    /// De la plus récente à la plus ancienne, sans doublon. L'ordre alphabétique mettait
+    /// « HSPA » et « LTE » (Canada) devant ou derrière « 5G » au hasard (REC-6).
+    var technologiesNewestFirst: [String] {
+        Set(technologies.map { $0.uppercased() }).sorted {
+            let (left, right) = (SessionMeasurement.rank($0), SessionMeasurement.rank($1))
+            return left != right ? left > right : $0 > $1
+        }
+    }
+}
+
 /// Réponse de `/api/custom-sites`.
 ///
 /// Les sites communautaires sortent sous la clé `sites`, mais avec les MÊMES champs qu'une

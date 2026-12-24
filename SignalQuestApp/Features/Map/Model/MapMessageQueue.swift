@@ -17,7 +17,7 @@ struct MapMessage: Identifiable, Equatable {
     }
 
     enum Action: Equatable {
-        case retry, openSettings, recenter, clearFilters, zoomOut, tryZoneCompare, changeCountry
+        case retry, openSettings, recenter, clearFilters, zoomOut, tryZoneCompare, changeCountry, showCountryHere
     }
 
     enum Tone: Equatable { case warning, neutral, accent }

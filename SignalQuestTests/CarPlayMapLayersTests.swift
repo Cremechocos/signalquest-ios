@@ -83,12 +83,12 @@ final class CarPlayMapLayersTests: XCTestCase {
         let interrupted = try outage(id: "int", lat: 45.20, lon: 5.73, operatorName: "BOUYGUES",
                                      commune: "CHINDRIEUX", raison: "INT")
         let point = try XCTUnwrap(CarPlayMapLayerPoints.outages([interrupted], around: grenoble).first)
-        XCTAssertEqual(point.title, String(localized: "Interruption de service"))
+        XCTAssertEqual(point.title, String(localized: "Panne, intervention en cours"))
         XCTAssertEqual(point.subtitle, "Bouygues Telecom · Chindrieux")
 
         let card = CarPlayDetailTemplateBuilder.outage(interrupted, userLocation: grenoble, actions: .init())
         let details = card.items.compactMap(\.detail)
-        XCTAssertTrue(details.contains(String(localized: "Interruption de service")), "\(details)")
+        XCTAssertTrue(details.contains(String(localized: "Panne, intervention en cours")), "\(details)")
         XCTAssertTrue(details.contains("Bouygues Telecom"), "\(details)")
         XCTAssertTrue(details.contains("Chindrieux"), "\(details)")
         XCTAssertFalse(details.contains("INT"), "\(details)")

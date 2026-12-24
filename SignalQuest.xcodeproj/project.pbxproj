@@ -175,6 +175,7 @@
 		27716B1D29B95E6CEC69013E /* SQShareCardBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C73D107A725F2C0EFEA9221 /* SQShareCardBuilder.swift */; };
 		27D2E1F55983085A8E4C501B /* AntennaReportThreadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65484622445B106E95030CE3 /* AntennaReportThreadView.swift */; };
 		27DF2141767A9CD4B925998F /* FeedSpeedTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DDC41732E6464235DAF521E /* FeedSpeedTrace.swift */; };
+		27E3B7061BA0BAA498536C40 /* Wave10RealDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79FF10497038206D57EC790B /* Wave10RealDataTests.swift */; };
 		280856D3EB97C75ED97A90A4 /* LaunchLoadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B1F180671AE87E17BF1EC7A /* LaunchLoadingView.swift */; };
 		281E03A4709C9B5885EC9E07 /* SQShareCardBuilderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F39F4F70B46A0A5DEC1FD984 /* SQShareCardBuilderTests.swift */; };
 		28A9C3FB65C33F76B28B1BC0 /* FeedFullBleedPhoto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05A2C02BD11A40E85F61B950 /* FeedFullBleedPhoto.swift */; };
@@ -1761,6 +1762,7 @@
 		78F38B35680E7C99DE20288D /* ConversationModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationModels.swift; sourceTree = "<group>"; };
 		795501345DB640EEACA102E4 /* EncryptedConversationSurfaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncryptedConversationSurfaces.swift; sourceTree = "<group>"; };
 		79B0FBAEC597DD91B95A9E01 /* DefaultPostVisibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultPostVisibility.swift; sourceTree = "<group>"; };
+		79FF10497038206D57EC790B /* Wave10RealDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wave10RealDataTests.swift; sourceTree = "<group>"; };
 		7A46F0D8DF52ED42DAFFC731 /* CallHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallHistoryView.swift; sourceTree = "<group>"; };
 		7A87DB3713AB0F5246741CCA /* Sora-Variable.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Sora-Variable.ttf"; sourceTree = "<group>"; };
 		7AA047A42E1D19BAEA33E054 /* ExperienceShareCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExperienceShareCard.swift; sourceTree = "<group>"; };
@@ -3889,6 +3891,7 @@
 				53C05047245684C6CB799646 /* Wave9QualityFiltersTests.swift */,
 				DEA6E8BEB77E046F3190B814 /* Wave9TypographyTests.swift */,
 				90B4526DF4BE8DF268401BAF /* Wave9UITestSourcesTests.swift */,
+				79FF10497038206D57EC790B /* Wave10RealDataTests.swift */,
 				04E7CFD4D0CDDBC795F7E0B0 /* WeeklyRecapRenderTests.swift */,
 				3C56B478802905B88684678B /* WindowRoutingTests.swift */,
 				49C6644DC8BED7DE4CBF41D3 /* ZoneAlertServiceTests.swift */,
@@ -5488,6 +5491,7 @@
 				A4F8148B96E61570205EB24C /* VoiceNoteCacheTests.swift in Sources */,
 				BC934C7B582AC598545BE72E /* VoiceNoteDraftKeepTests.swift in Sources */,
 				C5558002EB0265CEC3C458F9 /* VoiceNoteTests.swift in Sources */,
+				27E3B7061BA0BAA498536C40 /* Wave10RealDataTests.swift in Sources */,
 				BC39498C8733D4089D72C8FE /* Wave4ANFRTests.swift in Sources */,
 				29234C58E0F747FBD0B8DA36 /* Wave4AntennaSheetTests.swift in Sources */,
 				BE17F235A5B70273DD3ACF4D /* Wave4DriveTestIdleStopTests.swift in Sources */,

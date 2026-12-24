@@ -211,6 +211,10 @@ final class MapExplorerViewModel: ObservableObject {
     let communityOutageService: CommunityOutageServicing
 
     private var noticeTask: Task<Void, Never>?
+    /// Pays de la zone affichée quand la carte en montre un autre (choix gardé en voyage) :
+    /// sans lui, « Rien à afficher ici » ne disait pas pourquoi (MAP-7).
+    @Published private(set) var otherCountryHere: MarketRegistryEntry?
+    private(set) var countryHereLookup: Task<Void, Never>?
     /// Recherche courante (annulée à chaque nouvelle frappe → pas de résultat obsolète).
     private var searchTask: Task<Void, Never>?
     /// Dernier centre caméra connu — biais de proximité de la recherche de lieux.
@@ -940,6 +944,34 @@ final class MapExplorerViewModel: ObservableObject {
     func recordViewportCenter(_ center: CLLocationCoordinate2D) {
         lastCenter = center
         updateDromRegion(for: center)
+    }
+
+    /// Ne change jamais le pays choisi : ne sert qu'au message d'une carte vide.
+    func refreshOtherCountryHere() {
+        countryHereLookup?.cancel()
+        guard let center = lastCenter, !shownCountryContains(center, market: marketFilter) else {
+            if otherCountryHere != nil { otherCountryHere = nil }
+            return
+        }
+        let shown = marketFilter
+        countryHereLookup = Task { [weak self, marketsService] in
+            let entry = await marketsService.marketForLocation(latitude: center.latitude, longitude: center.longitude)
+            guard !Task.isCancelled, let self else { return }
+            let other = entry.flatMap { $0.publicSelectable && $0.id.caseInsensitiveCompare(shown) != .orderedSame ? $0 : nil }
+            if other != self.otherCountryHere { self.otherCountryHere = other }
+        }
+    }
+
+    /// La caméra est déjà dans ce pays, et d'assez près : choisir ce pays ne la déplace pas (MAP-8).
+    func isShowingCountry(_ market: String, zoom: Double) -> Bool {
+        guard let center = lastCenter, shownCountryContains(center, market: market) else { return false }
+        return zoom >= registryMarket(forCode: market)?.defaultMapZoom ?? 6
+    }
+
+    private func shownCountryContains(_ point: CLLocationCoordinate2D, market: String) -> Bool {
+        marketsService.marketAreaContainsLocation(marketCode: market, latitude: point.latitude, longitude: point.longitude)
+            || (market.uppercased() == "FR"
+                && marketsService.franceHysteresisContains(latitude: point.latitude, longitude: point.longitude))
     }
 
     /// Met à jour le territoire DROM courant depuis le centre du viewport, et réaligne
@@ -2906,6 +2938,7 @@ struct MapExplorerView: View {
                 viewportGate.record(viewport)
                 lastRegion = region
                 model.recordViewportCenter(region.center)
+                model.refreshOtherCountryHere()
                 if changed {
                     scheduleCurrentViewport()
                     // Piste A : l'échelle ouverte se replie quand on reprend la carte en main.
@@ -2988,10 +3021,12 @@ struct MapExplorerView: View {
                         if showsFriendsStatusPanel {
                             friendsStatusPanel
                                 .padding(.horizontal, SQSpace.md)
+                                .frame(maxWidth: 640)
                                 .transition(.move(edge: .top))
                         } else if showsFriendsEmptyPill {
                             friendsEmptyPill
                                 .padding(.horizontal, SQSpace.md)
+                                .frame(maxWidth: 640)
                                 .transition(.opacity)
                         }
                     }
@@ -3012,7 +3047,9 @@ struct MapExplorerView: View {
                     }
                 }
                 .padding(.top, SQSpace.sm)
-                .frame(maxWidth: 640)
+                // iPad : le champ et ses résultats gardent une largeur de lecture ; fermés, l'avatar
+                // et la capsule vont aux mêmes bords que les contrôles du bas (UI-49).
+                .frame(maxWidth: showsTopSearchBar ? 640 : .infinity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 // iPad : la recherche et les contrôles se rangent à droite du panneau.
                 .padding(.leading, sidePanelInset(in: proxy.size.width))
@@ -3020,6 +3057,9 @@ struct MapExplorerView: View {
             .animation(SQMotion.resolve(SQMotion.standard, reduceMotion), value: searchIsActive)
         }
     }
+
+    /// Le champ de recherche remplace l'avatar et la capsule.
+    private var showsTopSearchBar: Bool { searchExpanded || searchIsActive || sightOrigin != .device }
 
     /// Champ en saisie, ou requête en cours : les résultats prennent le devant.
     private var searchIsActive: Bool {
@@ -3357,7 +3397,7 @@ struct MapExplorerView: View {
     /// une recherche, ou tant qu'un lieu cherché est affiché (sa croix le retire).
     @ViewBuilder
     private var mapTopControls: some View {
-        if searchExpanded || searchIsActive || sightOrigin != .device {
+        if showsTopSearchBar {
             mapTopControlBar
         } else {
             HStack {
@@ -3946,6 +3986,15 @@ struct MapExplorerView: View {
             && model.communitySiteTiles.allSatisfy { $0.markers.isEmpty }
     }
 
+    /// Pays de la zone, quand la carte en montre un autre et n'y a donc aucune antenne. Une photo ou un
+    /// ami, servis pour tous les pays, ne comptent pas : la carte paraissait vide sans dire pourquoi.
+    private var countryToOffer: MarketRegistryEntry? {
+        guard let here = model.otherCountryHere, !model.isLoading, model.hasCurrentResponse, model.errorMessage == nil,
+              shownLayers.contains(where: { $0 != .photo && $0 != .friend }),
+              !renderedAnnotations.contains(where: { $0.kind == .antenna }) else { return nil }
+        return here
+    }
+
     /// Tout ce que la carte a à dire, avant tri : `MapMessageQueue` choisit celui qu'on voit.
     private var mapMessageCandidates: [MapMessage] {
         var list: [MapMessage] = []
@@ -3970,6 +4019,7 @@ struct MapExplorerView: View {
             case .info(let text, let icon):
                 list.append(MapMessage(id: "info:\(text)", severity: .info, icon: icon, tone: .neutral, title: text))
             case .empty:
+                if countryToOffer != nil { continue }
                 // Un geste utile : retirer les filtres s'il y en a, sinon voir plus large.
                 let action: (MapMessage.Action, String)? = activeFilterCount > 0
                     ? (.clearFilters, String(localized: "Réinitialiser les filtres"))
@@ -3978,6 +4028,11 @@ struct MapExplorerView: View {
                                        title: String(localized: "Rien à afficher ici."),
                                        action: action?.0, actionTitle: action?.1))
             }
+        }
+        if let here = countryToOffer {
+            list.append(MapMessage(id: "otherCountry:\(here.id)", severity: .info, icon: "globe.europe.africa", tone: .neutral,
+                                   title: String(localized: "Cette zone est dans un autre pays : \(MapMarketNaming.name(here))."),
+                                   action: .showCountryHere, actionTitle: String(localized: "Afficher")))
         }
         if showsDeducedCountry {
             let name = model.currentMarketEntry.map(MapMarketNaming.name) ?? model.marketFilter
@@ -4121,6 +4176,7 @@ struct MapExplorerView: View {
         case .zoomOut: return "map.status.zoomOut"
         case .tryZoneCompare: return "map.zoneCompareTip.try"
         case .changeCountry: return "map.deducedCountry.change"
+        case .showCountryHere: return "map.status.showCountryHere"
         }
     }
 
@@ -4141,6 +4197,8 @@ struct MapExplorerView: View {
             openZoneCompare(at: mapCenter)
         case .changeCountry:
             break
+        case .showCountryHere:
+            if let here = model.otherCountryHere { chooseMarket(here) }
         }
     }
 
@@ -4177,8 +4235,14 @@ struct MapExplorerView: View {
         }
         guard !model.consumeInitialSelectionObservation(current), !model.initialSelectionInProgress else { return }
         if previous.market != current.market {
-            Task { await model.alignWithMarket(code: current.market, resetOperator: false) }
-            requestCamera(region: region(forMarketCode: current.market))
+            // Déjà dans ce pays et d'assez près : la carte reste où elle est, seules ses données changent.
+            let stays = model.isShowingCountry(current.market, zoom: mapZoom)
+            Task {
+                await model.alignWithMarket(code: current.market, resetOperator: false)
+                if stays { scheduleCurrentViewport() }
+            }
+            if !stays { requestCamera(region: region(forMarketCode: current.market)) }
+            model.refreshOtherCountryHere()
         } else if current.requiresNetworkReload(comparedTo: previous) {
             scheduleCurrentViewport()
         }
@@ -4521,7 +4585,7 @@ struct MapExplorerView: View {
     private func antennaSearchDetails(_ site: AntennaSite) -> some View {
         var seen = Set<String>()
         let operators = site.operators.filter { seen.insert($0.uppercased()).inserted }
-        let technologies = Array(Set(site.technologies.map { $0.uppercased() })).sorted(by: >).prefix(3)
+        let technologies = site.technologiesNewestFirst.prefix(3)
         return HStack(spacing: 6) {
             if let number = site.siteId, !number.isEmpty, site.address != nil {
                 Text(number)
@@ -4566,7 +4630,7 @@ struct MapExplorerView: View {
         switch result {
         case .antenna(let site):
             parts = [AntennaAddress.readable(site.address, market: model.marketFilter) ?? String(localized: "Site \(site.siteId ?? site.id)"), antennaSearchSubtitle(site)]
-            parts.append(contentsOf: Array(Set(site.technologies.map { $0.uppercased() })).sorted(by: >).map(mapVocabulary.label))
+            parts.append(contentsOf: site.technologiesNewestFirst.map(mapVocabulary.label))
         case .place(let place):
             parts = [place.name, place.subtitle ?? ""]
         }

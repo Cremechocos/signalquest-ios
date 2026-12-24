@@ -463,7 +463,7 @@ struct OutageDetailSheet: View {
     /// Code opérateur brut → libellé lisible (au lieu d'« INT » / « MAINT »).
     var reasonText: String {
         let code = site.reason ?? ""
-        if let label = OutageSiteLive.reasonLabel(code: code) { return label }
+        if let label = OutageSiteLive.reasonLabel(code: code, issueType: site.issueType) { return label }
         return site.detail ?? (code.isEmpty ? issueLabel : code)
     }
 
@@ -521,9 +521,14 @@ struct OutageDetailSheet: View {
 extension OutageSiteLive {
     /// Libellé d'un code opérateur connu (« INT », « MAINT »), nil sinon :
     /// partagé par cette fiche et CarPlay, où un code brut ne se lit pas au volant.
-    static func reasonLabel(code: String) -> String? {
+    /// « INT » est une intervention après un incident (Arcep), donc une panne : même texte que le
+    /// site, choisi par Alexandre ; un réseau qui marche encore en partie reste « dégradé ».
+    static func reasonLabel(code: String, issueType: String?) -> String? {
         switch code.uppercased() {
-        case "INT": return String(localized: "Interruption de service")
+        case "INT":
+            return issueType?.lowercased() == "degraded"
+                ? String(localized: "Service dégradé, intervention en cours")
+                : String(localized: "Panne, intervention en cours")
         case "MAINT": return String(localized: "Maintenance programmée")
         default: return nil
         }

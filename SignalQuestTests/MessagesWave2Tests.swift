@@ -51,7 +51,7 @@ final class MessagesWave2Tests: XCTestCase {
         XCTAssertEqual(conversation.displayTitle(excluding: nil), "Alexandre Test")
     }
 
-    // MARK: MSB-21 : la pastille « en ligne » ne compte pas le compte courant
+    // MARK: MSB-24 : la pastille « en ligne » ne compte pas le compte courant
 
     func testTheOnlineDotIgnoresOneselfAndADirectConversationIsRecognised() {
         func member(_ id: String, online: Bool?) -> ConversationParticipant {

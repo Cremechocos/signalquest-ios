@@ -66501,23 +66501,6 @@
         }
       }
     },
-    "Interruption de service" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Service interruption"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Interruption de service"
-          }
-        }
-      }
-    },
     "Intérieur" : {
       "localizations" : {
         "en" : {
@@ -135056,6 +135039,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Accept friend request"
+          }
+        }
+      }
+    },
+    "Cette zone est dans un autre pays : %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This area is in another country: %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette zone est dans un autre pays : %@."
+          }
+        }
+      }
+    },
+    "Panne, intervention en cours" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outage, repair under way"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panne, intervention en cours"
+          }
+        }
+      }
+    },
+    "Service dégradé, intervention en cours" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Degraded service, repair under way"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Service dégradé, intervention en cours"
           }
         }
       }

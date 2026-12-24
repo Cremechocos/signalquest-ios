@@ -113,6 +113,21 @@ final class FrequencyBlocksTests: XCTestCase {
         XCTAssertFalse(value.showsPlanned)
     }
 
+    /// Site TELUS PQ0176 (24/12) : « B29 · SDL », sans montée, au-dessus de deux montées de B12 et B13.
+    func testARowThatMixesBandsNamesThemAllAndNoSingleDuplex() throws {
+        let rows = try blocks("""
+        {"source":"ised","datasetDate":"2026-12-01","operators":[{"operatorKey":"TELUS","blocks":[
+        \(Self.block("4G", "B29", 700, dl: "[718,722]", duplex: "SDL")),
+        \(Self.block("4G", "B12", 700, dl: "[740,745]", ul: "[710,715]")),
+        \(Self.block("4G", "B13", 700, dl: "[751,756]", ul: "[782,787]")),
+        \(Self.block("4G", "B66", 2100, dl: "[2140,2145]", ul: "[1740,1745]")),
+        \(Self.block("5G", "n66", 2100, dl: "[2180,2200]", duplex: "SDL"))]}]}
+        """).bandRows
+        XCTAssertEqual(rows.map(\.label), ["B12 · B13 · B29", "B66"])
+        XCTAssertEqual(rows.map(\.duplex), [nil, nil])
+        XCTAssertEqual(rows.map(\.carriers), [3, 2])
+    }
+
     func testSharedSiteHasOneStripLinePerOperatorAndOneRowPerBand() throws {
         let value = try blocks(Self.shared)
         XCTAssertEqual(value.stripRows.map(\.id), ["o-ORANGE", "o-FREE"])

@@ -163,7 +163,7 @@ enum CarPlayDetailTemplateBuilder {
     /// au volant).
     static func outageStatusLabel(_ site: OutageSiteLive) -> String? {
         if let reason = site.reason, !reason.isEmpty {
-            if let label = OutageSiteLive.reasonLabel(code: reason) { return label }
+            if let label = OutageSiteLive.reasonLabel(code: reason, issueType: site.issueType) { return label }
             if let detail = site.detail, !detail.isEmpty { return detail }
             return reason
         }

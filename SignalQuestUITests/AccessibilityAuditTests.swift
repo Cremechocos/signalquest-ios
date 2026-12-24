@@ -108,6 +108,8 @@ final class AccessibilityAuditTests: XCTestCase {
         let mapDockCells = ["map.operator", "map.colorScale", "map.layers"]
             .map { app.descendants(matching: .any)[$0].firstMatch }
             .filter(\.exists).map(\.frame)
+        let zoomOutShown = app.buttons["map.status.zoomOut"].firstMatch.exists
+        var zoomOutContrastSeen = false
         do {
           try app.performAccessibilityAudit(for: types ?? Self.auditedTypes) { issue in
             // `identifier` vaut souvent "" — non-nil, donc un `??` ne basculerait
@@ -262,8 +264,11 @@ final class AccessibilityAuditTests: XCTestCase {
                homeAreaFrame.insetBy(dx: -2, dy: -2).contains(element.frame) {
                 return exclude("lieu mesuré sur les pixels à 6,67:1 (23/12)", name, issue.auditType)
             }
-            // « Dézoomer » dans le message de la carte : 7,3:1, mesuré sur la capture de l'audit.
-            if issue.auditType == .contrast, screen.hasPrefix("Carte"), name == "map.status.zoomOut" {
+            // « Dézoomer » dans le message de la carte : 7,3:1, mesuré sur la capture de l'audit. Une fois sur
+            // deux, l'auditeur rend cette même alerte sans élément (24/12) : une seule est admise par écran.
+            if issue.auditType == .contrast, screen.hasPrefix("Carte"), !zoomOutContrastSeen,
+               name == "map.status.zoomOut" || (element == nil && zoomOutShown) {
+                zoomOutContrastSeen = true
                 return exclude("action mesurée sur les pixels à 7,3:1 (23/12)", name, issue.auditType)
             }
             // iPad, premier passage des audits (23/12). L'Accueil reste monté derrière la page poussée

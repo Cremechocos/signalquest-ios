@@ -196,8 +196,10 @@ extension FrequencyBlocks {
     struct BandRow: Equatable, Sendable, Identifiable {
         let id: String
         let bandMhz: Double?
-        /// Bande 3GPP des blocs en service (B…, sinon n…, sinon une autre), sinon le système.
+        /// Bande 3GPP des blocs en service (B…, sinon n…, sinon une autre), sinon le système. Plusieurs
+        /// bandes du même type (« B12 · B13 · B29 » au Canada) sont toutes nommées.
         let label: String
+        /// Nul quand il varie dans la rangée : « SDL » (sans montée) au-dessus de deux montées se contredisait.
         let duplex: String?
         /// Largeur, quand la bande n'a qu'une plage en service, sur un support non partagé et hors plan 3GPP.
         let widthMhz: Double?
@@ -228,8 +230,11 @@ extension FrequencyBlocks {
         let all = visible.flatMap(\.1)
         func label(_ blocks: [Block]) -> String {
             let bands = blocks.compactMap(\.band)
-            return bands.first { $0.hasPrefix("B") } ?? bands.first { $0.hasPrefix("n") } ?? bands.first
-                ?? blocks.first?.system ?? ""
+            for prefix in ["B", "n"] {
+                let named = Set(bands.filter { $0.hasPrefix(prefix) })
+                if !named.isEmpty { return named.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.joined(separator: " · ") }
+            }
+            return bands.first ?? blocks.first?.system ?? ""
         }
         func rowKey(_ block: Block) -> String {
             block.bandMhz.map { "mhz-\(Self.keyNumber($0))" } ?? "label-\(label([block]))"
@@ -265,7 +270,7 @@ extension FrequencyBlocks {
                 id: key,
                 bandMhz: inRow.first?.bandMhz,
                 label: label(shown),
-                duplex: shown.lazy.compactMap(\.duplex).first,
+                duplex: { $0.count == 1 ? $0.first : nil }(Set(shown.compactMap(\.duplex))),
                 widthMhz: !shared && distinct == 1 && source != .bandPlan ? shown.first?.widthMhz.flatMap { $0 > 0 ? $0 : nil } : nil,
                 carriers: !shared && distinct > 1 && source == .ised ? distinct : nil,
                 operators: ranges,
