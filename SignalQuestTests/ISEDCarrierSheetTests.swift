@@ -96,6 +96,25 @@ final class ISEDCarrierSheetTests: XCTestCase {
         XCTAssertEqual(sheet.source, ["Registre ISED (Canada)."], "ni date, ni bande déduite, ni watts convertis")
     }
 
+    /// #2254 : ISED répétait l'émission en réception quand une porteuse n'a pas de montée.
+    /// Le serveur envoie `null` : pas de ligne « Fréquences UL », même si le duplex dit FDD.
+    func testACarrierWithoutUplinkShowsNoUplinkRow() throws {
+        let list = try carriers("""
+        [{"id":"sdl","technology":"LTE","band":66,"bandId":"B66","technologyDetail":"LTE","duplex":"SDL","txFrequencyMhz":2185,
+          "rxFrequencyMhz":null,"txRangeMhz":[2180,2190],"rxRangeMhz":null,"bandwidthMhz":10,"sectorAzimuthDeg":80,"omni":false,
+          "cellIds":[],"physicalIds":[]},
+         {"id":"fdd","technology":"NR","band":66,"bandId":"n66","technologyDetail":"5GNR","duplex":"FDD","txFrequencyMhz":2172.5,
+          "rxFrequencyMhz":null,"txRangeMhz":[2170,2175],"rxRangeMhz":null,"bandwidthMhz":5,"sectorAzimuthDeg":80,"omni":false,
+          "cellIds":[],"physicalIds":[]}]
+        """)
+        let shown = try XCTUnwrap(ISEDCarrierSheet.make(carriers: list, azimuths: [80], datasetPublishedAt: nil, locale: fr).sectors.first).carriers
+        XCTAssertEqual(shown.count, 2)
+        for carrier in shown {
+            XCTAssertNotNil(value(carrier.rows, "Fréquences DL"))
+            XCTAssertNil(value(carrier.rows, "Fréquences UL"))
+        }
+    }
+
     /// Licence ISED (R1) : canal réel, largeur, bande lisible ; `bandId` nul servi = aucune bande.
     func testLicenceFrequencyTextReadsTheR1Channel() throws {
         let json = """

@@ -1741,7 +1741,22 @@ extension AppServices {
     /// comme la messagerie : en v2 quand cet appareil et le serveur le permettent
     /// (clé tirée par l'appareil), sinon en v1. Le serveur renvoie l'existant,
     /// v1 ou v2, au lieu d'en créer un second (E2E-01).
+    ///
+    /// Quand la création est refusée (chiffrement encore en préparation après une
+    /// installation, par exemple), une conversation déjà là s'ouvre quand même.
     func openDirectConversation(with userId: String) async throws -> String {
+        do {
+            return try await createDirectConversation(with: userId)
+        } catch {
+            guard !error.isCancellation,
+                  let existing = try? await messages.conversations().first(where: { $0.isDirect(with: userId) })
+            else { throw error }
+            return existing.id
+        }
+    }
+
+    /// Sans ce repli : pour « Nouvelle conversation », qui ne doit pas rouvrir l'ancienne.
+    func createDirectConversation(with userId: String) async throws -> String {
         if e2eeV2Messaging.writesEnabled,
            let session = LocalAccountScope.sessionSnapshot(),
            !e2eeV2Messaging.lacksV2Readiness(session) {

@@ -426,7 +426,7 @@ struct ConversationDetailView: View {
         isStartingNewConversation = true
         defer { isStartingNewConversation = false }
         do {
-            let id = try await services.openDirectConversation(with: peer)
+            let id = try await services.createDirectConversation(with: peer)
             guard id != conversation.id else {
                 showActionError(String(localized: "La nouvelle conversation n’a pas pu être créée. Réessaie plus tard."))
                 return

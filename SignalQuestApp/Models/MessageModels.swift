@@ -434,6 +434,18 @@ struct MessageConversation: Decodable, Identifiable, Equatable {
         return (other ?? (currentUserId == nil ? participants.first : nil))?.user.avatarUrl
     }
 
+    /// Un autre membre est en ligne. Le serveur liste aussi le compte courant :
+    /// sans l'écarter, tout le monde paraissait en ligne dès qu'on l'était soi-même.
+    func hasOtherParticipantOnline(excluding currentUserId: String?) -> Bool {
+        guard let currentUserId else { return false }
+        return participants.contains { $0.userId != currentUserId && $0.presence?.isOnline == true }
+    }
+
+    /// Le tête-à-tête avec ce membre.
+    func isDirect(with userId: String) -> Bool {
+        !isGroup && (directPeerUserId == userId || participants.contains { $0.userId == userId })
+    }
+
     /// Badges de l'INTERLOCUTEUR, en tête-à-tête seulement.
     ///
     /// Dans un groupe, empiler les badges de tous les participants à côté du nom

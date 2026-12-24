@@ -51,6 +51,37 @@ final class MessagesWave2Tests: XCTestCase {
         XCTAssertEqual(conversation.displayTitle(excluding: nil), "Alexandre Test")
     }
 
+    // MARK: MSB-21 : la pastille « en ligne » ne compte pas le compte courant
+
+    func testTheOnlineDotIgnoresOneselfAndADirectConversationIsRecognised() {
+        func member(_ id: String, online: Bool?) -> ConversationParticipant {
+            ConversationParticipant(
+                userId: id, role: nil, joinedAt: nil, lastReadAt: nil,
+                user: MessageUser(id: id, name: id, email: "", avatarUrl: nil),
+                presence: online.map { SocialPresence(status: nil, customStatus: nil, lastSeenAt: nil, isOnline: $0) }
+            )
+        }
+        func conversation(_ members: [ConversationParticipant], group: Bool = false, peer: String? = nil) -> MessageConversation {
+            MessageConversation(
+                id: "c1", title: nil, isGroup: group, e2eeEnabled: false, groupPhotoUrl: nil, createdAt: nil,
+                updatedAt: nil, lastMessageAt: nil, lastReadAt: nil, pinnedAt: nil, participants: members, lastMessage: nil,
+                directPeerUserId: peer
+            )
+        }
+        let me = member("me", online: true)
+        XCTAssertFalse(conversation([me, member("a", online: false)]).hasOtherParticipantOnline(excluding: "me"))
+        XCTAssertFalse(conversation([me], peer: "a").hasOtherParticipantOnline(excluding: "me"), "Ancien membre")
+        XCTAssertTrue(conversation([me, member("a", online: true)]).hasOtherParticipantOnline(excluding: "me"))
+        XCTAssertTrue(conversation([me, member("a", online: nil), member("b", online: true)], group: true)
+            .hasOtherParticipantOnline(excluding: "me"))
+        XCTAssertFalse(conversation([me]).hasOtherParticipantOnline(excluding: nil), "Compte inconnu : rien d'affirmé")
+
+        XCTAssertTrue(conversation([me, member("a", online: nil)]).isDirect(with: "a"))
+        XCTAssertTrue(conversation([me], peer: "a").isDirect(with: "a"))
+        XCTAssertFalse(conversation([me, member("a", online: nil)], group: true).isDirect(with: "a"))
+        XCTAssertFalse(conversation([me, member("b", online: nil)], peer: "b").isDirect(with: "a"))
+    }
+
     // MARK: MSB-14 : le rattrapage lit tous les lots
 
     func testDeltaFollowsHasMoreAndMovesSinceForward() async throws {

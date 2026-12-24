@@ -87,6 +87,10 @@ final class E2EEAutoHistoryRequestCoordinatorTests: XCTestCase {
 
     private func settle(_ coordinator: Coordinator) async {
         for _ in 0..<200 { await Task.yield() }
+        // Les fermetures du client passent hors du fil principal : Mac chargé, céder
+        // son tour ne suffit pas toujours à les laisser finir.
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        for _ in 0..<200 { await Task.yield() }
     }
 
     /// HK arrivée par le trousseau pendant l'attente : aucune demande.

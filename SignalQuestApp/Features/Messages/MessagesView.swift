@@ -2414,7 +2414,7 @@ struct MessagesView: View {
 
     /// Pastille de présence : au moins un autre participant est en ligne.
     private func isOnline(_ conversation: MessageConversation) -> Bool {
-        conversation.participants.contains { $0.presence?.isOnline == true }
+        conversation.hasOtherParticipantOnline(excluding: currentUserId)
     }
 
     /// Conversation non lue (MSG-UX-02) : dernier message reçu d'un autre, postérieur
