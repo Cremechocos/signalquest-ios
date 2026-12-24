@@ -8,19 +8,29 @@ import XCTest
 /// ouvre le tiroir quand il va assez loin ou assez vite.
 final class AccountSpaceDrawerLayoutTests: XCTestCase {
     private let page = CGRect(x: 0, y: 0, width: 402, height: 790)
+    private let insets = EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)
 
     func testClosedDrawerClipsNothingAroundThePage() {
-        let clip = AccountSpaceDrawer<EmptyView, EmptyView>.pageClip(in: page, radius: 0, top: 62, bottom: 34)
+        let clip = AccountSpaceDrawer<EmptyView, EmptyView>.pageClip(in: page, radius: 0, insets: insets)
         XCTAssertTrue(clip.contains(CGRect(x: 0, y: -62, width: 402, height: 790 + 62 + 34)),
                       "le papier sous l'heure et sous la barre reste visible")
     }
 
     func testOpenDrawerCardCoversTheWholeScreenHeight() {
-        let clip = AccountSpaceDrawer<EmptyView, EmptyView>.pageClip(in: page, radius: 32, top: 62, bottom: 34)
+        let clip = AccountSpaceDrawer<EmptyView, EmptyView>.pageClip(in: page, radius: 32, insets: insets)
         XCTAssertEqual(clip.minY, -62)
         XCTAssertEqual(clip.maxY, 790 + 34)
         XCTAssertEqual(clip.minX, 0)
         XCTAssertEqual(clip.width, 402, "ouvert, la carte garde la largeur de la page")
+    }
+
+    /// iPhone Duo : l'heure est sur le côté droit, sans marge en haut. La carte de page va jusqu'au bord.
+    func testOpenDrawerCardReachesTheEdgeUnderASideClock() {
+        let side = EdgeInsets(top: 0, leading: 0, bottom: 21, trailing: 62)
+        let clip = AccountSpaceDrawer<EmptyView, EmptyView>.pageClip(in: page, radius: 32, insets: side)
+        XCTAssertEqual(clip.minX, 0)
+        XCTAssertEqual(clip.maxX, 402 + 62)
+        XCTAssertEqual(clip.minY, 0)
     }
 
     /// Les écrans ouverts depuis « ton espace » n'ont pas de dock sous eux : ils ne lui gardent pas

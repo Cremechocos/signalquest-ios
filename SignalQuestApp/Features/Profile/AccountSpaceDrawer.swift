@@ -115,8 +115,7 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                     // barre (un arrondi de 0 posé en permanence le coupait au bord de la zone sûre :
                     // bandes blanches en haut et en bas, retour d'Alexandre du 17/12). Ouvert, la
                     // carte de page prend toute la hauteur de l'écran, coins arrondis.
-                    .clipShape(SQDrawerPageShape(radius: showsDrawer && !sidePanel ? 32 : 0,
-                                                 top: geo.safeAreaInsets.top, bottom: geo.safeAreaInsets.bottom))
+                    .clipShape(SQDrawerPageShape(radius: showsDrawer && !sidePanel ? 32 : 0, insets: geo.safeAreaInsets))
                     // Pas d'ombre tiroir déplié : la page est alors hors de l'écran et son ombre assombrissait
                     // le bord droit de l'écran ouvert depuis le tiroir (constat de la session UI, 17/12).
                     .shadow(color: .black.opacity(showsDrawer && !isExpanded ? 0.16 : 0), radius: 24, x: -6)
@@ -170,7 +169,8 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
             // Rotation, Split View : la zone sûre du bas peut changer avec la largeur.
             .onChangeCompat(of: geo.size.width) { _, _ in screenBottomInset = Self.windowBottomInset() }
         }
-        .ignoresSafeArea(.container, edges: .horizontal)
+        // Marges de côté respectées : l'iPhone Duo met l'heure sur un côté, et les boutons d'en-tête
+        // passaient dessous. Le papier des pages, lui, va toujours jusqu'aux bords.
         // Lu sur la fenêtre, qui ne compte pas le clavier : il ne doit ni lever ni baisser la barre.
         // Pas de `GeometryReader` plein écran pour le mesurer : même caché, XCUITest y voyait un
         // calque devant tout l'écran et plus rien n'était touchable (relevé du 17/12).
@@ -186,10 +186,12 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
     }
 
     /// La découpe de la page : aucune tant que le tiroir est fermé (rayon 0), sinon un rectangle
-    /// arrondi étendu sous l'heure et sous la barre.
-    nonisolated static func pageClip(in rect: CGRect, radius: CGFloat, top: CGFloat, bottom: CGFloat) -> CGRect {
+    /// arrondi étendu sous l'heure et sous la barre, et du côté droit sous l'heure de l'iPhone Duo. Le
+    /// bord gauche reste celui de la page : c'est lui qui se décale à côté du tiroir.
+    nonisolated static func pageClip(in rect: CGRect, radius: CGFloat, insets: EdgeInsets) -> CGRect {
         guard radius > 0 else { return rect.insetBy(dx: -10_000, dy: -10_000) }
-        return CGRect(x: rect.minX, y: rect.minY - top, width: rect.width, height: rect.height + top + bottom)
+        return CGRect(x: rect.minX, y: rect.minY - insets.top, width: rect.width + insets.trailing,
+                      height: rect.height + insets.top + insets.bottom)
     }
 
     private func close() {
@@ -201,8 +203,7 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
 /// Forme de découpe de la page (voir `AccountSpaceDrawer.pageClip`) ; son rayon s'anime.
 struct SQDrawerPageShape: Shape {
     var radius: CGFloat
-    var top: CGFloat
-    var bottom: CGFloat
+    var insets: EdgeInsets
 
     var animatableData: CGFloat {
         get { radius }
@@ -210,7 +211,7 @@ struct SQDrawerPageShape: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        let clip = AccountSpaceDrawer<EmptyView, EmptyView>.pageClip(in: rect, radius: radius, top: top, bottom: bottom)
+        let clip = AccountSpaceDrawer<EmptyView, EmptyView>.pageClip(in: rect, radius: radius, insets: insets)
         return Path(roundedRect: clip, cornerRadius: radius, style: .continuous)
     }
 }

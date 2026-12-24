@@ -717,6 +717,7 @@
 		9D2277C6C94177BA54DCF798 /* SpeedtestMapVisibilityQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61DFD6A093E41900EFB97F63 /* SpeedtestMapVisibilityQATests.swift */; };
 		9D6685F0ED4310CB13C92238 /* RadioLogsTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0E1077E22C2EA2D3D667108 /* RadioLogsTokens.swift */; };
 		9D75C76BBFFB22DF33943520 /* PhotoColorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 871F177E961273DDEAD7F962 /* PhotoColorTests.swift */; };
+		9D8ABE0C813D7BD9192661CF /* FoldingLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A543CBC476601105D72D586C /* FoldingLayoutTests.swift */; };
 		9D8F7A82FABDCB187B9D4B98 /* MessageModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E4882F72DD2907AAAE98D14 /* MessageModels.swift */; };
 		9DA7E622D2F5ABE88CE2083D /* AntennaSightViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B85E1A27AE9738AE746C7CE /* AntennaSightViewModel.swift */; };
 		9DAACD76C1C0EBD09F9EF5CD /* UnifiedHistorySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B60870C4685280149ADC5A6 /* UnifiedHistorySection.swift */; };
@@ -1956,6 +1957,7 @@
 		A4F8B268ACB58F2F9B93795E /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		A50BE5F5832649C4447D8FDE /* MapFeedResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapFeedResult.swift; sourceTree = "<group>"; };
 		A512CAE79D3773E179F34830 /* MonthlyRecapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonthlyRecapView.swift; sourceTree = "<group>"; };
+		A543CBC476601105D72D586C /* FoldingLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoldingLayoutTests.swift; sourceTree = "<group>"; };
 		A5C7F0DAC41E77828173A282 /* MapBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapBackdrop.swift; sourceTree = "<group>"; };
 		A64476D52437A3F0974BAADA /* MyOperatorDeclarationsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyOperatorDeclarationsSection.swift; sourceTree = "<group>"; };
 		A6E1EF0479FCED5DDDEC9CBB /* SignalQuest.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SignalQuest.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -3668,6 +3670,7 @@
 				513F70A15505AFF1865BF9E4 /* FeedTextKeysContractTests.swift */,
 				B6CDFC9B733DFA3110A9F32D /* FeedVoiceNoteTests.swift */,
 				71E4D5592689833F8992519D /* FhAzimuthsTests.swift */,
+				A543CBC476601105D72D586C /* FoldingLayoutTests.swift */,
 				5C46AC3E6B133649421B3BC9 /* FollowedAntennaIntentTests.swift */,
 				1C3BF308ECA45FBF7B9E7DC0 /* FrequencyBlocksTests.swift */,
 				28207D2BBAB11FF750819CB9 /* FriendsContractTests.swift */,
@@ -5308,6 +5311,7 @@
 				8A79A6193F12C524B36E046F /* FeedTextKeysContractTests.swift in Sources */,
 				2B6418EDD311423CC965229A /* FeedVoiceNoteTests.swift in Sources */,
 				09FBCBE582166AF07D0AB645 /* FhAzimuthsTests.swift in Sources */,
+				9D8ABE0C813D7BD9192661CF /* FoldingLayoutTests.swift in Sources */,
 				5D41B2D3C4CE71E77E895534 /* FollowedAntennaIntentTests.swift in Sources */,
 				35875A809D217E065E4128AD /* FrequencyBlocksTests.swift in Sources */,
 				E7A894ACE7F80EAF9B2A46B9 /* FriendsContractTests.swift in Sources */,

@@ -222,6 +222,7 @@ struct IdentificationCorrectionBlock: View {
     /// SECTOR-ORIGIN r1 : « Je confirme » sur chaque rangée.
     @StateObject private var confirm: SectorConfirmModel
     @EnvironmentObject private var services: AppServices
+    @Environment(\.displayScale) private var displayScale
     @State private var route: Route?
     /// « Pas le bon support ? » depuis les secteurs : la carte s'ouvre une fois la feuille fermée.
     @State private var movesAfterSectors = false
@@ -379,7 +380,7 @@ struct IdentificationCorrectionBlock: View {
                         } else if index > 0 {
                             Rectangle()
                                 .fill(SQColor.separator)
-                                .frame(height: 1 / UIScreen.main.scale)
+                                .frame(height: 1 / displayScale)
                                 .padding(.leading, SQSpace.md + 32 + SQSpace.sm2)
                                 .accessibilityHidden(true)
                         }

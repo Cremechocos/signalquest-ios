@@ -1819,6 +1819,7 @@ struct ConversationDetailView: View {
                 mentionSuggestions: mentionSuggestionProvider,
                 conversationID: conversation.id, split: inSplitDetail
             )
+            .onChangeCompat(of: stagedAttachments) { _, items in continuity?.stagedAttachments = items }
         }
         .background {
             SQColor.bg
@@ -4915,6 +4916,7 @@ struct ConversationDetailView: View {
         guard draftAutosaver == nil else { return }
         let autosaver = continuity?.draft(for: conversation.id) ?? MessageDraftAutosaver(conversationId: conversation.id)
         draftAutosaver = autosaver
+        if stagedAttachments.isEmpty, let kept = continuity?.stagedAttachments, !kept.isEmpty { stagedAttachments = kept }
         if !autosaver.text.isEmpty, editTarget == nil {
             seedComposer(autosaver.text)
         } else if let draft = await autosaver.load(), editTarget == nil {
@@ -7408,7 +7410,7 @@ private struct PendingAttachmentSend {
 
 /// Pièce jointe en attente dans le compositeur : prête à partir telle quelle
 /// (photo déjà ré-encodée, vidéo ou fichier dans la limite de 10 Mo).
-private struct StagedAttachment: Identifiable, Equatable {
+struct StagedAttachment: Identifiable, Equatable {
     let id = UUID()
     let data: Data
     let filename: String

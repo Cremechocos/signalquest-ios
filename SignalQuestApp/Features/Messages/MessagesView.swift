@@ -555,6 +555,9 @@ final class SQConversationContinuity {
     private var current: MessageDraftAutosaver?
     private var focusedID: String?
     private var focusedInSplit = false
+    /// Pièces jointes en préparation : comme le texte, elles suivent la conversation quand on
+    /// plie ou déplie l'iPhone.
+    var stagedAttachments: [StagedAttachment] = []
 
     func draft(for id: String) -> MessageDraftAutosaver {
         if let current, current.conversationId == id,
@@ -562,6 +565,7 @@ final class SQConversationContinuity {
         let next = MessageDraftAutosaver(conversationId: id)
         current = next
         focusedID = nil
+        stagedAttachments = []
         return next
     }
 
@@ -581,6 +585,7 @@ final class SQConversationContinuity {
     func clear() {
         current = nil
         focusedID = nil
+        stagedAttachments = []
     }
 }
 
@@ -613,6 +618,7 @@ struct MessagesView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// Dernière conversation ouverte à côté de la liste (iPad), rétablie au lancement suivant.
     @SceneStorage("sq.messages.selectedConversationId") private var persistedSelection = ""
     private let service: MessagesServicing
@@ -720,10 +726,10 @@ struct MessagesView: View {
     /// Relecture périodique de la liste : app au premier plan, aucune conversation ouverte.
     private var listIsPolling: Bool { scenePhase == .active && (usesSplitLayout || routedConversationId == nil) }
 
-    /// iPad en largeur régulière : la liste à gauche, la conversation à droite.
-    /// L'iPhone, même large en paysage, garde la pile.
+    /// iPad et iPhone Duo déplié : la liste à gauche, la conversation à droite. Un grand iPhone
+    /// en paysage, large mais bas, garde la pile.
     private var usesSplitLayout: Bool {
-        horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
+        horizontalSizeClass == .regular && verticalSizeClass == .regular
     }
 
     /// Pages ouvertes depuis l'en-tête et le menu de la liste.

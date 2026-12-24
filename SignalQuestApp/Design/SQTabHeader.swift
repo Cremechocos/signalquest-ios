@@ -425,6 +425,7 @@ struct SQFittedSheet<Content: View>: View {
         .signalQuestBackground()
         .environment(\.sqPresentation, .sheet)
         .presentationDetents(detents)
+        .sqFittedSizingCompat()
     }
 
     private var detents: Set<PresentationDetent> {

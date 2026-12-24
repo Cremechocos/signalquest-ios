@@ -1580,16 +1580,22 @@ private struct ANFRTrendFullScreen: View {
 /// Hôte UIKit du plein écran. L'Info.plist garde l'iPhone en portrait et un
 /// `fullScreenCover` SwiftUI s'y tient : seul un contrôleur présenté par UIKit
 /// peut déclarer le paysage, le temps de sa présentation.
+///
+/// Sur un écran déjà plus large que haut (iPhone Duo déplié), rien n'est tourné, ni à l'ouverture
+/// ni à la fermeture.
 final class ANFRLandscapeHost: UIHostingController<AnyView> {
     private static weak var current: ANFRLandscapeHost?
-    private static var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+    /// La fenêtre était en hauteur à l'ouverture : c'est nous qui la tournons, puis la redressons.
+    private var turnsScreen = false
+
+    private var isPhone: Bool { traitCollection.userInterfaceIdiom == .phone }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-        Self.isPhone ? .allButUpsideDown : .all
+        isPhone ? .allButUpsideDown : .all
     }
 
     override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation {
-        Self.isPhone ? .landscapeRight : super.preferredInterfaceOrientationForPresentation
+        turnsScreen ? .landscapeRight : super.preferredInterfaceOrientationForPresentation
     }
 
     static func present<Content: View>(_ content: Content) {
@@ -1597,10 +1603,13 @@ final class ANFRLandscapeHost: UIHostingController<AnyView> {
               let scene = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }),
-              var presenter = (scene.keyWindow ?? scene.windows.first)?.rootViewController else { return }
+              let window = scene.keyWindow ?? scene.windows.first,
+              var presenter = window.rootViewController else { return }
         while let next = presenter.presentedViewController, !next.isBeingDismissed { presenter = next }
         let host = ANFRLandscapeHost(rootView: AnyView(content.modifier(SQHostedAppearance(presentation: .fullScreen))))
         host.modalPresentationStyle = .fullScreen
+        host.turnsScreen = window.traitCollection.userInterfaceIdiom == .phone
+            && window.bounds.height > window.bounds.width
         current = host
         SQOrientation.allowLandscape(true)
         presenter.present(host, animated: true)
@@ -1612,15 +1621,15 @@ final class ANFRLandscapeHost: UIHostingController<AnyView> {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard Self.isPhone, let scene = view.window?.windowScene,
-              !scene.interfaceOrientation.isLandscape else { return }
+        guard turnsScreen, let window = view.window, let scene = window.windowScene,
+              window.bounds.height > window.bounds.width else { return }
         setNeedsUpdateOfSupportedInterfaceOrientations()
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        if isBeingDismissed { SQOrientation.allowLandscape(false) }
+        if isBeingDismissed { SQOrientation.allowLandscape(false, restoresPortrait: turnsScreen) }
     }
 }
 

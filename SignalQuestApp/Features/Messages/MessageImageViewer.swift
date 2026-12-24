@@ -203,6 +203,8 @@ private struct MessageImagePage: View {
             .accessibilityAction(named: Text("Taille adaptée")) {
                 withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { resetZoom() }
             }
+            // Écran plié, déplié ou tourné : le décalage mesuré sur l'ancienne taille sortait la photo du cadre.
+            .onChangeCompat(of: geo.size) { _, _ in resetZoom() }
         }
     }
 

@@ -250,7 +250,8 @@ extension AppDelegate: MessagingDelegate {
 enum SQOrientation {
     private(set) static var allowsLandscape = false
 
-    static func allowLandscape(_ allowed: Bool) {
+    /// `restoresPortrait` : faux quand l'écran était déjà large avant le graphique (iPhone Duo déplié).
+    static func allowLandscape(_ allowed: Bool, restoresPortrait: Bool = true) {
         guard UIDevice.current.userInterfaceIdiom == .phone, allowsLandscape != allowed else { return }
         allowsLandscape = allowed
         guard !allowed else { return }
@@ -259,6 +260,7 @@ enum SQOrientation {
         for window in scene.windows {
             window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
         }
+        guard restoresPortrait else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
     }
 }

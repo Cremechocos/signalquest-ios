@@ -252,4 +252,21 @@ final class ConversationContinuityTests: XCTestCase {
         session.clear()
         XCTAssertFalse(other === session.draft(for: "qa-two"))
     }
+
+    /// iPhone Duo : les pièces en préparation suivent la conversation quand on plie ou déplie, sans
+    /// jamais passer dans une autre.
+    func testFoldingKeepsStagedAttachmentsForCurrentConversationOnly() {
+        let session = SQConversationContinuity()
+        _ = session.draft(for: "qa-one")
+        let photo = StagedAttachment(data: Data([1]), filename: "photo.jpg", mimeType: "image/jpeg",
+                                     kind: "IMAGE", width: 1, height: 1)
+        session.stagedAttachments = [photo]
+        _ = session.draft(for: "qa-one")
+        XCTAssertEqual(session.stagedAttachments, [photo])
+        _ = session.draft(for: "qa-two")
+        XCTAssertTrue(session.stagedAttachments.isEmpty)
+        session.stagedAttachments = [photo]
+        session.clear()
+        XCTAssertTrue(session.stagedAttachments.isEmpty)
+    }
 }

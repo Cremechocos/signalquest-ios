@@ -262,14 +262,13 @@ private struct SQReadableWidthModifier: ViewModifier {
     let maxWidth: CGFloat
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
+    /// Toujours la même structure, bornée ou non : avec un `if`, plier ou déplier un iPhone Duo
+    /// (ou réduire la fenêtre sur iPad) recréait la page, qui perdait défilement et saisie.
     func body(content: Content) -> some View {
-        if horizontalSizeClass == .regular {
-            content
-                .frame(maxWidth: maxWidth)
-                .frame(maxWidth: .infinity)
-        } else {
-            content
-        }
+        let isWide = horizontalSizeClass == .regular
+        content
+            .frame(maxWidth: isWide ? maxWidth : nil)
+            .frame(maxWidth: isWide ? .infinity : nil)
     }
 }
 

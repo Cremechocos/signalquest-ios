@@ -887,6 +887,7 @@ struct ComposerSheet: View {
     @EnvironmentObject private var services: AppServices
     @StateObject private var model: ComposerViewModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.dismiss) private var dismiss
     @State private var selectedMode: ComposerMode = .edit
     @State private var format: ComposerFormat = .observation
@@ -1545,7 +1546,7 @@ struct ComposerSheet: View {
         .padding(.vertical, SQSpace.xs)
         .background { SQPageSurface(fallback: isOriginalPost ? SQColor.bg : SQColor.surface) }
         .overlay(alignment: .top) {
-            Rectangle().fill(SQColor.separator).frame(height: 1 / UIScreen.main.scale)
+            Rectangle().fill(SQColor.separator).frame(height: 1 / displayScale)
         }
     }
 

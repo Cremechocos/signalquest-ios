@@ -1021,7 +1021,9 @@ private extension View {
     func scrollBounceBehaviorBasedOnSizeCompat() -> some View {
         if #available(iOS 16.4, *) { scrollBounceBehavior(.basedOnSize) } else { self }
     }
+}
 
+extension View {
     /// iPad : la largeur d'une feuille de formulaire, la hauteur du contenu (`.fitted` seul
     /// la rétrécissait à la ligne la plus courte, « Tout marquer comme lu » touchait le bord).
     @ViewBuilder
