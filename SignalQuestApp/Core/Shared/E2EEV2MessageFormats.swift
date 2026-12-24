@@ -162,6 +162,12 @@ struct E2EEV2ContentPayloadV2: Equatable, Sendable {
         return version != "2" || !["TEXT", "EDIT", "DELETE", "REACTION", "HISTORY_IMPORT", counterNoticeKind].contains(kind)
     }
 
+    /// Une déclaration de compteurs (E2EE-AUTO §7.9), même mal formée.
+    static func isCounterNotice(_ data: Data) -> Bool {
+        guard data.count <= maxBytes else { return false }
+        return (try? E2EEV2CanonicalJSON.parseCanonical(data))?.objectValue?["kind"]?.stringValue == counterNoticeKind
+    }
+
     static func parse(_ data: Data) throws -> E2EEV2ContentPayloadV2 {
         guard data.count <= maxBytes,
               let root = (try? E2EEV2CanonicalJSON.parseCanonical(data))?.objectValue,

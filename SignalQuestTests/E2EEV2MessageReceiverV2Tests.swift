@@ -141,6 +141,39 @@ final class E2EEV2MessageReceiverV2Tests: XCTestCase {
         XCTAssertEqual(missing, 0, "Son compteur est compté : aucun faux trou")
     }
 
+    /// Révision 25, §7.9 point 4 : un contenu refusé après déchiffrement ne s'affiche nulle part. Son
+    /// compteur reste un trou, donc l'avis sort ; seule une déclaration mal formée compte en silence.
+    func testARefusedContentStaysReportedButAMalformedNoticeDoesNot() throws {
+        let fixture = try E2EEV2AccountFixture(); defer { fixture.close() }
+        let phone = E2EEV2TestRemote(user: bruno, device: "device_bruno_android_01J7ABCD")
+        let devices = fixture.deviceSet(adding: [phone.device])
+        let seeded = try fixture.seedConversation(with: bruno, devices: devices)
+        let ledgers = try ledgerStore()
+        let receiver = try makeReceiver(fixture, ledgers: ledgers)
+        let owner = fixture.session.ownerScopeId
+        func content(_ kind: String, _ body: String, counter: Int) -> Data {
+            Data(#"{"body":\#(body),"counter":"\#(counter)","kind":"\#(kind)","mentions":[],"replyToRef":null,"schema":"signalquest.e2ee-content","sentAtMs":"1790000000000","version":"2"}"#.utf8)
+        }
+        func missing(after payload: Data, counter: Int64) throws -> Int {
+            let id = String(format: "message_bruno_%010d", counter)
+            let next = String(format: "message_bruno_%010d", counter + 1)
+            let results = receiver.receive([
+                try raw(from: phone, seeded: seeded, clientRequestId: id, counter: counter, payload: payload, sequence: counter),
+                try delivered(from: phone, seeded: seeded, clientRequestId: next, counter: counter + 1, sequence: counter + 1)
+            ], conversationId: seeded.conversationId, isGroup: false, devices: devices, expectedOwnerScopeId: owner)
+            XCTAssertEqual(results.first, .rejected("invalid-e2ee-payload"))
+            guard case .received? = results.last else { XCTFail("Le message suivant se lit"); return -1 }
+            return try ledgers.update(conversationId: seeded.conversationId, ownerScopeId: owner) { $0.missingCount(deviceId: phone.device.deviceId) }
+        }
+        let first = try delivered(from: phone, seeded: seeded, clientRequestId: "message_bruno_0000000001", counter: 1)
+        _ = receiver.receive([first], conversationId: seeded.conversationId, isGroup: false, devices: devices, expectedOwnerScopeId: owner)
+
+        XCTAssertEqual(try missing(after: content("COUNTER_NOTICE", #"{"counters":["9"]}"#, counter: 2), counter: 2), 0, "Déclaration mal formée : muette")
+        XCTAssertEqual(try missing(after: content("TEXT", #"{"text":""}"#, counter: 4), counter: 4), 1, "Texte mal formé")
+        XCTAssertEqual(try missing(after: content("TEXT", #"{"text":"Salut"}"#, counter: 60), counter: 6), 2, "Compteur différent de l'enveloppe")
+        XCTAssertEqual(try missing(after: Data("{".utf8), counter: 8), 3, "Charge illisible")
+    }
+
     func testAnUnsignedMessageWithAFarEpochObligesNothing() throws {
         let fixture = try E2EEV2AccountFixture(); defer { fixture.close() }
         let phone = E2EEV2TestRemote(user: bruno, device: "device_bruno_android_01J7ABCD")

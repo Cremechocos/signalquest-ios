@@ -601,6 +601,13 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
                 frankTagB64: envelope.frankTagB64, epochNumber: epochNumber, outcome: outcome
             ))
         }
+        // Refusé après déchiffrement (E2EE-AUTO §7.9, point 4) : le fil n'en dit rien, donc son compteur
+        // ne comble pas le trou et l'avis « n'ont pas été reçus » le dit. Sauf une déclaration, muette par
+        // nature, et les envois de cet appareil, dont le compteur ne doit jamais resservir.
+        func refused() -> Opened {
+            let rejection = E2EEV2MessageReceptionV2.rejected("invalid-e2ee-payload")
+            return isOwn || E2EEV2ContentPayloadV2.isCounterNotice(opened.payloadBytes) ? counted(rejection) : .done(rejection)
+        }
         // 7. Charge : un contenu inconnu mais authentique compte, sans être interprété.
         let payload: E2EEV2ContentPayloadV2
         do {
@@ -608,7 +615,7 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
         } catch {
             return E2EEV2ContentPayloadV2.isUnsupported(opened.payloadBytes)
                 ? counted(.unsupported(messageRef: messageRef, senderUserId: message.senderUserId))
-                : counted(.rejected("invalid-e2ee-payload"))
+                : refused()
         }
         // La sienne : une réaction ou un vote ne déclare rien, une déclaration dit sa liste.
         if isOwn {
@@ -630,13 +637,9 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
             ) == .ok
         default: blobsMatch = envelope.encryptedBlobIds.isEmpty
         }
-        guard payload.counter == envelope.counter, blobsMatch else {
-            return counted(.rejected("invalid-e2ee-payload"))
-        }
+        guard payload.counter == envelope.counter, blobsMatch else { return refused() }
         // D.16 : `delivery` convient au `kind`, `notifyUserId` seulement pour un ADD.
-        guard (try? E2EEV2MessageCryptoV2.checkDelivery(context: signatureContext, payload: payload)) != nil else {
-            return counted(.rejected("invalid-e2ee-payload"))
-        }
+        guard (try? E2EEV2MessageCryptoV2.checkDelivery(context: signatureContext, payload: payload)) != nil else { return refused() }
         if case .counterNotice(let declared) = payload.body {
             return .counted(Counted(
                 messageRef: messageRef, deviceId: message.senderDeviceId, counter: Int(envelope.counter),
