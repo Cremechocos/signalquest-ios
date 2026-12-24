@@ -193,6 +193,10 @@ private struct SQPushesModifier: ViewModifier {
             )) { key in SQPush.view(for: key, in: pushes) }
             .onChangeCompat(of: open) { _, open in
                 let top = SQPush.top(of: open, shown: shown)
+                // Page ouverte clavier sorti : il revenait avec le retour, mais par-dessus le champ (24/12).
+                if shown == nil, top != nil {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
                 if let shown, let top, shown.name != top.name { isReplacing = true }
                 shown = top
                 if open.count > 1 { SQPush.close(pushes, except: top) }

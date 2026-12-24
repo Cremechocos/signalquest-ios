@@ -12,6 +12,40 @@ final class MessageDraftsQATests: XCTestCase {
         run(locale: "en", tab: "Community", cancel: "Cancel", back: "Back", marker: "Draft · ")
     }
 
+    /// Une page ouverte clavier sorti : au retour, le clavier revenait par-dessus le champ (24/12).
+    func testComposerStaysVisibleAfterAPageOpenedWithTheKeyboard() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: "fr")
+        defer { app.terminate() }
+        let community = SignalQuestUITestSupport.tab(named: "Communauté", in: app)
+        XCTAssertTrue(community.waitForExistence(timeout: 15))
+        community.tap()
+        XCTAssertTrue(app.buttons["Messages"].waitForExistence(timeout: 10))
+        app.buttons["Messages"].tap()
+        let field = openConversation(in: app, cancel: "Annuler")
+        try XCTSkipIf(app.buttons["conversation.close"].firstMatch.exists, "Deux colonnes : les pages s'ouvrent en feuille")
+
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Plus d’options"].firstMatch.tap()
+        let scheduled = app.buttons["Messages programmés"].firstMatch
+        XCTAssertTrue(scheduled.waitForExistence(timeout: 5))
+        scheduled.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        app.buttons["Retour"].firstMatch.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        // Le temps que le clavier revienne, s'il doit revenir.
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 2)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.exists ? keyboard.frame.minY : app.frame.maxY)
+        XCTAssertTrue(field.isHittable)
+        field.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY)
+        leaveConversation(in: app, back: "Retour")
+    }
+
     private func run(locale: String, tab: String, cancel: String, back: String, marker: String) {
         continueAfterFailure = false
         let app = XCUIApplication()

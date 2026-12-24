@@ -118,6 +118,31 @@ final class EncryptedConversationSurfacesTests: XCTestCase {
         XCTAssertEqual(Surfaces.v2SendFailureMessage(.failure(network)), unstable)
     }
 
+    /// Écrire à quelqu'un qui n'accepte pas les messages : la raison, jamais « Connexion instable »
+    /// ni « n'a pas pu être créée » (24/12).
+    func testARefusedContactIsToldWhy() {
+        func text(_ failure: E2EEV2TransportFailure, names: [String: String] = ["u1": "Sofia Ramos", "u2": "Yanis Bereni"]) -> String {
+            EncryptedConversationSurfaces.contactFailureText(failure, names: names, otherwise: "autre")
+        }
+        func refusal(_ reason: String, by user: String = "u2", shared: String? = nil) -> E2EEV2TransportFailure {
+            .init(kind: .permanent, statusCode: 403, code: "MESSAGE_REQUESTS_FORBIDDEN", message: "refus", details: [
+                "deniedUserIds": .array([.string(user)]), "deniedByUserId": .object([user: .string(reason)]),
+                "reason": .string(shared ?? reason),
+            ])
+        }
+        let name = "Yanis Bereni"
+        XCTAssertEqual(text(refusal("friends_only", shared: "mixed")), String(localized: "\(name) n’accepte que les messages de ses amis."))
+        XCTAssertEqual(text(refusal("no_one")), String(localized: "\(name) n’accepte pas de nouvelles conversations."))
+        XCTAssertEqual(text(refusal("blocked")), String(localized: "\(name) n’est pas joignable."), "Un blocage ne se dit pas")
+        let unnamed = String(localized: "Cette personne")
+        XCTAssertEqual(text(refusal("no_one"), names: [:]), String(localized: "\(unnamed) n’accepte pas de nouvelles conversations."))
+
+        let notServed = E2EEV2DeviceListReread.failure(["u1", "u2"], notServed: ["u2"])
+        XCTAssertEqual(text(notServed), String(localized: "Tu ne peux pas écrire à \(name). Chacun choisit qui peut lui écrire."))
+        XCTAssertEqual(text(E2EEV2DeviceListReread.failure(["u2"])), String(localized: "Connexion instable. Réessaie."), "Journal pas encore relu")
+        XCTAssertEqual(text(.init(kind: .permanent, statusCode: 409, message: "x")), "autre")
+    }
+
     /// IOS-103 (b) : le fil chiffré qui ne se lit pas, et le premier envoi gardé pour la reprise,
     /// disent que le chiffrement se prépare quand c'est le cas, jamais « Connexion instable » ni
     /// « Service indisponible » pour un journal des appareils pas encore vérifié.

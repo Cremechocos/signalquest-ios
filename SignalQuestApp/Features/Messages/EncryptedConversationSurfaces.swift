@@ -193,6 +193,34 @@ enum EncryptedConversationSurfaces {
             : String(localized: "Connexion instable. Réessaie.")
     }
 
+    /// Conversation ou ajout refusés parce qu'une personne n'accepte pas les messages : la raison du
+    /// serveur (`MESSAGE_REQUESTS_FORBIDDEN`), ou un compte qu'il ne sert pas à qui ne peut pas lui
+    /// écrire. « Connexion instable » faisait réessayer sans fin (24/12). `names` : les personnes choisies.
+    static func contactFailureText(
+        _ failure: E2EEV2TransportFailure, names: [String: String] = [:], otherwise: String
+    ) -> String {
+        func strings(_ value: JSONValue?) -> [String] {
+            guard case .array(let values)? = value else { return [] }
+            return values.compactMap { if case .string(let id) = $0 { id } else { nil } }
+        }
+        let denied = strings(failure.details?["deniedUserIds"]).first
+        let name = denied.flatMap { names[$0] }
+        if failure.message == E2EEV2DeviceListReread.notServed {
+            return String(localized: "Tu ne peux pas écrire à \(name ?? String(localized: "cette personne")). Chacun choisit qui peut lui écrire.")
+        }
+        guard failure.code == "MESSAGE_REQUESTS_FORBIDDEN" else {
+            return failure.kind == .retryable ? retryableFailureText(failure) : otherwise
+        }
+        let who = name ?? String(localized: "Cette personne")
+        var reason = failure.details?["reason"]
+        if let denied, case .object(let reasons)? = failure.details?["deniedByUserId"] { reason = reasons[denied] ?? reason }
+        switch reason {
+        case .string("friends_only"): return String(localized: "\(who) n’accepte que les messages de ses amis.")
+        case .string("no_one"): return String(localized: "\(who) n’accepte pas de nouvelles conversations.")
+        default: return String(localized: "\(who) n’est pas joignable.")
+        }
+    }
+
     /// Fil chiffré qui ne se lit pas pour l'instant (IOS-103 b) : même partage que
     /// `retryableFailureText`. Un journal des appareils pas encore vérifié n'est pas une coupure.
     static func threadRetryableText(_ failure: E2EEV2TransportFailure) -> String {

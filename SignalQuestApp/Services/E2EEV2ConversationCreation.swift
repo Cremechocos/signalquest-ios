@@ -549,6 +549,8 @@ final class E2EEV2ConversationCreator: @unchecked Sendable {
         } catch E2EEV2ConversationCreation.Failure.membersNotTrusted {
             // Identité d'un membre illisible ou changée (§2.4) : rien n'est créé.
             return .failure(localError("e2ee-v2-members-not-trusted"))
+        } catch E2EEV2ConversationCreation.Failure.membersUnlogged(let userIds) {
+            return .failure(E2EEV2DeviceListReread.failure(userIds, notServed: userIds.filter { devices.refusals[$0] == .notFound }))
         } catch {
             return .failure(preparationFailure(error))
         }

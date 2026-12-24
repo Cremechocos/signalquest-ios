@@ -38,11 +38,22 @@ actor MessageDraftStore {
         var failureReason: String? = nil
     }
 
+    /// Sondage écrit mais pas encore accepté par le serveur : sans lui, l'app fermée pendant une
+    /// coupure perdait la question et les choix (E2EE-AUTO §7.9, point 3).
+    struct PollDraft: Codable, Equatable, Sendable {
+        let question: String
+        let options: [String]
+        let multiSelect: Bool
+        let endsAt: Date?
+    }
+
     private struct DraftFile: Codable {
         var version = 1
         var drafts: [String: Draft] = [:]
         /// Absent des fichiers plus anciens.
         var v2Outbox: [PendingV2Send]? = nil
+        /// Un par conversation ; absent des fichiers plus anciens.
+        var polls: [String: PollDraft]? = nil
     }
     /// Au-delà, les plus anciens tombent : une file jamais vidée ne grossit pas.
     static let maxPendingV2Sends = 50
@@ -115,6 +126,20 @@ actor MessageDraftStore {
         existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : "\(text)\n\(existing)"
     }
 
+    func pollDraft(conversationId: String, ownerScopeId: String) -> PollDraft? {
+        (try? read(ownerScopeId: ownerScopeId))?.polls?[conversationId]
+    }
+
+    /// Garde le sondage le temps de son envoi ; `nil` l'efface.
+    func savePollDraft(_ poll: PollDraft?, conversationId: String, ownerScopeId: String) throws {
+        var file = (try? read(ownerScopeId: ownerScopeId)) ?? DraftFile()
+        guard file.polls?[conversationId] != poll else { return }
+        var polls = file.polls ?? [:]
+        polls[conversationId] = poll
+        file.polls = polls.isEmpty ? nil : polls
+        try write(file, ownerScopeId: ownerScopeId)
+    }
+
     /// Garde un texte v2 à rejouer ; le même identifiant remplace l'entrée existante.
     func stageV2Send(_ send: PendingV2Send, ownerScopeId: String) throws {
         var file = (try? read(ownerScopeId: ownerScopeId)) ?? DraftFile()
@@ -181,7 +206,7 @@ actor MessageDraftStore {
 
     private func write(_ file: DraftFile, ownerScopeId: String) throws {
         let fileURL = encryptedFileURL(ownerScopeId: ownerScopeId)
-        if file.drafts.isEmpty && (file.v2Outbox ?? []).isEmpty {
+        if file.drafts.isEmpty && (file.v2Outbox ?? []).isEmpty && (file.polls ?? [:]).isEmpty {
             if fileManager.fileExists(atPath: fileURL.path) {
                 try fileManager.removeItem(at: fileURL)
             }

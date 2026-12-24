@@ -3028,9 +3028,10 @@ private struct NewConversationSheet: View {
                     Haptics.error()
                     return
                 case .failure(let failure):
-                    throw E2EEV2MessagingError(failure.kind == .retryable
-                        ? EncryptedConversationSurfaces.retryableFailureText(failure)
-                        : String(localized: "La conversation chiffrée n’a pas pu être créée."))
+                    throw E2EEV2MessagingError(EncryptedConversationSurfaces.contactFailureText(
+                        failure, names: Dictionary(selected.map { ($0.id, $0.displayName) }, uniquingKeysWith: { first, _ in first }),
+                        otherwise: String(localized: "La conversation chiffrée n’a pas pu être créée.")
+                    ))
                 }
             }
             // Plus de création en v1 : le serveur la refuserait (409 E2EE_REQUIRED).

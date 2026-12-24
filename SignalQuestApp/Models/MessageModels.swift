@@ -351,7 +351,7 @@ struct ConversationList: Sendable {
 
 struct MessageConversation: Decodable, Identifiable, Equatable {
     let id: String
-    let title: String?
+    var title: String?
     let isGroup: Bool
     let e2eeEnabled: Bool?
     let groupPhotoUrl: URL?
@@ -360,7 +360,7 @@ struct MessageConversation: Decodable, Identifiable, Equatable {
     let lastMessageAt: Date?
     let lastReadAt: Date?
     let pinnedAt: Date?
-    let participants: [ConversationParticipant]
+    var participants: [ConversationParticipant]
     let lastMessage: MessageItem?
     /// L'autre participant d'un tête-à-tête, archivé ou non (clé additive du
     /// serveur, A3c) ; `participants` cache un participant qui a archivé.
@@ -543,6 +543,29 @@ struct ConversationParticipant: Decodable, Equatable, Identifiable {
     let lastReadAt: Date?
     let user: MessageUser
     let presence: SocialPresence?
+}
+
+/// Nom et membres d'un groupe changés dans le fil ouvert (réglages, ou lecture après la ligne d'un
+/// autre admin). Ils cèdent dès que la liste rend autre chose que ce qu'elle rendait : plus fraîche,
+/// elle fait foi, et tout le reste (blocage, demande, dernière lecture) vient toujours d'elle.
+struct ConversationGroupChange: Equatable {
+    private let listedTitle: String?
+    private let listedParticipants: [ConversationParticipant]
+    private let title: String?
+    private let participants: [ConversationParticipant]
+
+    init(from listed: MessageConversation, title: String?, participants: [ConversationParticipant]) {
+        (listedTitle, listedParticipants) = (listed.title, listed.participants)
+        (self.title, self.participants) = (title, participants)
+    }
+
+    func applied(to listed: MessageConversation) -> MessageConversation? {
+        guard listed.title == listedTitle, listed.participants == listedParticipants else { return nil }
+        var changed = listed
+        changed.title = title
+        changed.participants = participants
+        return changed
+    }
 }
 
 struct MessageUser: Decodable, Identifiable, Equatable {

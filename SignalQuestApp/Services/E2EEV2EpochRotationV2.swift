@@ -759,10 +759,14 @@ final class E2EEV2EpochRotatorV2: @unchecked Sendable {
 /// local : la messagerie relit ces comptes puis recommence une fois, comme
 /// pour la réponse du serveur (E.0).
 enum E2EEV2DeviceListReread {
-    static func failure(_ userIds: [String]) -> E2EEV2TransportFailure {
+    static let notServed = "e2ee-v2-members-not-served"
+
+    /// `notServed` : comptes que le journal ne sert pas (404), faute du droit de leur écrire (E2EE-AUTO §3.5).
+    static func failure(_ userIds: [String], notServed: [String] = []) -> E2EEV2TransportFailure {
         E2EEV2TransportFailure(
-            kind: .retryable, code: "E2EE_DEVICE_LIST_STALE", message: "e2ee-v2-members-unread",
-            details: ["userIds": .array(userIds.map { .string($0) })]
+            kind: .retryable, code: "E2EE_DEVICE_LIST_STALE",
+            message: notServed.isEmpty ? "e2ee-v2-members-unread" : Self.notServed,
+            details: ["userIds": .array(userIds.map { .string($0) }), "deniedUserIds": .array(notServed.map { .string($0) })]
         )
     }
 }

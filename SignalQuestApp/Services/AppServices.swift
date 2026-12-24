@@ -1793,9 +1793,9 @@ extension AppServices {
                 // DM-REQ-1 : plafond quotidien de demandes. Jamais rejoué seul ; l'appelant le dit.
                 throw MessageRequestLimitError(failure: failure)
             case .failure(let failure):
-                throw E2EEV2MessagingError(failure.kind == .retryable
-                    ? EncryptedConversationSurfaces.retryableFailureText(failure)
-                    : String(localized: "La conversation chiffrée n’a pas pu être créée."))
+                throw E2EEV2MessagingError(EncryptedConversationSurfaces.contactFailureText(
+                    failure, otherwise: String(localized: "La conversation chiffrée n’a pas pu être créée.")
+                ))
             }
         }
         // Après la bascule, le serveur refuse toute création v1 (E2EE-AUTO §7) : le dire

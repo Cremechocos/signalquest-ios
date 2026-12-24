@@ -938,9 +938,9 @@ final class E2EEV2MessagingRuntime: @unchecked Sendable {
             || failure.code == "E2EE_UPDATE_REQUIRED":
             throw E2EEV2MessagingError(String(localized: "Ce membre doit mettre à jour SignalQuest pour rejoindre ce groupe chiffré."))
         case .failure(let failure):
-            throw E2EEV2MessagingError(failure.kind == .retryable
-                ? EncryptedConversationSurfaces.retryableFailureText(failure)
-                : String(localized: "Ce changement n’a pas pu être fait dans la conversation chiffrée."))
+            throw E2EEV2MessagingError(EncryptedConversationSurfaces.contactFailureText(
+                failure, otherwise: String(localized: "Ce changement n’a pas pu être fait dans la conversation chiffrée.")
+            ))
         }
     }
 

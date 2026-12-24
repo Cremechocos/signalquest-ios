@@ -135093,6 +135093,114 @@
           }
         }
       }
+    },
+    "Cette personne" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This person"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette personne"
+          }
+        }
+      }
+    },
+    "cette personne" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this person"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cette personne"
+          }
+        }
+      }
+    },
+    "%@ n’accepte que les messages de ses amis." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ only accepts messages from friends."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ n’accepte que les messages de ses amis."
+          }
+        }
+      }
+    },
+    "%@ n’accepte pas de nouvelles conversations." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ isn’t accepting new conversations."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ n’accepte pas de nouvelles conversations."
+          }
+        }
+      }
+    },
+    "%@ n’est pas joignable." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ can’t be reached."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ n’est pas joignable."
+          }
+        }
+      }
+    },
+    "Tu ne peux pas écrire à %@. Chacun choisit qui peut lui écrire." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can’t message %@. Everyone chooses who can message them."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu ne peux pas écrire à %@. Chacun choisit qui peut lui écrire."
+          }
+        }
+      }
+    },
+    "SQFormal|Tu ne peux pas écrire à %@. Chacun choisit qui peut lui écrire." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous ne pouvez pas écrire à %@. Chacun choisit qui peut lui écrire."
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

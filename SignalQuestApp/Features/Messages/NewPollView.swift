@@ -85,6 +85,7 @@ struct NewPollView: View {
             .padding(SQSpace.lg)
         }
         .scrollDismissesKeyboard(.interactively)
+        .task { await restoreDraft() }
         .sqSheetBar("Nouveau sondage", closeIdentifier: "poll.cancel", closeLabel: "Annuler")
         .sqSheet(background: SQColor.bg)
     }
@@ -160,10 +161,34 @@ struct NewPollView: View {
         .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
     }
 
+    /// Sondage resté à envoyer (coupure, app fermée pendant l'envoi) : il revient dans le formulaire.
+    private func restoreDraft() async {
+        guard question.isEmpty, trimmedOptions.isEmpty, let scope = LocalAccountScope.sessionSnapshot()?.ownerScopeId,
+              let draft = await MessageDraftStore.shared.pollDraft(conversationId: conversation.id, ownerScopeId: scope),
+              question.isEmpty, trimmedOptions.isEmpty else { return }
+        question = draft.question
+        options = draft.options.map { PollOption(text: $0) }
+        while options.count < 2 { options.append(PollOption()) }
+        multiSelect = draft.multiSelect
+        if let endsAt = draft.endsAt, endsAt > Date() {
+            hasDeadline = true
+            deadline = endsAt
+        }
+    }
+
+    private func keepDraft(_ draft: MessageDraftStore.PollDraft?) async {
+        guard let scope = LocalAccountScope.sessionSnapshot()?.ownerScopeId else { return }
+        try? await MessageDraftStore.shared.savePollDraft(draft, conversationId: conversation.id, ownerScopeId: scope)
+    }
+
     private func create() async {
         guard canCreate else { return }
         isBusy = true
         defer { isBusy = false }
+        await keepDraft(.init(
+            question: question.trimmingCharacters(in: .whitespacesAndNewlines), options: trimmedOptions,
+            multiSelect: multiSelect, endsAt: hasDeadline ? deadline : nil
+        ))
         if let encryptedCreate {
             if let failure = await encryptedCreate(
                 question.trimmingCharacters(in: .whitespacesAndNewlines), trimmedOptions, multiSelect, hasDeadline ? deadline : nil
@@ -171,6 +196,7 @@ struct NewPollView: View {
                 errorMessage = failure
                 Haptics.error()
             } else {
+                await keepDraft(nil)
                 Haptics.success()
                 dismiss()
             }
@@ -185,6 +211,7 @@ struct NewPollView: View {
                 endsAt: hasDeadline ? deadline : nil,
                 in: conversation
             )
+            await keepDraft(nil)
             Haptics.success()
             if let message = response.message {
                 onCreated(message, response.poll)

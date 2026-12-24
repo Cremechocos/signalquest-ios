@@ -12,9 +12,9 @@ struct GroupSettingsView: View {
     /// Appelé après un départ réussi : la conversation quittée se ferme aussi.
     var onLeft: () -> Void = {}
     var onRenamed: (String) -> Void = { _ in }
-    /// Appelé quand le nombre de membres change (ajout, retrait) : l'en-tête de
-    /// la conversation garde sinon l'ancien compte.
-    var onMembersChanged: (Int) -> Void = { _ in }
+    /// Appelé quand un membre est ajouté, retiré ou change de rôle : le fil ouvert, son en-tête et
+    /// cette page à sa réouverture gardent sinon les anciens membres.
+    var onMembersChanged: ([ConversationParticipant]) -> Void = { _ in }
     /// Dernier nom enregistré pendant cette ouverture.
     @State private var renamedTo: String?
 
@@ -59,7 +59,7 @@ struct GroupSettingsView: View {
 
     init(conversation: MessageConversation, service: MessagesServicing, e2ee: E2EEServicing?,
          onRenamed: @escaping (String) -> Void = { _ in },
-         onMembersChanged: @escaping (Int) -> Void = { _ in },
+         onMembersChanged: @escaping ([ConversationParticipant]) -> Void = { _ in },
          onLeft: @escaping () -> Void = {}) {
         self.conversation = conversation
         self.service = service
@@ -202,7 +202,7 @@ struct GroupSettingsView: View {
                 await search()
             }
         }
-        .onChangeCompat(of: participants.count) { _, count in onMembersChanged(count) }
+        .onChangeCompat(of: participants) { _, members in onMembersChanged(members) }
         .onDisappear { searchTask?.cancel() }
         .onChangeCompat(of: photoItem) { _, newValue in
             guard let newValue else { return }
@@ -347,7 +347,8 @@ struct GroupSettingsView: View {
             }
         }
         .padding(.leading, SQSpace.md)
-        .padding(.trailing, SQSpace.xs)
+        // Le menu porte déjà sa marge dans ses 44 pt ; sans lui, la pastille « Admin » touchait le bord.
+        .padding(.trailing, isAdmin && participant.userId != currentUserId ? SQSpace.xs : SQSpace.md)
         .frame(minHeight: 56)
     }
 
@@ -477,7 +478,10 @@ struct GroupSettingsView: View {
             if !usesV2, conversation.e2eeEnabled == true, let e2ee {
                 await e2ee.shareConversationKeyIfNeeded(conversationId: conversation.id)
             }
+            searchQuery = ""
         }
+        // La raison d'un refus s'écrit sous la liste, que le clavier cachait (24/12).
+        if errorMessage != nil { addFieldFocused = false }
     }
 
     private func remove(_ participant: ConversationParticipant) async {

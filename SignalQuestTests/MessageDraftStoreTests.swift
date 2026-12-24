@@ -44,6 +44,35 @@ final class MessageDraftStoreTests: XCTestCase {
               text: "Texte secret \(id)", replyToRef: nil, ttlSeconds: 0, createdAtMs: createdAtMs)
     }
 
+    /// Un sondage attend son acceptation, scellé, un par conversation : l'app fermée pendant une coupure
+    /// le perdait. Le dernier effacé emporte le fichier (24/12).
+    func testAPollIsKeptSealedUntilItIsAccepted() async throws {
+        let root = temporaryRoot()
+        let keys = InMemoryTokenStore()
+        let store = MessageDraftStore(rootURL: root, keyStore: keys)
+        let poll = MessageDraftStore.PollDraft(
+            question: "Où se retrouver ?", options: ["Au pied du pylône", "À la gare"], multiSelect: true,
+            endsAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        try await store.savePollDraft(poll, conversationId: "c1", ownerScopeId: alice)
+
+        let file = try XCTUnwrap(draftFiles(in: root).first)
+        XCTAssertFalse(String(decoding: try Data(contentsOf: file), as: UTF8.self).contains("pylône"))
+
+        let relaunched = MessageDraftStore(rootURL: root, keyStore: keys)
+        let restored = await relaunched.pollDraft(conversationId: "c1", ownerScopeId: alice)
+        XCTAssertEqual(restored, poll)
+        let elsewhere = await relaunched.pollDraft(conversationId: "c2", ownerScopeId: alice)
+        XCTAssertNil(elsewhere)
+        let texts = await relaunched.all(ownerScopeId: alice)
+        XCTAssertTrue(texts.isEmpty, "Un sondage n'est pas un brouillon de texte dans la liste")
+
+        try await relaunched.savePollDraft(nil, conversationId: "c1", ownerScopeId: alice)
+        let gone = await relaunched.pollDraft(conversationId: "c1", ownerScopeId: alice)
+        XCTAssertNil(gone)
+        XCTAssertTrue(draftFiles(in: root).isEmpty)
+    }
+
     /// B02 : un texte chiffré v2 refusé reste gardé, scellé, par compte, et se retire à l'accusé.
     func testPendingV2SendsAreSealedIsolatedAndRemovedOnceAccepted() async throws {
         let root = temporaryRoot()

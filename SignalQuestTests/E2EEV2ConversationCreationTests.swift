@@ -399,6 +399,35 @@ final class E2EEV2ConversationCreationTests: XCTestCase {
         XCTAssertEqual(try fixture.states.currentEpoch(conversationId: direct.id, ownerNamespace: fixture.session.ownerNamespace)?.epochNumber, 1)
     }
 
+    /// Un compte que le journal ne sert pas (404) n'est pas une panne : rien ne part, et l'app le dit.
+    /// Les comptes se relisent quand même une fois ; un journal en retard garde l'échec d'avant.
+    func testCreationNamesAnAccountTheLogDoesNotServe() async throws {
+        let fixture = try E2EEV2AccountFixture()
+        E2EEV2ServerGate.autoActiveOverrideForTesting = true
+        defer { E2EEV2ServerGate.autoActiveOverrideForTesting = nil; fixture.close() }
+        let creator = E2EEV2ConversationCreator(
+            api: fixture.api, identityStore: fixture.identity, keyStore: fixture.keys, stateStore: fixture.states,
+            expectedSession: fixture.session
+        )
+        MockURLProtocol.requestHandler = { request in
+            XCTFail("Aucune requête attendue : \(request.url?.path ?? "")")
+            return E2EEV2AccountFixture.response(request, Data("{}".utf8), status: 500)
+        }
+        for (refusal, message) in [
+            (E2EEV2IdentityVerification.Failure.notFound, E2EEV2DeviceListReread.notServed), (.logEntryMissing, "e2ee-v2-members-unread"),
+        ] {
+            let devices = E2EEV2CertifiedDeviceSet(
+                devicesByUser: fixture.deviceSet(adding: []).devicesByUser, refusals: [bruno: refusal], logSeqs: [fixture.user: 12]
+            )
+            guard case .failure(let failure) = await creator.create(
+                participantIds: [bruno], isGroup: false, title: nil, excludesWeb: false, devices: devices,
+                expectedOwnerScopeId: fixture.session.ownerScopeId
+            ) else { return XCTFail("Une conversation est née sans le journal de Bruno") }
+            XCTAssertEqual(failure.message, message)
+            XCTAssertEqual(failure.staleUserIds, [bruno], "Relu une fois avant de conclure")
+        }
+    }
+
     /// Relecture indépendante du lot 4 : une migration ne signe qu'une genèse.
     /// Après un échec, le nouvel essai renvoie le même corps, octet pour octet.
     func testAFailedMigrationIsRetriedWithTheSameSignedBody() async throws {

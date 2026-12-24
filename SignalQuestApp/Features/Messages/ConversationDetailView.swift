@@ -8,14 +8,19 @@ import CryptoKit
 import CoreTransferable
 
 struct ConversationDetailView: View {
-    let conversation: MessageConversation
+    /// La conversation de la liste, avec le nom et les membres changés dans ce fil depuis.
+    var conversation: MessageConversation { groupChange?.applied(to: listedConversation) ?? listedConversation }
+    private let listedConversation: MessageConversation
+    @State private var groupChange: ConversationGroupChange?
+    /// Noms vus dans ce fil : un membre retiré garde le sien dans la ligne qui le dit.
+    @State private var memberNames: [String: MessageUser] = [:]
     let service: MessagesServicing
     let e2ee: E2EEServicing?
     /// Message sur lequel la conversation s'ouvre (résultat de la recherche de la liste).
     var focusMessageId: String? = nil
 
     init(conversation: MessageConversation, service: MessagesServicing, e2ee: E2EEServicing?, focusMessageId: String? = nil) {
-        self.conversation = conversation
+        listedConversation = conversation
         self.service = service
         self.e2ee = e2ee
         self.focusMessageId = focusMessageId
@@ -112,10 +117,6 @@ struct ConversationDetailView: View {
     @State private var conversationIsV2 = false
     /// Membres sans chiffrement v2 activé : la conversation reste v1 à cause d'eux.
     @State private var membersNotActivated: [String] = []
-    /// Nom donné au groupe depuis ses réglages pendant cette ouverture.
-    @State private var renamedTitle: String?
-    /// Nombre de membres après un ajout ou un retrait depuis les réglages.
-    @State private var updatedMemberCount: Int?
     @State private var confirmsLocationShare = false
     /// Vrai une fois la nature v1/v2 de la conversation établie : le bandeau
     /// du mot de passe v1 ne doit jamais apparaître, même un instant, en v2.
@@ -413,6 +414,7 @@ struct ConversationDetailView: View {
         }
         if let scope = LocalAccountScope.sessionSnapshot()?.ownerScopeId {
             try? await MessageDraftStore.shared.save("", conversationId: conversation.id, ownerScopeId: scope)
+            try? await MessageDraftStore.shared.savePollDraft(nil, conversationId: conversation.id, ownerScopeId: scope)
         }
         messages = []
         if thenClose { await removeFromList() }
@@ -814,6 +816,17 @@ struct ConversationDetailView: View {
                     if near != isNearBottom { isNearBottom = near }
                     if near, hasUnseenMessages { hasUnseenMessages = false }
                     if near { reachedBottom() }
+                } onOverflow: {
+                    // L'ouverture sur un message précis ou sur le repère des non-lus garde sa place.
+                    guard focusMessageId == nil, (unreadDivider?.count ?? 0) < UnreadDivider.scrollsToDividerFrom else {
+                        isNearBottom = false
+                        return
+                    }
+                    Task { @MainActor in
+                        var transaction = Transaction(animation: nil)
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) { proxy.scrollTo(Self.bottomRowId, anchor: .bottom) }
+                    }
                 })
                 // On suit le DERNIER id (pas le count) : prepender d'anciens messages
                 // ne doit pas refaire défiler vers le bas.
@@ -980,7 +993,7 @@ struct ConversationDetailView: View {
             } else if requestState?.locksSenderComposer == true {
                 requestSentBar
                     .sqReadableWidth()
-            } else {
+            } else if !noLongerMember {
                 composer
                     .sqReadableWidth()
             }
@@ -1234,8 +1247,12 @@ struct ConversationDetailView: View {
         }
         .sqPresent(isPresented: $showGroupSettings, onDismiss: { if leftGroup { closeConversation() } }) {
             GroupSettingsView(conversation: conversation, service: service, e2ee: e2ee,
-                              onRenamed: { renamedTitle = $0 },
-                              onMembersChanged: { updatedMemberCount = $0 }) {
+                              onRenamed: { title in changeGroup(title: title, participants: conversation.participants) },
+                              onMembersChanged: { members in
+                                  changeGroup(title: conversation.title, participants: members)
+                                  // La ligne grise du changement paraît sans attendre la prochaine relève.
+                                  if usesV2 { Task { await loadV2() } }
+                              }) {
                 // Groupe quitté : rester sur la conversation n'aurait plus de sens.
                 leftGroup = true
             }
@@ -1549,7 +1566,7 @@ struct ConversationDetailView: View {
                                 .minimumScaleFactor(0.6)
                                 .accessibilityIdentifier("conversation.lastSeen")
                         } else {
-                            Text("\(updatedMemberCount ?? conversation.participants.count) membres")
+                            Text("\(conversation.participants.count) membres")
                                 .font(SQType.micro(.regular))
                                 .foregroundStyle(SQColor.labelSecondary)
                                 .lineLimit(1)
@@ -1813,8 +1830,9 @@ struct ConversationDetailView: View {
     /// « N nouveaux messages » au-dessus du premier message reçu depuis la dernière lecture (M05).
     @ViewBuilder
     private func unreadDividerRow(_ divider: UnreadDivider) -> some View {
+        // Les traits prennent ce que le texte laisse : à parts égales, il passait à la ligne.
         HStack(spacing: SQSpace.sm) {
-            Rectangle().fill(SQColor.accentInk.opacity(0.35)).frame(height: 1)
+            Rectangle().fill(SQColor.accentInk.opacity(0.35)).frame(height: 1).layoutPriority(-1)
             if divider.count == 1 {
                 Text("1 nouveau message")
                     .font(SQType.micro.weight(.semibold))
@@ -1824,7 +1842,7 @@ struct ConversationDetailView: View {
                     .font(SQType.micro.weight(.semibold))
                     .foregroundStyle(SQColor.accentInk)
             }
-            Rectangle().fill(SQColor.accentInk.opacity(0.35)).frame(height: 1)
+            Rectangle().fill(SQColor.accentInk.opacity(0.35)).frame(height: 1).layoutPriority(-1)
         }
         .padding(.vertical, SQSpace.sm)
         .accessibilityElement(children: .combine)
@@ -3737,18 +3755,35 @@ struct ConversationDetailView: View {
     /// Les lignes grises du fil, relues de la chaîne gardée quand le fil est relevé, jamais à chaque image.
     private func refreshMembershipEvents(thread: [MessageItem]) {
         var events: [E2EEV2MembershipEvent] = []
+        let names = conversation.participants.reduce(into: memberNames) { $0[$1.userId] = $1.user }
+        if names != memberNames { memberNames = names }
         if let own = currentUserId, !AppEnvironment.usesDemoData,
            let input = services.e2eeV2Messaging.membershipInput(conversationId: conversation.id) {
             func milliseconds(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1_000).rounded(.down)) }
             events = E2EEV2MembershipEvents.thread(
                 input, isGroup: conversation.isGroup, ownUserId: own,
-                members: Dictionary(conversation.participants.map { ($0.userId, $0.user) }, uniquingKeysWith: { first, _ in first }),
+                members: names,
                 firstMessageMs: thread.compactMap(\.createdAt).min().map(milliseconds),
                 reachedStart: !v2HasOlder && !v2HistoryTrimmed,
                 conversationCreatedAtMs: conversation.createdAt.map(milliseconds)
             )
         }
-        if events != v2MembershipEvents { v2MembershipEvents = events }
+        guard events != v2MembershipEvents else { return }
+        // Un membre ajouté ou retiré ailleurs pendant que le fil est ouvert : titre et nombre suivent.
+        if hasLoadedOnce, conversation.isGroup, events.last != v2MembershipEvents.last { Task { await refreshMembers() } }
+        v2MembershipEvents = events
+    }
+
+    private func changeGroup(title: String?, participants: [ConversationParticipant]) {
+        groupChange = ConversationGroupChange(from: listedConversation, title: title, participants: participants)
+    }
+
+    private func refreshMembers() async {
+        let before = groupChange
+        guard let fresh = try? await service.conversation(id: conversation.id), !fresh.participants.isEmpty,
+              // Un changement fait ici pendant la lecture est plus frais qu'elle.
+              groupChange == before else { return }
+        changeGroup(title: fresh.title, participants: fresh.participants)
     }
 
     private func loadV2Once() async {
@@ -4310,9 +4345,18 @@ struct ConversationDetailView: View {
         activePingTask?.cancel()
         let conversationId = conversation.id
         activePingTask = Task {
+            var refused = false
             while !Task.isCancelled {
                 // Sous le voile de Face ID, personne ne lit ; une demande en aperçu n'annonce rien.
-                if !holdsProtection, !isPreviewingRequest { await service.setConversationActive(conversationId: conversationId, active: true) }
+                if !holdsProtection, !isPreviewingRequest, !noLongerMember {
+                    let accepted = await service.setConversationActive(conversationId: conversationId, active: true)
+                    // Retiré du groupe pendant que le fil est ouvert : rien d'autre ne le disait avant le
+                    // prochain message (24/12). Une relecture par refus : un blocage est refusé aussi.
+                    if !accepted, !refused, !Task.isCancelled {
+                        if usesV2 { await loadV2() } else { await load() }
+                    }
+                    refused = !accepted
+                }
                 try? await Task.sleep(for: .seconds(30))
             }
         }
@@ -6292,13 +6336,12 @@ struct ConversationDetailView: View {
     }
 
     private var conversationTitle: String {
-        if let renamedTitle, !renamedTitle.isEmpty { return renamedTitle }
         let title = conversation.displayTitle(excluding: currentUserId)
         return title.isEmpty ? String(localized: "Conversation") : title
     }
 
-    /// Un appel peut partir d'ici : du réseau, et aucun blocage.
-    private var canCall: Bool { networkPath.isOnline && !blockState.isActive }
+    /// Un appel peut partir d'ici : du réseau, aucun blocage, et toujours membre.
+    private var canCall: Bool { networkPath.isOnline && !blockState.isActive && !noLongerMember }
 
     private func startCall(mode: String) {
         // Rappel depuis Récents ou l'historique : la conversation bloquée s'ouvre, l'appel ne part pas.
@@ -8079,6 +8122,14 @@ struct DatedNoticePlacement {
 /// (vidéo du 17/11).
 private struct NearBottomWatcher: ViewModifier {
     let onChange: (Bool) -> Void
+    /// Le fil tenait dans l'écran et vient de le dépasser. Ce n'est pas le lecteur qui est remonté :
+    /// pris pour tel, un fil court complété par ses anciens messages restait tout en haut (24/12).
+    let onOverflow: () -> Void
+
+    private struct Place: Equatable {
+        var near: Bool
+        var fits: Bool
+    }
 
     static var isAvailable: Bool {
         if #available(iOS 18.0, *) { return true }
@@ -8087,10 +8138,13 @@ private struct NearBottomWatcher: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            content.onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.visibleRect.maxY >= geometry.contentSize.height - 120
-            } action: { _, near in
-                onChange(near)
+            content.onScrollGeometryChange(for: Place.self) { geometry in
+                Place(
+                    near: geometry.visibleRect.maxY >= geometry.contentSize.height - 120,
+                    fits: geometry.contentSize.height <= geometry.visibleRect.height
+                )
+            } action: { old, new in
+                if old.fits, !new.near { onOverflow() } else if new.near != old.near { onChange(new.near) }
             }
         } else {
             content

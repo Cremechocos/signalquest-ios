@@ -494,9 +494,10 @@ struct FriendsListView: View {
                     model.errorMessage = String(localized: "La conversation n’a pas pu être ouverte.")
                 }
             case .failure(let failure):
-                model.errorMessage = failure.kind == .retryable
-                    ? EncryptedConversationSurfaces.retryableFailureText(failure)
-                    : String(localized: "La conversation n’a pas pu être ouverte.")
+                model.errorMessage = EncryptedConversationSurfaces.contactFailureText(
+                    failure, names: [friend.userId: friend.displayName],
+                    otherwise: String(localized: "La conversation n’a pas pu être ouverte.")
+                )
             }
         } catch {
             guard !error.isCancellation else { return }

@@ -127,7 +127,9 @@ protocol MessagesServicing: Sendable {
     func editMessage(messageId: String, text: String, in conversation: MessageConversation) async throws
     func deleteMessage(messageId: String, forEveryone: Bool) async throws
     func setTyping(conversationId: String) async
-    func setConversationActive(conversationId: String, active: Bool) async
+    /// Faux si le serveur le refuse (403) : ce compte n'est peut-être plus dans la conversation.
+    @discardableResult
+    func setConversationActive(conversationId: String, active: Bool) async -> Bool
     func conversationViewers(conversationId: String) async -> [String]
     func uploadAttachment(conversationId: String, data: Data, filename: String, mimeType: String) async throws -> UploadedAttachment
     // Groupes
@@ -1561,15 +1563,21 @@ final class MessagesService: MessagesServicing {
         )
     }
 
-    func setConversationActive(conversationId: String, active: Bool) async {
+    @discardableResult
+    func setConversationActive(conversationId: String, active: Bool) async -> Bool {
         // Présence « actif sur la conversation » — best-effort, échec silencieux
         // (parité Android). POST = je regarde (ping 30 s) ; DELETE = je quitte.
         let path = "/api/messages/conversations/\(conversationId)/active"
-        if active {
-            try? await api.requestJSON(path, body: [String: String]())
-        } else {
-            try? await api.request(APIEndpoint(path: path, method: .delete))
-        }
+        do {
+            if active {
+                try await api.requestJSON(path, body: [String: String]())
+            } else {
+                try await api.request(APIEndpoint(path: path, method: .delete))
+            }
+        } catch APIError.http(status: 403, _, _, _, _) {
+            return false
+        } catch {}
+        return true
     }
 
     func conversationViewers(conversationId: String) async -> [String] {

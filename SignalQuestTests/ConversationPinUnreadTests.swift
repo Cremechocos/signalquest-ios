@@ -154,6 +154,54 @@ final class ConversationPinUnreadTests: XCTestCase {
         XCTAssertEqual(calls.withLock { $0 }, 2, "rien n'est gardé une fois la lecture finie")
     }
 
+    /// Nom et membres changés dans le fil ouvert : eux seuls remplacent la liste, et ils lui cèdent
+    /// dès qu'elle change (24/12).
+    func testAGroupChangeOnlyCoversTheListItWasMadeOn() throws {
+        func group(_ ids: [String], title: String? = nil, extra: String = "") throws -> MessageConversation {
+            let members = ids.map { #"{"userId":"\#($0)","role":"member","user":{"id":"\#($0)","name":"\#($0)"}}"# }.joined(separator: ",")
+            let name = title.map { #","title":"\#($0)""# } ?? ""
+            return try JSONDecoder.signalQuest.decode(MessageConversation.self, from: Data(
+                #"{"id":"g","isGroup":true,"participants":[\#(members)]\#(name)\#(extra)}"#.utf8))
+        }
+        let listed = try group(["alex", "sofia", "yanis"])
+        let change = ConversationGroupChange(from: listed, title: "Équipe", participants: listed.participants.filter { $0.userId != "sofia" })
+
+        let shown = try XCTUnwrap(change.applied(to: listed))
+        XCTAssertEqual(shown.participants.map(\.userId), ["alex", "yanis"])
+        XCTAssertEqual(shown.displayTitle(excluding: "alex"), "Équipe")
+
+        // Le reste vient toujours de la liste, même après le changement.
+        let read = try group(["alex", "sofia", "yanis"], extra: #","lastReadAt":"2026-12-24T19:00:00.000Z""#)
+        XCTAssertNotNil(read.lastReadAt)
+        XCTAssertEqual(change.applied(to: read)?.lastReadAt, read.lastReadAt)
+
+        XCTAssertNil(change.applied(to: try group(["alex", "yanis", "marc"])), "La liste a changé depuis : elle fait foi")
+        XCTAssertNil(change.applied(to: try group(["alex", "sofia", "yanis"], title: "Renommé ailleurs")))
+    }
+
+    /// Retiré d'un groupe pendant que le fil est ouvert : le refus du signal de présence se rend, une
+    /// panne non (24/12).
+    func testAPresenceRefusalIsReportedButAnOutageIsNot() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let credentials = CredentialStore(tokenStore: InMemoryTokenStore())
+        try credentials.setAccessToken("presence-access-token")
+        let api = APIClient(config: .test, credentials: credentials, session: URLSession(configuration: configuration))
+        let service = MessagesService(api: api)
+        for (status, body, accepted) in [
+            (200, #"{"ok":true}"#, true), (403, #"{"error":"Forbidden","code":"FORBIDDEN"}"#, false), (503, #"{"error":"Indisponible"}"#, true),
+        ] {
+            MockURLProtocol.requestHandler = { request in
+                XCTAssertEqual(request.url?.path, "/api/messages/conversations/conv-1/active")
+                let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+                                               headerFields: ["Content-Type": "application/json"])!
+                return (response, Data(body.utf8))
+            }
+            let result = await service.setConversationActive(conversationId: "conv-1", active: true)
+            XCTAssertEqual(result, accepted, "HTTP \(status)")
+        }
+    }
+
     func testMuteUsesTheServerRoute() async throws {
         var bodies: [[String: Any]] = []
         var paths: [String?] = []
