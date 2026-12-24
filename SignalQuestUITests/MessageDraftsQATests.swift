@@ -38,11 +38,10 @@ final class MessageDraftsQATests: XCTestCase {
             XCTAssertLessThanOrEqual(field.frame.maxY, icons.min() ?? 0)
         }
         field.tap()
-        // Une exécution interrompue peut avoir laissé le brouillon de démonstration.
-        if let prior = field.value as? String, prior.hasPrefix(text) {
-            field.typeKey("a", modifierFlags: .command)
-            field.typeKey(XCUIKeyboardKey.delete, modifierFlags: [])
-        }
+        // Une exécution interrompue ou un autre essai (SmokeTourQATests) peut avoir
+        // laissé un brouillon dans cette conversation : on part d'un champ vide.
+        field.typeKey("a", modifierFlags: .command)
+        field.typeKey(XCUIKeyboardKey.delete, modifierFlags: [])
         field.typeText(text)
         leaveConversation(in: app, back: back)
 

@@ -231,6 +231,17 @@ final class AccessibilityAuditTests: XCTestCase {
                mapDockCells.contains(where: { $0.insetBy(dx: -2, dy: -2).contains(CGPoint(x: element.frame.midX, y: element.frame.midY)) }) {
                 return exclude("plafond xxxLarge voulu des contrôles de la carte", name, issue.auditType)
             }
+            // iPad, fausses alertes vues sur la capture du 24/12. Rangée du bas de la Carte : « Bouygues » et la
+            // pastille « 2 » des calques, mesurés à 16:1, et plafond de taille voulu (cf. ci-dessus). Alerte du
+            // journal des appareils en très grand texte : la page défile, aucun texte n'y est coupé.
+            if SignalQuestUITestSupport.isPad, screen == "Carte", [.contrast, .dynamicType].contains(issue.auditType),
+               ["Bouygues", "2"].contains(name) {
+                return exclude("lu à 16:1 sur la capture, taille plafonnée exprès", name, issue.auditType)
+            }
+            if SignalQuestUITestSupport.isPad, issue.auditType == .textClipped, name == "sans nom",
+               screen == "Chiffrement — log-alert-invalid — texte accessibilité" {
+                return exclude("page défilante, aucun texte coupé sur la capture", name, issue.auditType)
+            }
             // Deux fausses alertes « Dynamic Type » de l'auditeur iOS 27, vues à l'œil le 23/12 : les textes
             // grandissent bien (polices relatives `SQType.caption`, `SQType.chip`). Alerte et élément fixés
             // ensemble : un autre texte de l'Accueil ou de la Carte reste signalé.

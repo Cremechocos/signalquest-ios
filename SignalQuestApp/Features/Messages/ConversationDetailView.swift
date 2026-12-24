@@ -3574,8 +3574,10 @@ struct ConversationDetailView: View {
     /// passent sous l'époque courante (E2EE-AUTO §7.8 F, point 3).
     private func reencryptScheduledOnce() async {
         guard !scheduledReencryptionChecked, conversation.firstAutoEpochNumber != nil, !AppEnvironment.usesDemoData else { return }
-        scheduledReencryptionChecked = true
+        // Lecture ratée (hors ligne) : la relève suivante réessaie, sinon « Messages programmés » resterait
+        // caché et un envoi encore prévu ne pourrait plus être annulé.
         guard let items = try? await service.scheduledMessages(conversationId: conversation.id) else { return }
+        scheduledReencryptionChecked = true
         hasScheduledMessages = !items.isEmpty
         await ScheduledReencryption.run(items, conversation: conversation, runtime: services.e2eeV2Messaging)
     }

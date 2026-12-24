@@ -1221,6 +1221,17 @@ struct SocialUserProfile: Codable, Equatable {
     var recentPhotos: [SocialProfilePhoto] = []
     /// Profil mis en valeur (D13) : bannière et couleur ; `nil` hors Premium actif.
     var spotlight: ProfileSpotlight?
+    /// Demande d'ami en attente entre ce membre et moi, et si c'est moi qui l'ai envoyée.
+    /// Faux tous les deux d'un serveur plus ancien.
+    var hasPendingRequest = false
+    var pendingRequestSentByMe = false
+
+    enum FriendRequestState { case none, sent, received }
+
+    var friendRequest: FriendRequestState {
+        guard hasPendingRequest, !isFriend, !isSelf else { return .none }
+        return pendingRequestSentByMe ? .sent : .received
+    }
 
     var displayName: String {
         MemberIdentity.displayName(name, handle: handle)
@@ -1237,6 +1248,7 @@ struct SocialUserProfile: Codable, Equatable {
         case id, name, handle, bio, avatarUrl, createdAt, isSelf, isFriend
         case isFollowing, followersCount, followingCount, canMessage, stats
         case accountBadges, networks, privacy, statsHidden, postNotifications, recentPhotos, spotlight
+        case hasPendingRequest, pendingRequestSentByMe
     }
 
     init(
@@ -1306,6 +1318,8 @@ struct SocialUserProfile: Codable, Equatable {
             .map(PostNotificationLevel.init(served:))
         recentPhotos = c.decodeLossyArray([SocialProfilePhoto].self, forKey: .recentPhotos)
         spotlight = try? c.decodeIfPresent(ProfileSpotlight.self, forKey: .spotlight)
+        hasPendingRequest = (try? c.decodeIfPresent(Bool.self, forKey: .hasPendingRequest)) ?? false
+        pendingRequestSentByMe = (try? c.decodeIfPresent(Bool.self, forKey: .pendingRequestSentByMe)) ?? false
     }
 }
 

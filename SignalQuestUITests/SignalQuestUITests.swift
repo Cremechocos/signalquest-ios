@@ -839,7 +839,9 @@ final class SignalQuestUITests: XCTestCase {
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(
             app, arguments: ["--qa-sentinelle-alerts"],
-            environment: ["SQ_QA_SENTINELLE_PATCH_STATUS": "400"], locale: "en"
+            // Panne passagère, une seule fois : un refus net (400) revient à la valeur enregistrée, sans
+            // « Réessayer », et le banc refuse deux fois de suite en 503.
+            environment: ["SQ_QA_SENTINELLE_PATCH_STATUS": "500"], locale: "en"
         )
         defer { app.terminate() }
         let input = app.textFields["sentinelle.webhook.input"]

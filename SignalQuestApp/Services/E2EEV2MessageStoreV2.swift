@@ -281,10 +281,15 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         forgetMedia(from: stored, to: file, ownerScopeId: ownerScopeId)
     }
 
-    /// Un message supprimé, expiré ou écarté perd aussi ses pièces déjà déchiffrées sur cet appareil.
+    /// Un message supprimé, expiré ou écarté perd aussi ses pièces déjà déchiffrées sur cet appareil,
+    /// sauf celles qu'un autre message gardé ici cite encore (transfert : même pièce, même clé).
+    /// Transférée dans une autre conversation, la pièce s'y retélécharge à l'ouverture : le serveur la
+    /// garde tant qu'un message la cite.
     private func forgetMedia(from before: ConversationFile, to after: ConversationFile, ownerScopeId: String) {
         let gone = before.messages.values.filter { $0.payloadB64 != nil && after.messages[$0.messageRef]?.payloadB64 == nil }
-        let blobIds = gone.flatMap(Self.blobIds)
+        guard !gone.isEmpty else { return }
+        let cited = Set(after.messages.values.filter { $0.payloadB64 != nil }.flatMap(Self.blobIds))
+        let blobIds = gone.flatMap(Self.blobIds).filter { !cited.contains($0) }
         guard !blobIds.isEmpty else { return }
         E2EEAutoMediaCache.remove(blobIds: blobIds, ownerScopeId: ownerScopeId, rootURL: mediaCacheRoot)
     }

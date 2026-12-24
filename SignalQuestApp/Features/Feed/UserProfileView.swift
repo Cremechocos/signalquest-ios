@@ -503,9 +503,10 @@ struct UserProfileView: View {
     @State private var followListRoute: FollowListRoute?
     @State private var showBlockConfirm = false
     @State private var showRemoveFriendConfirm = false
-    /// Demande d'ami envoyée pendant cette session (le profil n'expose pas l'état
-    /// « en attente ») : bascule le libellé du menu sur « Demande envoyée ».
+    /// Demande d'ami partie d'ici, en attendant que le profil relu la donne (`friendRequest`).
     @State private var friendRequestSent = false
+    /// Envoi ou acceptation en cours, relecture du profil comprise : l'entrée du menu est inactive.
+    @State private var friendRequestBusy = false
     @State private var editingPost: UnifiedSocialFeedItem?
     /// Composeur de citation (social-quotes r3), ouvert par « Citer » du menu ⋯.
     @State private var quotingPost: UnifiedSocialFeedItem?
@@ -750,11 +751,21 @@ struct UserProfileView: View {
                             showRemoveFriendConfirm = true
                         }
                     } else if !profile.isSelf {
-                        SQAction(friendRequestSent ? "Demande envoyée" : "Ajouter en ami",
-                                 systemImage: friendRequestSent ? "checkmark" : "person.fill.badge.plus") {
-                            Task { await addFriend() }
+                        switch friendRequestSent ? .sent : profile.friendRequest {
+                        case .sent:
+                            SQAction("Demande envoyée", systemImage: "checkmark") {}
+                                .disabled(true)
+                        case .received:
+                            SQAction("Accepter la demande d’ami", systemImage: "person.fill.checkmark") {
+                                Task { await addFriend() }
+                            }
+                            .disabled(friendRequestBusy)
+                        case .none:
+                            SQAction("Ajouter en ami", systemImage: "person.fill.badge.plus") {
+                                Task { await addFriend() }
+                            }
+                            .disabled(friendRequestBusy)
                         }
-                        .disabled(friendRequestSent)
                     }
                 }
             }
@@ -785,6 +796,7 @@ struct UserProfileView: View {
         guard let id = model.profile?.id else { return }
         do {
             try await services.friends.remove(userId: id)
+            friendRequestSent = false
             Haptics.success()
             await model.load()
         } catch {
@@ -793,14 +805,18 @@ struct UserProfileView: View {
         }
     }
 
-    /// Envoie une demande d'ami. Le profil ne portant pas d'état « en attente »,
-    /// on bascule un drapeau local pour éviter les envois répétés.
+    /// Envoie une demande d'ami ; si l'autre membre a déjà demandé, le serveur vous rend amis. Le
+    /// profil est donc relu, et le drapeau local évite un second envoi d'ici là.
     private func addFriend() async {
-        guard let id = model.profile?.id, !friendRequestSent else { return }
+        guard let profile = model.profile, !friendRequestSent, !friendRequestBusy else { return }
+        friendRequestBusy = true
+        defer { friendRequestBusy = false }
         do {
-            try await services.friends.sendRequest(toUserId: id)
-            friendRequestSent = true
+            try await services.friends.sendRequest(toUserId: profile.id)
+            // Accepter n'est pas envoyer : « Demande envoyée » ne s'affiche pas le temps de la relecture.
+            if profile.friendRequest == .none { friendRequestSent = true }
             Haptics.success()
+            await model.load()
         } catch {
             model.actionError = error.userFacingMessage
             Haptics.error()

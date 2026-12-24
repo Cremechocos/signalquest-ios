@@ -63,7 +63,7 @@ struct SentinelleAlertSettingsSheet: View {
     private func form(_ current: SentinellePreferences) -> some View {
         Form {
             if isSaving {
-                Section { ProgressView("Enregistrement en cours") }
+                Section { ProgressView("Enregistrement…") }
             }
             if let message = validationError ?? saveError {
                 Section {

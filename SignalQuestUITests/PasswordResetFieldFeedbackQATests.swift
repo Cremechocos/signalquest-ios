@@ -7,7 +7,8 @@ final class PasswordResetFieldFeedbackQATests: XCTestCase {
             lengthError: "Le mot de passe doit faire au moins 8 caractères.")
     }
 
-    func testEnglishResetLengthErrorStaysBesidePasswordOnIPad() {
+    func testEnglishResetLengthErrorStaysBesidePasswordOnIPad() throws {
+        try XCTSkipUnless(SignalQuestUITestSupport.isPad, "Recette iPad")
         run(locale: "en", passwordLabel: "New password",
             lengthError: "The password must be at least 8 characters.")
     }
@@ -21,7 +22,8 @@ final class PasswordResetFieldFeedbackQATests: XCTestCase {
                              "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
     }
 
-    func testEnglishConfirmationMismatchOnIPadAtAccessibilityXXXL() {
+    func testEnglishConfirmationMismatchOnIPadAtAccessibilityXXXL() throws {
+        try XCTSkipUnless(SignalQuestUITestSupport.isPad, "Recette iPad")
         continueAfterFailure = false
         let app = XCUIApplication()
         defer { app.terminate() }

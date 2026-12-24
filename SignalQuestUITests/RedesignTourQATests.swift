@@ -12,20 +12,19 @@ import XCTest
 final class RedesignTourQATests: XCTestCase {
     override func setUp() { continueAfterFailure = true }
 
-    func testRedesignTour() {
-        runTour(requireRealAccount: false)
+    func testRedesignTour() throws {
+        try runTour(requireRealAccount: false)
     }
 
-    func testRedesignTourRealAccount() {
-        runTour(requireRealAccount: true)
+    func testRedesignTourRealAccount() throws {
+        try runTour(requireRealAccount: true)
     }
 
-    private func runTour(requireRealAccount: Bool) {
+    private func runTour(requireRealAccount: Bool) throws {
         let app = XCUIApplication()
         let token = ProcessInfo.processInfo.environment["SQ_AUTH_TOKEN"] ?? ""
         if requireRealAccount && token.isEmpty {
-            XCTFail("QA compte réel : TEST_RUNNER_SQ_AUTH_TOKEN requis")
-            return
+            throw XCTSkip("QA compte réel : TEST_RUNNER_SQ_AUTH_TOKEN requis")
         }
         if token.isEmpty {
             app.launchArguments += ["--mock-auth"]

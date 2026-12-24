@@ -135048,6 +135048,17 @@
         }
       },
       "shouldTranslate" : false
+    },
+    "Accepter la demande d’ami" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept friend request"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -186,6 +186,9 @@ final class RedesignAuditTourQATests: XCTestCase {
     // MARK: - Helpers
 
     private func gotoTab(_ name: String, in app: XCUIApplication) {
+        // Une page poussée depuis « ton espace » revient au tiroir, resté ouvert : toucher de nouveau
+        // l'avatar le refermerait.
+        if name == "Profil", app.buttons["profile.settings"].firstMatch.isHittable { return }
         let btn = SignalQuestUITestSupport.tab(named: name, in: app)
         if btn.waitForExistence(timeout: 6) { btn.tap() }
         Thread.sleep(forTimeInterval: 1.5)

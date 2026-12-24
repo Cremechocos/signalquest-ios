@@ -400,6 +400,32 @@ final class E2EEV2MessageStoreV2Tests: XCTestCase {
         XCTAssertEqual(state, [false, false, false, false], "« Effacer de cet iPhone »")
     }
 
+    /// Une photo transférée garde le même `blobId` : supprimer l'original n'efface pas celle qui reste
+    /// affichée ; elle part avec le dernier message qui la cite.
+    func testAnAttachmentStillCitedInTheConversationIsKept() async throws {
+        let media = root.appendingPathComponent("media", isDirectory: true)
+        let store = E2EEV2MessageStoreV2(rootURL: root, keyStore: InMemoryTokenStore(), mediaCacheRoot: media)
+        let cache = E2EEAutoMediaCache(rootURL: media)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let clear = root.appendingPathComponent("photo.jpg")
+        try Data("photo".utf8).write(to: clear)
+        let shared = "blob_store_01J7ABCD23456789"
+        let original = try message(1, from: bruno, photo(shared))
+        let forwarded = try message(2, from: bruno, photo(shared))
+        try store.apply([original, forwarded], equivocal: [], cursor: 2, conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs)
+        await cache.adopt(clear, blobId: shared, fileName: "photo.jpg", ownerScopeId: owner)
+
+        try store.apply([try message(3, from: bruno, .delete(targetRef: original.messageRef))],
+                        equivocal: [], cursor: 3, conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs)
+        let kept = await cache.cached(blobId: shared, fileName: "photo.jpg", ownerScopeId: owner)
+        XCTAssertNotNil(kept, "Le second message la montre encore")
+
+        try store.apply([try message(4, from: bruno, .delete(targetRef: forwarded.messageRef))],
+                        equivocal: [], cursor: 4, conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs)
+        let gone = await cache.cached(blobId: shared, fileName: "photo.jpg", ownerScopeId: owner)
+        XCTAssertNil(gone, "Plus aucun message ne la cite")
+    }
+
     private func photo(_ blobId: String) -> E2EEV2ContentPayloadV2.Body {
         let hash = String(repeating: "a", count: 64)
         let file = E2EEAutoContentR17.Manifest(
