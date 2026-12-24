@@ -87,7 +87,7 @@ struct SavedMessagesView: View {
                 .lineLimit(3)
                 .multilineTextAlignment(.leading)
             if let savedAt = entry.savedAt {
-                Text("Enregistré le \(savedAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
+                Text("Enregistré le \(savedAt.sqFirstOfMonth(savedAt.formatted(.dateTime.day().month(.abbreviated).hour().minute())))")
                     .font(SQType.micro)
                     .foregroundStyle(SQColor.labelSecondary)
             }

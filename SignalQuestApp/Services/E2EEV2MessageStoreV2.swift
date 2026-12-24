@@ -96,11 +96,15 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
     private let rootURL: URL
     private let fileManager: FileManager
     private let keyStore: TokenStore
+    /// Dossier des pièces déchiffrées ; nil : celui de l'app.
+    private let mediaCacheRoot: URL?
     private static let lock = NSLock()
 
-    init(rootURL: URL? = nil, fileManager: FileManager = .default, keyStore: TokenStore = KeychainStore(service: keyService)) {
+    init(rootURL: URL? = nil, fileManager: FileManager = .default, keyStore: TokenStore = KeychainStore(service: keyService),
+         mediaCacheRoot: URL? = nil) {
         self.fileManager = fileManager
         self.keyStore = keyStore
+        self.mediaCacheRoot = mediaCacheRoot
         if let rootURL {
             self.rootURL = rootURL
         } else {
@@ -152,7 +156,10 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         let file = Self.expiring(stored, nowMs: nowMs)
         // Un éphémère expiré quitte le disque dès qu'on le voit expiré, pas à la
         // page suivante (relecture Android du 04/10).
-        if file != stored { try write(file, conversationId: conversationId, ownerScopeId: ownerScopeId) }
+        if file != stored {
+            try write(file, conversationId: conversationId, ownerScopeId: ownerScopeId)
+            forgetMedia(from: stored, to: file, ownerScopeId: ownerScopeId)
+        }
         let visible = file.messages.values
             .filter {
                 (Self.displayedKinds.contains($0.kind) || $0.kind == Self.importKind) && !file.equivocal.contains($0.messageRef)
@@ -225,7 +232,8 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
     ) throws {
         Self.lock.lock()
         defer { Self.lock.unlock() }
-        var file = try read(conversationId: conversationId, ownerScopeId: ownerScopeId)
+        let stored = try read(conversationId: conversationId, ownerScopeId: ownerScopeId)
+        var file = stored
         var touched: Set<String> = []
         // Une édition qui devient équivoque ne compte plus : sa cible se rejoue.
         for ref in Set(equivocal).subtracting(file.equivocal) {
@@ -270,6 +278,23 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         file.cursor = max(file.cursor, cursor)
         Self.trim(&file)
         try write(file, conversationId: conversationId, ownerScopeId: ownerScopeId)
+        forgetMedia(from: stored, to: file, ownerScopeId: ownerScopeId)
+    }
+
+    /// Un message supprimé, expiré ou écarté perd aussi ses pièces déjà déchiffrées sur cet appareil.
+    private func forgetMedia(from before: ConversationFile, to after: ConversationFile, ownerScopeId: String) {
+        let gone = before.messages.values.filter { $0.payloadB64 != nil && after.messages[$0.messageRef]?.payloadB64 == nil }
+        let blobIds = gone.flatMap(Self.blobIds)
+        guard !blobIds.isEmpty else { return }
+        E2EEAutoMediaCache.remove(blobIds: blobIds, ownerScopeId: ownerScopeId, rootURL: mediaCacheRoot)
+    }
+
+    private static func blobIds(_ stored: Stored) -> [String] {
+        switch stored.kind {
+        case "MEDIA", "AUDIO", "CARD": return r17Body(stored)?.blobIds ?? []
+        case importKind: return historyImportBody(stored)?.attachments.map(\.blobId) ?? []
+        default: return []
+        }
     }
 
     /// Plafond sur les messages affichables (pas sur leurs réactions) : tout ce qui précède le plus
@@ -500,11 +525,15 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         return try read(conversationId: conversationId, ownerScopeId: ownerScopeId).messages[ref]
     }
 
-    /// Efface le fichier scellé d'UNE conversation (« Effacer de cet iPhone »).
+    /// Efface le fichier scellé d'UNE conversation (« Effacer de cet iPhone ») et ses pièces déchiffrées.
     func remove(conversationId: String, ownerScopeId: String) throws {
         Self.lock.lock()
         defer { Self.lock.unlock() }
         let url = fileURL(conversationId: conversationId, ownerScopeId: ownerScopeId)
+        // Un fichier illisible s'efface quand même : ses pièces, elles, partent avec le cache.
+        if let stored = try? read(conversationId: conversationId, ownerScopeId: ownerScopeId) {
+            forgetMedia(from: stored, to: ConversationFile(), ownerScopeId: ownerScopeId)
+        }
         Self.previews[url.path] = nil
         if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
     }

@@ -199,56 +199,6 @@ struct ReputationPill: View {
     }
 }
 
-/// Rangée « Palier de confiance » de la carte du niveau ; toucher ouvre le détail.
-struct ReputationSummaryRow: View {
-    let reputation: MyReputation
-    let tier: MessageRequestTier
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        HStack(spacing: SQSpace.sm) {
-            VStack(alignment: .leading, spacing: SQSpace.xxs) {
-                // En grande police, la pastille passe sous le libellé au lieu de couper un mot.
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: SQSpace.xs) {
-                        title
-                        ReputationPill(tier: tier)
-                    }
-                } else {
-                    HStack(spacing: SQSpace.sm) {
-                        title
-                        Spacer(minLength: SQSpace.xs)
-                        ReputationPill(tier: tier)
-                    }
-                }
-                if let next = reputation.next {
-                    Text(verbatim: ReputationText.nextTitle(next))
-                        .font(SQType.caption)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(SQColor.labelTertiary)
-                .accessibilityHidden(true)
-        }
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint(Text("Ouvre le détail du palier"))
-    }
-
-    private var title: some View {
-        Text("Palier de confiance")
-            .font(SQType.callout(.bold))
-            .foregroundStyle(SQColor.label)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
 /// Feuille du palier, ouverte depuis la carte du niveau.
 struct ReputationSheet: View {
     let reputation: MyReputation

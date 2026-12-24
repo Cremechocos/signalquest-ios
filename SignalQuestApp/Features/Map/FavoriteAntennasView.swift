@@ -10,7 +10,6 @@ struct FavoriteAntennasView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var networkPath: NetworkPathMonitor
     @EnvironmentObject private var router: AppRouter
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var favorites: FavoriteAntennasService
     /// Registre des marchés, pour écrire « Orange » et « France » au lieu de « ORANGE » et « FR ».
@@ -20,13 +19,7 @@ struct FavoriteAntennasView: View {
 
     var body: some View {
         List {
-            Section {
-                header
-                    .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: SQSpace.md, trailing: 0))
-                    .listRowBackground(Color.clear)
-            }
-            .listRowSeparator(.hidden)
-
+            SQListPageTitle { header }
             if favorites.pendingCount > 0 || favorites.errorMessage != nil {
                 Section {
                     pendingNotice
@@ -89,11 +82,11 @@ struct FavoriteAntennasView: View {
         .listStyle(.insetGrouped)
         .modifier(CompactListMargins())
         .scrollContentBackground(.hidden)
-        .background { SQPageSurface().ignoresSafeArea() }
+        // Même colonne que les autres pages sur iPad.
+        .sqReadableWidth()
+        .background { SQPageBackground() }
         .navigationTitle("Antennes suivies")
-        .toolbar(.hidden, for: .navigationBar)
-        // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Antennes suivies", backIdentifier: "favorites.back")
         .task { await favorites.load() }
         .task { registry = await services.markets.registry() }
         .sqRefreshable { await favorites.load() }
@@ -105,24 +98,17 @@ struct FavoriteAntennasView: View {
     /// Grand titre et explication en tête : un favori n'est pas un marque-page,
     /// c'est une demande d'alerte.
     private var header: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
-            SQIconButton("chevron.left", label: "Retour", identifier: "favorites.back") { dismiss() }
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Antennes suivies")
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                Text("Tu es prévenu des pannes et de l’activité des antennes que tu suis, avec une seule alerte par panne. Un pylône partagé se suit opérateur par opérateur, depuis sa fiche.")
-                    .font(SQType.callout)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Les alertes se règlent dans Réglages, Notifications.")
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            SQPageTitle(title: "Antennes suivies")
+            Text("Tu es prévenu des pannes et de l’activité des antennes que tu suis, avec une seule alerte par panne. Un pylône partagé se suit opérateur par opérateur, depuis sa fiche.")
+                .font(SQType.callout)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Les alertes se règlent dans Réglages, Notifications.")
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Modifications en attente : une notice ambre, avec de quoi réessayer.
@@ -222,7 +208,7 @@ struct CompactListMargins: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
             content
-                .contentMargins(.top, SQSpace.sm, for: .scrollContent)
+                .contentMargins(.top, SQSpace.xs, for: .scrollContent)
                 .listSectionSpacing(SQSpace.lg)
         } else {
             content

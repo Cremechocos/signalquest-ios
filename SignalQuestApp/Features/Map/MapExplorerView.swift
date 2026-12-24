@@ -3138,7 +3138,7 @@ struct MapExplorerView: View {
                 Spacer(minLength: SQSpace.sm)
                 if !failedWithoutFriends {
                     Text("\(friendsWithRecentLocation.count)/\(model.liveFriends.count) localisés")
-                        .font(.caption.weight(.semibold))
+                        .font(SQType.caption(.semibold))
                         .foregroundStyle(SQColor.label)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("map.friends.count")
@@ -3177,7 +3177,7 @@ struct MapExplorerView: View {
                 Text(effectiveFriendsConnectionState == .connecting
                      ? String(localized: "Connexion à la carte des amis…")
                      : String(localized: "Aucun ami ne partage de position récente."))
-                    .font(.caption)
+                    .font(SQType.caption)
                     .foregroundStyle(SQColor.label)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -3236,7 +3236,7 @@ struct MapExplorerView: View {
                     SQAvatar(url: friend.avatarUrl, name: friend.name ?? "Ami", size: 24)
                 }
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(SQType.callout(.semibold))
                     .sqSingleLine()
                     .fixedSize(horizontal: true, vertical: false)
             }

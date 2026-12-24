@@ -287,8 +287,11 @@ enum E2EEAutoLog {
         guard lines.count == 13, lines[0] == "SQ-E2EE-AUTO-LOG-ENTRY", lines[1] == entryVersion, Op(rawValue: lines[5]) == nil else {
             return false
         }
-        let op = lines[5].utf8
-        return !op.isEmpty && op.count <= 64 && op.allSatisfy { (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) || $0 == UInt8(ascii: "_") }
+        // Forme de la spécification : `[A-Z][A-Z0-9_]{0,63}`.
+        let op = Array(lines[5].utf8)
+        func isUpper(_ byte: UInt8) -> Bool { (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte) }
+        guard let first = op.first, op.count <= 64, isUpper(first) else { return false }
+        return op.dropFirst().allSatisfy { isUpper($0) || ($0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9")) || $0 == UInt8(ascii: "_") }
     }
 
     /// Lecture stricte d'une entrée : exactement 13 lignes, champs au format, `-`

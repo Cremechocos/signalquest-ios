@@ -184,7 +184,8 @@ struct HomeLayoutEditor<ModuleContent: View>: View {
         .foregroundStyle(SQColor.label)
         .sqSheetBar(moveTarget == nil ? "Déplacer un module" : "Choisir sa place",
                     closeIdentifier: "home.editor.move.close")
-        .sqSheet()
+        // Fond crème comme l'en-tête : sans lui, la feuille restait blanche.
+        .sqSheet(background: SQColor.bg)
     }
 
     private var canvas: some View {

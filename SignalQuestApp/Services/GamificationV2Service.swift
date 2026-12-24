@@ -2,9 +2,9 @@ import Foundation
 
 // Contrat aligné sur l'app Android (source de vérité) :
 // - GET  /api/gamification/v2/home        → { profile, season, radar[], quests[], … }
-//   `?locale=en` traduit `radar` ; `quests` de `/home` reste en français, la route
-//   `/api/gamification/v2/quests?locale=en` sert les titres et consignes de toutes les quêtes.
-//   Un serveur plus ancien ignore le paramètre : les textes restent ceux qu'il sert.
+//   `?locale=en` traduit `season.name`, `quests` et `radar` (map-nextjs #2230) ; un
+//   serveur plus ancien ignore le paramètre : les textes restent ceux qu'il sert.
+//   `quests` contient aussi les quêtes commencées de périodes passées (une ligne par `scopeKey`).
 // - POST /api/gamification/v2/quest-claim → body { questKey, scopeKey },
 //   réponse { alreadyClaimed, award: { pointsAwarded, totalPoints, level } }
 // On ne décode ICI que ce dont l'UI iOS a besoin (saison + quêtes), de façon
@@ -79,16 +79,6 @@ struct GamificationV2Quest: Decodable, Identifiable, Equatable {
         )
     }
 
-    /// Copie avec les textes donnés ; un texte vide ou absent garde l'ancien.
-    func withTexts(title newTitle: String?, description newDescription: String?) -> GamificationV2Quest {
-        func filled(_ text: String?) -> String? { text?.isEmpty == false ? text : nil }
-        return GamificationV2Quest(
-            key: key, scopeKey: scopeKey, title: filled(newTitle) ?? title,
-            description: filled(newDescription) ?? description, cadence: cadence,
-            progressValue: progressValue, targetValue: targetValue, status: status, rewardXp: rewardXp
-        )
-    }
-
     init(
         key: String, scopeKey: String?, title: String?, description: String?,
         cadence: String?, progressValue: Int, targetValue: Int, status: String?, rewardXp: Int
@@ -109,7 +99,7 @@ struct GamificationV2Home: Decodable, Equatable {
     let season: GamificationV2Season?
     /// Liste complète des quêtes de la période (l'UI groupe par cadence).
     let quests: [GamificationV2Quest]
-    /// Sélection « radar » mise en avant côté Android — repli si `quests` est vide.
+    /// Sélection « radar » : quêtes de la période en cours, même pas encore commencées.
     let radar: [GamificationV2Quest]
 
     enum CodingKeys: String, CodingKey { case season, quests, radar }
@@ -127,22 +117,63 @@ struct GamificationV2Home: Decodable, Equatable {
         self.radar = radar
     }
 
-    /// Titres et consignes remplacés par ceux de `translated`, quête par quête (même `key`) ;
-    /// une quête absente de la liste, ou sans texte, garde le sien.
-    func translated(by translated: [GamificationV2Quest]) -> GamificationV2Home {
-        let byKey = Dictionary(translated.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        func apply(_ quest: GamificationV2Quest) -> GamificationV2Quest {
-            guard let other = byKey[quest.key] else { return quest }
-            return quest.withTexts(title: other.title, description: other.description)
+    /// Quêtes affichables, dédupliquées par id. `quests` ne contient que celles déjà commencées,
+    /// périodes passées comprises ; `radar`, celles du moment, même à zéro. Une quête d'une
+    /// période passée n'y reste que si sa récompense attend encore d'être réclamée.
+    func displayQuests(now: Date = Date()) -> [GamificationV2Quest] {
+        var seen = Set<String>()
+        return (quests + radar).filter { quest in
+            seen.insert(quest.id).inserted && (quest.isClaimable || quest.isInCurrentPeriod(seasonCode: season?.code, now: now))
         }
-        return GamificationV2Home(season: season, quests: quests.map(apply), radar: radar.map(apply))
+    }
+}
+
+/// Périodes des quêtes, calculées comme `questScopeKey` du serveur (packages/db/gamification-v2.ts) :
+/// jour et semaine se lisent en UTC, la saison par son code. Une clé inconnue compte comme courante.
+enum GamificationQuestPeriod {
+    /// Saisons du serveur (`GAMIFICATION_V2_SEASONS`), pour le seul cas où `/home` n'envoie pas la sienne.
+    /// « Horizon 2027 » commence le 1er janvier 2027 à 0 h, heure de Paris : 2026-12-31 à 23 h UTC.
+    private static let seasons: [(code: String, startsAt: TimeInterval)] = [
+        ("2026-s1-reseau-exploration", 1_777_593_600),  // 2026-05-01T00:00:00Z
+        ("2027-s1-horizon", 1_798_758_000),             // 2026-12-31T23:00:00Z
+    ]
+
+    static func seasonCode(at date: Date) -> String {
+        let t = date.timeIntervalSince1970
+        return (seasons.last { $0.startsAt <= t } ?? seasons[0]).code
     }
 
-    /// Quêtes affichables (liste complète, sinon radar), dédupliquées par id.
-    var displayQuests: [GamificationV2Quest] {
-        let source = quests.isEmpty ? radar : quests
-        var seen = Set<String>()
-        return source.filter { seen.insert($0.id).inserted }
+    /// `nil` : cadence inconnue ou absente.
+    static func currentScopeKey(cadence: String?, seasonCode: String?, now: Date) -> String? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        switch cadence {
+        case "daily":
+            let parts = calendar.dateComponents([.year, .month, .day], from: now)
+            return String(format: "daily:%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        case "weekly":
+            let year = calendar.component(.year, from: now)
+            guard let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)) else { return nil }
+            let day = Int((now.timeIntervalSince(start) / 86_400).rounded(.down))
+            let startWeekday = calendar.component(.weekday, from: start) - 1  // getUTCDay : dimanche = 0
+            return String(format: "weekly:%04d-%02d", year, (day + startWeekday) / 7 + 1)
+        case "seasonal", "event":
+            return "season:" + (seasonCode?.isEmpty == false ? seasonCode! : Self.seasonCode(at: now))
+        case "local":
+            return "local:nearby"
+        default:
+            return nil
+        }
+    }
+}
+
+extension GamificationV2Quest {
+    /// Faux seulement pour une ligne dont le `scopeKey` n'est plus celui de la période en cours.
+    func isInCurrentPeriod(seasonCode: String?, now: Date) -> Bool {
+        guard let scopeKey, !scopeKey.isEmpty,
+              let current = GamificationQuestPeriod.currentScopeKey(cadence: cadence, seasonCode: seasonCode, now: now)
+        else { return true }
+        return scopeKey == current
     }
 }
 
@@ -183,26 +214,8 @@ final class GamificationV2Service: GamificationV2Servicing {
     }
 
     func home(language: String) async throws -> GamificationV2Home {
-        let query = Self.localeQuery(language: language)
-        let home = try await api.request(
-            APIEndpoint(path: "/api/gamification/v2/home", query: query), as: GamificationV2Home.self)
-        guard !language.hasPrefix("fr") else { return home }
-        // `quests` de `/home` n'est pas traduit par le serveur : on lit les textes de `/quests`.
-        // Un échec garde ce que `/home` a servi plutôt que de vider la section.
-        struct Translated: Decodable {
-            let quests: [GamificationV2Quest]
-            enum CodingKeys: String, CodingKey { case quests }
-            init(from decoder: Decoder) throws {
-                quests = try decoder.container(keyedBy: CodingKeys.self).decodeLossyArray([GamificationV2Quest].self, forKey: .quests)
-            }
-        }
-        do {
-            let translated = try await api.request(
-                APIEndpoint(path: "/api/gamification/v2/quests", query: query), as: Translated.self)
-            return home.translated(by: translated.quests)
-        } catch where !error.isCancellation && !Task.isCancelled {
-            return home
-        }
+        try await api.request(
+            APIEndpoint(path: "/api/gamification/v2/home", query: Self.localeQuery(language: language)), as: GamificationV2Home.self)
     }
 
     @discardableResult

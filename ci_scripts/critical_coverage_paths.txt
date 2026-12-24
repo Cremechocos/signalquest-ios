@@ -7,3 +7,18 @@ SignalQuestApp/Core/Networking/AuthCookieStore.swift
 SignalQuestApp/Features/Identifications/SectorNumbering.swift
 SignalQuestApp/Services/E2EEService.swift
 SignalQuestApp/Services/EntitlementsService.swift
+
+# Surveillés fichier par fichier : chaque motif doit trouver un fichier du rapport et
+# chaque fichier doit avoir au moins une ligne couverte (plancher : SQ_CRITICAL_FILE_MIN).
+# Ils ne comptent pas dans l'agrégat critique, dont le seuil n'a pas été mesuré avec eux.
+[surveillés]
+SignalQuestApp/Core/Networking/APIClient.swift
+SignalQuestApp/Core/Networking/CredentialStore.swift
+SignalQuestApp/Core/Security/KeychainStore.swift
+SignalQuestApp/Services/AuthService.swift
+SignalQuestApp/Services/PendingQueueFlusher.swift
+SignalQuestApp/Services/MessageSyncEngine.swift
+SignalQuestApp/Services/PrivacyService.swift
+SignalQuestApp/Services/AppStoreTransactionSynchronizer.swift
+SignalQuestApp/Core/Shared/E2EEAutoLog.swift
+SignalQuestApp/Services/E2EEAutoLogReader.swift

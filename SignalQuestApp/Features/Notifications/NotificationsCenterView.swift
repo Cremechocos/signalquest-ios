@@ -268,12 +268,7 @@ struct NotificationsCenterView: View {
 
     var body: some View {
         List {
-            Section {
-                header
-                    .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: 0, bottom: SQSpace.sm, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
+            SQListPageTitle { header }
             if let error = model.actionErrorMessage {
                 Section {
                     HStack(spacing: SQSpace.md) {
@@ -380,7 +375,7 @@ struct NotificationsCenterView: View {
         .scrollContentBackground(.hidden)
         .sqReadableWidth()
         .background { SQPageBackground() }
-        // Le titre vit en tête de liste ; la barre Halo garde le retour et le menu
+        // Le titre est posé au-dessus de la liste ; la barre Halo garde le retour et le menu
         // (plus de boutons de verre ni de titre qui passe dessous, lot UI 1).
         .navigationTitle("Notifications")
         .sqPageBar(title: "Notifications", backIdentifier: "notifications.back") {
@@ -421,7 +416,7 @@ struct NotificationsCenterView: View {
         let titleText = item.displayTitle ?? Self.title(for: item.type)
         let isOutage = Self.isOutage(item.type)
         HStack(alignment: .top, spacing: SQSpace.sm2) {
-            SQIconPastille(systemImage: icon(for: item.type), size: 38,
+            SQIconPastille(systemImage: Self.icon(for: item.type), size: 38,
                            tint: isOutage ? SQColor.dangerInk : SQColor.ink2,
                            fill: isOutage ? SQColor.dangerSoft : SQColor.chip,
                            font: .system(size: 15, weight: .semibold))
@@ -593,15 +588,17 @@ struct NotificationsCenterView: View {
         }
     }
 
-    /// Une panne se signale en rouge ; les autres types partagent la pastille
-    /// neutre et se distinguent par la forme.
+    /// Une panne se signale en rouge, avec le symbole de panne de la carte ; les autres types
+    /// partagent la pastille neutre et se distinguent par la forme. Le serveur envoie aussi
+    /// une panne sous « favorite_antenna_issue », « zone_antenna_issue » et « incident ».
     static func isOutage(_ kind: String?) -> Bool {
-        (kind ?? "").lowercased().contains("outage")
+        let k = (kind ?? "").lowercased()
+        return k.contains("outage") || ["favorite_antenna_issue", "zone_antenna_issue", "incident"].contains(k)
     }
 
-    private func icon(for kind: String?) -> String {
+    static func icon(for kind: String?) -> String {
         let k = (kind ?? "").lowercased()
-        if Self.isOutage(k) { return "exclamationmark.triangle.fill" }
+        if isOutage(k) { return "exclamationmark.triangle.fill" }
         if k == "moderation_decision" { return "exclamationmark.shield.fill" }
         if k.contains("repost") { return "arrow.2.squarepath" }
         if k.contains("antenna_report") || k.contains("site_report") {

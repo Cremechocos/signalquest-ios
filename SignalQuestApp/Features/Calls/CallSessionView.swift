@@ -349,7 +349,7 @@ struct CallScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.black)
             Text(remote.displayName)
-                .font(.caption.weight(.semibold))
+                .font(SQType.caption(.semibold))
                 .foregroundStyle(.white)
                 .sqSingleLine()
                 .padding(.horizontal, 8)

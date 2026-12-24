@@ -554,13 +554,12 @@ struct PhotosView: View {
             }
             // « Mes photos » et « En vérification » n'ont de sens qu'avec un compte.
             if case .authenticated = session.state {
-                SQSegmentedFilter(
+                // Le choix défile dans la marge de la page (petit écran, texte agrandi) au lieu de sortir de l'écran.
+                MapSegmented(
                     selection: $model.filter,
-                    options: PhotosViewModel.GalleryFilter.allCases.map { (value: $0, label: $0.label, icon: String?.none) }
+                    options: PhotosViewModel.GalleryFilter.allCases.map { ($0, $0.label) },
+                    identifier: "photos.filter"
                 )
-                // Le segment ajoute sa propre marge latérale : on la compense.
-                .padding(.horizontal, -SQSpace.lg)
-                .accessibilityIdentifier("photos.filter")
                 .onChangeCompat(of: model.filter) { _, _ in
                     Task { await model.load() }
                 }
@@ -877,6 +876,7 @@ struct PhotoDetailView: View {
     @State private var showNativeShare = false
     @State private var showAntennaDetail = false
     @State private var showOperatorPicker = false
+    @State private var viewerTarget: MessageImageTarget?
     @FocusState private var commentFocused: Bool
 
     private var isLiked: Bool { photo.isLikedByMe == true || photo.likedByCurrentUser == true }
@@ -1016,20 +1016,38 @@ struct PhotoDetailView: View {
 
     private var heroSection: some View {
         ZStack(alignment: .bottomLeading) {
+            // La photo entière (portrait compris) sur un fond neutre ; le toucher l'ouvre avec le zoom.
             Color.clear
                 .aspectRatio(4 / 3, contentMode: .fit)
+                .background(SQColor.fill)
                 .overlay {
-                    RemoteImage(url: photo.imageUrl ?? photo.thumbnailUrl, maxDimension: 1200, contentMode: .fill, showsFailureUI: true) {
+                    RemoteImage(url: photo.imageUrl ?? photo.thumbnailUrl, maxDimension: 1200, contentMode: .fit, showsFailureUI: true) {
                         Rectangle().fill(SQColor.fill).sqShimmer()
                     }
                 }
                 .clipped()
+                .contentShape(Rectangle())
+                .onTapGesture { openViewer() }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: photo.displayCaption))
+                .accessibilityHint("Agrandir")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { openViewer() }
+                .accessibilityIdentifier("photo.hero")
             HStack(spacing: SQSpace.sm) {
                 if let op = photo.operator, !op.isEmpty { PhotosView.operatorChip(op) }
                 if photo.approved == false { PhotosView.pendingTag }
             }
             .padding(SQSpace.md)
         }
+        .sqCover(item: $viewerTarget) { target in
+            MessageImageViewer(targets: [target])
+        }
+    }
+
+    private func openViewer() {
+        guard let url = photo.imageUrl ?? photo.thumbnailUrl else { return }
+        viewerTarget = MessageImageTarget(id: photo.id, url: url, accountSession: nil)
     }
 
     // MARK: Info panel
@@ -1075,12 +1093,12 @@ struct PhotoDetailView: View {
             HStack(spacing: SQSpace.sm) {
                 SQAvatar(url: photo.authorAvatar, name: photo.authorName ?? "?", size: 28)
                 Text(photo.authorName ?? String(localized: "Contributeur"))
-                    .font(.subheadline.weight(.medium))
+                    .font(SQType.callout(.medium))
                     .foregroundStyle(SQColor.label)
                 Spacer()
                 if let date = photo.uploadedAt ?? photo.createdAt {
                     Text(date, format: .sqRelative)
-                        .font(.caption)
+                        .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
                 }
             }
@@ -1170,7 +1188,7 @@ struct PhotoDetailView: View {
                     if photoMarketCode == nil {
                         Text("Marché non renseigné · attribution automatique désactivée")
                             .font(SQType.micro)
-                            .foregroundStyle(SQColor.warning)
+                            .foregroundStyle(SQColor.warningInk)
                             .lineLimit(2)
                     }
                 }
@@ -1215,7 +1233,7 @@ struct PhotoDetailView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(comment.userName ?? MemberIdentity.someone)
-                        .font(.subheadline.weight(.semibold))
+                        .font(SQType.callout(.semibold))
                         .foregroundStyle(SQColor.label)
                     Spacer()
                     if let date = comment.createdAt {
@@ -1225,7 +1243,7 @@ struct PhotoDetailView: View {
                     }
                 }
                 Text(comment.content ?? "")
-                    .font(.footnote)
+                    .font(SQType.caption)
                     .foregroundStyle(SQColor.label)
                     .fixedSize(horizontal: false, vertical: true)
             }

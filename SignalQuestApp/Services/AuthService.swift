@@ -456,7 +456,7 @@ final class AuthService: AuthServicing {
 
     /// Ce que l'appareil garde pour un compte quand il le quitte pour de bon
     /// (déconnexion volontaire, suppression du compte, autre compte connecté) :
-    /// journal radio, files d'envoi, brouillons, notes vocales téléchargées et
+    /// journal radio, files d'envoi, brouillons, notes vocales téléchargées, rappels et
     /// archives de couverture, qui ne sont rattachées à aucun compte.
     static func eraseLocalAccountData(ownerScopeId: String) {
         RadioLogLocalFiles.erase(ownerScopeId: ownerScopeId)
@@ -464,6 +464,7 @@ final class AuthService: AuthServicing {
         MessageAttachmentOutboxStore.erase(ownerScopeId: ownerScopeId)
         SocialPostOutboxStore.erase(ownerScopeId: ownerScopeId)
         VoiceNoteCache.erase(ownerScopeId: ownerScopeId)
+        MessageReminderNotifications.erase(ownerScopeId: ownerScopeId)
         CustomSiteOutboxStore.erase(ownerScopeId: ownerScopeId)
         BugReportOutboxStore.erase(ownerScopeId: ownerScopeId)
         ComposerViewModel.eraseDrafts(ownerScopeId: ownerScopeId)

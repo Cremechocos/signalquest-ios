@@ -355,10 +355,7 @@ struct RadioLogIdentifyChainView: View {
                 message: summaryMessage,
                 systemImage: identifiedCount > 0 ? "checkmark.seal.fill" : "list.bullet"
             )
-            Button("Fermer") { dismiss() }
-                .buttonStyle(.borderedProminent)
-                .tint(P.accent)
-                .foregroundStyle(P.onAccent)
+            GradientButton("Fermer") { dismiss() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(SQSpace.lg)

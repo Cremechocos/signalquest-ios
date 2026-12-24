@@ -26,12 +26,10 @@ struct PrivacySettingsView: View {
 
     var body: some View {
         Form {
-            Section {
+            SQListPageTitle {
                 SQPageTitle(title: "Confidentialité",
                             subtitle: Text("Ce que tes amis et la communauté voient de toi."))
             }
-            .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: 0, bottom: SQSpace.md, trailing: 0))
-            .listRowBackground(Color.clear)
 
             if model.isLoadingPrivacy && !model.loaded {
                 Section { ProgressView("Chargement des partages…") }.listRowBackground(SQColor.surface)

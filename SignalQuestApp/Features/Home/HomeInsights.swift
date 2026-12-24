@@ -314,30 +314,7 @@ struct HomeLatestTest: View {
 
     /// Même action que le bouton « Tester » de la carte réseau : ouvrir l'onglet Tester.
     private var testButton: some View {
-        Button {
-            Haptics.medium()
-            onTest()
-        } label: {
-            Label(isOnline ? "Tester" : "Test indisponible", systemImage: "speedometer")
-                .font(SQType.title)
-                .foregroundStyle(isOnline ? HomeInk.onPaper : GradientButton.inactiveInk)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .padding(.horizontal, SQSpace.md)
-                // Hors connexion : le dessin inactif crème, lisible sur l'encre, sans opacité.
-                .background(isOnline ? HomeInk.paper : GradientButton.inactiveFill, in: Capsule())
-                .overlay {
-                    if !isOnline {
-                        Capsule().strokeBorder(GradientButton.inactiveLine, lineWidth: 1).allowsHitTesting(false)
-                    }
-                }
-        }
-        .buttonStyle(SQPressButtonStyle(scale: 0.97))
-        .disabled(!isOnline)
-        .accessibilityLabel(isOnline ? Text("Tester mon débit") : Text("Test indisponible"))
-        .accessibilityHint("Ouvre le Speedtest")
-        // Ancre STABLE des tests UI : le libellé change avec la langue, pas l'identifiant.
-        .accessibilityIdentifier("home.action.speedtest")
+        HomeInkTestButton(isOnline: isOnline, onTest: onTest)
     }
 
     private func secondary(_ test: SignalQuestHomeView.DisplayedMeasurement) -> some View {
@@ -651,5 +628,38 @@ struct HomeOperators: View {
         }
         if let entry { return (entry.displayShortLabel, entry.swiftUIColor) }
         return (SQBrand.operatorShortName(raw) ?? SQBrand.operatorDisplayLabel(raw), SQBrand.operatorColor(raw))
+    }
+}
+
+/// « Tester » en pilule papier sur la carte encre : celle du dernier test et celle de l'Accueil sans compte.
+struct HomeInkTestButton: View {
+    let isOnline: Bool
+    let onTest: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.medium()
+            onTest()
+        } label: {
+            Label(isOnline ? "Tester" : "Test indisponible", systemImage: "speedometer")
+                .font(SQType.title)
+                .foregroundStyle(isOnline ? HomeInk.onPaper : GradientButton.inactiveInk)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .padding(.horizontal, SQSpace.md)
+                // Hors connexion : le dessin inactif crème, lisible sur l'encre, sans opacité.
+                .background(isOnline ? HomeInk.paper : GradientButton.inactiveFill, in: Capsule())
+                .overlay {
+                    if !isOnline {
+                        Capsule().strokeBorder(GradientButton.inactiveLine, lineWidth: 1).allowsHitTesting(false)
+                    }
+                }
+        }
+        .buttonStyle(SQPressButtonStyle(scale: 0.97))
+        .disabled(!isOnline)
+        .accessibilityLabel(isOnline ? Text("Tester mon débit") : Text("Test indisponible"))
+        .accessibilityHint("Ouvre le Speedtest")
+        // Ancre STABLE des tests UI : le libellé change avec la langue, pas l'identifiant.
+        .accessibilityIdentifier("home.action.speedtest")
     }
 }

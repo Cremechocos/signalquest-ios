@@ -96,15 +96,12 @@ final class OledTourQATests: XCTestCase {
         // sont exactement le genre de surface à rester grise.
         SignalQuestUITestSupport.tab(named: "Profil", in: app).tap()
         settle(app)
-        for label in ["Réglages", "Settings"] {
-            let entry = app.staticTexts[label].firstMatch
-            if entry.waitForExistence(timeout: 3) {
-                entry.tap()
-                settle(app)
-                capture("reglages")
-                break
-            }
-        }
+        // Réglages : roue ronde du pied du tiroir. Absente = échec, pas une capture sautée.
+        let entry = app.buttons["profile.settings"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "Bouton Réglages introuvable")
+        entry.tap()
+        settle(app)
+        capture("reglages")
     }
 
     /// La carte : fond MapKit, contrôles en verre et feuille de filtres. C'est

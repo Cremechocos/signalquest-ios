@@ -58,34 +58,20 @@ struct SpeedtestProvider: TimelineProvider {
 
 // MARK: - Échelle de couleur de la jauge
 
-/// Palette qualité DA « Halo » (alignée app / share) :
-/// danger brique → ambre → olive (pas le rainbow Tailwind historique).
-let sqGaugeColors: [Color] = [
-    Color(hex: 0xE37E6B), // Faible
-    Color(hex: 0xDF9364), // Bof
-    Color(hex: 0xE3B65E), // Moyen
-    Color(hex: 0xBFAE6C), // Bon
-    Color(hex: 0xA3B37A)  // Excellent
-]
-
-/// Position 0…1 d'un débit sur l'échelle log (1→1000 Mbps), comme l'app.
+/// Position 0…1 d'un débit sur l'échelle log (1→1000 Mbps), comme l'app : sert à la
+/// longueur de l'arc, pas à sa couleur.
 func speedRatio(_ mbps: Double) -> Double {
     guard mbps > 0 else { return 0 }
     return max(0, min(1, log10(mbps) / 3))
 }
 
-/// Couleur de qualité d'un débit — interpolation continue des `sqGaugeColors`
-/// (vert si très bon, rouge si faible). Teinte des arcs, halos et icônes des
+/// Couleur de qualité d'un débit : les six paliers de l'échelle unique de l'app
+/// (`SQQualityScale.Throughput`, partagée avec cette cible), donc le même vert pour « Bon »
+/// ici que sur la jauge de la fiche du test. Teinte des arcs, halos et icônes des
 /// widgets et de la Live Activity ; un texte ne la prend que sur le fond noir
 /// de la Dynamic Island.
 func speedColor(_ mbps: Double) -> Color {
-    let v = speedRatio(mbps)
-    let count = sqGaugeColors.count
-    let segment = 1.0 / Double(count - 1)
-    let index = Int(v / segment)
-    if index >= count - 1 { return sqGaugeColors[count - 1] }
-    let t = (v - Double(index) * segment) / segment
-    return sqLerp(sqGaugeColors[index], sqGaugeColors[index + 1], t)
+    Color(hex: UInt(SQQualityScale.Throughput(mbps: mbps).hex))
 }
 
 /// Libellé qualitatif court affiché sous le cadran.
@@ -109,21 +95,6 @@ let speedtestWidgetURL = SQSharedConfiguration.deepLink("speedtest")
 func speedNormalized(_ mbps: Double) -> Double {
     guard mbps > 0 else { return 0 }
     return max(0.02, min(1, log10(mbps) / 3))
-}
-
-/// Interpolation linéaire de deux couleurs en sRGB (comme `lerpColor` de l'app).
-private func sqLerp(_ a: Color, _ b: Color, _ t: Double) -> Color {
-    let ua = UIColor(a), ub = UIColor(b)
-    var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
-    var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
-    ua.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
-    ub.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
-    let f = CGFloat(max(0, min(1, t)))
-    return Color(.sRGB,
-                 red: Double(r1 + (r2 - r1) * f),
-                 green: Double(g1 + (g2 - g1) * f),
-                 blue: Double(b1 + (b2 - b1) * f),
-                 opacity: 1)
 }
 
 // MARK: - Palette (couleurs EXACTES de l'app — le widget n'a pas l'asset catalog)
@@ -256,18 +227,10 @@ struct SpeedDialView: View {
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(135))
 
-            // Arc actif : dégradé angulaire des gaugeColors (identique à l'app).
+            // Arc actif : teinte du palier, comme la jauge de l'app.
             Circle()
                 .trim(from: 0, to: arcSpan * max(0.02, ratio))
-                .stroke(
-                    AngularGradient(
-                        colors: sqGaugeColors,
-                        center: .center,
-                        startAngle: .degrees(0),
-                        endAngle: .degrees(360 * arcSpan)
-                    ),
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                )
+                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(135))
                 .shadow(color: tint.opacity(0.35), radius: 4)
 

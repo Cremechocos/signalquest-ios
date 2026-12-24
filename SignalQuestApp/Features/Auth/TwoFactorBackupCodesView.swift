@@ -153,15 +153,10 @@ struct TwoFactorProofSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .signalQuestBackground()
         .background(AppSensitiveContentMarker())
-        .navigationTitle(purpose == .disable ? String(localized: "Désactiver la 2FA ?") : String(localized: "Générer de nouveaux codes"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(batch == nil ? LocalizedStringKey("Annuler") : LocalizedStringKey("Fermer")) { dismiss() }
-                    .disabled(isBusy)
-                    .accessibilityIdentifier("two-factor.proof.close")
-            }
-        }
+        // Le bouton de validation reste dans le formulaire ; ici, la croix ronde des feuilles Halo.
+        .sqSheetBar(Text(purpose == .disable ? String(localized: "Désactiver la 2FA ?") : String(localized: "Générer de nouveaux codes")),
+                    closeIdentifier: "two-factor.proof.close", closeDisabled: isBusy,
+                    closeLabel: batch == nil ? "Annuler" : "Fermer")
         .interactiveDismissDisabled(isBusy)
         .onAppear { fieldFocused = true }
         .onDisappear { text = ""; batch = nil }

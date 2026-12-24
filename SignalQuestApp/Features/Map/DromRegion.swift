@@ -102,19 +102,4 @@ enum DromRegion: String, CaseIterable, Equatable, Sendable {
     static func from(_ coordinate: CLLocationCoordinate2D) -> DromRegion? {
         from(latitude: coordinate.latitude, longitude: coordinate.longitude)
     }
-
-    /// Territoire par défaut pour un couple MCC/MNC (SIM DROM) — parité Android
-    /// `defaultForMccMnc` (340 → Antilles, 647/1 → Mayotte, 647/* → Réunion).
-    static func fromMccMnc(_ raw: String?) -> DromRegion? {
-        let code = raw?.filter(\.isNumber) ?? ""
-        guard code.count >= 3 else { return nil }
-        let mcc = String(code.prefix(3))
-        let mncTrimmed = String(code.dropFirst(3)).drop(while: { $0 == "0" })
-        let mnc = mncTrimmed.isEmpty ? "0" : String(mncTrimmed)
-        switch mcc {
-        case "340": return .guadeloupe
-        case "647": return mnc == "1" ? .mayotte : .reunion
-        default: return nil
-        }
-    }
 }

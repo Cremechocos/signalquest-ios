@@ -15,19 +15,6 @@ enum ExperienceResultText {
         var score: Int?
     }
 
-    static func line(_ test: ExperienceTestKind, in tests: ExperienceTestsResult, failure: ExperienceFailureCause? = nil) -> Line {
-        var line = switch test {
-        case .videoLadder: tests.videoLadder.map(ladder) ?? notMeasured
-        case .videoAdaptive: tests.videoAdaptive.map(adaptive) ?? notMeasured
-        case .webPage: tests.webPage.map { web($0, failure: failure) } ?? notMeasured
-        case .gameAndCalls: tests.gameAndCalls.map { game($0, failure: failure) } ?? notMeasured
-        case .upload: tests.upload.map { upload($0, failure: failure) } ?? notMeasured
-        }
-        // Seul un test mesuré a une note : un test interrompu ou en échec n'en a pas.
-        line.score = ExperienceScores(tests).score(for: test)
-        return line
-    }
-
     static let notMeasured = Line(headline: String(localized: "Non mesuré"))
 
     // MARK: Vidéo
@@ -120,34 +107,6 @@ enum ExperienceResultText {
         let detail = [String(localized: "Médiane de \(measured) ouvertures"), stability,
                       String(localized: "\(stats.failures) échecs sur \(stats.openings)")]
         return Line(headline: headline, detail: detail.joined(separator: " · "))
-    }
-
-    // MARK: Jeu et appels
-
-    static func gameVerdict(medianMs: Int64, jitterMs: Int64?, spikeCount: Int?) -> String {
-        func suits(_ usage: ExperienceGameStats.Usage) -> Bool {
-            ExperienceGameStats.suits(usage, medianMs: medianMs, jitterMs: jitterMs, spikeCount: spikeCount)
-        }
-        if suits(.competitiveGaming) { return String(localized: "Convient à tous les usages, jeu compétitif compris") }
-        if suits(.casualGaming), suits(.hdVideoCall) {
-            return String(localized: "Convient aux appels vidéo et au jeu occasionnel, pas au jeu compétitif")
-        }
-        if suits(.hdVideoCall) { return String(localized: "Convient aux appels vidéo, pas au jeu") }
-        if suits(.audioCall) { return String(localized: "Convient aux appels audio seulement") }
-        return String(localized: "Latence trop élevée pour le jeu et les appels")
-    }
-
-    static func game(_ result: ExperienceGameResult, failure: ExperienceFailureCause?) -> Line {
-        guard result.state == .measured, let median = result.medianMs else {
-            return stateLine(result.state, reason: result.reason, failure: failure)
-        }
-        let jitter = result.jitterMs.map(ExperienceSubmission.roundHalfUp)
-        var parts = ["\(median) ms"]
-        if let jitter = result.jitterMs { parts.append(String(localized: "gigue \(SQUnits.jitter(jitter))")) }
-        if let spikes = result.spikeCount { parts.append(String(localized: "\(spikes) à-coups")) }
-        if let max = result.maxMs { parts.append("MAX \(max) ms") }
-        return Line(headline: gameVerdict(medianMs: median, jitterMs: jitter, spikeCount: result.spikeCount),
-                    detail: parts.joined(separator: " · "))
     }
 
     // MARK: Envoi
@@ -321,35 +280,6 @@ extension ExperienceResultText {
     static func spikes(count: Int, share: Double?) -> String {
         guard let share, count > 0 else { return "\(count)" }
         return String(localized: "\(count) · \(decimal(share * 100)) % du temps")
-    }
-
-    /// Critères d'un usage, avec la valeur mesurée et le seuil (inclusif) : gigue arrondie une fois.
-    struct Criterion: Equatable {
-        let label: String
-        let value: String
-        let threshold: String
-        let met: Bool
-    }
-
-    static func criteria(_ usage: ExperienceGameStats.Usage, medianMs: Int64, jitterMs: Double?, spikeCount: Int?) -> [Criterion] {
-        let rounded = jitterMs.map(ExperienceSubmission.roundHalfUp)
-        let limits: (latency: Int64, jitter: Int64?) = switch usage {
-        case .competitiveGaming: (50, 10)
-        case .casualGaming: (100, 30)
-        case .hdVideoCall: (150, 30)
-        case .audioCall: (300, nil)
-        }
-        var list = [Criterion(label: String(localized: "Latence"), value: "\(medianMs) ms",
-                              threshold: "≤ \(limits.latency) ms", met: medianMs <= limits.latency)]
-        if let jitterLimit = limits.jitter {
-            list.append(Criterion(label: String(localized: "Gigue"), value: jitterMs.map { SQUnits.jitter($0) } ?? String(localized: "Non mesurée"),
-                                  threshold: "≤ \(jitterLimit) ms", met: rounded.map { $0 <= jitterLimit } ?? false))
-        }
-        if usage == .competitiveGaming {
-            list.append(Criterion(label: String(localized: "À-coups"), value: spikeCount.map { "\($0)" } ?? String(localized: "Non mesurés"),
-                                  threshold: String(localized: "aucun toléré"), met: spikeCount == 0))
-        }
-        return list
     }
 
     /// Origine de la latence sous charge : speedtest repris (et son âge) ou courte charge.

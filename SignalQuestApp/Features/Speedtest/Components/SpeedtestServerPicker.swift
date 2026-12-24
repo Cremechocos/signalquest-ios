@@ -203,7 +203,7 @@ struct SpeedtestServerPicker: View {
                 Spacer(minLength: 6)
                 if let current, !isExpanded {
                     Text(verbatim: current)
-                        .font(.caption.weight(.semibold))
+                        .font(SQType.caption(.semibold))
                         .foregroundStyle(SQColor.accentInk)
                         .lineLimit(2)
                         .multilineTextAlignment(.trailing)

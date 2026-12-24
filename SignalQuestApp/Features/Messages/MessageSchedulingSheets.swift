@@ -290,6 +290,40 @@ extension AddReminderSheet {
     }
 }
 
+/// Amène à l'écran la vue qu'elle double, dans le défilement qui la contient, quel qu'il soit. Le
+/// calendrier s'ouvre sous la ligne touchée : sur un petit iPhone, il dépassait en bas de la feuille.
+private struct ScrollsIntoView: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView { Probe() }
+    func updateUIView(_ view: UIView, context: Context) {}
+
+    private final class Probe: UIView {
+        private var done = false
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            isAccessibilityElement = false
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard !done, window != nil, bounds.height > 100 else { return }
+            done = true
+            // Au tour suivant : la hauteur du contenu tient alors compte du calendrier.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                var parent = superview
+                while let view = parent, !(view is UIScrollView) { parent = view.superview }
+                guard let scroll = parent as? UIScrollView else { return }
+                scroll.scrollRectToVisible(convert(bounds, to: scroll).insetBy(dx: 0, dy: -12),
+                                           animated: !UIAccessibility.isReduceMotionEnabled)
+            }
+        }
+    }
+}
+
 /// Échéance d'un envoi ou d'un rappel : « Ce soir », « Demain » et « Lundi » en
 /// un appui, « Autre… » ouvre le calendrier. Seules les dates à venir sont proposées.
 struct SendTimePicker: View {
@@ -376,19 +410,32 @@ struct SendTimePicker: View {
             // La rangée défile jusqu'aux bords de la feuille : « Autre… » n'est plus rogné.
             .padding(.horizontal, -SQSpace.lg)
             VStack(spacing: 0) {
-                HStack(spacing: SQSpace.md) {
-                    Text("Date et heure")
-                        .font(SQType.body(.semibold))
-                        .foregroundStyle(SQColor.label)
-                    Spacer(minLength: SQSpace.sm)
-                    Text(verbatim: date.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
-                        .font(SQType.subhead(.bold))
-                        .foregroundStyle(SQColor.label)
-                        .monospacedDigit()
+                // La ligne ouvre et referme le calendrier, comme « Autre… » : elle a l'air de ce qu'elle fait.
+                Button {
+                    showsCalendar.toggle()
+                } label: {
+                    HStack(spacing: SQSpace.md) {
+                        Text("Date et heure")
+                            .font(SQType.body(.semibold))
+                            .foregroundStyle(SQColor.label)
+                        Spacer(minLength: SQSpace.sm)
+                        Text(verbatim: date.sqFirstOfMonth(date.formatted(.dateTime.day().month(.abbreviated).hour().minute())))
+                            .font(SQType.subhead(.bold))
+                            .foregroundStyle(SQColor.label)
+                            .monospacedDigit()
+                        Image(systemName: showsCalendar ? "chevron.up" : "chevron.down")
+                            .font(SQType.micro(.bold))
+                            .foregroundStyle(SQColor.labelSecondary)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, SQSpace.md)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, SQSpace.md)
-                .frame(minHeight: 48)
+                .buttonStyle(SQPressButtonStyle())
                 .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("sendTime.row")
                 if showsCalendar {
                     Divider().padding(.leading, SQSpace.md)
                     // Libellé masqué à l'écran mais lu par VoiceOver : le
@@ -398,6 +445,7 @@ struct SendTimePicker: View {
                         .labelsHidden()
                         .tint(SQColor.brandRed)
                         .padding(.horizontal, SQSpace.sm)
+                        .background(ScrollsIntoView())
                 }
             }
             .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))

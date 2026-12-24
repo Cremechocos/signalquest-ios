@@ -32,7 +32,6 @@ final class AntennaReportsListViewModel: ObservableObject {
 /// ligne ouvre le fil de discussion avec la modération.
 struct AntennaReportsListView: View {
     @StateObject private var model: AntennaReportsListViewModel
-    @Environment(\.dismiss) private var dismiss
     private let service: AntennaReportsServicing
 
     init(service: AntennaReportsServicing) {
@@ -42,13 +41,7 @@ struct AntennaReportsListView: View {
 
     var body: some View {
         List {
-            Section {
-                header
-                    .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: SQSpace.xs, trailing: 0))
-                    .listRowBackground(Color.clear)
-            }
-            .listRowSeparator(.hidden)
-
+            SQListPageTitle { header }
             if let error = model.errorMessage, model.reports.isEmpty {
                 Section {
                     ErrorStateView(title: "Signalements indisponibles", message: error) {
@@ -109,29 +102,15 @@ struct AntennaReportsListView: View {
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Signalements d'antenne")
-        .toolbar(.hidden, for: .navigationBar)
-        // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Signalements d'antenne", backIdentifier: "antennaReports.back")
         .task { await model.load() }
         .sqRefreshable { await model.load() }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
-            SQIconButton("chevron.left", label: "Retour", identifier: "antennaReports.back") { dismiss() }
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Signalements d'antenne")
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                    .accessibilityIdentifier("antennaReports.title")
-                Text("Les erreurs que tu as signalées sur une fiche d’antenne, et les réponses de l’équipe.")
-                    .font(SQType.callout)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        SQPageTitle(title: "Signalements d'antenne",
+                    subtitle: Text("Les erreurs que tu as signalées sur une fiche d’antenne, et les réponses de l’équipe."),
+                    identifier: "antennaReports.title")
     }
 
     private func reportRow(_ report: AntennaReport) -> some View {

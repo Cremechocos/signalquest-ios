@@ -6,14 +6,14 @@ import XCTest
 @MainActor
 final class ZoneAlertSettingsQATests: XCTestCase {
     func testOutageAlertsNearMyPlaces() {
-        run(locale: "fr", profile: "Profil", settings: "Réglages")
+        run(locale: "fr", profile: "Profil")
     }
 
     func testEnglishOutageAlertsNearMyPlaces() {
-        run(locale: "en", profile: "Profile", settings: "Settings")
+        run(locale: "en", profile: "Profile")
     }
 
-    private func run(locale: String, profile: String, settings: String) {
+    private func run(locale: String, profile: String) {
         continueAfterFailure = false
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: locale)
@@ -22,8 +22,9 @@ final class ZoneAlertSettingsQATests: XCTestCase {
         let profileTab = SignalQuestUITestSupport.tab(named: profile, in: app)
         XCTAssertTrue(profileTab.waitForExistence(timeout: 20))
         profileTab.tap()
-        let settingsEntry = app.staticTexts[settings]
-        XCTAssertTrue(settingsEntry.waitForExistence(timeout: 15), "Entrée « \(settings) » introuvable")
+        // Réglages est la roue ronde du pied du tiroir (`profile.settings`), plus une ligne de texte.
+        let settingsEntry = app.buttons["profile.settings"].firstMatch
+        XCTAssertTrue(settingsEntry.waitForExistence(timeout: 15), "Bouton Réglages introuvable")
         settingsEntry.tap()
         let notifications = app.descendants(matching: .any)["settings.notifications"].firstMatch
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(notifications, in: app), "Entrée Notifications inaccessible")

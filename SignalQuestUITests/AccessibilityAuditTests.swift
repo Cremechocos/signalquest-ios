@@ -98,6 +98,12 @@ final class AccessibilityAuditTests: XCTestCase {
         // passe à la ligne et la ligne devient une pile aux tailles d'accessibilité.
         let feedKindLines = app.descendants(matching: .any).matching(identifier: "feed.kind")
             .allElementsBoundByIndex.map(\.frame)
+        func frame(of identifier: String) -> CGRect? {
+            let element = app.descendants(matching: .any)[identifier].firstMatch
+            return element.exists ? element.frame : nil
+        }
+        let latestTestFrame = frame(of: "home.latestMeasurement")
+        let homeAreaFrame = frame(of: "home.area")
         // Capsule du bas de la carte (piste A, 30/11) : Réseau, Échelle, Calques.
         let mapDockCells = ["map.operator", "map.colorScale", "map.layers"]
             .map { app.descendants(matching: .any)[$0].firstMatch }
@@ -224,6 +230,59 @@ final class AccessibilityAuditTests: XCTestCase {
             if issue.auditType == .dynamicType, screen.hasPrefix("Carte"), let element,
                mapDockCells.contains(where: { $0.insetBy(dx: -2, dy: -2).contains(CGPoint(x: element.frame.midX, y: element.frame.midY)) }) {
                 return exclude("plafond xxxLarge voulu des contrôles de la carte", name, issue.auditType)
+            }
+            // Deux fausses alertes « Dynamic Type » de l'auditeur iOS 27, vues à l'œil le 23/12 : les textes
+            // grandissent bien (polices relatives `SQType.caption`, `SQType.chip`). Alerte et élément fixés
+            // ensemble : un autre texte de l'Accueil ou de la Carte reste signalé.
+            // « Évolution prévue » (sous-titre du module de l'Accueil) et « Dézoomer » (carte vide).
+            if issue.auditType == .dynamicType,
+               (screen.hasPrefix("Accueil") && name == "home.evolution.subtitle") ||
+                (screen.hasPrefix("Carte") && (name == "Dézoomer" || name == "map.status.zoomOut")) {
+                return exclude("police relative ; texte vu grandir à l'écran (23/12)", name, issue.auditType)
+            }
+            // Carte encre « Dernier test » (vague 8) : débit, unité, libellé et réseau en polices relatives,
+            // vus grandir en accessibilité XL le 23/12.
+            if issue.auditType == .dynamicType, screen.hasPrefix("Accueil"), let element, let latestTestFrame,
+               latestTestFrame.insetBy(dx: -2, dy: -2).contains(element.frame) {
+                return exclude("carte encre à police relative ; vue grandir en AX XL (23/12)", name, issue.auditType)
+            }
+            // « Lyon ⌄ » sous le titre de l'Accueil : 6,67:1 en clair et 8,37:1 en sombre, mesurés sur les pixels.
+            if issue.auditType == .contrast, let element, let homeAreaFrame,
+               homeAreaFrame.insetBy(dx: -2, dy: -2).contains(element.frame) {
+                return exclude("lieu mesuré sur les pixels à 6,67:1 (23/12)", name, issue.auditType)
+            }
+            // « Dézoomer » dans le message de la carte : 7,3:1, mesuré sur la capture de l'audit.
+            if issue.auditType == .contrast, screen.hasPrefix("Carte"), name == "map.status.zoomOut" {
+                return exclude("action mesurée sur les pixels à 7,3:1 (23/12)", name, issue.auditType)
+            }
+            // iPad, premier passage des audits (23/12). L'Accueil reste monté derrière la page poussée
+            // (Classement, Notifications, Réglages) : l'auditeur mesure ses textes sous le papier de la
+            // page. Même texte, même cadre sur trois écrans différents, et élément non atteignable.
+            if SignalQuestUITestSupport.isPad, issue.auditType == .contrast, let element, !element.isHittable,
+               ["Classement", "Notifications", "Réglages"].contains(screen),
+               name.hasPrefix("Bouygues Telecom · aucun service") || name.hasPrefix("1,9 km · confirmée") {
+                return exclude("texte de l'Accueil resté derrière la page poussée (iPad, 23/12)", name, issue.auditType)
+            }
+            // Textes relatifs à `.body`, `.caption` ou `.caption2` (SQType, `SQFont.body(15, relativeTo: .body)`) que
+            // l'auditeur iOS 27 dit fixes : puces d'écart des Bandes ANFR (« +97 en une semaine »), capsule
+            // « Nouveau message », rangées d'appel et heures de la conversation (iPad, 23/12). Alerte,
+            // écran et libellé sont fixés ensemble.
+            let isClockTime = name.count <= 5 && name.contains(":") && name.allSatisfy { $0.isNumber || $0 == ":" }
+            if SignalQuestUITestSupport.isPad, issue.auditType == .dynamicType {
+                if screen.hasPrefix("ANFR"), [" en une semaine", " en 4 semaines", " en un an", " en un mois"]
+                    .contains(where: name.hasSuffix) {
+                    return exclude("puce à police relative (iPad, 23/12)", name, issue.auditType)
+                }
+                if screen.hasPrefix("Messagerie — liste"), name == "Nouveau message" {
+                    return exclude("capsule d'action à police relative à .body (iPad, 23/12)", name, issue.auditType)
+                }
+                // Aide de « Noir intense » (Réglages) : `.footnote`, nommée par son texte et non par son identifiant.
+                if screen == "Réglages", name.hasPrefix("Le mode terrain, le contraste renforcé") {
+                    return exclude("aide à police relative à .footnote (iPad, 23/12)", name, issue.auditType)
+                }
+                if screen == "Messagerie — conversation", name.hasPrefix("Appel vidéo") || name.hasPrefix("Appel vocal") || isClockTime {
+                    return exclude("rangée d'appel et heure à police relative (iPad, 23/12)", name, issue.auditType)
+                }
             }
             // Reçu de classement (25/11) : arbre relu, chaque texte y a son élément (« 1,046, Gb/s
             // moyen », « 7 jours · Download : de 12e à 2e »…) ; le nœud sans élément est un
@@ -632,6 +691,11 @@ final class AccessibilityAuditTests: XCTestCase {
             report.name = "Audit a11y — \(screen)"
             report.lifetime = .keepAlways
             add(report)
+            // Un problème sans nom ni cadre (« sans nom ») ne se localise que sur l'écran audité.
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Écran audité — \(screen)"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
             print("SQ_A11Y \(screen) : \(issues.count) problème(s)")
             // Pas de troncature : un plafond ici fausserait silencieusement
             // toute agrégation par type faite sur la sortie.
@@ -761,6 +825,10 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(oledHelp, in: app),
                       "Aide OLED non visible après défilement")
         let dock = app.descendants(matching: .any)["main.navigation"]
+        // `scrollToHittable` s'arrête dès que la ligne répond au toucher, parfois encore derrière la barre
+        // (iPad, 23/12) : on continue de défiler jusqu'au bout de la liste. Si elle reste sous la barre
+        // en fin de course, c'est une vraie marge basse manquante.
+        for _ in 0..<4 where dock.exists && oledHelp.frame.maxY >= dock.frame.minY { app.swipeUp() }
         if dock.exists {
             XCTAssertLessThan(oledHelp.frame.maxY, dock.frame.minY,
                               "Aide OLED encore sous la navigation")

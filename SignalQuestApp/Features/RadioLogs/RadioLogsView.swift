@@ -21,7 +21,6 @@ struct RadioLogsView: View {
     /// Faux dans « ton espace », où aucun dock ne se pose sous l'écran (relecture du 17/12).
     @Environment(\.sqHasDock) private var hasDock
     @EnvironmentObject private var services: AppServices
-    @Environment(\.dismiss) private var dismiss
     @StateObject private var model: RadioLogsViewModel
     @State private var showsFilterSheet = false
     @State private var showsSearch = false
@@ -48,10 +47,8 @@ struct RadioLogsView: View {
 
     var body: some View {
         List {
+            SQListPageTitle { header }
             Section {
-                header
-                    .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: SQSpace.xs, trailing: 0))
-                    .listRowBackground(Color.clear)
                 if showsSearch {
                     SQSearchField(text: $model.searchText, placeholder: "eNB, gNB, opérateur…")
                         .accessibilityIdentifier("radioLogs.searchField")
@@ -151,9 +148,17 @@ struct RadioLogsView: View {
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Logs antennes")
-        .toolbar(.hidden, for: .navigationBar)
-        // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Logs antennes", backIdentifier: "radioLogs.back") {
+            SQIconButton(
+                showsSearch ? "xmark" : "magnifyingglass",
+                label: showsSearch ? "Fermer la recherche" : "Rechercher un site",
+                identifier: "radioLogs.search"
+            ) {
+                showsSearch.toggle()
+                if !showsSearch { model.searchText = "" }
+            }
+            optionsMenu
+        }
         .sqRefreshable {
             async let mine: Void = model.loadMine(identify: services.identify)
             await model.refresh()
@@ -287,33 +292,9 @@ struct RadioLogsView: View {
     // MARK: - En-tête
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
-            HStack(spacing: SQSpace.sm) {
-                SQIconButton("chevron.left", label: "Retour", identifier: "radioLogs.back") { dismiss() }
-                Spacer(minLength: 0)
-                SQIconButton(
-                    showsSearch ? "xmark" : "magnifyingglass",
-                    label: showsSearch ? "Fermer la recherche" : "Rechercher un site",
-                    identifier: "radioLogs.search"
-                ) {
-                    showsSearch.toggle()
-                    if !showsSearch { model.searchText = "" }
-                }
-                optionsMenu
-            }
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Logs antennes")
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                    .accessibilityIdentifier("radioLogs.title")
-                Text("Les antennes captées par l’app Android pendant tes trajets.")
-                    .font(SQType.callout)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        SQPageTitle(title: "Logs antennes",
+                    subtitle: Text("Les antennes captées par l’app Android pendant tes trajets."),
+                    identifier: "radioLogs.title")
     }
 
     /// Le menu garde ses trois actions ; la suppression, irréversible, est

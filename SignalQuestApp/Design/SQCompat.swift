@@ -45,26 +45,6 @@ extension View {
         modifier(SQPresentationBackground(style: style))
     }
 
-    /// `.toolbarTitleDisplayMode(.inline)` (iOS 17+) → repli `navigationBarTitleDisplayMode`.
-    @ViewBuilder
-    func toolbarTitleInlineCompat() -> some View {
-        if #available(iOS 17.0, *) {
-            self.toolbarTitleDisplayMode(.inline)
-        } else {
-            self.navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
-    /// `.toolbarTitleDisplayMode(.large)` (iOS 17+) → repli `navigationBarTitleDisplayMode`.
-    @ViewBuilder
-    func toolbarTitleLargeCompat() -> some View {
-        if #available(iOS 17.0, *) {
-            self.toolbarTitleDisplayMode(.large)
-        } else {
-            self.navigationBarTitleDisplayMode(.large)
-        }
-    }
-
     /// `.navigationDestination(item:)` (iOS 17+) → repli iOS 16 via `isPresented`.
     @ViewBuilder
     func navigationDestinationItemCompat<Item: Hashable, Destination: View>(

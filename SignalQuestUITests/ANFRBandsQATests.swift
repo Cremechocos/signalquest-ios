@@ -15,7 +15,9 @@ final class ANFRBandsQATests: XCTestCase {
 
     /// Évolution en plein écran (refonte Halo) : le graphique s'ouvre tourné en
     /// paysage, la période se choisit, et l'écran revient en portrait à la fermeture.
-    func testTrendFullScreenTurnsToLandscapeAndBack() {
+    func testTrendFullScreenTurnsToLandscapeAndBack() throws {
+        // Le paysage forcé est réservé à l'iPhone (`ANFRLandscapeHost.isPhone`).
+        try XCTSkipIf(SignalQuestUITestSupport.isPad, "Paysage forcé réservé à l'iPhone")
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth", "--reset-map", "--qa-anfr-stats"], locale: "fr")
         defer { app.terminate() }

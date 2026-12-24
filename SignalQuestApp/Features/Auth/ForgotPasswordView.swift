@@ -57,8 +57,8 @@ struct ForgotPasswordView: View {
                         .sqAuthAppear(appeared)
                     VStack(alignment: .leading, spacing: SQSpace.sm) {
                         AuthFieldGroup {
-                            AuthFieldRow("Email", isFocused: emailFocused) {
-                                TextField("Email", text: $email, prompt: SQFormPrompt.text("nom@exemple.fr"))
+                            AuthFieldRow("E-mail", isFocused: emailFocused) {
+                                TextField("E-mail", text: $email, prompt: SQFormPrompt.text("nom@exemple.fr"))
                                     .textInputAutocapitalization(.never)
                                     .keyboardType(.emailAddress)
                                     .textContentType(.username)
@@ -66,7 +66,7 @@ struct ForgotPasswordView: View {
                                     .submitLabel(.send)
                                     .focused($emailFocused)
                                     .onSubmit(submit)
-                                    .accessibilityLabel("Email")
+                                    .accessibilityLabel("E-mail")
                                     .accessibilityIdentifier("auth.recovery.email")
                             } onTap: { emailFocused = true }
                         }

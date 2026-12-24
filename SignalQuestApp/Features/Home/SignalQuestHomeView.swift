@@ -388,7 +388,7 @@ struct SignalQuestHomeView: View {
             .padding(.horizontal, SQSpace.lg)
             .padding(.top, SQSpace.sm)
             .padding(.bottom, SQSpace.xxl)
-            .sqReadableWidth(wideDashboard ? 980 : 700)
+            .sqReadableWidth(wideDashboard && user != nil ? 980 : 700)
             // Jamais plus large que l'écran : un texte renvoyé à la ligne peut déborder
             // d'une fraction de point à l'arrondi, et le défilement deviendrait horizontal.
             .frame(minWidth: 0, maxWidth: .infinity)
@@ -620,7 +620,7 @@ struct SignalQuestHomeView: View {
                         homeRow(group.first, source: source, preview: preview, derived: derived)
                             .gridCellColumns(group.spansBothColumns ? 2 : 1)
                         if let second = group.second {
-                            homeRow(second, source: source, preview: preview, derived: derived)
+                            homeRow(second, source: source, preview: preview, derived: derived, fillsHeight: true)
                         }
                     }
                 }
@@ -635,15 +635,18 @@ struct SignalQuestHomeView: View {
 
     @ViewBuilder
     private func homeRow(_ row: [HomeModuleEntry], source: HomeLayout, preview: Bool,
-                         derived: DerivedContent) -> some View {
+                         derived: DerivedContent, fillsHeight: Bool = false) -> some View {
         if row.count == 2 {
+            // `fillsHeight` (iPad, deux demi-tuiles à côté d'une carte) : les tuiles prennent la hauteur
+            // de la rangée de la grille au lieu de celle de leur contenu.
             HStack(alignment: .top, spacing: SQSpace.md) {
                 ForEach(row) { entry in
                     module(entry, source: source, preview: preview, derived: derived)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize(horizontal: false, vertical: !fillsHeight)
+            .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
         } else if let entry = row.first {
             module(entry, source: source, preview: preview, derived: derived)
         }
@@ -1821,39 +1824,22 @@ struct SignalQuestHomeView: View {
 
     // MARK: Invité
 
-    /// Pour un invité : son réseau avec Tester (le test marche sans compte), ce que la
-    /// communauté apporte, et les modules des membres estompés, sans fausses données.
+    /// Pour un invité (« Aperçu utile », choix du 23/12) : son réseau avec Tester (le test marche sans
+    /// compte, et son dernier test local s'affiche comme pour un membre), le plan des antennes autour
+    /// de lui, puis ce que le compte apporte. Aucune donnée réservée aux membres.
     @ViewBuilder
     private var guestContent: some View {
-        networkModule(size: .large)
-        moduleCard {
-            moduleHeader("La communauté autour de toi", systemImage: "person.2")
-            Text("Pannes proches, sites qui évoluent, le fil et les classements : crée un compte pour les voir ici.")
-                .font(SQType.callout)
-                .foregroundStyle(SQColor.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-            // Aux tailles d'accessibilité, les boutons s'empilent : côte à côte, « compte » se couperait.
-            let buttonsLayout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: SQSpace.sm)) : AnyLayout(HStackLayout(spacing: SQSpace.sm))
-            buttonsLayout {
-                GradientButton("Créer un compte") { showSignup = true }
-                    .accessibilityIdentifier("home.guest.signup")
-                GradientButton("Se connecter", style: .secondary) { router.openAccountSpace() }
-                    .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
-                    .accessibilityIdentifier("home.guest.login")
-            }
+        if let latest = displayedMeasurement {
+            HomeLatestTest(size: .large, showDetails: true, measurement: latest, failed: false, isOnline: isOnline,
+                           onTest: { router.selectedTab = .speed })
+        } else {
+            HomeGuestInkCard(
+                header: HomeGuestNetwork.header(isOnline: isOnline, connection: networkStatus.connection,
+                                                generation: generation, operatorLabel: cellularOperator),
+                isOnline: isOnline, onTest: { router.selectedTab = .speed })
         }
-        moduleCard {
-            moduleHeader("Pannes près de toi", systemImage: "exclamationmark.triangle") {
-                Image(systemName: "lock")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(SQColor.labelSecondary)
-            }
-            loadingRows()
-                .opacity(0.55)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Pannes près de toi, réservé aux membres")
+        HomeGuestMap(location: services.location, isOnline: isOnline)
+        HomeGuestAccountCard(onSignup: { showSignup = true }, onLogin: { router.openAccountSpace() })
     }
 
     // MARK: Chargement

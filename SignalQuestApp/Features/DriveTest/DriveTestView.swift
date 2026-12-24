@@ -2026,11 +2026,13 @@ struct DriveTestView: View {
                 .layoutPriority(1)
         }
         .padding(SQSpace.lg)
+        // L'ombre est portée par la forme du fond : sur tout le panneau, chaque tuile du bilan
+        // projetait la sienne.
         .background {
             RoundedRectangle(cornerRadius: SQRadius.xl + 4, style: .continuous)
                 .fill(SQColor.surface)
+                .sqShadowDock()
         }
-        .sqShadowDock()
     }
 
     private var panelContent: some View {
@@ -2145,7 +2147,7 @@ struct DriveTestView: View {
             HStack(spacing: SQSpace.xs) {
                 Text(subtitle)
                     .font(Self.panelCaption)
-                    .foregroundStyle(model.displayedOperatorLabel == nil ? SQColor.warning : SQColor.labelSecondary)
+                    .foregroundStyle(model.displayedOperatorLabel == nil ? SQColor.warningInk : SQColor.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("drivetest.operator.subtitle")
                 if operatorGuessedFromIP {
@@ -2338,7 +2340,7 @@ struct DriveTestView: View {
                 if let notice = model.liveNotice {
                     Label(notice, systemImage: "arrow.triangle.swap")
                         .font(Self.panelCaption)
-                        .foregroundStyle(SQColor.warning)
+                        .foregroundStyle(SQColor.warningInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -2561,7 +2563,7 @@ struct DriveTestView: View {
         HStack(spacing: SQSpace.sm) {
             Label("Trajet terminé", systemImage: "flag.checkered")
                 .font(SQFont.body(13, .semibold, relativeTo: .footnote))
-                .foregroundStyle(SQColor.success)
+                .foregroundStyle(SQColor.successInk)
                 .padding(.horizontal, SQSpace.sm2)
                 .padding(.vertical, 5)
                 .background(SQColor.successSoft, in: Capsule(style: .continuous))
@@ -2805,14 +2807,5 @@ private struct DriveTestStopConfirmation: ViewModifier {
                 leavesAfterStop = false
                 if !model.isRunning { dismiss() }
             }
-    }
-}
-
-private struct DriveTestOptionalExplains: ViewModifier {
-    let term: SQTerm?
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if let term { content.sqExplains(term) } else { content }
     }
 }

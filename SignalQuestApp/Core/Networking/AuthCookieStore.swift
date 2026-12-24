@@ -18,11 +18,6 @@ final class AuthCookieStore: @unchecked Sendable {
     func store(token: String) throws { try credentials.setAccessToken(token) }
     func clear() { credentials.clearAll() }
 
-    @discardableResult
-    func captureAuthToken(from response: URLResponse) throws -> String? {
-        try credentials.captureFromResponse(response)
-    }
-
     static func parseAuthToken(from setCookie: String?) -> String? {
         CredentialStore.parseAuthToken(from: setCookie)
     }

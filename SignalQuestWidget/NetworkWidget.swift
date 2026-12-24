@@ -5,7 +5,7 @@ import SwiftUI
 /// antenne la plus proche connue et dernier débit. Alimenté par l'app via l'App
 /// Group (`WidgetSharedStore.networkGlance`), écrit après chaque test mobile et
 /// pendant le Drive Test (qui seul connaît l'antenne la plus proche). Cible
-/// widget isolée : couleurs codées en dur (pas d'accès au design system de l'app).
+/// widget isolée : couleurs copiées dans `WidgetPalette` (pas d'accès au design system de l'app).
 struct NetworkGlanceEntry: TimelineEntry {
     let date: Date
     let glance: NetworkGlanceSnapshot?
@@ -38,9 +38,9 @@ struct NetworkGlanceProvider: TimelineProvider {
 
 struct NetworkWidgetEntryView: View {
     var entry: NetworkGlanceEntry
-    // DA « Crème & Terre cuite » : brique (#B04A3C), pas l'ancien rouge vif #E30019.
-    // La cible widget n'a pas accès à SQColor → valeur codée en dur (UI-07).
-    private let brandRed = Color(red: 0.69, green: 0.29, blue: 0.235)
+    // Carmin Halo, clair et sombre : la couleur commune des widgets (`WidgetPalette.brand`,
+    // copie des assets de l'app, la cible widget n'ayant pas accès à SQColor).
+    private let brandRed = WidgetPalette.brand
 
     private var distanceText: String? {
         guard let d = entry.glance?.nearestDistanceMeters else { return nil }

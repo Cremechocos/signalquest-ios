@@ -84,7 +84,7 @@ struct SpeedtestStabilityView: View {
                 Image(systemName: "xmark.circle.fill").accessibilityHidden(true)
                 Text("\(progress.pingTimeouts.count) sans réponse")
             }
-            .foregroundStyle(SQColor.warning)
+            .foregroundStyle(SQColor.warningInk)
         }
     }
 

@@ -91,6 +91,7 @@ struct DriveShareSheet: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var options = DriveShareOptions()
     @State private var image: UIImage?
+    @State private var renderedKey: RenderKey?
 
     var body: some View {
         ScrollView {
@@ -138,7 +139,8 @@ struct DriveShareSheet: View {
         // Barre fixe, comme la carte de partage d'un speedtest : « Partager »
         // restait sous la ligne de flottaison, derrière l'aperçu et les options.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let image {
+            // L'image des réglages affichés, jamais celle d'avant : l'ancienne pouvait porter le départ et l'arrivée.
+            if let image, renderedKey == renderKey {
                 ShareLink(
                     item: Image(uiImage: image),
                     preview: SharePreview(Text("Drive Test"), image: Image(uiImage: image))
@@ -156,13 +158,16 @@ struct DriveShareSheet: View {
                 .background { SQPageSurface() }
             }
         }
-        .task(id: RenderKey(options: options, dark: colorScheme == .dark)) {
+        .task(id: renderKey) {
             image = DriveShareCardBuilder.renderImage(
                 recap: recap, trace: trace, options: options,
                 theme: SQShareCardTheme.current(colorScheme: colorScheme)
             )
+            renderedKey = renderKey
         }
     }
+
+    private var renderKey: RenderKey { RenderKey(options: options, dark: colorScheme == .dark) }
 
     private func optionRow(
         _ title: LocalizedStringKey, systemImage: String, isOn: Binding<Bool>, identifier: String

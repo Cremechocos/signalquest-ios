@@ -956,8 +956,6 @@ private struct ANFRMapContent: View {
     @State private var showDatePicker = false
     @State private var showLegend = false
     @State private var showsStats = false
-    /// Sur iPad, le panneau reste à côté de la carte ; sur iPhone il s'ouvre en bas.
-    @State private var showsSidePanel = true
     @State private var clusterSelection: ANFRClusterSelection?
     /// Support choisi dans la feuille d'un amas, ouvert à sa fermeture : deux
     /// feuilles ne se présentent pas ensemble.
@@ -999,23 +997,9 @@ private struct ANFRMapContent: View {
     private var isRegularWidth: Bool { horizontalSizeClass == .regular }
 
     var body: some View {
-        Group {
-            if isRegularWidth && showsSidePanel {
-                HStack(spacing: 0) {
-                    mapStack
-                    Divider()
-                    // Sur iPad, le contenu du panneau reste ouvert à côté de la carte.
-                    VStack(spacing: 0) {
-                        panelHeader(showsHandle: false)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(width: 380)
-                    .background(SQColor.bg)
-                }
-            } else {
-                mapStack
-            }
-        }
+        // Le panneau flotte sur la carte, sur iPad comme sur iPhone : une colonne à côté
+        // restait presque vide.
+        mapStack
         // Pas de barre : la carte va jusqu'en haut, sous des boutons ronds et le titre
         // en pastille ; le registre publié est cité dans le panneau et la légende.
         .navigationTitle("Carte des modifications")
@@ -1130,7 +1114,7 @@ private struct ANFRMapContent: View {
     /// juste au-dessus, dans sa colonne, plutôt qu'à côté sur la carte.
     @ViewBuilder
     private var dockColumnButtons: some View {
-        if let dock = verticalDockFrame, !showsFloatingPanel || panelDetent == .hidden {
+        if let dock = verticalDockFrame, panelDetent == .hidden {
             GeometryReader { proxy in
                 let origin = proxy.frame(in: .global).origin
                 VStack(spacing: 0) {
@@ -1209,13 +1193,6 @@ private struct ANFRMapContent: View {
 
     private var topBarTrailing: some View {
         HStack(spacing: SQSpace.sm) {
-            // Sur iPhone, les réglages sont dans le panneau du bas ; sur iPad, on masque la colonne.
-            if isRegularWidth {
-                SQIconButton("sidebar.right",
-                                  label: showsSidePanel ? "Masquer le panneau" : "Afficher le panneau",
-                                  identifier: "anfr.map.list") { showsSidePanel.toggle() }
-                    .sqHaloShadowCard()
-            }
             SQIconButton("chart.bar.xaxis", label: "Statistiques des antennes",
                               identifier: "anfr.map.stats") {
                 if cameFromStats { dismiss() } else { showsStats = true }
@@ -1223,9 +1200,6 @@ private struct ANFRMapContent: View {
             .sqHaloShadowCard()
         }
     }
-
-    /// Le panneau flotte sur la carte quand la colonne de l'iPad n'est pas affichée.
-    private var showsFloatingPanel: Bool { !(isRegularWidth && showsSidePanel) }
 
     // MARK: Actions
 
@@ -1294,13 +1268,13 @@ private struct ANFRMapContent: View {
             // Les pastilles basses réservent la hauteur du dock : sur iOS 16 à 25 il
             // se superpose à la carte au lieu de décaler la zone sûre.
             statusPills
-            if verticalDockFrame == nil, !showsFloatingPanel || panelDetent == .hidden {
+            if verticalDockFrame == nil, panelDetent == .hidden {
                 HStack {
                     Spacer(minLength: 0)
                     mapButtons
                 }
             }
-            if showsFloatingPanel, panelDetent != .hidden {
+            if panelDetent != .hidden {
                 floatingPanel
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }

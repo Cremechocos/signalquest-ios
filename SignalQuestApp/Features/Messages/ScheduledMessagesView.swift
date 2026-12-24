@@ -40,7 +40,8 @@ struct ScheduledMessagesView: View {
                 } else if items.isEmpty {
                     EmptyStateView(
                         title: "Aucun message programmé",
-                        message: "Programme un envoi depuis le « + » du composer.",
+                        message: usesV2 ? "Les envois ne se programment pas dans une conversation chiffrée."
+                            : "Programme un envoi depuis le « + » du composer.",
                         systemImage: "clock.badge"
                     )
                 } else {
@@ -118,7 +119,7 @@ struct ScheduledMessagesView: View {
                 if let status = statusLabel(item) {
                     Text(status)
                         .font(SQType.micro)
-                        .foregroundStyle(SQColor.warning)
+                        .foregroundStyle(SQColor.warningInk)
                 }
             }
             // Regroupe date + contenu + statut en un seul élément VoiceOver (A11Y-1).
@@ -158,7 +159,9 @@ struct ScheduledMessagesView: View {
         Haptics.error()
         if Self.isFailed(item) {
             errorMessage = String(localized: "Ce message n’est pas parti : il ne peut plus être modifié. Retire-le avec la croix.")
-        } else if item.isEncrypted || item.v3 != nil {
+        } else if item.v3 != nil {
+            errorMessage = String(localized: "Un envoi chiffré ne se modifie pas. Tu peux l’annuler avec la croix.")
+        } else if item.isEncrypted {
             errorMessage = String(localized: "Ce message chiffré ne s’ouvre pas sur cet appareil pour l’instant : tu ne peux pas le modifier.")
         } else {
             errorMessage = String(localized: "Ce message est en cours d’envoi : il ne peut plus être modifié.")
@@ -177,17 +180,10 @@ struct ScheduledMessagesView: View {
         return value.isEmpty ? String(localized: "(vide)") : value
     }
 
-    /// Seuls les envois encore en attente se modifient ; un programmé chiffré,
-    /// seulement s'il s'ouvre ici (il est rechiffré à chaque modification).
+    /// Seuls les envois encore en attente se modifient. Un programmé chiffré se lit et s'annule :
+    /// le modifier le signerait sous un nouveau numéro (`allowsScheduling`).
     private func canEdit(_ item: ScheduledMessage) -> Bool {
-        if let v3 = item.v3 {
-            guard decrypted[item.id] != nil else { return false }
-            switch v3.status {
-            case .scheduled, .needsReencrypt: return true
-            case .failed: return false
-            }
-        }
-        return item.status == nil || item.status == "scheduled"
+        item.v3 == nil && (item.status == nil || item.status == "scheduled")
     }
 
     private func editableText(_ item: ScheduledMessage) -> String? {

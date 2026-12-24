@@ -783,7 +783,7 @@ struct CommunityOutagesListView: View {
                     if let error = model.errorMessage {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .font(SQType.caption)
-                            .foregroundStyle(SQColor.warning)
+                            .foregroundStyle(SQColor.warningInk)
                             .padding(SQSpace.md)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(SQColor.warningSoft, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))

@@ -81,13 +81,6 @@ enum VisibleSitesExport {
                          rows: rows(sites, sourceLabel: sourceLabel))
     }
 
-    /// Les sources présentes dans le fichier, dans l'ordre des notes : seules leurs mentions de
-    /// licence vont dans l'en-tête.
-    static func presentSources(_ sites: [Site]) -> [Source] {
-        var seen = Set<Source>()
-        return sites.map(\.source).filter { seen.insert($0).inserted }
-    }
-
     /// Ce qui entre dans le fichier : les supports dessinés dans les bornes de la vue, du plus proche
     /// au plus loin du centre (à distance égale, l'ordre reçu).
     static func ordered(_ sites: [Site]) -> [Site] {

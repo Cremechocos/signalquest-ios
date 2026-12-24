@@ -1,14 +1,11 @@
 import Foundation
 
 /// Holds the JWT credentials used to authenticate against signalquest.fr.
-/// The backend currently reads the token from the `auth_token` cookie, but we
-/// keep an abstraction that lets us also emit an `Authorization: Bearer …`
-/// header and add a refresh-token slot for when the backend gains support.
+/// The backend reads the token from the `auth_token` cookie.
 final class CredentialStore: @unchecked Sendable {
     private enum Key {
         static let accessToken = "auth_token"
         static let refreshToken = "refresh_token"
-        static let tempToken = "temp_token"
     }
 
     private let tokenStore: TokenStore
@@ -128,38 +125,14 @@ final class CredentialStore: @unchecked Sendable {
         }
     }
 
-    // MARK: Refresh token (reserved)
-
-    func refreshToken() -> String? {
-        try? tokenStore.string(for: Key.refreshToken)
-    }
-
-    func setRefreshToken(_ token: String) throws {
-        try tokenStore.set(token, for: Key.refreshToken)
-    }
-
-    // MARK: Temp 2FA token (in-memory only)
-
-    private var _tempToken: String?
-
-    var tempToken: String? {
-        lock.lock(); defer { lock.unlock() }
-        return _tempToken
-    }
-
-    func setTempToken(_ token: String?) {
-        lock.lock(); defer { lock.unlock() }
-        _tempToken = token
-    }
-
     // MARK: Bulk
 
     func clearAll() {
         lock.withLock {
             removeAccessTokenLocked()
+            // Efface aussi une ancienne entrée « refresh_token » d'une version précédente.
             try? tokenStore.remove(Key.refreshToken)
             _cachedAccessToken = nil
-            _tempToken = nil
             sessionID = UUID()
             revision = UUID()
         }

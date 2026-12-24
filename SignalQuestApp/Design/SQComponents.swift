@@ -37,38 +37,6 @@ struct TechBadge: View {
     }
 }
 
-struct MetricPill: View {
-    let title: String
-    let value: String
-    let systemImage: String
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: systemImage)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(SQColor.ink2)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(LocalizedStringKey(title))
-                    .font(SQFont.body(12))
-                    .foregroundStyle(SQColor.labelSecondary)
-                Text(value)
-                    .font(SQFont.display(15, .bold))
-                    .foregroundStyle(SQColor.label)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            }
-        }
-        .padding(.horizontal, SQSpace.md)
-        .padding(.vertical, SQSpace.sm)
-        .background(SQColor.surfaceMuted, in: RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: SQRadius.md, style: .continuous).strokeBorder(SQOledPalette.cardStroke, lineWidth: 1) }
-        // VoiceOver : lire « titre : valeur » d'un bloc plutôt que l'icône + 2 textes.
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(LocalizedStringKey(title))
-        .accessibilityValue(value)
-    }
-}
-
 /// Forme des avatars Halo : carré à coins de 30 % (« squircle »), quelle que
 /// soit la taille. L'anneau de story reprend la même forme.
 struct SQAvatarShape: InsettableShape {
@@ -280,7 +248,7 @@ struct VPNWarningBanner: View {
                 .foregroundStyle(SQColor.warning)
                 .accessibilityHidden(true)
             Text(LocalizedStringKey(message))
-                .font(.caption.weight(.medium))
+                .font(SQType.caption(.medium))
                 .foregroundStyle(SQColor.label)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -592,33 +560,6 @@ private extension View {
         let labeled = Group { if let label { self.accessibilityLabel(label) } else { self } }
         let valued = Group { if let value { labeled.accessibilityValue(value) } else { labeled } }
         if let hint { valued.accessibilityHint(hint) } else { valued }
-    }
-}
-
-/// Compact "icon + value + optional label" chip for inline stats.
-struct SQChipMetric: View {
-    let value: String
-    var label: String? = nil
-    var systemImage: String? = nil
-
-    var body: some View {
-        VStack(spacing: 2) {
-            HStack(spacing: SQSpace.xs2) {
-                if let systemImage {
-                    Image(systemName: systemImage)
-                        .foregroundStyle(SQColor.ink2)
-                }
-                Text(value)
-                    .font(SQFont.display(17, .bold, relativeTo: .headline))
-                    .foregroundStyle(SQColor.label)
-            }
-            if let label {
-                Text(LocalizedStringKey(label))
-                    .font(SQType.micro)
-                    .foregroundStyle(SQColor.labelSecondary)
-            }
-        }
-        .frame(maxWidth: .infinity)
     }
 }
 
@@ -1319,14 +1260,24 @@ struct SQPageTitle: View {
     @Environment(\.sqPageBarState) private var barState
     let title: LocalizedStringKey
     var subtitle: Text?
+    /// Identifiant du titre, pour les pages que les tests UI retrouvent par lui.
+    var identifier: String?
+
+    private var titleText: some View {
+        Text(title)
+            .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
+            .foregroundStyle(SQColor.label)
+            .fixedSize(horizontal: false, vertical: true)
+            .sqHeader()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: SQSpace.xs) {
-            Text(title)
-                .font(SQFont.display(30, .bold, relativeTo: .largeTitle))
-                .foregroundStyle(SQColor.label)
-                .fixedSize(horizontal: false, vertical: true)
-                .sqHeader()
+            if let identifier {
+                titleText.accessibilityIdentifier(identifier)
+            } else {
+                titleText
+            }
             if let subtitle {
                 subtitle
                     .font(SQType.callout)
@@ -1524,6 +1475,26 @@ extension View {
 }
 
 extension View {
+    /// Feuille qui s'ouvre en grand : en Liquid Glass, iOS la remplit d'un blanc (ou d'un gris) qui
+    /// n'a rien de l'app. On pose alors le fond de page crème, le même dégradé que les pages en verre.
+    /// Sans le réglage, `sqSheet` pose déjà le fond de la feuille : aucun effet.
+    func sqGlassSheetPaper() -> some View { modifier(SQGlassSheetPaper()) }
+}
+
+private struct SQGlassSheetPaper: ViewModifier {
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if usesGlass {
+            content.background { SQPageSurface().environment(\.sqPresentation, .page).ignoresSafeArea() }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
     /// Sous-page poussée dans une feuille (bandes, légende…) : retour rond à gauche,
     /// titre centré et, au besoin, une ligne de contexte dessous. En-tête fixe sur
     /// le fond de la feuille : il ne part pas au défilement.
@@ -1567,6 +1538,22 @@ extension View {
     /// Liste d'une page Halo : le grand titre suit la barre du haut d'aussi près
     /// que dans les pages sans liste (iOS 17+ ; avant, marges du système).
     func sqPageListMargins() -> some View { modifier(SQPageListMargins()) }
+}
+
+/// Grand titre d'une page faite avec une liste, à mettre en premier dans la `List` ou le `Form`
+/// (style groupé). Posé en tête de section et non dans une rangée : iOS 27 arrondit les coins d'une
+/// rangée, même transparente, et rognait le bord gauche du titre. Il défile avec la liste.
+struct SQListPageTitle<Header: View>: View {
+    @ViewBuilder let header: Header
+
+    var body: some View {
+        Section {} header: {
+            header
+                .textCase(nil)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: 0, bottom: 0, trailing: 0))
+        }
+    }
 }
 
 private struct SQPageListMargins: ViewModifier {

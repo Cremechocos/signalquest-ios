@@ -689,7 +689,7 @@ struct ANFRStatsView: View {
                 .font(SQFont.body(12.5, .bold))
                 .monospacedDigit()
                 .contentTransition(.numericText())
-                .foregroundStyle(positive ? SQColor.success : SQColor.dangerInk)
+                .foregroundStyle(positive ? SQColor.successInk : SQColor.dangerInk)
                 .padding(.horizontal, SQSpace.sm)
                 .padding(.vertical, SQSpace.xs)
                 .background(positive ? SQColor.successSoft : SQColor.dangerSoft, in: Capsule(style: .continuous))
@@ -1061,7 +1061,7 @@ struct ANFRChangePill: View {
         let percent = change.formatted(.percent.precision(.fractionLength(0)).sign(strategy: .always()))
         Label(suffix ?? String(localized: "\(percent) sur la période"), systemImage: positive ? "arrow.up.right" : "arrow.down.right")
             .font(SQType.caption(.bold))
-            .foregroundStyle(positive ? SQColor.success : SQColor.dangerInk)
+            .foregroundStyle(positive ? SQColor.successInk : SQColor.dangerInk)
             .padding(.horizontal, SQSpace.sm)
             .padding(.vertical, SQSpace.xs)
             .background(positive ? SQColor.successSoft : SQColor.dangerSoft, in: Capsule(style: .continuous))
@@ -1500,28 +1500,31 @@ private struct ANFRTrendFullScreen: View {
     /// Pastilles à bascule : chaque opérateur s'affiche ou se masque, il en
     /// reste toujours un.
     private var operatorToggles: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: SQSpace.sm) {
-                ForEach(model.operators) { op in
-                    let on = shown.contains(op)
-                    SQChip(
-                        label: op.label, isSelected: on, selectedSystemImage: "checkmark", dot: op.color,
-                        selectedFill: SQColor.label, selectedInk: SQColor.onInk,
-                        spokenValue: on ? "Affiché" : "Masqué"
-                    ) {
-                        if on {
-                            guard shown.count > 1 else { Haptics.error(); return }
-                            shown.remove(op)
-                        } else {
-                            shown.insert(op)
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: SQSpace.sm) {
+                    ForEach(model.operators) { op in
+                        let on = shown.contains(op)
+                        SQChip(
+                            label: op.label, isSelected: on, selectedSystemImage: "checkmark", dot: op.color,
+                            selectedFill: SQColor.label, selectedInk: SQColor.onInk,
+                            spokenValue: on ? "Affiché" : "Masqué"
+                        ) {
+                            if on {
+                                guard shown.count > 1 else { Haptics.error(); return }
+                                shown.remove(op)
+                            } else {
+                                shown.insert(op)
+                            }
                         }
                     }
                 }
-                Text("Touche un opérateur pour l’afficher ou le masquer")
-                    .font(SQType.caption)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .padding(.leading, SQSpace.xs)
             }
+            // Sous les pastilles, sur toute la largeur : dans la rangée qui défile, la phrase était coupée.
+            Text("Touche un opérateur pour l’afficher ou le masquer")
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -1678,24 +1681,9 @@ private struct ANFRStatsFilterSheet: View {
     let onSelectProjected: (Bool) -> Void
     let onSelectFilter: (ANFRFilterType) -> Void
 
-    @Environment(\.dismiss) private var dismiss
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.xl) {
-                HStack(alignment: .firstTextBaseline, spacing: SQSpace.md) {
-                    Text("Filtres")
-                        .font(SQType.title)
-                        .foregroundStyle(SQColor.label)
-                        .sqHeader()
-                    Spacer(minLength: SQSpace.md)
-                    Button("Terminé") { dismiss() }
-                        .font(SQType.button)
-                        .foregroundStyle(SQColor.accentInk)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .accessibilityIdentifier("anfr.stats.filters.done")
-                }
-
                 if offersOverseas {
                     section("Territoire") {
                         ForEach(ANFRStatsMarket.allCases) { market in
@@ -1747,6 +1735,8 @@ private struct ANFRStatsFilterSheet: View {
             .padding(.bottom, SQSpace.xl)
         }
         .signalQuestBackground()
+        // Chaque choix s'applique tout de suite : rien à valider, donc la croix ronde et pas de « Terminé ».
+        .sqSheetBar("Filtres", closeIdentifier: "anfr.stats.filters.close")
     }
 
     private func detail(of market: ANFRStatsMarket) -> String {

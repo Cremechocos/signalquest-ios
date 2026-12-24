@@ -19,6 +19,8 @@ struct ExperienceStoredResult: Equatable, Sendable {
     /// Ville de l'auteur ; jamais servie à un autre lecteur.
     var city: String?
     let tests: ExperienceTestsResult
+    /// Méthode de la mesure (`experience-v3`, `experience-v4`) : le seuil des pointes en dépend. Nil si elle manque.
+    var methodology: String?
 }
 
 /// Lecture tolérante du contrat `experience-tests-v1` (§5) : un champ inconnu est ignoré,
@@ -42,7 +44,8 @@ enum ExperienceResultReader {
             network: .init(connectionType: connectionType, technology: string(network["technology"]),
                            operatorKey: string(network["operatorKey"]), marketCode: string(network["marketCode"])),
             city: string(location?["city"]),
-            tests: tests(object["tests"] as? [String: Any] ?? [:])
+            tests: tests(object["tests"] as? [String: Any] ?? [:]),
+            methodology: string(object["methodology"])
         )
     }
 

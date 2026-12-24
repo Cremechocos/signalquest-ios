@@ -67,13 +67,8 @@ struct E2EEV2ApprovalScannerView: View {
                     unavailableMessage(copy.unavailable(), showsSettings: false)
                 }
             }
-            .navigationTitle(Text(verbatim: copy.title()))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Annuler")) { dismiss() }
-                }
-            }
+            // Feuille de consultation : titre entier et croix ronde, sans « Annuler ».
+            .sqSheetBar(Text(verbatim: copy.title()), closeIdentifier: "approvalScanner.close")
         }
         .task { access = await Self.cameraAccess() }
     }

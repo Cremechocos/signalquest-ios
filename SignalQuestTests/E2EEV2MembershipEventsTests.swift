@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import SignalQuest
 
@@ -49,6 +50,32 @@ final class E2EEV2MembershipEventsTests: XCTestCase {
             changes, genesisLength: genesisLength, isGroup: isGroup, ownUserId: own,
             members: members ?? self.members, bundle: try localizationBundle(language)
         ).map(\.text)
+    }
+
+    /// Les lignes telles que le fil les dessine, jointes au résultat pour être regardées.
+    @MainActor
+    func testLinesDrawInBothThemes() throws {
+        let changes = try genesis(isGroup: true, memberIds: [alice, bruno, chloe], adminIds: [alice], excludesWeb: true) + [
+            change(6, "ADD", target: david, by: bruno), change(7, "REMOVE", target: chloe, by: alice),
+            change(8, "LEAVE", target: bruno, by: bruno),
+        ]
+        let events = E2EEV2MembershipEvents.present(
+            changes, genesisLength: 5, isGroup: true, ownUserId: alice, members: members, bundle: try localizationBundle("fr")
+        )
+        XCTAssertGreaterThan(events.count, 3)
+        for scheme in [ColorScheme.light, .dark] {
+            let renderer = ImageRenderer(content: VStack(spacing: 0) {
+                ForEach(events) { E2EEV2MembershipLine(event: $0) }
+            }
+            .frame(width: 343).padding(16).background(SQColor.bg).environment(\.colorScheme, scheme))
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.uiImage)
+            XCTAssertGreaterThan(image.size.height, CGFloat(events.count) * 24)
+            let shot = XCTAttachment(image: image)
+            shot.name = "groupe-\(scheme)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
     }
 
     /// La genèse se résume à qui a créé la conversation et aux admins ; la suite

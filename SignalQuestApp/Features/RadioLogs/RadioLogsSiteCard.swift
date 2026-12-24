@@ -129,51 +129,6 @@ struct RadioLogActionButton: View {
     }
 }
 
-/// `.cell-pci` — le PCI en tête de rangée, à largeur fixe pour que la colonne
-/// des identités reste alignée d'une ligne à l'autre.
-struct RadioLogCellPciTag: View {
-    let label: String
-
-    var body: some View {
-        Text(label)
-            .font(.sqTechnical(M.cellPciSize, .bold))
-            .foregroundStyle(P.ink)
-            .multilineTextAlignment(.center)
-            .sqSingleLine()
-            .frame(minWidth: M.cellPciMinWidth)
-            .padding(.horizontal, M.cellPciPaddingH)
-            .padding(.vertical, M.cellPciPaddingV)
-            .background(P.chip, in: RoundedRectangle(cornerRadius: M.cellPciRadius, style: .continuous))
-    }
-}
-
-/// `.cells` — le filet POINTILLÉ qui ouvre le panneau de cellules.
-///
-/// Pointillé et non plein : il sépare deux natures d'information — ce que le
-/// site EST, et ce qu'on y a relevé — là où un filet plein annoncerait une
-/// nouvelle section.
-struct RadioLogDashedSeparator: View {
-    var body: some View {
-        Rectangle()
-            .fill(.clear)
-            .frame(height: 1)
-            .overlay {
-                Line()
-                    .stroke(P.hairStrong, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            }
-            .accessibilityHidden(true)
-    }
-
-    private struct Line: Shape {
-        func path(in rect: CGRect) -> Path {
-            var path = Path()
-            path.move(to: CGPoint(x: 0, y: rect.midY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-            return path
-        }
-    }
-}
-
 /// L'intertitre d'opérateur : un repère à sa couleur, son nom, puis combien de
 /// sites et de relevés tient la section.
 struct RadioLogOperatorHeader: View {

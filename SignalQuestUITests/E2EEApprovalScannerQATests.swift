@@ -17,8 +17,10 @@ final class E2EEApprovalScannerQATests: XCTestCase {
         let message = app.descendants(matching: .any)["approvalScanner.unavailable"]
         XCTAssertTrue(message.waitForExistence(timeout: 15))
         XCTAssertTrue(message.label.contains("Colle le contenu du code"), message.label)
-        XCTAssertTrue(app.navigationBars["Approuver un appareil"].exists)
-        XCTAssertTrue(app.buttons["Annuler"].exists)
+        // En-tête Halo : titre entier et croix ronde, plus de barre système ni de « Annuler ».
+        XCTAssertTrue(app.staticTexts["Approuver un appareil"].exists)
+        XCTAssertTrue(app.buttons["approvalScanner.close"].exists)
+        XCTAssertFalse(app.buttons["Annuler"].exists)
     }
 
     func testWithoutACameraTheScannerSaysWhatToDoInEnglish() {
@@ -29,7 +31,8 @@ final class E2EEApprovalScannerQATests: XCTestCase {
         let message = app.descendants(matching: .any)["approvalScanner.unavailable"]
         XCTAssertTrue(message.waitForExistence(timeout: 15))
         XCTAssertTrue(message.label.contains("Paste the code’s content"), message.label)
-        XCTAssertTrue(app.navigationBars["Approve a device"].exists)
-        XCTAssertTrue(app.buttons["Cancel"].exists)
+        XCTAssertTrue(app.staticTexts["Approve a device"].exists)
+        XCTAssertTrue(app.buttons["approvalScanner.close"].exists)
+        XCTAssertFalse(app.buttons["Cancel"].exists)
     }
 }

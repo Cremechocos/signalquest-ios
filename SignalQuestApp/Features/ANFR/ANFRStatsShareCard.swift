@@ -408,7 +408,7 @@ struct ANFRStatsShareSheet: View {
                 if shareError {
                     Text("Impossible de préparer le partage.")
                         .font(SQType.caption)
-                        .foregroundStyle(SQColor.danger)
+                        .foregroundStyle(SQColor.dangerInk)
                 }
             }
             .padding(.horizontal, SQSpace.lg)

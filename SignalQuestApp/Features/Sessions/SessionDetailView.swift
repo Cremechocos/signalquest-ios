@@ -560,7 +560,7 @@ struct SessionDetailView: View {
                 if let result = model.identifyResult {
                     Label(result, systemImage: model.identifySucceeded ? "checkmark.seal" : "exclamationmark.triangle")
                         .font(SQFont.body(13, .semibold, relativeTo: .footnote))
-                        .foregroundStyle(model.identifySucceeded ? SQColor.success : SQColor.dangerInk)
+                        .foregroundStyle(model.identifySucceeded ? SQColor.successInk : SQColor.dangerInk)
                 }
                 if let errorMessage = model.errorMessage {
                     // Sans relance, il fallait quitter et rouvrir le trajet (AF-MES-09).
@@ -681,15 +681,23 @@ struct SessionDetailView: View {
         }
     }
 
-    /// « Drive Test · samedi 10 octobre 2026 · 10:00 → 10:40 ».
+    /// « 10 oct. · 10:00 → 10:40 » ; le type s'ajoute en tête seulement quand le titre ne le dit pas.
     private var subtitle: String {
         let s = model.detail?.session ?? model.session
         // Le type vient de la liste, comme le tracé et la couleur des points.
-        var parts = [model.session.isDriveTest ? String(localized: "Drive Test") : String(localized: "Couverture")]
-        if let start = s.startTime {
-            parts.append(start.formatted(.dateTime.weekday(.wide).day().month(.wide).year()))
+        return Self.subtitleText(
+            typeLabel: model.session.isDriveTest ? String(localized: "Drive Test") : String(localized: "Couverture"),
+            title: title, start: s.startTime, end: s.endTime)
+    }
+
+    static func subtitleText(typeLabel: String, title: String, start: Date?, end: Date?,
+                             now: Date = Date(), calendar: Calendar = .current) -> String {
+        var parts: [String] = []
+        if title != typeLabel { parts.append(typeLabel) }
+        if let start {
+            parts.append(SignalFormatters.shortDay(start, now: now, calendar: calendar))
             let from = start.formatted(.dateTime.hour().minute())
-            if let end = s.endTime, end > start {
+            if let end, end > start {
                 parts.append(String(localized: "\(from) → \(end.formatted(.dateTime.hour().minute()))"))
             } else {
                 parts.append(from)
@@ -2338,7 +2346,7 @@ private struct SessionTraceFullScreen: View {
             if let result = model.identifyResult {
                 Label(result, systemImage: model.identifySucceeded ? "checkmark.seal" : "exclamationmark.triangle")
                     .font(SQType.caption)
-                    .foregroundStyle(model.identifySucceeded ? SQColor.success : SQColor.dangerInk)
+                    .foregroundStyle(model.identifySucceeded ? SQColor.successInk : SQColor.dangerInk)
             }
             if canValidate || suggestsCell || antenna.siteId != nil {
                 HStack(spacing: SQSpace.sm) {
@@ -2650,7 +2658,7 @@ private struct SessionTraceFullScreen: View {
             if let result = model.identifyResult {
                 Label(result, systemImage: model.identifySucceeded ? "checkmark.seal" : "exclamationmark.triangle")
                     .font(SQType.caption)
-                    .foregroundStyle(model.identifySucceeded ? SQColor.success : SQColor.dangerInk)
+                    .foregroundStyle(model.identifySucceeded ? SQColor.successInk : SQColor.dangerInk)
             }
             HStack(spacing: SQSpace.sm) {
                 if let antenna {

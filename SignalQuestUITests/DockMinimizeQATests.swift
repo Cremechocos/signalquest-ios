@@ -11,6 +11,9 @@ final class DockMinimizeQATests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     func testDockMinimizesOnScrollThenExpands() throws {
+        // Recette écrite pour la barre de l'iPhone : sur iPad, le fil de démonstration tient dans
+        // la page et ne défile pas (la barre ne se replie donc pas).
+        try XCTSkipIf(SignalQuestUITestSupport.isPad, "Repli de la barre au défilement : recette iPhone")
         let app = XCUIApplication()
         let token = ProcessInfo.processInfo.environment["SQ_AUTH_TOKEN"] ?? ""
         if token.isEmpty {
@@ -437,6 +440,8 @@ final class DockMinimizeQATests: XCTestCase {
     /// Retour d'Alexandre du 17/12 : le papier monte sous l'heure et descend sous la barre (plus de
     /// bandes blanches), et glisser vers la droite depuis le bord gauche ouvre « ton espace ».
     func testPaperReachesTheScreenEdgesAndAnEdgeSwipeOpensTheDrawer() throws {
+        // Les mesures des bords (bandes, pied du tiroir) valent pour l'iPhone ; le glissé, pour les deux.
+        let isPhone = !SignalQuestUITestSupport.isPad
         let app = XCUIApplication()
         SignalQuestUITestSupport.launch(app, arguments: ["--mock-auth"], locale: "fr")
         defer { app.terminate() }
@@ -453,8 +458,10 @@ final class DockMinimizeQATests: XCTestCase {
             return channels.allSatisfy { $0 >= 252 }
         }
         // Bord gauche, sous l'heure et sous la barre : jamais le blanc de la fenêtre.
-        XCTAssertFalse(isWhite(4, 6), "Bande blanche sous l'heure")
-        XCTAssertFalse(isWhite(4, image.height - 6), "Bande blanche sous la barre")
+        if isPhone {
+            XCTAssertFalse(isWhite(4, 6), "Bande blanche sous l'heure")
+            XCTAssertFalse(isWhite(4, image.height - 6), "Bande blanche sous la barre")
+        }
 
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
@@ -473,7 +480,7 @@ final class DockMinimizeQATests: XCTestCase {
         // À gauche de l'indicateur d'accueil, sous la rangée Réglages : que du papier.
         let bottom = drawerShot.height - 2
         let first = min(bottom, max(0, Int((settings.frame.maxY + 8) * scale)))
-        XCTAssertGreaterThan(settings.frame.maxY, app.frame.maxY - app.frame.height * 0.12)
+        if isPhone { XCTAssertGreaterThan(settings.frame.maxY, app.frame.maxY - app.frame.height * 0.12) }
         for y in first..<bottom {
             for x in Int(16 * scale)..<Int(110 * scale) {
                 let offset = y * drawerShot.bytesPerRow + x * (drawerShot.bitsPerPixel / 8)

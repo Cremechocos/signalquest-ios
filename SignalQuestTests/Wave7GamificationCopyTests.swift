@@ -53,24 +53,6 @@ final class Wave7GamificationCopyTests: XCTestCase {
         XCTAssertEqual(GamificationV2Service.localeQuery(language: "fr-CA").map(\.value), ["fr"])
     }
 
-    func testTranslationsReplaceTextsByKeyAndKeepTheRest() {
-        func quest(_ key: String, _ title: String?, _ description: String?) -> GamificationV2Quest {
-            GamificationV2Quest(key: key, scopeKey: "2026-12-22", title: title, description: description,
-                                cadence: "daily", progressValue: 2, targetValue: 5, status: "active", rewardXp: 10)
-        }
-        let home = GamificationV2Home(season: nil,
-                                      quests: [quest("a", "Radar du jour", "Enregistre 5 mesures"), quest("b", "Seule", "Texte b")],
-                                      radar: [quest("a", "Radar du jour", "Enregistre 5 mesures")])
-        let translated = home.translated(by: [quest("a", "Daily radar", "Record 5 reliable measurements"), quest("c", "Autre", "Autre")])
-        XCTAssertEqual(translated.quests.map(\.title), ["Daily radar", "Seule"])
-        XCTAssertEqual(translated.quests.map(\.description), ["Record 5 reliable measurements", "Texte b"])
-        XCTAssertEqual(translated.radar.map(\.title), ["Daily radar"])
-        XCTAssertEqual(translated.quests.map(\.progressValue), [2, 2], "la progression ne change pas")
-        XCTAssertEqual(translated.quests.first?.id, home.quests.first?.id)
-        let empty = home.translated(by: [quest("a", "", nil)])
-        XCTAssertEqual(empty.quests.first?.title, "Radar du jour", "un texte vide ne remplace rien")
-    }
-
     private final class Box: @unchecked Sendable {
         var urls: [URL] = []
     }
@@ -82,10 +64,11 @@ final class Wave7GamificationCopyTests: XCTestCase {
             let url = request.url!
             box.urls.append(url)
             let json: String
-            if url.path.hasSuffix("/quests") {
-                json = #"{"quests":[{"key":"daily","title":"Daily radar","description":"Record 5 measurements"}]}"#
+            // Le serveur traduit lui-même `quests` quand `?locale=en` est demandé.
+            if url.query == "locale=en" {
+                json = #"{"radar":[],"quests":[{"key":"daily","title":"Daily radar","description":"Record 5 measurements","targetValue":5}]}"#
             } else {
-                json = #"{"radar":[],"quests":[{"key":"daily","scopeKey":"d","title":"Radar du jour","description":"Enregistre 5 mesures","targetValue":5}]}"#
+                json = #"{"radar":[],"quests":[{"key":"daily","title":"Radar du jour","description":"Enregistre 5 mesures","targetValue":5}]}"#
             }
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                            headerFields: ["Content-Type": "application/json"])!
@@ -100,13 +83,13 @@ final class Wave7GamificationCopyTests: XCTestCase {
         super.tearDown()
     }
 
-    func testEnglishAsksForTheTranslatedHomeAndQuests() async throws {
+    func testEnglishAsksForTheTranslatedHomeOnly() async throws {
         let box = Box()
         let home = try await service(box).home(language: "en")
-        XCTAssertEqual(box.urls.map(\.path), ["/api/gamification/v2/home", "/api/gamification/v2/quests"])
-        XCTAssertTrue(box.urls.allSatisfy { $0.query == "locale=en" }, "\(box.urls)")
-        XCTAssertEqual(home.displayQuests.first?.title, "Daily radar")
-        XCTAssertEqual(home.displayQuests.first?.description, "Record 5 measurements")
+        XCTAssertEqual(box.urls.map(\.path), ["/api/gamification/v2/home"], "plus de lecture de /quests")
+        XCTAssertEqual(box.urls.first?.query, "locale=en")
+        XCTAssertEqual(home.displayQuests().first?.title, "Daily radar")
+        XCTAssertEqual(home.displayQuests().first?.description, "Record 5 measurements")
     }
 
     func testFrenchReadsTheHomeOnceWithItsLocale() async throws {
@@ -114,7 +97,7 @@ final class Wave7GamificationCopyTests: XCTestCase {
         let home = try await service(box).home(language: "fr")
         XCTAssertEqual(box.urls.map(\.path), ["/api/gamification/v2/home"])
         XCTAssertEqual(box.urls.first?.query, "locale=fr")
-        XCTAssertEqual(home.displayQuests.first?.title, "Radar du jour")
+        XCTAssertEqual(home.displayQuests().first?.title, "Radar du jour")
     }
 
     // MARK: Bilan de la semaine (CMC-5)

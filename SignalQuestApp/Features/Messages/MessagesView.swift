@@ -2140,6 +2140,10 @@ struct MessagesView: View {
             return model.decryptedPreviews[conversation.id].flatMap { $0.isEmpty ? nil : ShareTextV1.preview($0) ?? $0 }
                 ?? String(localized: "Nouveau message")
         }
+        // Le serveur dit que tous les messages éphémères ont expiré : ce n'est ni « aucun message » ni un message à venir.
+        if conversation.e2eeV2?.allMessagesExpired == true {
+            return String(localized: "Messages expirés")
+        }
         guard let last = conversation.lastMessage else {
             return String(localized: "Aucun message")
         }
@@ -2284,6 +2288,8 @@ struct MessagesView: View {
                     .fill(SQColor.separator)
                     .frame(height: 1)
                     .padding(.leading, SQSpace.lg + 44 + SQSpace.md)
+                    // Le trait s'arrête à la marge, comme le texte de la rangée.
+                    .padding(.trailing, SQSpace.lg)
                     .accessibilityHidden(true)
             }
         }
@@ -2842,6 +2848,7 @@ private struct NewConversationSheet: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .sqSheetBar("Nouveau message", closeIdentifier: "newConversation.cancel", closeLabel: "Annuler")
+        .sqGlassSheetPaper()
         .sqSheet(background: SQColor.bg)
         .alert(
             "Plus de demandes pour aujourd’hui",
@@ -3409,9 +3416,9 @@ enum ConversationListDate {
             return date.formatted(.dateTime.weekday(.wide).locale(locale))
         }
         if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
-            return date.formatted(.dateTime.day().month(.abbreviated).locale(locale))
+            return date.sqFirstOfMonth(date.formatted(.dateTime.day().month(.abbreviated).locale(locale)), calendar: calendar, locale: locale)
         }
-        return date.formatted(.dateTime.day().month(.abbreviated).year().locale(locale))
+        return date.sqFirstOfMonth(date.formatted(.dateTime.day().month(.abbreviated).year().locale(locale)), calendar: calendar, locale: locale)
     }
 }
 
@@ -3526,13 +3533,15 @@ struct ConversationAvatar: View {
     var body: some View {
         let others = conversation.participants.filter { $0.userId != currentUserId }
         if conversation.isGroup, conversation.groupPhotoUrl == nil, others.count >= 2 {
-            let small = (size * 0.68).rounded()
+            // Deux avatars en diagonale : leurs lettres, au centre, ne se recouvrent pas, et le liseré
+            // du second reste dans le cadre.
+            let small = (size * 0.6).rounded()
             ZStack(alignment: .topLeading) {
                 SQAvatar(url: others[0].user.avatarUrl, name: others[0].user.displayName, size: small)
                 SQAvatar(url: others[1].user.avatarUrl, name: others[1].user.displayName, size: small)
                     .padding(2)
                     .background(SQColor.surface, in: RoundedRectangle(cornerRadius: small * 0.36, style: .continuous))
-                    .offset(x: size - small - 2, y: size - small - 2)
+                    .offset(x: size - small - 4, y: size - small - 4)
             }
             .frame(width: size, height: size, alignment: .topLeading)
         } else {

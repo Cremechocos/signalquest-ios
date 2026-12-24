@@ -315,7 +315,6 @@ struct SentinelleView: View {
     @StateObject private var model: SentinelleViewModel
     @EnvironmentObject private var services: AppServices
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
     @State private var showCreate = false
     @State private var showSettings = false
     @State private var showFollow = false
@@ -389,10 +388,11 @@ struct SentinelleView: View {
                         SentinelleFollowInvite { showFollow = true }
                     }
                     .padding(.horizontal, SQSpace.lg)
-                    .padding(.top, SQSpace.sm)
+                    .padding(.top, SQSpace.lg)
                     .padding(.bottom, SQSpace.huge)
                     .sqReadableWidth()
                 }
+                .sqPageBar(backIdentifier: "sentinelle.back") { rootActionButtons }
             } else if let root = rootTarget {
                 // Une liste à un seul élément n'apporte rien : la box unique EST
                 // l'accueil. Une box désignée par une notification l'est aussi —
@@ -498,15 +498,6 @@ struct SentinelleView: View {
 
     // MARK: En-tête
 
-    /// Retour, puis les actions de l'accueil.
-    private var actionBar: some View {
-        HStack(spacing: SQSpace.sm) {
-            SQIconButton("chevron.left", label: "Retour", identifier: "sentinelle.back") { dismiss() }
-            Spacer(minLength: 0)
-            rootActionButtons
-        }
-    }
-
     /// L'ajout n'existe qu'au niveau ACCUEIL, y compris quand celui-ci prend la
     /// forme de la box unique : le masquer dans ce cas rendrait la deuxième
     /// connexion impossible à créer. Il crée toujours une NOUVELLE box —
@@ -571,34 +562,20 @@ struct SentinelleView: View {
     /// Barre fixe des états sans liste (chargement, offre, erreur) : le retour
     /// doit rester à portée, la barre de navigation étant masquée.
     private func withActionBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(spacing: 0) {
-            actionBar
-                .padding(.horizontal, SQSpace.lg)
-                .padding(.top, SQSpace.sm)
-            content()
-                .frame(maxHeight: .infinity)
-        }
+        content()
+            .frame(maxHeight: .infinity)
+            .sqPageBar(title: "Sentinelle", inlineTitle: true, backIdentifier: "sentinelle.back") { rootActionButtons }
     }
 
     private var listHeader: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
-            actionBar
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Sentinelle")
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                    .accessibilityIdentifier("sentinelle.title")
-                Text("Ta connexion surveillée depuis nos serveurs, téléphone éteint compris.")
-                    .font(SQType.callout)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            SQPageTitle(title: "Sentinelle",
+                        subtitle: Text("Ta connexion surveillée depuis nos serveurs, téléphone éteint compris."),
+                        identifier: "sentinelle.title")
             if let summary = listSummary {
                 Text(verbatim: summary)
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.labelSecondary)
-                    .padding(.horizontal, SQSpace.xs)
                     .accessibilityIdentifier("sentinelle.summary")
             }
         }
@@ -734,13 +711,12 @@ struct SentinelleView: View {
                 SentinelleFreshness(date: model.lastRefresh)
             }
             .padding(.horizontal, SQSpace.lg)
-            // Rien ne sépare visuellement la barre de navigation du contenu :
-            // une marge pleine y creusait un vide que l'utilisateur a signalé.
-            // Même valeur qu'Android.
-            .padding(.top, SQSpace.sm)
+            // Même marge haute que les autres pages sous la barre Halo.
+            .padding(.top, SQSpace.lg)
             .padding(.bottom, SQSpace.huge)
             .sqReadableWidth()
         }
+        .sqPageBar(backIdentifier: "sentinelle.back") { rootActionButtons }
         .onChange(of: model.following.isEmpty) { empty in
             if empty, sort == .uptime { sort = .state }
         }

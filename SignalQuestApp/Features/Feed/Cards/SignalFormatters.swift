@@ -35,7 +35,7 @@ enum SignalFormatters {
         if seconds < 60 { return "\(Int(seconds)) s" }
         let minutes = Int(seconds / 60)
         if minutes < 60 { return "\(minutes) min" }
-        return String(format: "%dh%02d", minutes / 60, minutes % 60)
+        return String(format: "%d h %02d", minutes / 60, minutes % 60)
     }
 
     static func count(_ value: Int?) -> String {
@@ -133,9 +133,21 @@ enum SignalFormatters {
     /// « 20 juil. », avec l'année hors année en cours (« 20 juil. 2025 ») : dans un
     /// historique, l'année ne doit pas se deviner (IOS-036).
     static func shortDay(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
-        calendar.isDate(date, equalTo: now, toGranularity: .year)
+        let text = calendar.isDate(date, equalTo: now, toGranularity: .year)
             ? date.formatted(.dateTime.day().month(.abbreviated))
             : date.formatted(.dateTime.day().month(.abbreviated).year())
+        return firstOfMonth(text, day: calendar.component(.day, from: date))
+    }
+
+    /// « 1er décembre » en français : le format système écrit « 1 décembre ». Sans effet
+    /// hors du français ou un autre jour que le 1er ; `locale` ne sert qu'aux tests.
+    static func firstOfMonth(_ text: String, day: Int, locale: Locale = .current) -> String {
+        guard day == 1, locale.language.languageCode?.identifier == "fr",
+              let range = text.range(of: "(?<![0-9])1(?=[\\s\\x{00A0}\\x{202F}])", options: .regularExpression)
+        else { return text }
+        var result = text
+        result.replaceSubrange(range, with: "1er")
+        return result
     }
 
     /// Heure tronquée par le serveur (tuiles publiques, `timestampPrecision` "hour") :
@@ -273,7 +285,7 @@ struct SQEditorialTag: View {
 
     var body: some View {
         label
-            .font(.caption.weight(.semibold))
+            .font(SQType.caption(.semibold))
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, SQSpace.sm2)
@@ -802,7 +814,6 @@ struct CardActionsBar: View {
             action: onComment
         )
         .accessibilityIdentifier("feed.action.comment.\(item.id)")
-        if immersive && item.offersFeedShare { shareButton }
         // « arrow.2.squarepath.circle.fill » n'existe pas dans SF Symbols : repartagé, l'icône
         // disparaissait et seul le compteur vert restait. Même glyphe, en gras et en vert, pour
         // que l'état ne se lise pas qu'à la couleur.
@@ -839,6 +850,8 @@ struct CardActionsBar: View {
 
     @ViewBuilder
     private var trailingActions: some View {
+        // Même ordre dans le fil et dans la publication ouverte : Partager, puis Enregistrer.
+        if item.offersFeedShare { shareButton }
         Button(action: onFavorite) {
             Image(systemName: item.favoritedByMe ? "bookmark.fill" : "bookmark")
                 .foregroundStyle(item.favoritedByMe ? SQColor.accentInk : ink)
@@ -849,7 +862,6 @@ struct CardActionsBar: View {
         .accessibilityAddTraits(item.favoritedByMe ? .isSelected : [])
         .sqLikePop(trigger: item.favoritedByMe)
         .accessibilityIdentifier("feed.action.favorite.\(item.id)")
-        if !immersive && item.offersFeedShare { shareButton }
     }
 
     private var shareButton: some View {

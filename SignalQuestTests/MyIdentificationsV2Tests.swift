@@ -154,7 +154,10 @@ final class MyIdentificationsV2Tests: XCTestCase {
 
         await model.load()
         XCTAssertTrue(model.hasMore)
+        XCTAssertNil(model.counts[.all], "Onglet « À vérifier » : pas de nombre avant la dernière page, il serait faux")
+        model.chosenReviewFilter = .all
         XCTAssertEqual(model.counts[.all], 3, "Compteurs pris dans les totaux, avant la dernière page")
+        model.chosenReviewFilter = nil
         XCTAssertEqual(model.conflictCount, 0)
 
         await model.loadMore()

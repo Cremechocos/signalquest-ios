@@ -403,15 +403,13 @@ struct SQGlossaryView: View {
         List {
             // Titre et recherche dans la page : la recherche système (.searchable)
             // vivait dans la barre de navigation en verre (lot UI 1).
+            SQListPageTitle { SQPageTitle(title: "Aide et glossaire") }
             Section {
-                VStack(alignment: .leading, spacing: SQSpace.md) {
-                    SQPageTitle(title: "Aide et glossaire")
-                    SQSearchField(text: $query, placeholder: "Rechercher un terme")
-                        .accessibilityIdentifier("glossary.search")
-                }
-                .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: SQSpace.xxs, bottom: SQSpace.sm, trailing: 0))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+                SQSearchField(text: $query, placeholder: "Rechercher un terme")
+                    .accessibilityIdentifier("glossary.search")
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
             if groups.isEmpty {
                 Section {
@@ -456,6 +454,7 @@ struct SQGlossaryView: View {
         }
         .scrollContentBackground(.hidden)
         .sqPageListMargins()
+        .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Aide et glossaire")
         .sqPageBar(title: "Aide et glossaire", backIdentifier: "glossary.back")

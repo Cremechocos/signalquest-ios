@@ -130,12 +130,13 @@ enum EncryptedConversationSurfaces {
         !messageId.hasPrefix("local-") && !isV2
     }
 
-    /// Messages programmés dans une conversation v2 : seulement une fois la
-    /// bascule faite (E2EE-AUTO point F, décision du 03/11) : le message v3 est
-    /// signé à la création et l'app le rechiffre s'il passe en NEEDS_REENCRYPT.
-    static func allowsScheduling(isV2: Bool, autoActive: Bool = E2EEV2ServerGate.autoActive) -> Bool {
-        !isV2 || autoActive
-    }
+    /// Programmer un envoi : pas dans une conversation v2 (choix d'Alexandre du 24/12). Le programmé
+    /// prend son numéro d'ordre en étant signé ; annulé ou modifié, ce numéro manque aux autres
+    /// membres, qui lisent « des messages n'ont pas été reçus ».
+    static func allowsScheduling(isV2: Bool) -> Bool { !isV2 }
+
+    /// « Messages programmés » : en v2, seulement s'il en reste un d'une version d'avant, à lire ou annuler.
+    static func showsScheduledMessages(isV2: Bool, hasScheduled: Bool) -> Bool { !isV2 || hasScheduled }
 
     /// Partage en direct (E2EE-AUTO §7.6) : en clair, ou dans une conversation v2
     /// par ses routes signées. Une conversation v1 chiffrée n'en a aucune.

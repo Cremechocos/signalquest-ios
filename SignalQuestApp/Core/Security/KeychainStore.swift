@@ -148,38 +148,3 @@ final class KeychainStore: TokenStore, @unchecked Sendable {
         return query
     }
 }
-
-final class InMemoryTokenStore: TokenStore, @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [String: String] = [:]
-
-    func string(for key: String) throws -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return values[key]
-    }
-
-    func set(_ value: String, for key: String, accessibility: KeychainAccessibility) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        values[key] = value
-    }
-
-    func remove(_ key: String) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        values.removeValue(forKey: key)
-    }
-
-    func keys(withPrefix prefix: String) throws -> [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return values.keys.filter { $0.hasPrefix(prefix) }.sorted()
-    }
-
-    func removeAll() throws {
-        lock.lock()
-        defer { lock.unlock() }
-        values.removeAll()
-    }
-}

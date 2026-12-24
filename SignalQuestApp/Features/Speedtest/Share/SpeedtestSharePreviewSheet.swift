@@ -188,7 +188,7 @@ struct SpeedtestSharePreviewSheet: View {
             if shareError {
                 Text("Impossible de préparer le partage.")
                     .font(SQType.caption)
-                    .foregroundStyle(SQColor.danger)
+                    .foregroundStyle(SQColor.dangerInk)
                     .accessibilityLabel("Impossible de préparer le partage.")
             }
         }

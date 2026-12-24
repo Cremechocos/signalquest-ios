@@ -313,13 +313,7 @@ struct SettingsView: View {
     var body: some View {
         let _ = SQRenderProbe.hit("settings")
         Form {
-            Section {
-                SQPageTitle(title: "Réglages")
-            }
-            // Marge basse : la cellule, même transparente, garde ses coins
-            // arrondis, qui rogneraient le bas du texte.
-            .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: 0, bottom: SQSpace.md, trailing: 0))
-            .listRowBackground(Color.clear)
+            SQListPageTitle { SQPageTitle(title: "Réglages") }
 
             Section {
                 Button { push(SettingsDestination.password) } label: {

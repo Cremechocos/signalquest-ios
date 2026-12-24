@@ -138,8 +138,7 @@ struct SentinelleAddressView: View {
                         .font(SQType.caption)
                         .foregroundStyle(SQColor.dangerInk)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Réessayer") { seriesRetry += 1 }
-                        .buttonStyle(.bordered)
+                    GradientButton("Réessayer", systemImage: "arrow.clockwise", style: .secondary) { seriesRetry += 1 }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

@@ -202,15 +202,6 @@ struct HomeLayout: Equatable, Sendable {
         entries[index].size = size
     }
 
-    mutating func toggleSize(_ module: HomeModule) {
-        guard let current = entries.first(where: { $0.module == module })?.size else { return }
-        switch current {
-        case .small: setSize(.medium, for: module)
-        case .medium: setSize(.large, for: module)
-        case .large: setSize(.small, for: module)
-        }
-    }
-
     /// Monte (`offset` négatif) ou descend un module, sans sortir de la liste.
     mutating func move(_ module: HomeModule, by offset: Int) {
         guard let index = entries.firstIndex(where: { $0.module == module }) else { return }

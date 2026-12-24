@@ -9,7 +9,6 @@ private typealias P = RadioLogsPalette
 /// Chaque option dit ce qu'elle FAIT, pas seulement son nom.
 struct RadioLogsFilterSheet: View {
     @ObservedObject var model: RadioLogsViewModel
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
@@ -61,10 +60,12 @@ struct RadioLogsFilterSheet: View {
                 }
             }
             .padding(.horizontal, M.sheetPaddingH)
-            .padding(.top, SQSpace.xl)
+            .padding(.top, SQSpace.sm)
             .padding(.bottom, M.sheetPaddingBottom)
         }
         .background { SQPageSurface().ignoresSafeArea() }
+        // Chaque choix s'applique tout de suite : rien à valider, donc la croix ronde et pas de « OK ».
+        .sqSheetBar("Trier et afficher", closeIdentifier: "radioLogs.sort.close")
         .presentationDetentsCompat()
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("radioLogs.sortSheet")
@@ -73,31 +74,11 @@ struct RadioLogsFilterSheet: View {
     // MARK: Briques
 
     private var header: some View {
-        HStack(alignment: .top, spacing: SQSpace.md) {
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Trier et afficher")
-                    .font(SQFont.display(22, .bold, relativeTo: .title2))
-                    .foregroundStyle(P.ink)
-                    .sqHeader()
-                Text(verbatim: [String(localized: "\(model.totalCount) site"), String(localized: "\(model.logCount) relevé")].joined(separator: " · "))
-                    .font(SQType.callout)
-                    .monospacedDigit()
-                    .foregroundStyle(P.muted)
-            }
-            Spacer(minLength: 0)
-            Button {
-                dismiss()
-            } label: {
-                Text("OK")
-                    .font(SQFont.body(15, .bold))
-                    .foregroundStyle(SQColor.onAccent)
-                    .padding(.horizontal, SQSpace.lg)
-                    .frame(minHeight: 44)
-                    .background(SQColor.brandRed, in: Capsule(style: .continuous))
-            }
-            .buttonStyle(SQPressButtonStyle())
-            .accessibilityIdentifier("radioLogs.sort.done")
-        }
+        Text(verbatim: [String(localized: "\(model.totalCount) site"), String(localized: "\(model.logCount) relevé")].joined(separator: " · "))
+            .font(SQType.callout)
+            .monospacedDigit()
+            .foregroundStyle(P.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func section<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {

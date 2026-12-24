@@ -224,12 +224,9 @@ struct PublicLinksView: View {
 
     var body: some View {
         List {
-            Section {
+            SQListPageTitle {
                 SQPageTitle(title: "Liens publics",
                             subtitle: Text("Les liens que tu as créés : tout le monde peut les ouvrir, même sans compte. Coupe un lien, et il ne s’ouvre plus."))
-                    .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: SQSpace.xxs, bottom: SQSpace.sm, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
             }
             content
         }

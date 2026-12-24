@@ -22,10 +22,13 @@ final class EncryptedConversationSurfacesTests: XCTestCase {
         XCTAssertFalse(EncryptedConversationSurfaces.isV2(conversation("conversation_plain_0001J7AB", encrypted: false), ownerNamespace: namespace, stateStore: broken))
     }
 
-    func testScheduledMessagesOpenInAV2ConversationOnlyOnceSwitchedOn() {
-        XCTAssertFalse(EncryptedConversationSurfaces.allowsScheduling(isV2: true, autoActive: false))
-        XCTAssertTrue(EncryptedConversationSurfaces.allowsScheduling(isV2: true, autoActive: true), "Point F")
-        XCTAssertTrue(EncryptedConversationSurfaces.allowsScheduling(isV2: false, autoActive: false))
+    /// Choix du 24/12 : pas d'envoi programmé en v2 ; la liste reste tant qu'il y en a un à annuler.
+    func testSchedulingIsClosedInAV2Conversation() {
+        XCTAssertFalse(EncryptedConversationSurfaces.allowsScheduling(isV2: true))
+        XCTAssertTrue(EncryptedConversationSurfaces.allowsScheduling(isV2: false))
+        XCTAssertFalse(EncryptedConversationSurfaces.showsScheduledMessages(isV2: true, hasScheduled: false))
+        XCTAssertTrue(EncryptedConversationSurfaces.showsScheduledMessages(isV2: true, hasScheduled: true))
+        XCTAssertTrue(EncryptedConversationSurfaces.showsScheduledMessages(isV2: false, hasScheduled: false))
         XCTAssertTrue(EncryptedConversationSurfaces.allowsLiveShare(isE2EE: false, isV2: false), "En clair")
         XCTAssertTrue(EncryptedConversationSurfaces.allowsLiveShare(isE2EE: true, isV2: true), "v2 : routes signées")
         XCTAssertFalse(EncryptedConversationSurfaces.allowsLiveShare(isE2EE: true, isV2: false), "v1 chiffrée")

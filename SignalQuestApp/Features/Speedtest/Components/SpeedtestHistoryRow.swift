@@ -33,7 +33,7 @@ struct SpeedtestHistoryRow: View {
                 if isPending {
                     Text("À envoyer")
                         .font(SQFont.body(11, .semibold))
-                        .foregroundStyle(SQColor.warning)
+                        .foregroundStyle(SQColor.warningInk)
                         .padding(.horizontal, SQSpace.sm)
                         .padding(.vertical, 2)
                         .background(SQColor.warningSoft, in: Capsule(style: .continuous))

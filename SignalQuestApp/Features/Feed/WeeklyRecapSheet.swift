@@ -64,8 +64,11 @@ struct WeeklyRecapSheet: View {
     }
 
     private static func weekRange(_ stats: WeeklyRecapStats) -> String {
-        let start = stats.weekStart.formatted(.dateTime.day().month(.wide))
-        let end = stats.weekEnd.formatted(.dateTime.day().month(.wide))
+        let calendar = Calendar.current
+        let start = SignalFormatters.firstOfMonth(stats.weekStart.formatted(.dateTime.day().month(.wide)),
+                                                  day: calendar.component(.day, from: stats.weekStart))
+        let end = SignalFormatters.firstOfMonth(stats.weekEnd.formatted(.dateTime.day().month(.wide)),
+                                                day: calendar.component(.day, from: stats.weekEnd))
         return String(localized: "Du \(start) au \(end)")
     }
 

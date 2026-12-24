@@ -68,11 +68,13 @@ struct SentinelleAlertSettingsSheet: View {
             if let message = validationError ?? saveError {
                 Section {
                     Text(message)
+                        .font(SQType.callout)
                         .foregroundStyle(SQColor.dangerInk)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("sentinelle.save.error")
                     if saveError != nil, edits?.next != nil {
                         Button("Réessayer") { Task { await flush() } }
+                            .font(SQType.callout(.semibold))
                             .frame(minHeight: 44)
                             .disabled(isSaving)
                             .accessibilityIdentifier("sentinelle.save.retry")
@@ -80,10 +82,12 @@ struct SentinelleAlertSettingsSheet: View {
                 }
             }
             Section {
-                Toggle("Me prévenir en cas de coupure", isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { current.notifyDown },
                     set: { value in save(SentinellePreferencesPatch(notifyDown: value)) }
-                ))
+                )) {
+                    SQSettingsRowLabel("Me prévenir en cas de coupure", systemImage: "bell")
+                }
                 .accessibilityIdentifier("sentinelle.notifyDown")
                 // Le seuil n'était qu'AFFICHÉ en pied de section, alors que le
                 // patch le supporte, que l'API l'accepte depuis 5 s et que le web
@@ -91,26 +95,35 @@ struct SentinelleAlertSettingsSheet: View {
                 // box dure vingt à quarante secondes, donc au seuil d'une minute
                 // l'événement le plus courant ne déclenche jamais rien.
                 if current.notifyDown {
-                    SQChoiceRow("Seuil de coupure", selection: Binding(
+                    // Même rangée que les choix des Réglages : icône, titre en police de l'app, « valeur › ».
+                    SQChoiceButton("Seuil de coupure", selection: Binding(
                         get: { current.downThresholdSec },
                         set: { value in save(SentinellePreferencesPatch(downThresholdSec: value)) }
-                    ), value: formatSeconds(current.downThresholdSec), identifier: "sentinelle.downThreshold") {
+                    ), identifier: "sentinelle.downThreshold") {
                         ForEach(Self.thresholdOptions(including: current.downThresholdSec), id: \.self) { seconds in
                             Text(formatSeconds(seconds)).tag(seconds)
                         }
+                    } label: {
+                        SQSettingsRowLabel("Seuil de coupure", systemImage: "timer",
+                                           value: formatSeconds(current.downThresholdSec), showsChevron: true)
                     }
+                    .accessibilityValue(Text(verbatim: formatSeconds(current.downThresholdSec)))
                 }
-                Toggle("Me prévenir au rétablissement", isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { current.notifyUp },
                     set: { value in save(SentinellePreferencesPatch(notifyUp: value)) }
-                ))
+                )) {
+                    SQSettingsRowLabel("Me prévenir au rétablissement", systemImage: "checkmark.circle")
+                }
                 .accessibilityIdentifier("sentinelle.notifyUp")
             } header: {
-                Text("Notifications")
+                Text("Notifications").sqKicker()
             } footer: {
                 // Un seul littéral : deux morceaux concaténés s'affichaient tels quels,
                 // en français dans l'app anglaise (TRX-06).
                 Text("Une coupure plus courte que ce seuil est enregistrée dans l’historique sans déclencher d’alerte.")
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
             }
             .listRowBackground(SQColor.surface)
 
@@ -120,6 +133,7 @@ struct SentinelleAlertSettingsSheet: View {
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .font(SQFont.body(14))
+                    .foregroundStyle(SQColor.label)
                     .accessibilityIdentifier("sentinelle.webhook.input")
                     .onChangeCompat(of: webhookDraft) { _, _ in
                         validationError = nil
@@ -137,6 +151,7 @@ struct SentinelleAlertSettingsSheet: View {
                     save(SentinellePreferencesPatch(webhookUrl: .some(value.isEmpty ? nil : value)))
                 }
                 .disabled(webhookDraft.trimmingCharacters(in: .whitespaces) == (current.webhookUrl ?? ""))
+                .font(SQType.callout(.semibold))
                 .accessibilityIdentifier("sentinelle.webhook.save")
 
                 if edits?.confirmed.webhookUrl != nil {
@@ -145,6 +160,7 @@ struct SentinelleAlertSettingsSheet: View {
                         Task { await test() }
                     }
                     .disabled(isTesting || !canTest)
+                    .font(SQType.callout(.semibold))
                     .accessibilityIdentifier("sentinelle.webhook.test")
                     if !canTest {
                         Text("Enregistre l’adresse avant de tester le webhook.")
@@ -162,9 +178,11 @@ struct SentinelleAlertSettingsSheet: View {
                         .accessibilityIdentifier("sentinelle.webhook.verdict")
                 }
             } header: {
-                Text("Webhook")
+                Text("Webhook").sqKicker()
             } footer: {
                 Text("Discord, Slack et ntfy sont reconnus à leur adresse et reçoivent leur format. Les autres destinataires reçoivent un appel signé.")
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
             }
             .listRowBackground(SQColor.surface)
         }

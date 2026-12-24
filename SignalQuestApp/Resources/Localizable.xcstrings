@@ -31232,34 +31232,6 @@
       },
       "shouldTranslate" : false
     },
-    "Ouvre le choix du serveur de test" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens the test server choice"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvre le choix du serveur de test"
-          }
-        }
-      }
-    },
-    "SQFormal|Ouvre le choix du serveur de test" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrez le choix du serveur de test"
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "Ouvre le graphique en plein écran" : {
       "localizations" : {
         "en" : {
@@ -60260,22 +60232,6 @@
         }
       }
     },
-    "Demandé depuis Siri, un raccourci ou le Centre de contrôle." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Requested from Siri, a shortcut or Control Center."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Demandé depuis Siri, un raccourci ou le Centre de contrôle."
-          }
-        }
-      }
-    },
     "Depuis" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -62578,22 +62534,6 @@
         }
       },
       "shouldTranslate" : false
-    },
-    "Email" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Email"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Email"
-          }
-        }
-      }
     },
     "Emoji : %@. Changer" : {
       "localizations" : {
@@ -84182,22 +84122,6 @@
         }
       }
     },
-    "Réseau : %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Network: %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réseau : %@"
-          }
-        }
-      }
-    },
     "Réseau au top" : {
       "localizations" : {
         "en" : {
@@ -100743,28 +100667,6 @@
       },
       "shouldTranslate" : false
     },
-    "La communauté autour de toi" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The community around you"
-          }
-        }
-      }
-    },
-    "SQFormal|La communauté autour de toi" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La communauté autour de vous"
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "La localisation est désactivée pour SignalQuest. Active-la dans les Réglages pour voir le verdict, les pannes et les mesures autour de toi." : {
       "localizations" : {
         "en" : {
@@ -101138,60 +101040,6 @@
           }
         }
       }
-    },
-    "Pannes proches, sites qui évoluent, le fil et les classements : crée un compte pour les voir ici." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nearby outages, changing sites, the feed and leaderboards: create an account to see them here."
-          }
-        }
-      }
-    },
-    "Pannes près de toi" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Outages near you"
-          }
-        }
-      }
-    },
-    "SQFormal|Pannes près de toi" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pannes près de vous"
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
-    "Pannes près de toi, réservé aux membres" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Outages near you, for members only"
-          }
-        }
-      }
-    },
-    "SQFormal|Pannes près de toi, réservé aux membres" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pannes près de vous, réservé aux membres"
-          }
-        }
-      },
-      "shouldTranslate" : false
     },
     "Pas encore assez de mesures autour de toi pour comparer les opérateurs." : {
       "localizations" : {
@@ -108089,23 +107937,6 @@
         }
       }
     },
-    "Convient aux appels vidéo et au jeu occasionnel, pas au jeu compétitif" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suits video calls and casual gaming, not competitive gaming"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Convient aux appels vidéo et au jeu occasionnel, pas au jeu compétitif"
-          }
-        }
-      }
-    },
     "Convient aux appels vidéo, pas au jeu" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -108153,64 +107984,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Latence trop élevée pour le jeu et les appels"
-          }
-        }
-      }
-    },
-    "gigue %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "jitter %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "gigue %@"
-          }
-        }
-      }
-    },
-    "%lld à-coups" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld spike"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld spikes"
-                }
-              }
-            }
-          }
-        },
-        "fr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld à-coup"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld à-coups"
-                }
-              }
-            }
           }
         }
       }
@@ -109470,40 +109243,6 @@
         }
       }
     },
-    "Non mesurée" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not measured"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non mesurée"
-          }
-        }
-      }
-    },
-    "Non mesurés" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not measured"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non mesurés"
-          }
-        }
-      }
-    },
     "Ouverture %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -109742,23 +109481,6 @@
         }
       }
     },
-    "aucun toléré" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "none allowed"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "aucun toléré"
-          }
-        }
-      }
-    },
     "démarrage %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -109806,23 +109528,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "tampon %1$@ / %2$@ s"
-          }
-        }
-      }
-    },
-    "À-coups" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spikes"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "À-coups"
           }
         }
       }
@@ -111630,38 +111335,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sites modifiés : %@"
-          }
-        }
-      }
-    },
-    "Masquer le panneau" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hide panel"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer le panneau"
-          }
-        }
-      }
-    },
-    "Afficher le panneau" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show panel"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Afficher le panneau"
           }
         }
       }
@@ -135103,6 +134776,278 @@
           }
         }
       }
+    },
+    "Messages expirés" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages expired"
+          }
+        }
+      }
+    },
+    "Ton réseau" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your network"
+          }
+        }
+      }
+    },
+    "SQFormal|Ton réseau" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre réseau"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ton réseau · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your network · %@"
+          }
+        }
+      }
+    },
+    "SQFormal|Ton réseau · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre réseau · %@"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Mesure ton débit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Measure your speed"
+          }
+        }
+      }
+    },
+    "SQFormal|Mesure ton débit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesurez votre débit"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Gratuit, et sans compte." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free, and no account needed."
+          }
+        }
+      }
+    },
+    "Les antennes autour de toi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antennas around you"
+          }
+        }
+      }
+    },
+    "SQFormal|Les antennes autour de toi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les antennes autour de vous"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Antennes indisponibles pour l’instant" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antennas unavailable for now"
+          }
+        }
+      }
+    },
+    "Avec un compte" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With an account"
+          }
+        }
+      }
+    },
+    "Les pannes près de toi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outages near you"
+          }
+        }
+      }
+    },
+    "SQFormal|Les pannes près de toi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les pannes près de vous"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Signalées et confirmées par les membres" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reported and confirmed by members"
+          }
+        }
+      }
+    },
+    "La communauté" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The community"
+          }
+        }
+      }
+    },
+    "Le fil, les photos et tes amis" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The feed, photos and your friends"
+          }
+        }
+      }
+    },
+    "SQFormal|Le fil, les photos et tes amis" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fil, les photos et vos amis"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Tes points" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your points"
+          }
+        }
+      }
+    },
+    "SQFormal|Tes points" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos points"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Classements, quêtes et badges" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leaderboards, quests and badges"
+          }
+        }
+      }
+    },
+    "Les envois ne se programment pas dans une conversation chiffrée." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages can’t be scheduled in an encrypted conversation."
+          }
+        }
+      }
+    },
+    "Un envoi chiffré ne se modifie pas. Tu peux l’annuler avec la croix." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An encrypted scheduled message can’t be edited. You can cancel it with the cross."
+          }
+        }
+      }
+    },
+    "SQFormal|Un envoi chiffré ne se modifie pas. Tu peux l’annuler avec la croix." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un envoi chiffré ne se modifie pas. Vous pouvez l’annuler avec la croix."
+          }
+        }
+      },
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"

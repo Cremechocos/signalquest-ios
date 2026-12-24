@@ -46,7 +46,7 @@ struct ExperienceHistoryRow: View {
                 if let badge {
                     Text(verbatim: badge.text)
                         .font(SQFont.body(11, .semibold))
-                        .foregroundStyle(badge.pending ? SQColor.warning : SQColor.chipInk)
+                        .foregroundStyle(badge.pending ? SQColor.warningInk : SQColor.chipInk)
                         .padding(.horizontal, SQSpace.sm)
                         .padding(.vertical, 2)
                         .background(badge.pending ? SQColor.warningSoft : SQColor.chip, in: Capsule(style: .continuous))

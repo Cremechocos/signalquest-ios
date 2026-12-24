@@ -588,6 +588,7 @@ final class E2EEV2MessagingRuntime: @unchecked Sendable {
                 result, conversationId: conversationId, members: members, deviceOwners: owners,
                 refusals: used.refusals.filter { participantIds.contains($0.key) },
                 ownUserId: LocalAccountScope.currentUserId,
+                ownDeviceId: (try? identityStore.load(ownerNamespace: parts.session.ownerNamespace))?.deviceId,
                 limit: limit, legacy: legacy, legacyReadings: legacyReadings,
                 isGroup: isGroup,
                 groupAdmins: { parts.messaging.storedGroupAdmins(conversationId: conversationId, epochNumber: $0) }

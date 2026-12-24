@@ -223,8 +223,9 @@ enum SQColor {
     // `dangerSoft` 4,33:1 — juste sous le seuil AA de 4,5:1 pour du texte
     // courant. Ces deux encres, légèrement plus contrastées, sont à utiliser
     // À LA PLACE de la couleur pleine quand le texte est sur sa propre pastille.
-    // `success` et `warning` n'en ont pas besoin : ils passent déjà AA (4,62 et
-    // 4,68) depuis que leurs valeurs ont été assombries.
+    // `success` et `warning` passent AA sur leur pastille (4,62 et 4,68) : la couleur
+    // pleine y convient, comme pour un pictogramme. Un petit texte posé sur le fond
+    // prend `successInk`, `warningInk` ou `infoInk`.
     //
     // Règle : `.foregroundStyle(SQColor.accentInk)` dès qu'on est sur
     // `SQColor.accentSoft` ; `SQColor.brandRed` sur un fond de surface normal. Le carmin ne
@@ -240,6 +241,19 @@ enum SQColor {
     /// après rendu : l'ancienne encre tombait à 4,29:1 sur la feuille de reset.
     static let dangerInk = dynamicTint(
         light: (0xA8, 0x2A, 0x2F, 1.0), dark: (0xEC, 0x8D, 0x90, 1.0)
+    )
+    /// Encres des PETITS textes (moins de 13 pt) en vert, ambre et bleu. En clair, `success`,
+    /// `warning` et `info` donnent 4,3 à 5,4:1 sur les fonds crème : trop peu en plein soleil.
+    /// Ces encres tiennent 6:1 sur le fond et 5,8:1 sur `fill` ; en sombre, les valeurs pleines
+    /// passent déjà (6,6:1 et plus). Les pictogrammes et aplats gardent les couleurs pleines.
+    static let successInk = dynamicTint(
+        light: (0x0B, 0x62, 0x26, 1.0), dark: (0x7B, 0xD8, 0x9A, 1.0)
+    )
+    static let warningInk = dynamicTint(
+        light: (0x73, 0x4F, 0x0E, 1.0), dark: (0xE3, 0xB6, 0x5E, 1.0)
+    )
+    static let infoInk = dynamicTint(
+        light: (0x14, 0x5A, 0x9E, 1.0), dark: (0x7F, 0xB2, 0xE8, 1.0)
     )
 
     // MARK: Surfaces spéciales

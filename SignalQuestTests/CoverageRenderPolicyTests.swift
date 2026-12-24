@@ -177,16 +177,6 @@ final class CoverageRenderPolicyTests: XCTestCase {
         XCTAssertTrue(CoverageRenderPolicy.matches(legacy, selectedBands: [7]))
     }
 
-    func testCoverageImportResponseDecodesLegacyMinimalShape() throws {
-        let response = try JSONDecoder.signalQuest.decode(
-            CoverageImportResponse.self,
-            from: Data(#"{"ok":true}"#.utf8)
-        )
-        XCTAssertTrue(response.ok)
-        XCTAssertNil(response.plmnResolved)
-        XCTAssertNil(response.mvnoKey)
-    }
-
     func testRendersPointsWhenPresent() {
         let m = CoverageRenderPolicy.mode(hasPoints: true, hasClusters: false, hasBandFilter: false)
         XCTAssertTrue(m.useRawPoints)

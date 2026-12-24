@@ -2936,6 +2936,18 @@ final class E2EEV2RotationBacklog: @unchecked Sendable {
         }
     }
 
+    /// 429 : le serveur demande d'attendre. Pause d'au moins `Retry-After` (sinon le délai courant),
+    /// sans tentative comptée : le budget de reprises reste celui d'avant.
+    func throttled(_ session: LocalAccountSession, retryAfterSeconds: Int?) throws -> Bool {
+        try change(session) { state in
+            let usual: Int64 = 30_000 * (1 << max(0, state.attempts - 1))
+            let served = Int64(min(max(retryAfterSeconds ?? 0, 0), 86_400)) * 1_000
+            state.notBeforeMs = now() + max(usual, served)
+            state.phase = .retryPending
+        }
+        return true
+    }
+
     func complete(_ session: LocalAccountSession) throws {
         try change(session) { state in
             guard !state.hasWork else { return }
@@ -3009,15 +3021,27 @@ actor E2EEV2RotationDrain {
         // Le serveur ne clôt une exigence que par une nouvelle époque (§6) : une
         // conversation qu'il liste tourne même sans écart vu d'ici.
         var required: [String: Int] = [:]
+        var triggeredAt: [String: Date] = [:]
         switch discovered {
-        case .failure(let failure): return try backlog.failed(session, kind: failure.kind)
+        case .failure(let failure):
+            if Self.rateLimited(failure) { return try backlog.throttled(session, retryAfterSeconds: failure.retryAfterSeconds) }
+            return try backlog.failed(session, kind: failure.kind)
         case .success(let values):
             try backlog.merge(session, conversations: values.map(\.conversationId), scannedRevision: initial.revision)
             required = Dictionary(values.map { ($0.conversationId, $0.revision) }, uniquingKeysWith: max)
+            for value in values { triggeredAt[value.conversationId] = SQDateParsing.parseInternetDate(value.triggeredAt) }
             try backlog.keepNotFound(session, served: Set(required.keys))
         }
         let queued = try backlog.snapshot(session)
-        let tickets = queued.pending.sorted { $0.key < $1.key }.prefix(limit)
+        // Les plus récemment exigées d'abord quand le serveur donne l'heure ; les autres ensuite, par identifiant.
+        let tickets = queued.pending.sorted { a, b in
+            switch (triggeredAt[a.key], triggeredAt[b.key]) {
+            case let (x?, y?) where x != y: return x > y
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return a.key < b.key
+            }
+        }.prefix(limit)
         let notFound = queued.notFoundRevisions ?? [:]
         var failure: E2EEV2TransportFailureKind?
         for (id, ticket) in tickets {
@@ -3053,6 +3077,10 @@ actor E2EEV2RotationDrain {
                 guard d.isCurrent(), !Task.isCancelled else { throw CancellationError() }
                 try backlog.acknowledge(session, conversation: id, ticket: ticket)
                 if let revision { try backlog.recordNotFound(session, conversation: id, revision: revision) }
+            // Le serveur demande d'attendre : les suivantes recevraient la même réponse, le passage s'arrête ici.
+            case .failure(let error) where Self.rateLimited(error):
+                guard d.isCurrent(), !Task.isCancelled else { throw CancellationError() }
+                return try backlog.throttled(session, retryAfterSeconds: error.retryAfterSeconds)
             case .failure(let error): failure = error.kind
             }
             if failure == .authentication || failure == .activationBlocked { break }
@@ -3073,6 +3101,11 @@ actor E2EEV2RotationDrain {
 
     func snapshot(session: LocalAccountSession, backlog: E2EEV2RotationBacklog) throws -> E2EEV2RotationState {
         try backlog.snapshot(session)
+    }
+
+    /// 429 repris plus tard ; le plafond quotidien de demandes (DM-REQ-1) est classé définitif et reste à part.
+    static func rateLimited(_ failure: E2EEV2TransportFailure) -> Bool {
+        failure.statusCode == 429 && failure.kind == .retryable
     }
 
     static func conversationNotFound(_ failure: E2EEV2TransportFailure) -> Bool {

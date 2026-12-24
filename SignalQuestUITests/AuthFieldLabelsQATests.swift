@@ -4,7 +4,8 @@ import XCTest
 final class AuthFieldLabelsQATests: XCTestCase {
     /// Un seul champ de mot de passe (l'œil permet de relire) : la règle des
     /// 8 caractères se lit sous le champ et le bouton attend qu'elle soit remplie.
-    func testFrenchSignupPasswordRuleInOLEDAtAccessibilityXXXL() {
+    func testFrenchSignupPasswordRuleInOLEDAtAccessibilityXXXL() throws {
+        try XCTSkipIf(SignalQuestUITestSupport.isPad, "Run this recipe on iPhone")
         continueAfterFailure = false
         let app = XCUIApplication()
         defer { app.terminate() }
@@ -12,7 +13,6 @@ final class AuthFieldLabelsQATests: XCTestCase {
             arguments: ["--reset-auth", "--reset-onboarding", "-app_pure_black", "YES",
                         "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
             locale: "fr")
-        XCTAssertLessThan(app.frame.width, 600, "Run this recipe on iPhone")
         let signup = app.buttons["login.signup"]
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(signup, in: app))
         signup.tap()
@@ -77,7 +77,8 @@ final class AuthFieldLabelsQATests: XCTestCase {
         add(screenshot)
     }
 
-    func testIPadAccessibilityTextKeepsLoginActionsReadable() {
+    func testIPadAccessibilityTextKeepsLoginActionsReadable() throws {
+        try XCTSkipUnless(SignalQuestUITestSupport.isPad, "Run this recipe on iPad")
         continueAfterFailure = false
         for locale in ["fr", "en"] {
             let app = XCUIApplication()
@@ -123,12 +124,12 @@ final class AuthFieldLabelsQATests: XCTestCase {
         }
     }
 
-    func testIPadTabMovesSignupInputFromUsernameToEmailInFrenchAndEnglish() {
+    func testIPadTabMovesSignupInputFromUsernameToEmailInFrenchAndEnglish() throws {
+        try XCTSkipUnless(SignalQuestUITestSupport.isPad, "Run this keyboard-navigation recipe on iPad")
         continueAfterFailure = false
         for locale in ["fr", "en"] {
             let app = launch(locale: locale)
             defer { app.terminate() }
-            XCTAssertGreaterThan(app.frame.width, 600, "Run this keyboard-navigation recipe on iPad")
 
             let signup = app.buttons["login.signup"]
             XCTAssertTrue(signup.waitForExistence(timeout: 10))
@@ -149,7 +150,7 @@ final class AuthFieldLabelsQATests: XCTestCase {
             email.typeText("ipad-\(locale)@example.invalid")
             XCTAssertEqual(name.value as? String, "qa")
             XCTAssertEqual(email.value as? String, "ipad-\(locale)@example.invalid")
-            XCTAssertEqual(email.label, "Email")
+            XCTAssertEqual(email.label, locale == "fr" ? "E-mail" : "Email")
 
             let screenshot = XCTAttachment(screenshot: app.screenshot())
             screenshot.name = "signup-ipad-tab-input-\(locale)"

@@ -143,8 +143,6 @@ enum ExperienceGameStats {
         let spikeShare: Double
     }
 
-    enum Usage: CaseIterable, Sendable { case competitiveGaming, casualGaming, hdVideoCall, audioCall }
-
     static func summarize(_ series: [Int]) -> Summary? {
         guard let median = ExperienceHighlights.median(series), let maximum = series.max() else { return nil }
         let spikes = series.filter { $0 > median + ExperienceMethod.gameSpikeMarginMs }.count
@@ -164,16 +162,6 @@ enum ExperienceGameStats {
     /// Échec sous 20 valides, ou sous 50 % des sondes ENVOYÉES (la chauffe et les créneaux sautés ne comptent pas).
     static func hasEnoughProbes(sent: Int, valid: Int) -> Bool {
         valid >= ExperienceMethod.gameMinValidProbes && Double(valid) >= Double(sent) * ExperienceMethod.gameMinSuccessShare
-    }
-
-    /// Verdicts par usage, seuils inclusifs.
-    static func suits(_ usage: Usage, medianMs: Int64, jitterMs: Int64?, spikeCount: Int?) -> Bool {
-        switch usage {
-        case .competitiveGaming: medianMs <= 50 && (jitterMs.map { $0 <= 10 } ?? false) && spikeCount == 0
-        case .casualGaming: medianMs <= 100 && (jitterMs.map { $0 <= 30 } ?? false)
-        case .hdVideoCall: medianMs <= 150 && (jitterMs.map { $0 <= 30 } ?? false)
-        case .audioCall: medianMs <= 300
-        }
     }
 
     /// Note A à F de la latence sous charge : écart entre la pire latence sous charge

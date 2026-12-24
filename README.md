@@ -1,6 +1,6 @@
 # SignalQuest iOS
 
-Native SwiftUI app (180+ Swift files) for a social-first SignalQuest companion: end-to-end-encrypted (E2EE) messaging, LiveKit real-time calls, a WidgetKit extension with Live Activities, and MapKit-based coverage/antenna maps. It does not attempt to reproduce Android radio scanning because iOS public APIs do not expose fine cellular metrics such as RSRP, RSRQ, SINR, PCI, Cell ID, eNB/gNB, bands, ARFCN/EARFCN, timing advance, handovers, or neighbor cells.
+Native SwiftUI app (iOS 16+, Swift 6) for a social-first SignalQuest companion: end-to-end-encrypted (E2EE) messaging, LiveKit real-time calls, a WidgetKit extension with Live Activities, and MapKit-based coverage/antenna maps. It does not attempt to reproduce Android radio scanning because iOS public APIs do not expose fine cellular metrics such as RSRP, RSRQ, SINR, PCI, Cell ID, eNB/gNB, bands, ARFCN/EARFCN, timing advance, handovers, or neighbor cells.
 
 ## Scope
 
@@ -27,11 +27,11 @@ cd /Users/alexandregermain/Site/iOS
 xcodegen generate
 ```
 
-Current Codex environment note: `xcodegen` was not installed, so `SignalQuest.xcodeproj` was not generated in this pass. All Swift sources, configs, tests, and `project.yml` are present.
+`project.yml` is the source of truth. `SignalQuest.xcodeproj` is generated from it and also tracked in git: regenerate it with `xcodegen generate` after changing `project.yml`, never edit `project.pbxproj` by hand.
 
 ## Build And Test
 
-The local machine has Xcode 26.4.1, Swift 6.3.1, and the iOS 26.4 SDK available. Device types for iPhone 17 Pro and iPhone 16 Pro are available, but `xcrun simctl list runtimes` returned no installed iOS Simulator runtime in this Codex environment. If the runtime is installed later, use:
+Check the installed simulator runtimes first (`xcrun simctl list runtimes`), then prefer the repo runner (`ci_scripts/run_ios_quality_gates.sh`, see `docs/ios-quality-gates.md`). For a direct run, name a simulator that exists on the machine:
 
 ```bash
 cd /Users/alexandregermain/Site/iOS
@@ -39,21 +39,15 @@ xcodegen generate
 xcodebuild test -scheme SignalQuest -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 ```
 
-Fallback:
-
-```bash
-xcodebuild test -scheme SignalQuest -destination 'platform=iOS Simulator,name=iPhone 16 Pro'
-```
-
-If the device type exists but no simulator is created, create one after installing an iOS runtime:
+Create a simulator when the device type exists but none is created (replace the runtime identifier with an installed one):
 
 ```bash
 xcrun simctl create "iPhone 17 Pro" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-4
 ```
 
-Physical device note: `xctrace` showed `iPhone d’Alexandre (26.5)` as offline in this pass. A real build/run still requires the device to be online, trusted in Xcode, and signed with a valid Apple team/provisioning profile. Do not treat physical-device visibility as a completed test.
+Physical device note: a real build/run requires the device to be online, trusted in Xcode, and signed with a valid Apple team/provisioning profile. Do not treat physical-device visibility as a completed test.
 
-Syntax validation performed without a generated Xcode project:
+Quick syntax check without building the project:
 
 ```bash
 APP_SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)

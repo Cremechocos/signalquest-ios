@@ -31,13 +31,8 @@ struct PasswordResetScreen: View {
                     message(title: "Mot de passe mis à jour", text: "Tu peux maintenant te connecter avec ton nouveau mot de passe.")
                 }
             }
-            .navigationTitle("Nouveau mot de passe")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Fermer", action: onClose).accessibilityIdentifier("auth.reset.close")
-                }
-            }
+            // En-tête Halo, comme la connexion : titre entier et croix ronde.
+            .sqSheetBar("Nouveau mot de passe", closeIdentifier: "auth.reset.close", onClose: onClose)
         }
         .background(AppSensitiveContentMarker())
     }

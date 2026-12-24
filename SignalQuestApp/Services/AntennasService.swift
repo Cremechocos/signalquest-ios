@@ -180,13 +180,6 @@ final class AntennasService: AntennasServicing {
         bands.sorted().flatMap { ["B\($0)", "n\($0)"] }
     }
 
-    func listLegacy(bbox: BoundingBox) async throws -> [AntennaSite] {
-        try await api.request(
-            APIEndpoint(path: "/api/antennas", query: bbox.queryItems),
-            as: AntennasListResponse.self
-        ).antennas
-    }
-
     func details(id: String) async throws -> AntennaDetails {
         throw AntennasServiceError.marketRequired
     }

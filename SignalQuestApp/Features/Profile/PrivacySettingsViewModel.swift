@@ -143,11 +143,6 @@ final class PrivacySettingsViewModel: ObservableObject {
         await updatePreferences(UserPreferencesPatch(showHandleOnLeaderboard: value))
     }
 
-    func setShowHypothesisSystem(_ value: Bool) async {
-        guard value != preferences.showHypothesisSystem else { return }
-        await updatePreferences(UserPreferencesPatch(showHypothesisSystem: value))
-    }
-
     private func updatePreferences(_ patch: UserPreferencesPatch) async {
         guard checkSession(), preferencesLoaded, !isLoadingPreferences, !isSavingPreferences else { return }
         isSavingPreferences = true; errorMessage = nil

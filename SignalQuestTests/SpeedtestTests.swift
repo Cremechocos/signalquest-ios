@@ -128,10 +128,6 @@ final class SpeedtestTests: XCTestCase {
         let wifiNoFai = makeSpeedtestResult(downloadSeries: nil, uploadSeries: nil, connectionType: .wifi, networkOperatorName: nil, wifiSSID: "Livebox-1234")
         XCTAssertEqual(wifiNoFai.networkShareDisplayName, "Wi‑Fi")
 
-        XCTAssertEqual(
-            SpeedtestServerBar(operatorName: "SFR", network: "Wi‑Fi", server: "Lyon BBR").label,
-            "Wi‑Fi · SFR · Lyon BBR"
-        )
         XCTAssertEqual(SpeedtestPhase.finished.dialTitle, "Résultat")
     }
 
@@ -153,27 +149,7 @@ final class SpeedtestTests: XCTestCase {
     }
 
     @MainActor
-    func testSpeedtestPrimaryMetricsKeepUnitsAndDialBreathingRoom() {
-        let progress = SpeedtestLiveProgress(
-            phase: .download,
-            downloadAverageMbps: 198.4,
-            uploadAverageMbps: 64.2,
-            pingFinalMs: 21
-        )
-        let metrics = SpeedtestTriMetric(activePhase: .download, progress: progress, result: nil)
-        XCTAssertEqual(metrics.pingText, "21")
-        XCTAssertEqual(metrics.mbpsText(metrics.downloadMbps), "198")
-        XCTAssertEqual(metrics.mbpsText(metrics.uploadMbps), SpeedtestDetailSheet.formatSpeedParts(64.2).value)
-
-        // Pendant sa phase, la cellule lit le même débit instantané que l'aiguille.
-        let liveProgress = SpeedtestLiveProgress(
-            phase: .download,
-            downloadLiveMbps: 240,
-            downloadAverageMbps: 198.4
-        )
-        XCTAssertEqual(SpeedtestTriMetric(activePhase: .download, progress: liveProgress, result: nil).downloadMbps, 240)
-        XCTAssertEqual(SpeedtestTriMetric(activePhase: .upload, progress: liveProgress, result: nil).downloadMbps, 198.4)
-
+    func testSpeedtestDialKeepsBreathingRoom() {
         let dial = SignatureSpeedDial(
             value: 198.4,
             unit: "Mbps",

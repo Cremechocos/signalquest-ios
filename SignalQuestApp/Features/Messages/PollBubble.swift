@@ -97,7 +97,7 @@ struct PollBubble: View {
         let count = String(localized: "\(poll.totalVotes) vote")
         if effectivelyClosed { return String(localized: "Clôturé · \(count)") }
         if let endsAt = poll.endsAt {
-            let when = endsAt.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+            let when = endsAt.sqFirstOfMonth(endsAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
             return String(localized: "\(mode) · clôture le \(when) · \(count)")
         }
         return String(localized: "\(mode) · \(count)")

@@ -142,6 +142,7 @@ struct EditProfileView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .sqSheetBar("Modifier le profil", closeIdentifier: "profile.edit.close")
+        .sqGlassSheetPaper()
         .sqSheet(background: SQColor.bg)
         .interactiveDismissDisabled(isBusy)
         .onChangeCompat(of: avatarItem) { _, newValue in

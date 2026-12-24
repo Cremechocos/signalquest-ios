@@ -33,6 +33,9 @@ extension XCUIApplication {
 enum SignalQuestUITestSupport {
     static let tabs = ["Accueil", "Carte", "Tester", "Communauté", "Messages"]
 
+    /// iPad ou iPhone : les tests écrits pour un seul des deux s'ignorent sur l'autre (`XCTSkip`).
+    static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     /// Piste A de la carte : la recherche tient dans une loupe (`map.search.open`) ; son champ
     /// n'apparaît qu'au toucher. Rend le champ, ouvert et prêt à la saisie.
     @MainActor
@@ -54,6 +57,9 @@ enum SignalQuestUITestSupport {
     ) {
         app.launchArguments = arguments
         environment.forEach { app.launchEnvironment[$0.key] = $0.value }
+        // Un test qui tourne l'iPad ne doit pas laisser les suivants en paysage : l'orientation lue
+        // avant sa rotation est souvent « inconnue », et la remettre ne fait rien.
+        if isPad { XCUIDevice.shared.orientation = .portrait }
         app.sqLaunch(locale: locale)
         completeOnboardingIfNeeded(in: app)
     }

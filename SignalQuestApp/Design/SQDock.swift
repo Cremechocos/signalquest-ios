@@ -59,6 +59,16 @@ struct SQDock: View {
         isInUse ? clearance + fadeHeight + SQSpace.sm : spacing
     }
 
+    /// Voile du Liquid Glass : plein quand il y en a un, absent sur la carte et pendant un glissé.
+    /// Jamais translucide : le texte de la page ne doit pas se lire à travers la barre.
+    static func glassVeilOpacity(fades: Bool) -> Double { fades ? 1 : 0 }
+
+    /// Hauteur du fondu du voile : celle du dock déployé, réduite d'un tiers quand la barre est
+    /// repliée (`progress` de 0 à 1), pour que le voile accompagne la capsule rétrécie.
+    static func glassVeilFade(progress: CGFloat) -> CGFloat {
+        SQDockScrim.glassFadeHeight * (1 - SQDockScrim.foldedShrink * min(max(progress, 0), 1))
+    }
+
     /// Hauteur de la rangée d'icônes.
     static let rowHeight: CGFloat = 52
 
@@ -130,7 +140,6 @@ struct SQDock: View {
         let _ = SQRenderProbe.hit("dock")
         let progress = glassProgress
         let fades = selection != .map && !scroll.isScrubbing
-        let glassScrim = fades ? 0.78 - 0.5 * Double(progress) : 0
         Group {
             if usesGlass {
                 GeometryReader { proxy in
@@ -160,12 +169,13 @@ struct SQDock: View {
         // Sur la carte, pas de fondu : il recouvrirait la mention légale « Plans »,
         // qu'Apple impose lisible juste au-dessus du dock.
         // Page effacée (glissé, carte d'actions) : pas de fondu, il estompait le bas de la carte.
-        // En Liquid Glass, un fondu plus haut vers le papier, sans aplat : la page s'estompe sous la
-        // capsule de verre, comme le bord adouci d'iOS 27 sous sa barre d'onglets (le contenu restait
-        // net dessous, retour d'Alexandre du 17/12). Sur la carte et pendant un glissé, rien.
-        .background(SQDockScrim(fades: fades, glass: usesGlass)
-            .padding(.top, fades ? -(usesGlass ? SQDockScrim.glassFadeHeight : SQDockScrim.fadeHeight) : 0)
-            .opacity(usesGlass ? glassScrim : 1))
+        // En Liquid Glass, un voile de la couleur du fond de page : il efface le contenu juste avant la
+        // capsule et reste plein dessous jusqu'au bord de l'écran, la capsule garde son verre (choix
+        // d'Alexandre du 23/12, le texte se lisait à travers la barre). Il suit la barre repliée.
+        // Sur la carte et pendant un glissé, rien.
+        .background(SQDockScrim(fades: fades, glass: usesGlass, glassFade: Self.glassVeilFade(progress: progress))
+            .padding(.top, fades ? -(usesGlass ? Self.glassVeilFade(progress: progress) : SQDockScrim.fadeHeight) : 0)
+            .opacity(usesGlass ? Self.glassVeilOpacity(fades: fades) : 1))
         // Halo descend avec le contenu. Le verre se rétracte vers la gauche à hauteur constante.
         .offset(y: usesGlass ? 0 : scroll.offset)
         .opacity(usesGlass ? 1 : 1 - scroll.progress * 0.4)
@@ -742,6 +752,7 @@ final class SQDockScroll: ObservableObject {
 /// N'observe que `SQDockScroll` : rien d'autre ne se recalcule.
 struct SQDockScrubVeil: View {
     @ObservedObject var scroll: SQDockScroll
+    @Environment(\.horizontalSizeClass) private var horizontalSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Pilule d'action de chaque onglet qui en a une : montrée pour l'onglet survolé, à la
     /// place exacte de sa pilule, comme dans l'app Claude (lot 2 de la refonte, 16/12).
@@ -823,8 +834,9 @@ struct SQDockScrubVeil: View {
                         SQComposeFabLabel(systemImage: action.systemImage)
                             .id(tab)
                             .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)))
-                            .padding(.trailing, SQCommunityComposeButton.trailingInset)
-                            .frame(maxWidth: 560, alignment: .trailing)
+                            .padding(.trailing, SQCommunityComposeButton.trailing(regular: horizontalSize == .regular))
+                            .frame(maxWidth: SQCommunityComposeButton.maxWidth(regular: horizontalSize == .regular),
+                                   alignment: .trailing)
                             .frame(maxWidth: .infinity)
                             .padding(.bottom, SQCommunityComposeButton.bottomInset)
                             .allowsHitTesting(false)
@@ -869,9 +881,14 @@ struct SQCommunityComposeButton: View {
     @ObservedObject var registry: SQTabActionRegistry
     @ObservedObject var scroll: SQDockScroll
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.horizontalSizeClass) private var horizontalSize
 
     static let size: CGFloat = 56
     static let trailingInset: CGFloat = SQSpace.xl
+    /// iPad : la colonne de lecture du fil (700 pt, 16 pt de marge) ; le rond s'aligne sur son bord droit.
+    static let readableColumn: CGFloat = 700
+    static func trailing(regular: Bool) -> CGFloat { regular ? SQSpace.lg : trailingInset }
+    static func maxWidth(regular: Bool) -> CGFloat { regular ? readableColumn : 560 }
     /// Au-dessus de la réserve du dock : le fondu passe dessous, le rond reste net.
     static let bottomInset: CGFloat = SQDock.clearance + SQSpace.sm
 
@@ -887,9 +904,9 @@ struct SQCommunityComposeButton: View {
             .accessibilityLabel(Text(entry.title))
             .accessibilityIdentifier(entry.identifier)
             .accessibilityShowsLargeContentViewer { Label(entry.title, systemImage: entry.systemImage) }
-            .padding(.trailing, Self.trailingInset)
+            .padding(.trailing, Self.trailing(regular: horizontalSize == .regular))
             .padding(.bottom, Self.bottomInset)
-            .frame(maxWidth: 560, alignment: .trailing)
+            .frame(maxWidth: Self.maxWidth(regular: horizontalSize == .regular), alignment: .trailing)
             .frame(maxWidth: .infinity)
             // Halo : le rond descend avec la barre, sans quitter l'écran. En Liquid Glass, la barre se
             // réduit sur place : le rond ne bouge pas.
@@ -1413,17 +1430,28 @@ private struct SQDockScrim: View {
     static let fadeHeight: CGFloat = 28
     /// Liquid Glass : le fondu commence plus haut, la capsule flotte sur une page qui s'estompe.
     static let glassFadeHeight: CGFloat = 44
+    /// Part de ce fondu retirée quand la barre est repliée.
+    static let foldedShrink: CGFloat = 1.0 / 3
     var fades = true
     var glass = false
+    /// Hauteur du fondu en Liquid Glass (réduite quand la barre est repliée).
+    var glassFade: CGFloat = SQDockScrim.glassFadeHeight
 
     var body: some View {
         Group {
             if glass {
-                LinearGradient(stops: [
-                    .init(color: SQColor.bg.opacity(0), location: 0),
-                    .init(color: SQColor.bg.opacity(0.88), location: 0.55),
-                    .init(color: SQColor.bg, location: 1)
-                ], startPoint: .top, endPoint: .bottom)
+                // Le fondu sur la hauteur dont la page s'efface, puis le fond plein jusqu'au bord de l'écran.
+                VStack(spacing: 0) {
+                    if fades {
+                        LinearGradient(stops: [
+                            .init(color: SQColor.bg.opacity(0), location: 0),
+                            .init(color: SQColor.bg.opacity(0.96), location: 0.72),
+                            .init(color: SQColor.bg, location: 1)
+                        ], startPoint: .top, endPoint: .bottom)
+                            .frame(height: glassFade)
+                    }
+                    SQColor.bg
+                }
             } else {
                 VStack(spacing: 0) {
                     if fades {

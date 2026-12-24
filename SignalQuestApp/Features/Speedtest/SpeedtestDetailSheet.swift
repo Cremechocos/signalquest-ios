@@ -636,7 +636,7 @@ struct SpeedtestDetailContent: View {
                         .font(SQFont.body(13, .semibold, relativeTo: .footnote))
                         .foregroundStyle(SQColor.label)
                     methodLines(phase)
-                        .font(.caption)
+                        .font(SQType.caption)
                         .foregroundStyle(SQColor.labelSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -645,7 +645,7 @@ struct SpeedtestDetailContent: View {
             // La même phrase qu'Android et le site (QA-063), dès qu'une médiane est affichée.
             if methodPhases.contains(where: { ($0.throughputMedianMbps ?? 0) > 0 }) {
                 Text("Médiane : la moitié des secondes mesurées est au-dessus, l’autre moitié au-dessous.")
-                    .font(.caption)
+                    .font(SQType.caption)
                     .foregroundStyle(SQColor.labelSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, SQSpace.xs)
@@ -994,7 +994,7 @@ struct SpeedtestVisibilityControls: View {
                 if let message = model.confirmationMessage {
                     Text(message)
                         .font(SQType.caption)
-                        .foregroundStyle(SQColor.success)
+                        .foregroundStyle(SQColor.successInk)
                         .accessibilityIdentifier("speedtest.visibility.confirmation")
                 }
                 if onShowOnMap != nil || model.canHide {

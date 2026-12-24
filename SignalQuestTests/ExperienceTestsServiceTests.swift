@@ -91,6 +91,13 @@ final class ExperienceTestsServiceTests: XCTestCase {
         XCTAssertEqual(result.tests, tests)
         XCTAssertEqual(result.city, "Grenoble")
         XCTAssertEqual(result.platform, "ios")
+        XCTAssertEqual(result.methodology, ExperienceMethod.methodology)
+        // Un test ancien garde sa méthode ; sans elle, l'écran retombe sur la méthode courante.
+        var older = try XCTUnwrap(JSONSerialization.jsonObject(with: try submission(tests).body()) as? [String: Any])
+        older["methodology"] = "experience-v4"
+        XCTAssertEqual(ExperienceResultReader.read(older)?.methodology, "experience-v4")
+        older["methodology"] = nil
+        XCTAssertNil(try XCTUnwrap(ExperienceResultReader.read(older)).methodology)
         XCTAssertEqual(result.network.operatorKey, "ORANGE")
         XCTAssertEqual(result.measuredAt.timeIntervalSince1970, 1_793_019_912.123, accuracy: 0.0005)
     }

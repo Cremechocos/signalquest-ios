@@ -20,7 +20,11 @@ final class TwoFactorErrorQATests: XCTestCase {
               let fixture = try? JSONDecoder().decode(Fixture.self, from: data),
               fixture.baseURL == "http://127.0.0.1:4321", fixture.database == "sq_speedtest_interop_20260912_test",
               fixture.email.hasPrefix("twofactor-interop-"), fixture.email.hasSuffix("@local.test") else {
-            XCTFail("Invalid isolated fixture"); return
+            throw XCTSkip("Requires the isolated error-only account fixture")
+        }
+        // Un test écrit pour un format d'écran s'ignore sur l'autre, au lieu d'échouer.
+        guard SignalQuestUITestSupport.isPad == iPad else {
+            throw XCTSkip(iPad ? "Requires an iPad destination" : "Requires an iPhone destination")
         }
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -28,10 +32,9 @@ final class TwoFactorErrorQATests: XCTestCase {
         defer { app.terminate() }
         SignalQuestUITestSupport.launch(app, arguments: ["--reset-onboarding"],
             environment: ["SQ_AUTH_TOKEN": fixture.token, "SQ_QA_SPEEDTEST_AUTORUN": "0", "SQ_QA_SPEEDTEST_EXIT": "0"], locale: locale)
-        XCTAssertEqual(min(app.frame.width, app.frame.height) >= 600, iPad)
         let profile = SignalQuestUITestSupport.tab(named: locale == "fr" ? "Profil" : "Profile", in: app)
         XCTAssertTrue(profile.waitForExistence(timeout: 30)); profile.tap()
-        let settings = app.staticTexts[locale == "fr" ? "Réglages" : "Settings"].firstMatch
+        let settings = app.buttons["profile.settings"].firstMatch
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app)); settings.tap()
         let activation = app.buttons["settings.twoFactor"].firstMatch
         XCTAssertTrue(activation.waitForExistence(timeout: 10)); activation.tap()
@@ -77,7 +80,7 @@ final class TwoFactorSuccessQATests: XCTestCase {
 
         let profile = SignalQuestUITestSupport.tab(named: locale == "fr" ? "Profil" : "Profile", in: app)
         XCTAssertTrue(profile.waitForExistence(timeout: 30)); profile.tap()
-        let settings = app.staticTexts[locale == "fr" ? "Réglages" : "Settings"].firstMatch
+        let settings = app.buttons["profile.settings"].firstMatch
         XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app)); settings.tap()
         let activation = app.buttons["settings.twoFactor"].firstMatch
         XCTAssertTrue(activation.waitForExistence(timeout: 10)); activation.tap()

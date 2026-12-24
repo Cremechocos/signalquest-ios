@@ -721,6 +721,60 @@ actor E2EEAutoMediaCache {
         try? FileManager.default.removeItem(at: workDirectory(ownerScopeId: ownerScopeId))
     }
 
+    /// Les copies déchiffrées des pièces d'un message supprimé, expiré ou effacé de cet appareil.
+    nonisolated static func remove(blobIds: [String], ownerScopeId: String, rootURL: URL? = nil) {
+        let owner = (rootURL ?? defaultRoot).appendingPathComponent(digest(ownerScopeId), isDirectory: true)
+        for blobId in blobIds {
+            try? FileManager.default.removeItem(at: owner.appendingPathComponent(digest(blobId), isDirectory: true))
+        }
+    }
+
+    /// Une seule fois, au lancement : avant la vague 9, les pièces d'un message supprimé ou expiré
+    /// restaient ici. Tout le cache repart de zéro ; une pièce encore là se retélécharge à l'ouverture.
+    nonisolated static func dropCacheFromOlderVersions(
+        defaults: UserDefaults = .standard, rootURL: URL? = nil,
+        finish: (@escaping @Sendable () -> Void) -> Void = { DispatchQueue.global(qos: .utility).async(execute: $0) }
+    ) {
+        let key = "e2ee.media.cache.version", current = 2
+        guard defaults.integer(forKey: key) < current else { return }
+        let root = rootURL ?? defaultRoot
+        // Renommé tout de suite, effacé ensuite hors du lancement : un téléchargement neuf ne croise pas
+        // l'effacement. Le numéro n'est noté qu'à la fin : une app coupée avant recommence.
+        let folder = root.deletingLastPathComponent(), prefix = "e2ee-media-old-"
+        if FileManager.default.fileExists(atPath: root.path) {
+            guard (try? FileManager.default.moveItem(
+                at: root, to: folder.appendingPathComponent(prefix + UUID().uuidString, isDirectory: true)
+            )) != nil else { return }
+        }
+        nonisolated(unsafe) let defaults = defaults
+        finish {
+            let olds = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.lastPathComponent.hasPrefix(prefix) }
+            for old in olds { try? FileManager.default.removeItem(at: old) }
+            if olds.allSatisfy({ !FileManager.default.fileExists(atPath: $0.path) }) { defaults.set(current, forKey: key) }
+        }
+    }
+
+    /// Au lancement : copies en clair laissées dans le dossier temporaire par une app coupée en route
+    /// (vocal en cours, copie à transcrire, vidéo choisie), et restes de téléchargements d'anciennes versions.
+    nonisolated static func purgeTemporaryCopies(in base: URL = FileManager.default.temporaryDirectory) {
+        let fileManager = FileManager.default
+        func files(_ directory: URL) -> [URL] {
+            ((try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey])) ?? [])
+                .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+        }
+        for file in files(base) where isTemporaryCopy(file.lastPathComponent) { try? fileManager.removeItem(at: file) }
+        // Rangés par compte depuis le 22/12 : un fichier posé directement là vient d'avant.
+        for file in files(base.appendingPathComponent("e2ee-blobs", isDirectory: true)) { try? fileManager.removeItem(at: file) }
+    }
+
+    nonisolated static func isTemporaryCopy(_ name: String) -> Bool {
+        let stem = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension.lowercased()
+        if ext == "m4a" { return stem.hasPrefix("voice-") || stem.hasPrefix("transcribe-") }
+        if ext == "bin" { return stem.hasPrefix("sq-e2ee-history-") }
+        return ["mov", "mp4", "m4v"].contains(ext) && UUID(uuidString: stem) != nil
+    }
+
     private static func digest(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }

@@ -197,12 +197,6 @@ struct SentinelleIncident: Decodable, Identifiable, Hashable, Sendable {
     var family: SentinelleFamily? { familyRaw.flatMap(SentinelleFamily.init(rawValue:)) }
 
     var isOutage: Bool { kind == "outage" }
-
-    /// Un incident sans famille se rapporte à toute la connexion : le masquer
-    /// sur la page d'une adresse ferait disparaître des coupures réelles.
-    func concerns(_ family: SentinelleFamily) -> Bool {
-        self.family == nil || self.family == family
-    }
 }
 
 // MARK: - Séries de mesures

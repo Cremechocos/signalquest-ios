@@ -98,12 +98,7 @@ struct ZoneAlertSettingsView: View {
 
     var body: some View {
         List {
-            Section {
-                SQPageTitle(title: "Pannes près de mes lieux")
-                    .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: SQSpace.xxs, bottom: SQSpace.sm, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
+            SQListPageTitle { SQPageTitle(title: "Pannes près de mes lieux") }
             // En tête : en bas de liste, l'erreur d'un réglage restait hors écran.
             if let error = model.errorMessage {
                 Section {

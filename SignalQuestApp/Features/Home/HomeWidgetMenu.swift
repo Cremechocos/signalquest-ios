@@ -255,6 +255,7 @@ struct HomeWidgetSettings<Preview: View>: View {
         }
         .sqSheetBar(Text(verbatim: module.title), closeIdentifier: "home.settings.close", background: SQColor.bg)
         .presentationDetents([.large])
-        .sqSheet()
+        // Fond crème comme l'en-tête : sans lui, la feuille restait blanche.
+        .sqSheet(background: SQColor.bg)
     }
 }

@@ -59,6 +59,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Pièces d'une reprise de messages coupée au lancement précédent (REC-5) : aucune ne tourne
         // encore, le dossier se vide avant qu'une nouvelle puisse commencer.
         E2EEAutoHistoryImporter.purgeWorkDirectory()
+        E2EEAutoMediaCache.purgeTemporaryCopies()
+        E2EEAutoMediaCache.dropCacheFromOlderVersions()
         guard Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist") != nil else {
             Self.logger.error("GoogleService-Info.plist absent : Firebase désactivé (push et Crashlytics inopérants).")
             return true

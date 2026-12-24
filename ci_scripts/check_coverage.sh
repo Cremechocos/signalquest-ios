@@ -13,6 +13,9 @@ TARGET_PATTERN="${SQ_COVERAGE_TARGET:-^SignalQuest([.]app)?$}"
 LINE_MIN="${SQ_LINE_COVERAGE_MIN:-35}"
 BRANCH_MIN="${SQ_BRANCH_COVERAGE_MIN:-60}"
 CRITICAL_MIN="${SQ_CRITICAL_COVERAGE_MIN:-90}"
+# Plancher par fichier (listé ou surveillé). 0 = seulement « au moins une ligne couverte » :
+# à relever après une mesure de la suite complète, jamais au-dessus de ce qu'elle tient.
+FILE_MIN="${SQ_CRITICAL_FILE_MIN:-0}"
 CRITICAL_PATHS="${SQ_CRITICAL_COVERAGE_PATHS:-$ROOT/ci_scripts/critical_coverage_paths.txt}"
 REQUIRE_BRANCH="${SQ_REQUIRE_BRANCH_COVERAGE:-0}"
 
@@ -42,7 +45,7 @@ trap 'rm -f "$JSON_FILE"' EXIT
 
 xcrun xccov view --report --json "$RESULT_BUNDLE" > "$JSON_FILE"
 
-/usr/bin/python3 - "$JSON_FILE" "$TARGET_PATTERN" "$LINE_MIN" "$BRANCH_MIN" "$CRITICAL_MIN" "$CRITICAL_PATHS" "$REQUIRE_BRANCH" <<'PY'
+/usr/bin/python3 - "$JSON_FILE" "$TARGET_PATTERN" "$LINE_MIN" "$BRANCH_MIN" "$CRITICAL_MIN" "$CRITICAL_PATHS" "$REQUIRE_BRANCH" "$FILE_MIN" <<'PY'
 import json
 import re
 import sys
@@ -56,6 +59,7 @@ from pathlib import Path
     critical_min_raw,
     critical_paths_raw,
     require_branch_raw,
+    file_min_raw,
 ) = sys.argv[1:]
 
 
@@ -90,6 +94,7 @@ def branch_percent(node):
 line_min = threshold(line_min_raw, "lignes")
 branch_min = threshold(branch_min_raw, "branches")
 critical_min = threshold(critical_min_raw, "logique critique")
+file_min = threshold(file_min_raw, "fichier")
 require_branch = require_branch_raw.lower() in {"1", "true", "yes", "on"}
 
 with open(report_path, encoding="utf-8") as stream:
@@ -110,22 +115,35 @@ if executable <= 0:
     raise SystemExit(f"error: aucune ligne exécutable pour {target.get('name', '?')}")
 line_coverage = 100 * covered / executable
 
+# Deux sections : les fichiers agrégés (seuil critique) puis, sous « [surveillés] »,
+# ceux qui ne sont contrôlés que fichier par fichier.
 patterns = []
+watched = []
+section = patterns
 for raw_line in Path(critical_paths_raw).read_text(encoding="utf-8").splitlines():
     candidate = raw_line.strip()
-    if candidate and not candidate.startswith("#"):
-        patterns.append(candidate.replace("\\", "/"))
+    if candidate == "[surveillés]":
+        section = watched
+    elif candidate and not candidate.startswith("#"):
+        section.append(candidate.replace("\\", "/"))
 if not patterns:
     raise SystemExit("error: la liste des chemins critiques est vide")
 
+target_files = [(str(entry.get("path", "")).replace("\\", "/"), entry) for entry in target.get("files", [])]
 critical_files = []
-for file_entry in target.get("files", []):
-    path = str(file_entry.get("path", "")).replace("\\", "/")
-    if any(pattern in path for pattern in patterns):
-        critical_files.append(file_entry)
-
-if not critical_files:
-    raise SystemExit("error: aucun fichier critique ne correspond au rapport xccov")
+watched_files = []
+missing = []
+for group, selected in ((patterns, critical_files), (watched, watched_files)):
+    for pattern in group:
+        found = [entry for path, entry in target_files if pattern in path]
+        if not found:
+            missing.append(pattern)
+        selected.extend(entry for entry in found if entry not in selected)
+if missing:
+    raise SystemExit(
+        "error: motif sans fichier dans le rapport xccov (fichier renommé, déplacé ou supprimé ?): "
+        + ", ".join(missing)
+    )
 
 critical_covered = sum(int(file_entry.get("coveredLines", 0)) for file_entry in critical_files)
 critical_executable = sum(int(file_entry.get("executableLines", 0)) for file_entry in critical_files)
@@ -159,6 +177,18 @@ print(
 )
 
 failures = []
+for entry in critical_files + watched_files:
+    file_executable = int(entry.get("executableLines", 0))
+    if file_executable <= 0:
+        failures.append(f"aucun code exécutable dans {entry.get('path', '?')}")
+        continue
+    file_covered = int(entry.get("coveredLines", 0))
+    file_coverage = 100 * file_covered / file_executable
+    print(f"coverage file={file_coverage:.2f}% ({file_covered}/{file_executable}) {entry.get('path', '?')}")
+    if file_covered == 0:
+        failures.append(f"aucune ligne couverte dans {entry.get('path', '?')}")
+    elif file_coverage + 1e-9 < file_min:
+        failures.append(f"couverture {file_coverage:.2f}% < {file_min:.2f}% pour {entry.get('path', '?')}")
 if line_coverage + 1e-9 < line_min:
     failures.append(f"couverture lignes {line_coverage:.2f}% < {line_min:.2f}%")
 if critical_coverage + 1e-9 < critical_min:

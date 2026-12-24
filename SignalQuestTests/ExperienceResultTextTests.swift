@@ -78,26 +78,6 @@ final class ExperienceResultTextTests: XCTestCase {
         XCTAssertEqual(ExperienceResultText.web(busy, failure: nil).headline, "Échec de la mesure")
     }
 
-    // MARK: Jeu et appels
-
-    func testGameVerdictFollowsTheUsageThresholds() {
-        var result = ExperienceGameResult(state: .measured, medianMs: 41, jitterMs: 8.1, maxMs: 187, spikeCount: 4)
-        let line = ExperienceResultText.game(result, failure: nil)
-        XCTAssertEqual(line.headline, "Convient aux appels vidéo et au jeu occasionnel, pas au jeu compétitif")
-        XCTAssertEqual(line.detail, "41 ms · gigue 8,1 ms · 4 à-coups · MAX 187 ms")
-
-        result.spikeCount = 0
-        XCTAssertEqual(ExperienceResultText.game(result, failure: nil).headline, "Convient à tous les usages, jeu compétitif compris")
-        XCTAssertEqual(ExperienceResultText.gameVerdict(medianMs: 120, jitterMs: 12, spikeCount: 0), "Convient aux appels vidéo, pas au jeu")
-        XCTAssertEqual(ExperienceResultText.gameVerdict(medianMs: 250, jitterMs: 40, spikeCount: 9), "Convient aux appels audio seulement")
-        XCTAssertEqual(ExperienceResultText.gameVerdict(medianMs: 320, jitterMs: 5, spikeCount: 0),
-                       "Latence trop élevée pour le jeu et les appels")
-        // Gigue décimale arrondie une fois, demi vers le haut, avant le seuil : 10,5 ms ne tient pas 10 ms.
-        XCTAssertEqual(ExperienceResultText.game(ExperienceGameResult(state: .measured, medianMs: 40, jitterMs: 10.5, spikeCount: 0),
-                                                 failure: nil).headline,
-                       "Convient aux appels vidéo et au jeu occasionnel, pas au jeu compétitif")
-    }
-
     // MARK: Envoi
 
     func testUploadSaysEachFileAndItsRate() {
@@ -148,27 +128,7 @@ final class ExperienceResultTextTests: XCTestCase {
         XCTAssertEqual(ExperienceResultText.webSpread(stats), "462 ms · 22 %")
     }
 
-    func testUsageVerdictListsEachCriterionAgainstItsThreshold() {
-        let competitive = ExperienceResultText.criteria(.competitiveGaming, medianMs: 41, jitterMs: 8.1, spikeCount: 4)
-        XCTAssertEqual(competitive.map(\.met), [true, true, false], "4 à-coups : aucun toléré")
-        XCTAssertEqual(competitive.map(\.value), ["41 ms", "8,1 ms", "4"])
-        XCTAssertEqual(competitive.map(\.threshold), ["≤ 50 ms", "≤ 10 ms", "aucun toléré"])
-        // Même règle que le verdict du résultat : gigue arrondie une fois, 10,5 ms dépasse 10 ms.
-        XCTAssertFalse(ExperienceResultText.criteria(.competitiveGaming, medianMs: 40, jitterMs: 10.5, spikeCount: 0)[1].met)
-        XCTAssertTrue(ExperienceResultText.criteria(.competitiveGaming, medianMs: 40, jitterMs: 10.4, spikeCount: 0).allSatisfy(\.met))
-        XCTAssertEqual(ExperienceResultText.criteria(.audioCall, medianMs: 300, jitterMs: nil, spikeCount: nil).map(\.met), [true],
-                       "seuil inclusif, la latence seule compte")
-        XCTAssertEqual(ExperienceResultText.criteria(.hdVideoCall, medianMs: 120, jitterMs: nil, spikeCount: 0).map(\.met), [true, false],
-                       "gigue non mesurée : le critère n'est pas tenu")
-        for usage in ExperienceGameStats.Usage.allCases {
-            for (median, jitter, spikes) in [(41, 8.1, 4), (120, 12.0, 0), (250, 40.0, 9), (45, 10.5, 0), (150, 30.4, 1)] {
-                XCTAssertEqual(
-                    ExperienceResultText.criteria(usage, medianMs: Int64(median), jitterMs: jitter, spikeCount: spikes).allSatisfy(\.met),
-                    ExperienceGameStats.suits(usage, medianMs: Int64(median), jitterMs: ExperienceSubmission.roundHalfUp(jitter), spikeCount: spikes),
-                    "le détail et le verdict disent la même chose"
-                )
-            }
-        }
+    func testSpikesSayTheirShareOnlyWhenThereAreSome() {
         XCTAssertEqual(ExperienceResultText.spikes(count: 4, share: 4.0 / 300), "4 · 1,3 % du temps")
         XCTAssertEqual(ExperienceResultText.spikes(count: 0, share: 0), "0", "pas de « 0,0 % du temps »")
     }
@@ -189,16 +149,6 @@ final class ExperienceResultTextTests: XCTestCase {
     }
 
     // MARK: États et unités
-
-    func testUnselectedOrUnmeasuredTestsSayNotMeasured() {
-        var tests = ExperienceTestsResult()
-        XCTAssertEqual(ExperienceResultText.line(.webPage, in: tests).headline, "Non mesuré")
-        tests.gameAndCalls = ExperienceGameResult(state: .notTested, reason: .offline)
-        XCTAssertEqual(ExperienceResultText.line(.gameAndCalls, in: tests).headline, "Non mesuré")
-        tests.gameAndCalls = ExperienceGameResult(state: .failed)
-        XCTAssertEqual(ExperienceResultText.line(.gameAndCalls, in: tests, failure: .routeChanged).headline,
-                       "Échec : serveur de mesure redirigé")
-    }
 
     func testUnits() {
         XCTAssertEqual(ExperienceResultText.megabytes(109_000_000), "109,0 Mo")

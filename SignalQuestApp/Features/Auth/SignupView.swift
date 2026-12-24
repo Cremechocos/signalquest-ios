@@ -107,8 +107,8 @@ struct SignupView: View {
                         .padding(.horizontal, SQSpace.md2)
                         .padding(.bottom, SQSpace.sm2)
                         AuthFieldDivider()
-                        AuthFieldRow("Email", isFocused: focus == .email) {
-                            TextField("Email", text: $email, prompt: SQFormPrompt.text("nom@exemple.fr"))
+                        AuthFieldRow("E-mail", isFocused: focus == .email) {
+                            TextField("E-mail", text: $email, prompt: SQFormPrompt.text("nom@exemple.fr"))
                                 .textInputAutocapitalization(.never)
                                 .keyboardType(.emailAddress)
                                 .textContentType(.username)
@@ -116,7 +116,7 @@ struct SignupView: View {
                                 .submitLabel(.next)
                                 .focused($focus, equals: .email)
                                 .onSubmit { focus = .password }
-                                .accessibilityLabel("Email")
+                                .accessibilityLabel("E-mail")
                                 .accessibilityIdentifier("auth.signup.email")
                         } onTap: { focus = .email }
                         // L'erreur du serveur porte presque toujours sur l'adresse :

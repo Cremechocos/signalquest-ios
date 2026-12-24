@@ -133,13 +133,10 @@ struct NotificationSettingsView: View {
 
     var body: some View {
         Form {
-            Section {
+            SQListPageTitle {
                 SQPageTitle(title: "Notifications",
                             subtitle: Text("Chaque réglage s’enregistre dès que tu le changes."))
             }
-            .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: 0, bottom: SQSpace.md, trailing: 0))
-            .listRowBackground(Color.clear)
-
             // En tête : en bas de liste, l'erreur d'un interrupteur restait hors écran.
             if let error = model.errorMessage {
                 Section {

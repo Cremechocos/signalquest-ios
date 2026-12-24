@@ -71,6 +71,13 @@ Les seuils sont paramétrables avec `SQ_LINE_COVERAGE_MIN`,
 sélectionnée via la regex `SQ_COVERAGE_TARGET`. Une autre liste de fichiers
 critiques peut être fournie par `SQ_CRITICAL_COVERAGE_PATHS`.
 
+Le script vérifie aussi chaque fichier : un motif de la liste qui ne trouve aucun
+fichier du rapport (fichier renommé ou supprimé) fait échouer le gate, et chaque
+fichier listé doit avoir au moins une ligne couverte. Sous `[surveillés]`, la liste
+nomme des fichiers contrôlés un par un sans entrer dans l'agrégat de 90 %.
+`SQ_CRITICAL_FILE_MIN` fixe un plancher par fichier (0 par défaut) : à relever après
+une mesure de la suite complète, jamais au-dessus de ce qu'elle tient.
+
 Xcode 27 expose les lignes mais pas les branches dans le JSON `xccov`. Le script
 signale donc explicitement le gate branches comme indisponible. Pour imposer un
 échec tant qu'un outil de couverture de branches n'est pas branché, définir

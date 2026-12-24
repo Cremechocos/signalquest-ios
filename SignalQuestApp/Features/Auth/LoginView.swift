@@ -887,7 +887,7 @@ struct AuthPasswordRuleLine: View {
                 .accessibilityHidden(true)
         }
         .font(SQType.caption)
-        .foregroundStyle(isValid ? SQColor.success : issue == nil ? SQColor.labelSecondary : SQColor.dangerInk)
+        .foregroundStyle(isValid ? SQColor.successInk : issue == nil ? SQColor.labelSecondary : SQColor.dangerInk)
         .padding(.leading, SQSpace.xs)
         .padding(.top, -SQSpace.sm)
         .background { if let issue { Color.clear.sqAnnounce(issue) } }

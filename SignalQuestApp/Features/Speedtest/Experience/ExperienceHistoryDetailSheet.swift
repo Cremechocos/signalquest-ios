@@ -23,7 +23,7 @@ struct ExperienceHistoryDetailSheet: View {
                         if let openedTest {
                             ExperienceDetailView(
                                 tests: detail.result.tests, failure: detail.failures[openedTest],
-                                usage: detail.usage[openedTest], test: openedTest,
+                                usage: detail.usage[openedTest], methodology: detail.result.methodology, test: openedTest,
                                 back: { self.openedTest = nil }
                             )
                         } else {
@@ -87,7 +87,7 @@ struct ExperienceHistoryDetailSheet: View {
             }
 
             ExperienceUseList(
-                items: ExperienceUseItem.items(detail.result.tests, failures: detail.failures),
+                items: ExperienceUseItem.items(detail.result.tests, methodology: detail.result.methodology, failures: detail.failures),
                 identifier: "experience.history.detail",
                 open: { openedTest = $0 }
             )

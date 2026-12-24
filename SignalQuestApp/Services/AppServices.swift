@@ -239,24 +239,31 @@ final class AppServices: ObservableObject {
     /// Construit dans une méthode : Swift 6 refuse des fermetures `@MainActor`
     /// asynchrones écrites directement dans l'initialiseur d'une `lazy var`.
     private func makePendingQueues() -> PendingQueueFlusher {
-        PendingQueueFlusher(steps: [
-            { [weak self] in await self?.speedtest.retryPendingSaves() },
+        PendingQueueFlusher(steps: pendingQueueSteps().map(\.run))
+    }
+
+    /// Nom de chaque file rejouée, dans l'ordre d'un passage : un test le compare aux files existantes.
+    func pendingQueueNames() -> [String] { pendingQueueSteps().map(\.name) }
+
+    private func pendingQueueSteps() -> [(name: String, run: PendingQueueFlusher.Step)] {
+        [
+            ("speedtests", { [weak self] in await self?.speedtest.retryPendingSaves() }),
             // Après les speedtests : le récap traduit leurs ids locaux en ids serveur.
-            { [weak self] in await self?.driveTripSummaries.flush() },
-            { [weak self] in await self?.feed.retryPendingPosts() },
+            ("tripSummaries", { [weak self] in await self?.driveTripSummaries.flush() }),
+            ("posts", { [weak self] in await self?.feed.retryPendingPosts() }),
             // Suppressions annoncées dont le délai « Annuler » a passé sans envoi (app tuée, COM-01).
-            { [weak self] in
+            ("postDeletions", { [weak self] in
                 guard let self else { return }
                 await PendingPostDeletions.shared.flush(using: self.feed)
-            },
-            { [weak self] in await self?.retryPendingTextMessages() },
-            { [weak self] in await self?.messages.retryPendingAttachments() },
-            { [weak self] in await self?.v2SendRetry.runNow() },
-            { [weak self] in await self?.retryPendingMediaSends() },
-            { [weak self] in await self?.customSites.retryPending() },
-            { [weak self] in await self?.experienceTests.retryPending() },
-            { [weak self] in await self?.bugReports.retryPending() },
-        ])
+            }),
+            ("texts", { [weak self] in await self?.retryPendingTextMessages() }),
+            ("attachments", { [weak self] in await self?.messages.retryPendingAttachments() }),
+            ("v2Texts", { [weak self] in await self?.v2SendRetry.runNow() }),
+            ("media", { [weak self] in await self?.retryPendingMediaSends() }),
+            ("sites", { [weak self] in await self?.customSites.retryPending() }),
+            ("experiences", { [weak self] in await self?.experienceTests.retryPending() }),
+            ("bugReports", { [weak self] in await self?.bugReports.retryPending() }),
+        ]
     }
 
     /// Nombre de conversations non lues — alimente le badge de l'onglet Messages.

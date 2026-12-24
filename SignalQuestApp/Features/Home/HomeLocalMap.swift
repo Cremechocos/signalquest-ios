@@ -12,6 +12,8 @@ struct HomeLocalMap: View {
     let outages: [CommunityOutage]
     let news: [HomeNetworkNews]
     let measures: [AndroidSpeedtestMarker]
+    /// Antennes autour de la position (Accueil sans compte), posées en points ; vide pour un membre.
+    var antennas: [HomeMapAntenna] = []
 
     @EnvironmentObject private var router: AppRouter
     @Environment(\.colorScheme) private var colorScheme
@@ -237,6 +239,7 @@ struct HomeLocalMap: View {
                         return CGPoint(x: point.x * x, y: point.y * y)
                     }
                     let origin = project(center)
+                    antennaDots(antennas, project: project, bounds: bounds)
                     let points = markers.map { project($0.coordinate) }
                     let targets = Self.positions(points: points, origin: origin, bounds: bounds)
                     ForEach(Array(markers.enumerated()), id: \.element.id) { index, pin in
@@ -259,6 +262,23 @@ struct HomeLocalMap: View {
                 // repères sur des coordonnées qui ne sont pas celles du plan.
                 .transaction { $0.animation = nil }
             }
+    }
+
+    /// Des points sans geste : la carte entière ouvre la Carte. Hors de la commande, des crédits
+    /// et de la position.
+    private func antennaDots(_ items: [HomeMapAntenna], project: @escaping (CLLocationCoordinate2D) -> CGPoint,
+                             bounds: CGSize) -> some View {
+        let safe = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - 30))
+        let control = CGRect(x: bounds.width - 56, y: 0, width: 56, height: 56)
+        let origin = project(center)
+        return ForEach(items) { item in
+            let point = project(item.coordinate)
+            if safe.contains(point), !control.contains(point), hypot(point.x - origin.x, point.y - origin.y) > 24 {
+                HomeAntennaDot(count: item.count).position(point)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var centerMark: some View {
@@ -357,5 +377,39 @@ struct HomeLocalMapPlaceholder: View {
         .frame(height: HomeLocalMap.height(for: size, regular: widthClass == .regular))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Chargement…")
+    }
+}
+
+/// Une antenne, ou un groupe d'antennes, sur le plan de l'Accueil sans compte (mêmes données que la Carte).
+struct HomeMapAntenna: Identifiable, Equatable {
+    let id: String
+    let coordinate: CLLocationCoordinate2D
+    /// 1 = une antenne ; plus = un groupe, affiché avec son nombre.
+    let count: Int
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.count == rhs.count
+            && lhs.coordinate.latitude == rhs.coordinate.latitude && lhs.coordinate.longitude == rhs.coordinate.longitude
+    }
+}
+
+private struct HomeAntennaDot: View {
+    let count: Int
+
+    var body: some View {
+        if count > 1 {
+            Text(verbatim: count > 99 ? "99+" : "\(count)")
+                .font(SQType.micro(.bold))
+                .foregroundStyle(SQColor.onInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: 28, height: 28)
+                .background(SQColor.label, in: Circle())
+                .overlay { Circle().strokeBorder(SQColor.surface, lineWidth: 2) }
+        } else {
+            Circle().fill(SQColor.label)
+                .frame(width: 12, height: 12)
+                .overlay { Circle().strokeBorder(SQColor.surface, lineWidth: 2) }
+        }
     }
 }

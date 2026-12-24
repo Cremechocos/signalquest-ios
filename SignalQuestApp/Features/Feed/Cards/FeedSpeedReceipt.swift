@@ -62,11 +62,16 @@ struct FeedSpeedReceipt: View {
     var body: some View {
         let request = FeedSpeedTraceReader.Request(testID)
         let trace = displayed?.request == request ? displayed?.trace : nil
+        // Lecture finie, sans courbe (ancien test) : en grand texte, la place réservée serait un vide.
+        let readWithoutTrace = displayed != nil && displayed?.request == request && trace == nil
         let stacked = typeSize >= .xxLarge
-        // Une ancienne mesure peut n’avoir que ses agrégats. Mettre la
-        // pointe ou l’envoi à droite sans laisser une zone de graphique vide.
-        let summaryOnly = request == nil || reader == nil || (displayed?.request == request && trace == nil)
-        let showSide = summaryOnly && !stacked && (download ?? 0) > 0
+        // Une courbe est possible dès qu'une lecture est branchée : sa place est
+        // réservée dès le départ, la carte ne change plus de hauteur à l'arrivée.
+        let curvePossible = request != nil && reader != nil
+        let curveHeight: CGFloat = stacked || widthClass == .regular ? 64 : 50
+        // Sans lecture possible (aperçu, ancienne mesure), la pointe ou l’envoi
+        // passe à droite sans laisser une zone de graphique vide.
+        let showSide = !curvePossible && !stacked && (download ?? 0) > 0
         VStack(alignment: .leading, spacing: SQSpace.sm) {
             network
             if let download, download.isFinite, download > 0 {
@@ -82,7 +87,12 @@ struct FeedSpeedReceipt: View {
                     if let trace {
                         FeedSpeedCurve(trace: trace)
                             .frame(minWidth: 76, maxWidth: .infinity)
-                            .frame(height: stacked || widthClass == .regular ? 64 : 50)
+                            .frame(height: curveHeight)
+                    } else if curvePossible, !(stacked && readWithoutTrace) {
+                        Color.clear
+                            .frame(minWidth: 76, maxWidth: .infinity)
+                            .frame(height: curveHeight)
+                            .accessibilityHidden(true)
                     } else if showSide {
                         if let measuredPeak {
                             secondaryRate("Pointe", measuredPeak)

@@ -81,7 +81,7 @@ final class GamificationViewModel: ObservableObject {
         do {
             let home = try await questsService.home()
             season = home.season
-            questsState = .loaded(home.displayQuests)
+            questsState = .loaded(home.displayQuests())
         } catch {
             // Échec silencieux : la page conserve badges/activité. Si des
             // quêtes étaient déjà affichées, on les garde plutôt que de vider.
@@ -876,7 +876,7 @@ private struct QuestRowView: View {
         } else if quest.isClaimed {
             Label("Réclamée", systemImage: "checkmark")
                 .font(SQType.caption(.bold))
-                .foregroundStyle(SQColor.success)
+                .foregroundStyle(SQColor.successInk)
                 .labelStyle(.titleAndIcon)
                 .sqSingleLine()
                 .padding(.top, SQSpace.xs)

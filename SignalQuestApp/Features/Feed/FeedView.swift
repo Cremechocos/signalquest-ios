@@ -3114,9 +3114,10 @@ struct FeedDaySeparator: View {
             return String(localized: "Hier")
         }
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        return sameYear
+        let text = sameYear
             ? date.formatted(.dateTime.weekday(.wide).day().month(.wide))
             : date.formatted(.dateTime.day().month(.wide).year())
+        return SignalFormatters.firstOfMonth(text, day: calendar.component(.day, from: date))
     }
 
     var body: some View {

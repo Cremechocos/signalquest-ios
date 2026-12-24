@@ -59,7 +59,7 @@
   cookie** (`auth_token`, stocké Keychain, rejoué en `Cookie:`) ; coalescence des
   refresh sur 401. URLs via `AppConfig.swift` (clés Info.plist `SQ_API_BASE_URL` /
   `SQ_APP_BASE_URL` ; prod `api.signalquest.fr` / `signalquest.fr`).
-- Persistance : **SwiftData sur iOS 17+**, repli JSON durable sur iOS 16 pour les sessions et sauvegardes speedtest (`SessionsService.swift`, `SpeedtestService.swift`), **Keychain** pour auth/clés E2EE et caches fichiers. Préserver les deux chemins et leur migration.
+- Persistance : **SwiftData sur iOS 17+**, repli JSON durable sur iOS 16 pour les sauvegardes speedtest (`SpeedtestService.swift`), **Keychain** pour auth/clés E2EE et caches fichiers. Préserver les deux chemins et leur migration. Les sessions de couverture n’ont plus d’envoi : seule leur archive locale reste lisible (`SessionsService.swift`).
 
 ## Landmines
 - **Garde-fou d'environnement** : `ci_scripts/validate_build_environment.sh`

@@ -60,15 +60,9 @@ struct TwoFactorSetupView: View {
         .scrollDismissesKeyboard(.interactively)
         .signalQuestBackground()
         .background(AppSensitiveContentMarker())
-        .navigationTitle("Activer la 2FA")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Fermer") { close() }
-                    .disabled(model.phase == .confirming)
-                    .accessibilityIdentifier("two-factor.setup.close")
-            }
-        }
+        // En-tête Halo, comme la connexion : titre entier et croix ronde, grisée pendant la confirmation.
+        .sqSheetBar("Activer la 2FA", closeIdentifier: "two-factor.setup.close",
+                    onClose: { close() }, closeDisabled: model.phase == .confirming)
         .interactiveDismissDisabled(model.phase == .confirming)
         .task { if model.phase == .idle { await model.load() } }
         .task(id: model.qrCodeURI) {

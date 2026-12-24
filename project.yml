@@ -94,7 +94,7 @@ targets:
         # Le lien faible rend le framework absent-mais-toléré : les symboles
         # valent nil sous iOS 17, et personne ne les touche car TOUS les usages
         # sont derrière `@available(iOS 17, *)` avec repli JSON
-        # (`CoverageSessionStoreFactory`, `SpeedtestPendingStoreFactory`).
+        # (`SpeedtestPendingStoreFactory`, archive des sessions dans `SessionsService`).
         # Ne pas retirer sans relever IPHONEOS_DEPLOYMENT_TARGET à 17.
         OTHER_LDFLAGS: -weak_framework SwiftData
         PRODUCT_BUNDLE_IDENTIFIER: fr.signalquest.ios
@@ -259,6 +259,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: fr.signalquest.ios.widget
         PRODUCT_NAME: SignalQuestWidget
         CODE_SIGN_ENTITLEMENTS: SignalQuestWidget/SignalQuestWidget.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "215"
         INFOPLIST_KEY_NSHumanReadableCopyright: ""

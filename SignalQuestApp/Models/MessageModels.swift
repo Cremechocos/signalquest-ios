@@ -1073,13 +1073,18 @@ struct E2EEV2ConversationListState: Decodable, Equatable, Sendable {
 
     let lastMessage: LastMessage?
     let unreadCount: Int
+    /// Il y a eu des messages et le dernier éphémère a expiré (`allMessagesExpired`, absent sinon).
+    let allMessagesExpired: Bool
 
-    init(lastMessage: LastMessage?, unreadCount: Int) {
+    init(lastMessage: LastMessage?, unreadCount: Int, allMessagesExpired: Bool = false) {
         self.lastMessage = lastMessage
         self.unreadCount = unreadCount
+        self.allMessagesExpired = allMessagesExpired
     }
 
-    private enum Keys: String, CodingKey { case lastMessage, unreadCount, envelopeId, senderUserId, serverTimeMs }
+    private enum Keys: String, CodingKey {
+        case lastMessage, unreadCount, envelopeId, senderUserId, serverTimeMs, allMessagesExpired
+    }
 
     init(from decoder: Decoder) throws {
         let root = try? decoder.container(keyedBy: Keys.self)
@@ -1095,6 +1100,7 @@ struct E2EEV2ConversationListState: Decodable, Equatable, Sendable {
             lastMessage = nil
         }
         unreadCount = (try? root?.decode(String.self, forKey: .unreadCount)).flatMap { Int($0) } ?? 0
+        allMessagesExpired = (try? root?.decode(Bool.self, forKey: .allMessagesExpired)) == true
     }
 }
 
@@ -2170,5 +2176,12 @@ enum CallThreadPlacement {
         var byId = Dictionary(existing.map { ($0.callId, $0) }, uniquingKeysWith: { _, new in new })
         for event in incoming { byId[event.callId] = event }
         return byId.values.sorted { $0.startedAt != $1.startedAt ? $0.startedAt > $1.startedAt : $0.callId > $1.callId }
+    }
+}
+
+extension Date {
+    /// « 1er déc. » en français : le format système écrit « 1 déc. ». Sans effet un autre jour ou hors du français.
+    func sqFirstOfMonth(_ text: String, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        SignalFormatters.firstOfMonth(text, day: calendar.component(.day, from: self), locale: locale)
     }
 }

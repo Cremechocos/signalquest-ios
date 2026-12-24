@@ -1192,16 +1192,6 @@ private struct FavoriteCountMenuRow: View {
     }
 }
 
-/// « Abonnements » avec la formule, seulement quand le serveur l'a confirmée.
-private struct SubscriptionMenuRow: View {
-    @ObservedObject var store: EntitlementsStore
-
-    var body: some View {
-        ProfileMenuRow(title: "Abonnements", icon: "creditcard",
-                       value: store.serverState.snapshot?.tier.displayName)
-    }
-}
-
 private struct EmailVerificationRequestReceipt: Decodable {
     let alreadyVerified: Bool
     let sent: Bool

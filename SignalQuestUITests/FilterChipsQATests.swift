@@ -42,7 +42,7 @@ final class FilterChipsQATests: XCTestCase {
         band.tap()
         XCTAssertTrue(band.isSelected, "Le filtre choisi est annoncé comme sélectionné")
         capture(app, "\(locale)-anfr-filtres")
-        app.buttons["anfr.stats.filters.done"].firstMatch.tap()
+        app.buttons["anfr.stats.filters.close"].firstMatch.tap()
         back(app, fr: fr)
 
         // Classements : portée « Mes amis », dans la feuille « Afficher ».

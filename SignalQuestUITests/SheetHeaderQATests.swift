@@ -109,8 +109,9 @@ final class SheetHeaderQATests: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 5), "La rangée n'ouvre pas la feuille de choix")
         XCTAssertTrue(app.staticTexts["Fond de carte"].firstMatch.exists, "Titre de la feuille absent")
         // Lot UI 4c : la feuille prend la hauteur de ses quatre options (iOS 18 et plus), au
-        // lieu d'une demi-page dont le bas restait vide.
-        if #available(iOS 18.0, *) {
+        // lieu d'une demi-page dont le bas restait vide. Sur iPad la feuille est centrée : la mesure
+        // ne vaut que pour l'iPhone.
+        if #available(iOS 18.0, *), !SignalQuestUITestSupport.isPad {
             XCTAssertGreaterThan(close.frame.minY, app.frame.height * 0.55, "La feuille de choix reste à une demi-page")
         }
         XCTAssertTrue(app.buttons["OpenStreetMap"].firstMatch.waitForExistence(timeout: 5), "Options absentes")
@@ -324,9 +325,12 @@ final class SheetHeaderQATests: XCTestCase {
                 reference = (avatar, title.frame)
                 continue
             }
-            XCTAssertEqual(avatar.minX, reference.avatar.minX, accuracy: 0.5, "\(tab) : avatar décalé (\(avatar))")
+            // iPad : l'en-tête suit la colonne de sa page (cartes larges de l'Accueil, liste de Messages).
+            // L'écart entre l'avatar et le titre, lui, reste le même.
+            let shift = SignalQuestUITestSupport.isPad ? avatar.minX - reference.avatar.minX : 0
+            XCTAssertEqual(avatar.minX, reference.avatar.minX + shift, accuracy: 0.5, "\(tab) : avatar décalé (\(avatar))")
             XCTAssertEqual(avatar.minY, reference.avatar.minY, accuracy: 0.5, "\(tab) : avatar décalé (\(avatar))")
-            XCTAssertEqual(title.frame.minX, reference.title.minX, accuracy: 0.5, "\(tab) : titre décalé (\(title.frame))")
+            XCTAssertEqual(title.frame.minX, reference.title.minX + shift, accuracy: 0.5, "\(tab) : titre décalé (\(title.frame))")
             XCTAssertEqual(title.frame.minY, reference.title.minY, accuracy: 0.5, "\(tab) : titre décalé (\(title.frame))")
             XCTAssertEqual(title.frame.height, reference.title.height, accuracy: 0.5,
                            "\(tab) : titre d'une autre taille (\(title.frame) / \(reference.title))")

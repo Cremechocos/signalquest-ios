@@ -359,6 +359,58 @@ final class E2EEV2MessageStoreV2Tests: XCTestCase {
         XCTAssertNil(try small.snapshot(conversationId: "conversation_01J7OTHER23456789", ownerScopeId: owner, nowMs: nowMs).trimmedThroughSequence)
     }
 
+    // MARK: Pièces déjà déchiffrées
+
+    /// Un message supprimé, expiré, ou effacé avec sa conversation, ne laisse pas sa photo en clair ici.
+    func testDecryptedAttachmentsLeaveWithTheirMessage() async throws {
+        let media = root.appendingPathComponent("media", isDirectory: true)
+        let store = E2EEV2MessageStoreV2(rootURL: root, keyStore: InMemoryTokenStore(), mediaCacheRoot: media)
+        let cache = E2EEAutoMediaCache(rootURL: media)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let clear = root.appendingPathComponent("photo.jpg")
+        try Data("en clair".utf8).write(to: clear)
+        func blob(_ number: Int) -> String { "blob_store_01J7ABCD2345678\(number)" }
+        func kept(_ number: Int) async -> Bool {
+            await cache.cached(blobId: blob(number), fileName: "photo.jpg", ownerScopeId: owner) != nil
+        }
+        let messages = try (1...4).map {
+            try message($0, from: bruno, photo(blob($0)), expiresAtMs: $0 == 2 ? nowMs + 1_000 : nil)
+        }
+        try store.apply(messages, equivocal: [], cursor: 4, conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs)
+        for number in 1...4 { await cache.adopt(clear, blobId: blob(number), fileName: "photo.jpg", ownerScopeId: owner) }
+
+        // La suppression d'un autre membre ne compte pas ; celle de l'auteur, oui.
+        try store.apply([
+            try message(5, from: bruno, .delete(targetRef: messages[0].messageRef)),
+            try message(6, from: carol, .delete(targetRef: messages[2].messageRef)),
+        ], equivocal: [], cursor: 6, conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs)
+        var state: [Bool] = []
+        for number in 1...4 { state.append(await kept(number)) }
+        XCTAssertEqual(state, [false, true, true, true], "Supprimé par son auteur")
+
+        // Éphémère : la simple lecture du fil, une fois l'heure passée, suffit.
+        _ = try store.snapshot(conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs + 2_000)
+        state = []
+        for number in 1...4 { state.append(await kept(number)) }
+        XCTAssertEqual(state, [false, false, true, true], "Éphémère expiré")
+
+        try store.remove(conversationId: conversationId, ownerScopeId: owner)
+        state = []
+        for number in 1...4 { state.append(await kept(number)) }
+        XCTAssertEqual(state, [false, false, false, false], "« Effacer de cet iPhone »")
+    }
+
+    private func photo(_ blobId: String) -> E2EEV2ContentPayloadV2.Body {
+        let hash = String(repeating: "a", count: 64)
+        let file = E2EEAutoContentR17.Manifest(
+            blobId: blobId, mediaKeyB64: Data(repeating: 1, count: 32).base64EncodedString(),
+            noncePrefixB64: Data(repeating: 2, count: 8).base64EncodedString(), plaintextSize: 8, ciphertextSize: 24,
+            plaintextSha256: hash, ciphertextSha256: hash, fileName: "photo.jpg", mimeType: "image/jpeg",
+            width: 10, height: 10, durationMs: nil
+        )
+        return .r17(.media(caption: nil, attachments: [.init(file: file, thumbnail: nil)]))
+    }
+
     private var heart: String { String(String.UnicodeScalarView([Unicode.Scalar(0x2764)!, Unicode.Scalar(0xFE0F)!])) }
 
     // MARK: Aides

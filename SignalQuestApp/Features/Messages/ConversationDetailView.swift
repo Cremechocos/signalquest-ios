@@ -124,6 +124,8 @@ struct ConversationDetailView: View {
     @State private var v2Notices: [E2EEV2ThreadPresentation.Notice] = []
     /// Moment des changements d'appareils cités par les avis, par membre (placement dans le fil).
     @State private var v2DeviceChangeTimesMs: [String: Int64] = [:]
+    /// Lignes grises tirées de la chaîne d'appartenance gardée, relues à chaque relève du fil.
+    @State private var v2MembershipEvents: [E2EEV2MembershipEvent] = []
     @State private var v2Imports: [String: E2EEV2ThreadPresentation.ImportLabel] = [:]
     /// Pièces chiffrées du fil (E2EE-AUTO §7.7), par `blobId`.
     @State private var v2Media: [String: E2EEAutoMediaRef] = [:]
@@ -234,6 +236,8 @@ struct ConversationDetailView: View {
     /// IOS-021 : profil de l'autre personne, depuis l'en-tête ou le menu ⋯ (conversation à deux).
     @State private var showPeerProfile = false
     @State private var showScheduled = false
+    /// Conversation v2 : un envoi programmé avec une version d'avant attend encore.
+    @State private var hasScheduledMessages = false
     @State private var showReminders = false
     @State private var showSaved = false
     /// Médias et fichiers de la conversation (plan 3, vague 2).
@@ -617,6 +621,7 @@ struct ConversationDetailView: View {
                         let noticePlacement = DatedNoticePlacement.make(
                             messages: messages, notices: v2Notices, deviceChangeTimesMs: v2DeviceChangeTimesMs
                         )
+                        let membershipPlacement = E2EEV2MembershipEventPlacement.make(messages: messages, events: v2MembershipEvents)
                         ForEach(Array(noticePlacement.leading.enumerated()), id: \.offset) { _, notice in
                             if case .logMismatch(let userId, _) = notice {
                                 E2EEAutoAccountAlertReportRow(notice: notice, userId: userId)
@@ -674,6 +679,8 @@ struct ConversationDetailView: View {
                                 sectionStamp(for: message, previous: previous)
                             }
                             let nextHasCalls = next.map { callPlacement.before[$0.id]?.isEmpty == false } ?? false
+                            let membershipBefore = membershipPlacement.before[message.id] ?? []
+                            let nextHasMembership = next.map { membershipPlacement.before[$0.id]?.isEmpty == false } ?? false
                             VStack(spacing: 0) {
                                 ForEach(Array((noticePlacement.before[message.id] ?? []).enumerated()), id: \.offset) { _, notice in
                                     v2NoticeLabel(notice, detail: nil)
@@ -691,6 +698,9 @@ struct ConversationDetailView: View {
                                 if let stamp {
                                     stampLabel(stamp)
                                 }
+                                ForEach(membershipBefore) { event in
+                                    E2EEV2MembershipLine(event: event)
+                                }
                                 if v2Imports[message.id]?.startsBlock == true {
                                     E2EEAutoImportedHistoryHeader()
                                 }
@@ -700,9 +710,9 @@ struct ConversationDetailView: View {
                                 messageBubble(
                                     message,
                                     isGroupStart: stamp != nil || previous == nil || previous?.senderId != message.senderId
-                                        || unreadDivider?.messageId == message.id || !callsBefore.isEmpty,
-                                    isGroupEnd: isGroupEnd(message, next: next) || nextHasCalls,
-                                    showsTime: showsTime(message, next: next) || nextHasCalls
+                                        || unreadDivider?.messageId == message.id || !callsBefore.isEmpty || !membershipBefore.isEmpty,
+                                    isGroupEnd: isGroupEnd(message, next: next) || nextHasCalls || nextHasMembership,
+                                    showsTime: showsTime(message, next: next) || nextHasCalls || nextHasMembership
                                 )
                                 // Mentions d'import et d'ancien message : une fois, sous la dernière
                                 // bulle d'une série qui partage la même mention.
@@ -741,9 +751,23 @@ struct ConversationDetailView: View {
                             }
                             callRow(event)
                         }
-                        ForEach(Array(noticePlacement.trailing.enumerated()), id: \.offset) { _, notice in
-                            v2NoticeLabel(notice, detail: nil)
-                                .accessibilityIdentifier("conversation.v2Notice")
+                        // Groupées : la liste paresseuse ne prend que dix éléments à ce niveau.
+                        Group {
+                            ForEach(Array(membershipPlacement.trailing.enumerated()), id: \.element.id) { offset, event in
+                                let previousDate = offset > 0
+                                    ? Date(timeIntervalSince1970: TimeInterval(membershipPlacement.trailing[offset - 1].atMs) / 1_000)
+                                    : messages.last?.createdAt
+                                if let stamp = stampText(
+                                    for: Date(timeIntervalSince1970: TimeInterval(event.atMs) / 1_000), after: previousDate
+                                ) {
+                                    stampLabel(stamp)
+                                }
+                                E2EEV2MembershipLine(event: event)
+                            }
+                            ForEach(Array(noticePlacement.trailing.enumerated()), id: \.offset) { _, notice in
+                                v2NoticeLabel(notice, detail: nil)
+                                    .accessibilityIdentifier("conversation.v2Notice")
+                            }
                         }
                         // Avant le repère de fin (IOS-103, réserve de l'audit) : le fil se cale sur
                         // ce repère à l'ouverture et après chaque envoi ; placée dessous, la carte
@@ -1511,7 +1535,7 @@ struct ConversationDetailView: View {
                         if otherIsOnline {
                             Text("en ligne")
                                 .font(SQType.micro)
-                                .foregroundStyle(SQColor.success)
+                                .foregroundStyle(SQColor.successInk)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
                                 .accessibilityIdentifier("conversation.status")
@@ -1588,7 +1612,7 @@ struct ConversationDetailView: View {
                     if !conversationIsV2 {
                         SQAction("Médias et fichiers", systemImage: "photo.on.rectangle") { showMedia = true }
                     }
-                    if EncryptedConversationSurfaces.allowsScheduling(isV2: conversationIsV2) {
+                    if EncryptedConversationSurfaces.showsScheduledMessages(isV2: conversationIsV2, hasScheduled: hasScheduledMessages) {
                         SQAction("Messages programmés", systemImage: "clock") { showScheduled = true }
                     }
                     SQAction("Rappels", systemImage: "bell") { showReminders = true }
@@ -1680,7 +1704,7 @@ struct ConversationDetailView: View {
         let calendar = Calendar.current
         if calendar.isDateInToday(date) { return String(localized: "vu à \(time)") }
         if calendar.isDateInYesterday(date) { return String(localized: "vu hier à \(time)") }
-        let day = date.formatted(.dateTime.day().month(.abbreviated))
+        let day = date.sqFirstOfMonth(date.formatted(.dateTime.day().month(.abbreviated)))
         return String(localized: "vu le \(day)")
     }
 
@@ -3203,7 +3227,7 @@ struct ConversationDetailView: View {
                 }
             }
             .font(SQType.micro)
-            .foregroundStyle(status == .read ? SQColor.accentInk : SQColor.labelSecondary)
+            .foregroundStyle(status == .read ? SQColor.label : SQColor.labelSecondary)
             // « Envoyé » → « Distribué » → « Lu » : la seconde coche et le mot changent en douceur.
             .sqAnimation(SQMotion.snappy, value: status)
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -3362,7 +3386,7 @@ struct ConversationDetailView: View {
         // Traduits : l'app anglaise affichait « Aujourd’hui » et « Hier » (SOC-28).
         if Calendar.current.isDateInToday(date) { return String(localized: "Aujourd’hui \(time)") }
         if Calendar.current.isDateInYesterday(date) { return String(localized: "Hier \(time)") }
-        return "\(date.formatted(.dateTime.weekday(.wide).day().month(.wide))) \(time)"
+        return "\(date.sqFirstOfMonth(date.formatted(.dateTime.weekday(.wide).day().month(.wide)))) \(time)"
     }
 
     private func stampLabel(_ text: String) -> some View {
@@ -3552,6 +3576,7 @@ struct ConversationDetailView: View {
         guard !scheduledReencryptionChecked, conversation.firstAutoEpochNumber != nil, !AppEnvironment.usesDemoData else { return }
         scheduledReencryptionChecked = true
         guard let items = try? await service.scheduledMessages(conversationId: conversation.id) else { return }
+        hasScheduledMessages = !items.isEmpty
         await ScheduledReencryption.run(items, conversation: conversation, runtime: services.e2eeV2Messaging)
     }
 
@@ -3691,6 +3716,7 @@ struct ConversationDetailView: View {
         pollsByMessageId.merge(presentation.polls) { _, new in new }
         v2BlobEnvelopes = presentation.blobEnvelopes
         v2LegacyCaptions = presentation.legacyCaptions
+        refreshMembershipEvents(thread: thread)
         // Le repère « non lus » se calcule dès ces messages : l'ouverture s'y place d'emblée,
         // au lieu d'y remonter une à trois secondes plus tard, à la relève. Celle-ci le
         // recalcule (même message, compte à jour), ou le pose si aucun non-lu n'est gardé ici.
@@ -3699,6 +3725,23 @@ struct ConversationDetailView: View {
             imports: Set(presentation.imports.keys)
         )
         messages = thread
+    }
+
+    /// Les lignes grises du fil, relues de la chaîne gardée quand le fil est relevé, jamais à chaque image.
+    private func refreshMembershipEvents(thread: [MessageItem]) {
+        var events: [E2EEV2MembershipEvent] = []
+        if let own = currentUserId, !AppEnvironment.usesDemoData,
+           let input = services.e2eeV2Messaging.membershipInput(conversationId: conversation.id) {
+            func milliseconds(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1_000).rounded(.down)) }
+            events = E2EEV2MembershipEvents.thread(
+                input, isGroup: conversation.isGroup, ownUserId: own,
+                members: Dictionary(conversation.participants.map { ($0.userId, $0.user) }, uniquingKeysWith: { first, _ in first }),
+                firstMessageMs: thread.compactMap(\.createdAt).min().map(milliseconds),
+                reachedStart: !v2HasOlder && !v2HistoryTrimmed,
+                conversationCreatedAtMs: conversation.createdAt.map(milliseconds)
+            )
+        }
+        if events != v2MembershipEvents { v2MembershipEvents = events }
     }
 
     private func loadV2Once() async {
@@ -3731,6 +3774,7 @@ struct ConversationDetailView: View {
             let confirmed = localIdsConfirmed(by: thread.filter { !knownIds.contains($0.id) })
             let next = confirmed.isEmpty ? merged : merged.filter { !confirmed.contains($0.id) }
             if next != messages { setMessagesAnimatingArrivals(next) }
+            refreshMembershipEvents(thread: next)
             v2Notices = presentation.notices
             if v2DeviceChangeTimesMs != presentation.deviceChangeTimesMs { v2DeviceChangeTimesMs = presentation.deviceChangeTimesMs }
             if v2Imports != presentation.imports { v2Imports = presentation.imports }
@@ -4344,7 +4388,6 @@ struct ConversationDetailView: View {
             Text(verbatim: time)
                 .font(SQType.micro(.regular))
                 .monospacedDigit()
-                .opacity(0.8)
         }
         .foregroundStyle(missed ? SQColor.dangerInk : SQColor.chipInk)
         .padding(.horizontal, SQSpace.sm2)
@@ -6617,13 +6660,9 @@ private struct LiveShareConversationBar: View {
     @ViewBuilder
     private func action(for session: LiveShareSession) -> some View {
         if session.status == "pending", session.sharerId == currentUserId {
-            Button("Répondre", action: onManage)
-                .font(SQType.micro.weight(.semibold))
-                .buttonStyle(.borderedProminent)
-                .tint(SQColor.brandRed)
-                .foregroundStyle(SQColor.onAccent)
+            GradientButton("Répondre", action: onManage)
                 .controlSize(.small)
-                .frame(minHeight: 44)
+                .fixedSize()
         } else {
             Button {
                 Task { await coordinator.stop(sessionId: session.id) }
@@ -6966,26 +7005,19 @@ private struct LiveShareSessionCard: View {
 
             if isIncomingRequest {
                 HStack(spacing: SQSpace.sm) {
-                    Button("Accepter") {
+                    GradientButton("Accepter") {
                         Task { await coordinator.accept(sessionId: session.id) }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(SQColor.brandRed)
-                    .foregroundStyle(SQColor.onAccent)
-                    Button("Refuser") {
+                    GradientButton("Refuser", style: .secondary) {
                         Task { await coordinator.decline(sessionId: session.id) }
                     }
-                    .buttonStyle(.bordered)
-                    .tint(SQColor.brandRed)
                 }
                 .disabled(coordinator.isBusy)
             } else {
-                Button(role: .destructive) {
+                GradientButton(session.status == "pending" ? "Annuler la demande" : "Arrêter",
+                               systemImage: "stop.circle", style: .destructive) {
                     Task { await coordinator.stop(sessionId: session.id) }
-                } label: {
-                    Label(session.status == "pending" ? "Annuler la demande" : "Arrêter", systemImage: "stop.circle")
                 }
-                .buttonStyle(.bordered)
                 .disabled(coordinator.isBusy)
             }
         }
@@ -7252,7 +7284,7 @@ private struct MessageInfoSheet: View {
                         .font(SQType.callout)
                         .foregroundStyle(SQColor.labelSecondary)
                 }
-                group("Lu", members: info.read, systemImage: "checkmark.circle.fill", tint: SQColor.accentInk)
+                group("Lu", members: info.read, systemImage: "checkmark.circle.fill", tint: SQColor.label)
                 group("Distribué", members: info.delivered, systemImage: "checkmark.circle", tint: SQColor.labelSecondary)
                 group("Pas encore reçu", members: info.pending, systemImage: "circle.dashed", tint: SQColor.labelSecondary)
                 if !(info.read + info.delivered).isEmpty {

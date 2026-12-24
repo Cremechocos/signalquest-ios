@@ -131,6 +131,8 @@ final class MyIdentificationsViewModel: ObservableObject {
 
     var filtered: [MyIdentification] { items(for: filter) }
     var hasMore: Bool { nextCursor != nil }
+    /// La première lecture a échoué : ni compteurs ni avis, l'erreur et « Réessayer » suffisent.
+    var loadFailed: Bool { errorMessage != nil && items.isEmpty && !conflictOnly }
 
     private func items(for filter: Filter) -> [MyIdentification] {
         switch filter {
@@ -177,7 +179,12 @@ final class MyIdentificationsViewModel: ObservableObject {
         supportCount = IdentificationReview.supportCount(all)
         let shown = IdentifiedNodeGroup.group(filtered)
         filteredGroups = showsReview ? IdentificationReview.ordered(shown, reviewed: reviewed, filter: reviewFilter) : shown
-        if let totals, !conflictOnly {
+        if loadFailed {
+            counts = [:]
+        } else if showsReview, reviewFilter != .all {
+            // Les segments suivent l'onglet de revue ; avant la dernière page, aucun nombre exact.
+            counts = hasMore ? [:] : Self.tabCounts(items: items, reviewed: reviewed, reviewFilter: reviewFilter)
+        } else if let totals, !conflictOnly {
             // Les totaux du serveur comptent toute la liste, même avant la dernière page.
             counts = [.all: totals.nodes, .lte: totals.enb, .nr: totals.gnb]
         } else if !hasMore {
@@ -187,6 +194,22 @@ final class MyIdentificationsViewModel: ObservableObject {
         } else {
             counts = [:]
         }
+    }
+
+    /// Nombre de dossiers de chaque segment 4G / 5G, dans l'onglet de revue choisi.
+    static func tabCounts(items: [MyIdentification], reviewed: [String: IdentificationReview.Reviewed],
+                          reviewFilter: IdentificationReview.Filter) -> [Filter: Int] {
+        Dictionary(uniqueKeysWithValues: Filter.allCases.map { filter in
+            let scoped = items.filter { item in
+                switch filter {
+                case .all: return true
+                case .lte: return item.kind == .enb || item.techLabel == "4G"
+                case .nr: return item.kind == .gnb || item.techLabel == "5G"
+                }
+            }
+            let groups = IdentificationReview.ordered(IdentifiedNodeGroup.group(scoped), reviewed: reviewed, filter: reviewFilter)
+            return (filter, groups.filter { $0.kind != .unassigned }.count)
+        })
     }
 
     func load() async {
@@ -211,7 +234,7 @@ final class MyIdentificationsViewModel: ObservableObject {
             rebuild()
         } catch {
             guard current == generation else { return }
-            if !error.isCancellation { errorMessage = error.userFacingMessage }
+            if !error.isCancellation { errorMessage = error.userFacingMessage; rebuild() }
         }
         await flags.value
     }
@@ -419,7 +442,6 @@ struct MyIdentificationsView: View {
     /// Faux dans « ton espace », où aucun dock ne se pose sous l'écran (relecture du 17/12).
     @Environment(\.sqHasDock) private var hasDock
     @StateObject private var model: MyIdentificationsViewModel
-    @Environment(\.dismiss) private var dismiss
     @State private var pendingWithdraw: MyIdentification?
     @State private var selected: MyIdentification?
     @State private var pendingDeclarationWithdraw: MyOperatorDeclaration?
@@ -430,12 +452,10 @@ struct MyIdentificationsView: View {
 
     var body: some View {
         List {
+            SQListPageTitle { header }
             Section {
-                header
-                    .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: SQSpace.xs, trailing: 0))
-                    .listRowBackground(Color.clear)
                 // Revue (21/12) : « À vérifier » d'abord, comme le web et Android.
-                if model.showsReview {
+                if model.showsReview && !model.loadFailed {
                     SQSegmentedFilter(
                         selection: Binding(get: { model.reviewFilter }, set: { model.chosenReviewFilter = $0 }),
                         options: reviewFilters.map { filter in
@@ -446,19 +466,24 @@ struct MyIdentificationsView: View {
                     .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: -SQSpace.lg, bottom: SQSpace.xs, trailing: -SQSpace.lg))
                     .listRowBackground(Color.clear)
                 }
-                SQSegmentedFilter(
-                    selection: $model.filter,
-                    options: MyIdentificationsViewModel.Filter.allCases.map { filter in
-                        (value: filter, label: segmentLabel(filter), icon: String?.none)
-                    }
-                )
-                .accessibilityIdentifier("identifications.filter")
-                // Le segment ajoute sa propre marge latérale de 16 pt : on la compense.
-                .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: -SQSpace.lg, bottom: SQSpace.xs, trailing: -SQSpace.lg))
-                .listRowBackground(Color.clear)
+                if !model.loadFailed {
+                    SQSegmentedFilter(
+                        selection: $model.filter,
+                        options: MyIdentificationsViewModel.Filter.allCases.map { filter in
+                            (value: filter, label: segmentLabel(filter), icon: String?.none)
+                        }
+                    )
+                    .accessibilityIdentifier("identifications.filter")
+                    // Le segment ajoute sa propre marge latérale de 16 pt : on la compense.
+                    .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: -SQSpace.lg, bottom: SQSpace.xs, trailing: -SQSpace.lg))
+                    .listRowBackground(Color.clear)
+                }
 
                 Group {
-                    if model.conflictOnly {
+                    // Échec de la première lecture : un seul message, celui de l'erreur plus bas, avec « Réessayer ».
+                    if model.loadFailed {
+                        EmptyView()
+                    } else if model.conflictOnly {
                         conflictFilterNote
                     } else if let count = model.conflictCount, count > 0 {
                         conflictNote(count)
@@ -466,14 +491,14 @@ struct MyIdentificationsView: View {
                         notice(String(localized: "Vérification des conflits indisponible pour le moment."),
                                systemImage: "questionmark.circle", identifier: "identifications.conflictsUnavailable")
                     }
-                    if model.restartAdvised {
+                    if model.restartAdvised && !model.loadFailed {
                         restartNote
                     }
-                    if model.reviewFlagsFailed {
+                    if model.reviewFlagsFailed && !model.loadFailed {
                         notice(String(localized: "La liste à vérifier n’a pas pu être lue : un dossier peut sembler vérifié alors qu’un contrôle l’attend encore."),
                                systemImage: "questionmark.circle", identifier: "identifications.reviewUnavailable")
                     }
-                    if model.declarationsUnavailable && model.declarations.isEmpty {
+                    if model.declarationsUnavailable && model.declarations.isEmpty && !model.loadFailed {
                         notice(String(localized: "Déclarations d’opérateurs indisponibles pour le moment."),
                                systemImage: "questionmark.circle", identifier: "identifications.declarationsUnavailable")
                     }
@@ -619,9 +644,7 @@ struct MyIdentificationsView: View {
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Mes identifications")
-        .toolbar(.hidden, for: .navigationBar)
-        // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Mes identifications", backIdentifier: "identifications.back")
         .sqRefreshable {
             await model.load()
             await model.loadDeclarations()
@@ -715,29 +738,19 @@ struct MyIdentificationsView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
-            SQIconButton("chevron.left", label: "Retour", identifier: "identifications.back") { dismiss() }
-            VStack(alignment: .leading, spacing: SQSpace.xs) {
-                Text("Mes identifications")
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                    .accessibilityIdentifier("identifications.title")
-                Text("Les antennes que tu as reliées à un site, ici et sur Android.")
-                    .font(SQType.callout)
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            SQPageTitle(title: "Mes identifications",
+                        subtitle: Text("Les antennes que tu as reliées à un site, ici et sur Android."),
+                        identifier: "identifications.title")
+            if model.showsReview {
+                Text(verbatim: reviewSummary)
+                    .font(SQType.caption(.semibold))
+                    .monospacedDigit()
                     .foregroundStyle(SQColor.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if model.showsReview {
-                    Text(verbatim: reviewSummary)
-                        .font(SQType.caption(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("identifications.review.summary")
-                }
+                    .accessibilityIdentifier("identifications.review.summary")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// « Toutes · 14 » : le nombre n'apparaît qu'une fois la liste chargée. Sous les onglets de
@@ -1006,11 +1019,14 @@ private struct IdentificationNodeRow: View {
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
                     : AnyLayout(HStackLayout(spacing: SQSpace.md))) {
                     if let state { ReviewStateLabel(state: state) }
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.seal.fill").accessibilityHidden(true)
-                        Text("Validée \(group.validations) fois")
+                    // Aucune validation : rien, la coche ne dit pas « 0 ».
+                    if group.validations > 0 {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark.seal.fill").accessibilityHidden(true)
+                            Text("Validée \(group.validations) fois")
+                        }
+                        .foregroundStyle(OutageTint.resolvedInk)
                     }
-                    .foregroundStyle(OutageTint.resolvedInk)
                     if !group.sectorsUnion.isEmpty {
                         HStack(spacing: 4) {
                             Image(systemName: "dot.radiowaves.right").accessibilityHidden(true)
@@ -1020,10 +1036,9 @@ private struct IdentificationNodeRow: View {
                 }
                 .font(SQType.micro)
                 .foregroundStyle(SQColor.labelSecondary)
-                // Empilées, elles peuvent passer à la ligne : « Validée 1 fois » était coupé en AX5 (IOS-104).
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.85)
-                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+                // Le texte passe à la ligne plutôt que d'être coupé (IOS-104, RID-13).
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             if isWithdrawing { SQSpinner() }

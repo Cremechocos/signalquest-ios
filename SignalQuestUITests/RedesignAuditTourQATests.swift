@@ -86,16 +86,16 @@ final class RedesignAuditTourQATests: XCTestCase {
             back(app)
         }
 
-        // Écrans poussés depuis le menu Profil.
+        // Écrans poussés depuis le tiroir « ton espace » (identifiants stables, jamais les libellés).
+        // Réglages et Abonnements sont les boutons ronds du pied ; Confidentialité vit dans Réglages.
         let profileRows: [(String, String)] = [
-            ("Réglages", "b2-reglages"),
-            ("Récompenses", "b3-recompenses"),
-            ("Abonnements", "b4-abonnements"),
+            ("profile.settings", "b2-reglages"),
+            ("profile.progression.tile.Récompenses", "b3-recompenses"),
+            ("profile.subscription", "b4-abonnements"),
             // « Amis » a quitté le menu Profil pour le menu `⋯` de Communauté :
             // il est capturé plus bas, avec son nouvel écran d'accueil.
-            ("Photos", "b6-photos"),
-            ("Mes mesures", "b7-mes-mesures"),
-            ("Confidentialité", "b8-confidentialite")
+            ("profile.menu.photos", "b6-photos"),
+            ("profile.menu.measurements", "b7-mes-mesures")
         ]
         for (row, shot) in profileRows {
             gotoTab("Profil", in: app)
@@ -103,14 +103,28 @@ final class RedesignAuditTourQATests: XCTestCase {
             // en bas, et scrollToHittable ne swipe que vers le bas).
             app.swipeDown(); app.swipeDown()
             Thread.sleep(forTimeInterval: 0.5)
-            let element = app.staticTexts[row].firstMatch
-            if SignalQuestUITestSupport.scrollToHittable(element, in: app) {
-                element.tap()
-                Thread.sleep(forTimeInterval: 3)
-                snap(app, shot)
-                back(app)
-            }
+            let element = app.descendants(matching: .any)[row].firstMatch
+            // Une rangée absente est un échec : le tour ne passe plus au vert sans rien photographier.
+            XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(element, in: app), "Entrée « \(row) » introuvable")
+            element.tap()
+            Thread.sleep(forTimeInterval: 3)
+            snap(app, shot)
+            back(app)
         }
+
+        // Confidentialité : une rangée de Réglages.
+        gotoTab("Profil", in: app)
+        let settings = app.buttons["profile.settings"].firstMatch
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(settings, in: app), "Bouton Réglages introuvable")
+        settings.tap()
+        let privacy = app.descendants(matching: .any)["settings.privacy"].firstMatch
+        XCTAssertTrue(privacy.waitForExistence(timeout: 10), "Rangée Confidentialité absente de Réglages")
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(privacy, in: app), "Confidentialité inaccessible dans Réglages")
+        privacy.tap()
+        Thread.sleep(forTimeInterval: 3)
+        snap(app, "b8-confidentialite")
+        back(app)
+        back(app)
 
         // Éditer le profil (sheet).
         gotoTab("Profil", in: app)
@@ -158,15 +172,14 @@ final class RedesignAuditTourQATests: XCTestCase {
         XCTAssertTrue(SignalQuestUITestSupport.tab(named: "Profil", in: app).waitForExistence(timeout: 25))
         gotoTab("Profil", in: app)
         app.swipeDown()
-        let row = app.staticTexts["Récompenses"].firstMatch
-        if SignalQuestUITestSupport.scrollToHittable(row, in: app) {
-            row.tap()
-            Thread.sleep(forTimeInterval: 4)
-            // Descend jusqu'à la section Activité.
-            for _ in 0..<5 { app.swipeUp() }
-            Thread.sleep(forTimeInterval: 2)
-            snap(app, "d1-recompenses-activite")
-        }
+        let row = app.descendants(matching: .any)["profile.progression.tile.Récompenses"].firstMatch
+        XCTAssertTrue(SignalQuestUITestSupport.scrollToHittable(row, in: app), "Rangée Récompenses introuvable")
+        row.tap()
+        Thread.sleep(forTimeInterval: 4)
+        // Descend jusqu'à la section Activité.
+        for _ in 0..<5 { app.swipeUp() }
+        Thread.sleep(forTimeInterval: 2)
+        snap(app, "d1-recompenses-activite")
         print("RECOMPENSES_ACTIVITE_DONE")
     }
 

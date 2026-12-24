@@ -245,20 +245,6 @@ struct CoverageSessionUpload: Codable, Equatable, Sendable {
     }
 }
 
-struct CoverageImportResponse: Decodable, Equatable, Sendable {
-    let ok: Bool
-    let sessionId: String?
-    let totalPoints: Int?
-    let idempotent: Bool?
-    let plmnResolved: Bool?
-    let marketCode: String?
-    let operatorKey: String?
-    let mvnoKey: String?
-    let mvnoName: String?
-    let warning: String?
-    let warningMessage: String?
-}
-
 /// État local, jamais envoyé au backend.
 enum CoverageSessionQueueState: String, Codable, Sendable {
     case recording

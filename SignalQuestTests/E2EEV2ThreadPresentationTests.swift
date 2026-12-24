@@ -204,6 +204,14 @@ final class E2EEV2ThreadPresentationTests: XCTestCase {
         )
         XCTAssertEqual(thread.notices, [.missing(senderName: "Bruno", count: 1), .missingFromOwnDevices(count: 2)])
         XCTAssertFalse(thread.notices[1].text.contains(carla.displayName))
+
+        // L'appareil qu'on tient sait ce qu'il a abandonné ou programmé : aucun avis pour lui.
+        let here = E2EEV2ThreadPresenter.present(
+            result, conversationId: conversationId, members: [bruno.id: bruno, carla.id: carla],
+            deviceOwners: ["device_own_old_phone": carla.id, "device_bruno_phone": bruno.id], ownUserId: carla.id,
+            ownDeviceId: "device_own_old_phone"
+        )
+        XCTAssertEqual(here.notices, [.missing(senderName: "Bruno", count: 1)])
     }
 }
 

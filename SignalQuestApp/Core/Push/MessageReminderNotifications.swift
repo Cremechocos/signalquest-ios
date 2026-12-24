@@ -176,6 +176,17 @@ enum MessageReminderNotifications {
         await resync(defaults: defaults, center: center)
     }
 
+    /// Les rappels d'un compte qui quitte l'appareil : dépôt et notifications en attente.
+    static func erase(
+        ownerScopeId: String, defaults: UserDefaults = .standard, center: UNUserNotificationCenter = .current()
+    ) {
+        let all = load(defaults: defaults)
+        let gone = all.filter { $0.ownerScopeId == ownerScopeId }
+        guard !gone.isEmpty else { return }
+        save(all.filter { $0.ownerScopeId != ownerScopeId }, defaults: defaults)
+        center.removePendingNotificationRequests(withIdentifiers: gone.map { identifier(reminderId: $0.reminderId) })
+    }
+
     /// Ceux d'une conversation que le serveur ne liste plus (supprimés depuis un autre appareil).
     static func cancelMissing(
         conversationId: String,

@@ -514,7 +514,7 @@ struct AntennaDetailSheet: View {
             if let message = model.photoUploadMessage {
                 Text(LocalizedStringKey(message))
                     .font(SQType.caption)
-                    .foregroundStyle(message.contains("merci") ? SQColor.success : SQColor.dangerInk)
+                    .foregroundStyle(message.contains("merci") ? SQColor.successInk : SQColor.dangerInk)
             }
         }
         .foregroundStyle(SQColor.label))

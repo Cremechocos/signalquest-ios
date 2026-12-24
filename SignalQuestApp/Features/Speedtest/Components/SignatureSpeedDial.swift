@@ -195,7 +195,7 @@ struct SignatureSpeedDial: View {
             } else if let completionLabel {
                 Text(completionLabel)
                     .font(SQFont.body(12, .semibold))
-                    .foregroundStyle(SQColor.success)
+                    .foregroundStyle(SQColor.successInk)
             }
         }
         .multilineTextAlignment(.center)

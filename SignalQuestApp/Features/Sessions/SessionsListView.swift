@@ -207,7 +207,6 @@ struct SessionsListView: View {
     @StateObject private var model: SessionsListViewModel
     @StateObject private var archiveModel = LocalCoverageArchiveViewModel()
     @State private var pendingDeletion: CoverageSession?
-    @Environment(\.dismiss) private var dismiss
 
     init(service: SessionsServicing) {
         _model = StateObject(wrappedValue: SessionsListViewModel(service: service))
@@ -220,10 +219,8 @@ struct SessionsListView: View {
 
     var body: some View {
         List {
+            SQListPageTitle { header }
             Section {
-                header
-                    .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: SQSpace.xs, trailing: 0))
-                    .listRowBackground(Color.clear)
                 // Piste A du 20/11 : le segment sur toute la largeur, le compte dans l'en-tête.
                 MapSegmented(
                     selection: $model.filter,
@@ -337,9 +334,7 @@ struct SessionsListView: View {
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Trajets")
-        .toolbar(.hidden, for: .navigationBar)
-        // Barre masquée : le balayage retour est rétabli, comme sur les autres écrans Halo.
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Trajets", backIdentifier: "sessions.back")
         .sqRefreshable {
             await archiveModel.reload()
             await model.reload()
@@ -355,24 +350,16 @@ struct SessionsListView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: SQSpace.md) {
-            SQIconButton("chevron.left", label: "Retour", identifier: "sessions.back") { dismiss() }
-            // Un titre court et le compte ; l'origine Android n'est dite que dans l'état vide.
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Trajets")
-                    .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                    .foregroundStyle(SQColor.label)
-                    .sqHeader()
-                    .accessibilityIdentifier("sessions.title")
-                if let total = model.total, total > 0 {
-                    Text("\(total) trajets")
-                        .font(SQType.callout)
-                        .foregroundStyle(SQColor.labelSecondary)
-                        .accessibilityIdentifier("sessions.summary")
-                }
+        // Un titre court et le compte ; l'origine Android n'est dite que dans l'état vide.
+        VStack(alignment: .leading, spacing: SQSpace.xs) {
+            SQPageTitle(title: "Trajets", identifier: "sessions.title")
+            if let total = model.total, total > 0 {
+                Text("\(total) trajets")
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .accessibilityIdentifier("sessions.summary")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var loadingRow: some View {
@@ -436,25 +423,10 @@ private struct LocalCoverageArchivesView: View {
 
     var body: some View {
         List {
-            Section {
-                VStack(alignment: .leading, spacing: SQSpace.md) {
-                    SQIconButton("chevron.left", label: "Retour", identifier: "sessions.localArchives.back") { dismiss() }
-                    VStack(alignment: .leading, spacing: SQSpace.xs) {
-                        Text("Archives locales")
-                            .font(SQFont.display(28, .bold, relativeTo: .largeTitle))
-                            .foregroundStyle(SQColor.label)
-                            .sqHeader()
-                        Text("Anciennes captures de couverture conservées sur cet appareil. Elles ne sont plus envoyées.")
-                            .font(SQType.callout)
-                            .foregroundStyle(SQColor.labelSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .listRowInsets(EdgeInsets(top: SQSpace.sm, leading: 0, bottom: SQSpace.xs, trailing: 0))
-                .listRowBackground(Color.clear)
+            SQListPageTitle {
+                SQPageTitle(title: "Archives locales",
+                            subtitle: Text("Anciennes captures de couverture conservées sur cet appareil. Elles ne sont plus envoyées."))
             }
-            .listRowSeparator(.hidden)
 
             if !model.snapshot.entries.isEmpty {
                 Section {
@@ -509,8 +481,7 @@ private struct LocalCoverageArchivesView: View {
         .sqReadableWidth()
         .signalQuestBackground()
         .navigationTitle("Archives locales")
-        .toolbar(.hidden, for: .navigationBar)
-        .sqKeepsSwipeBack()
+        .sqPageBar(title: "Archives locales", backIdentifier: "sessions.localArchives.back")
         .sqRefreshable { await model.reload() }
     }
 }

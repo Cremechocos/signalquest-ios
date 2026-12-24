@@ -508,7 +508,7 @@ struct StoryViewer: View {
         VStack(spacing: SQSpace.sm) {
             if replySubmission.sentStoryID == currentStory?.id {
                 Label("Envoyé", systemImage: "checkmark.circle.fill")
-                    .font(.caption.weight(.bold))
+                    .font(SQType.caption(.bold))
                     .foregroundStyle(SQColor.onGlass)
                     .padding(.horizontal, SQSpace.md)
                     .padding(.vertical, 6)
@@ -517,7 +517,7 @@ struct StoryViewer: View {
             }
             if replySubmission.failedStoryID == currentStory?.id {
                 Label("Échec de l'envoi. Réessaie.", systemImage: "exclamationmark.circle.fill")
-                    .font(.caption.weight(.bold))
+                    .font(SQType.caption(.bold))
                     .foregroundStyle(SQColor.onGlass)
                     .padding(.horizontal, SQSpace.md)
                     .padding(.vertical, SQSpace.sm)

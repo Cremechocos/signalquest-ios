@@ -137,6 +137,20 @@ final class PressTrackingLongPress: UILongPressGestureRecognizer {
     }
 }
 
+/// Hauteur du panneau d'actions : celle de ses lignes tant qu'elle tient à l'écran, en laissant à la
+/// bulle de quoi rester lisible ; au-delà, il défile.
+enum MessageMenuLayout {
+    static let smallestBubbleScale: CGFloat = 0.35
+
+    static func maxHeight(
+        screenHeight: CGFloat, margin: CGFloat, barSpace: CGFloat, gap: CGFloat, bubbleHeight: CGFloat
+    ) -> CGFloat {
+        // La bulle ne rétrécit pas sous 35 % de sa taille (`layout`).
+        let bubbleReserve = bubbleHeight * MessageMenuLayout.smallestBubbleScale
+        return max(140, screenHeight - 2 * margin - barSpace - gap - bubbleReserve)
+    }
+}
+
 /// Présentation façon iMessage : fond flouté, bulle soulevée à sa place, barre
 /// de réactions au-dessus et panneau d'actions en dessous. Tout reste à l'écran :
 /// la bulle glisse (et rétrécit si elle est trop haute) pour laisser la place.
@@ -335,11 +349,12 @@ struct MessageFocusOverlay<Bubble: View>: View {
         let frame = focus.frame.offsetBy(dx: -origin.x, dy: -origin.y)
         let hasBar = !quickReactions.isEmpty
         let barSpace = hasBar ? barHeight + gap + chipsOverhang : chipsOverhang
-        // Le panneau garde au moins la moitié de l'écran ; il défile s'il est plus long.
-        let menuMaxHeight = max(140, min(size.height * 0.5, size.height - 2 * margin - barSpace - gap - 80))
+        let menuMaxHeight = MessageMenuLayout.maxHeight(
+            screenHeight: size.height, margin: margin, barSpace: barSpace, gap: gap, bubbleHeight: frame.height
+        )
         let menuSpace = (menuHeight > 0 ? min(menuHeight, menuMaxHeight) : min(CGFloat(actions.count) * 45, menuMaxHeight)) + gap
         let roomForBubble = size.height - 2 * margin - barSpace - menuSpace
-        let scale = min(1, max(0.35, roomForBubble / max(frame.height, 1)))
+        let scale = min(1, max(MessageMenuLayout.smallestBubbleScale, roomForBubble / max(frame.height, 1)))
         let bubbleHeight = frame.height * scale
         let minY = margin + barSpace
         let maxY = size.height - margin - menuSpace - bubbleHeight

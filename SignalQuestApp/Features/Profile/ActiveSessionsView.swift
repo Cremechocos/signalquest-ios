@@ -212,14 +212,10 @@ struct ActiveSessionsView: View {
 
     var body: some View {
         List {
-            Section {
+            SQListPageTitle {
                 SQPageTitle(title: "Sessions actives",
                             subtitle: Text("Les appareils connectés à ton compte. Déconnecte ceux que tu ne reconnais pas."))
-                    // 2 pt à gauche : une ligne de liste rogne le débord des glyphes (« ceux »).
-                    .listRowInsets(EdgeInsets(top: SQSpace.xs, leading: SQSpace.xxs, bottom: SQSpace.sm, trailing: 0))
-                    .listRowSeparator(.hidden)
             }
-            .listRowBackground(Color.clear)
 
             switch model.phase {
             case .loading:
@@ -273,6 +269,7 @@ struct ActiveSessionsView: View {
         }
         .scrollContentBackground(.hidden)
         .sqPageListMargins()
+        .sqReadableWidth()
         .background { SQPageBackground() }
         .tint(SQColor.brandRed)
         .navigationTitle("Sessions actives")

@@ -117,16 +117,6 @@ final class ExperienceMethodTests: XCTestCase {
         XCTAssertTrue(ExperienceGameStats.hasEnoughProbes(sent: 120, valid: 100))
     }
 
-    func testUsageVerdictsAreInclusive() {
-        XCTAssertTrue(ExperienceGameStats.suits(.competitiveGaming, medianMs: 50, jitterMs: 10, spikeCount: 0))
-        XCTAssertFalse(ExperienceGameStats.suits(.competitiveGaming, medianMs: 50, jitterMs: 10, spikeCount: 1))
-        XCTAssertFalse(ExperienceGameStats.suits(.competitiveGaming, medianMs: 51, jitterMs: 10, spikeCount: 0))
-        XCTAssertTrue(ExperienceGameStats.suits(.casualGaming, medianMs: 100, jitterMs: 30, spikeCount: 5))
-        XCTAssertFalse(ExperienceGameStats.suits(.hdVideoCall, medianMs: 151, jitterMs: 5, spikeCount: 0))
-        XCTAssertTrue(ExperienceGameStats.suits(.audioCall, medianMs: 300, jitterMs: nil, spikeCount: nil))
-        XCTAssertFalse(ExperienceGameStats.suits(.casualGaming, medianMs: 40, jitterMs: nil, spikeCount: 0))
-    }
-
     func testUnderLoadGradeIsTheSpeedtestScale() {
         XCTAssertEqual(ExperienceGameStats.underLoadGrade(idleMs: 22, loadedDownMs: 41, loadedUpMs: 49)?.grade, "B")
         XCTAssertEqual(ExperienceGameStats.underLoadGrade(idleMs: 22, loadedDownMs: 41, loadedUpMs: 49)?.deltaMs, 27)

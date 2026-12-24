@@ -144,6 +144,7 @@ enum E2EEV2ThreadPresenter {
         deviceOwners: [String: String],
         refusals: [String: E2EEV2IdentityVerification.Failure] = [:],
         ownUserId: String? = nil,
+        ownDeviceId: String? = nil,
         limit: Int? = nil,
         legacy: [MessageItem] = [],
         legacyReadings: [String: String] = [:],
@@ -273,9 +274,10 @@ enum E2EEV2ThreadPresenter {
         if !result.snapshot.equivocalRefs.isEmpty {
             notices.append(.equivocation(count: result.snapshot.equivocalRefs.count))
         }
-        // Un avis par membre, pas par appareil : ses appareils s'additionnent.
+        // Un avis par membre, pas par appareil : ses appareils s'additionnent. Jamais pour l'appareil
+        // qu'on tient : un envoi refusé ou abandonné ici n'est pas un message qui n'est pas arrivé.
         var missingByUser: [String?: Int] = [:]
-        for (deviceId, count) in result.missingByDevice where count > 0 {
+        for (deviceId, count) in result.missingByDevice where count > 0 && deviceId != ownDeviceId {
             missingByUser[deviceOwners[deviceId], default: 0] += count
         }
         for (userId, count) in missingByUser.sorted(by: { ($0.key ?? "") < ($1.key ?? "") }) {

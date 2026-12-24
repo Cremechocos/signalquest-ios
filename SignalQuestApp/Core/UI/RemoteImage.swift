@@ -437,7 +437,7 @@ struct RemoteImage<Placeholder: View>: View {
                 }
                 if maxDimension >= 180 {
                     Text("Photo indisponible")
-                        .font(.caption)
+                        .font(SQType.caption)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
@@ -448,13 +448,18 @@ struct RemoteImage<Placeholder: View>: View {
                         retryIdentity = requestIdentity
                         retryCount += 1
                     } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: "arrow.clockwise")
-                            if maxDimension >= 180 { Text("Réessayer") }
+                        // Le « Réessayer » des autres écrans : icône et mot sur une pastille carte ; l'icône
+                        // seule sur une vignette.
+                        HStack(spacing: SQSpace.sm) {
+                            Image(systemName: "arrow.clockwise").font(.system(size: 13, weight: .bold))
+                            if maxDimension >= 180 { Text("Réessayer").font(SQType.subhead(.bold)) }
                         }
+                        .padding(.horizontal, maxDimension >= 180 ? SQSpace.md : 0)
                         .frame(minWidth: 44, minHeight: 44)
+                        .background(SQColor.surface, in: Capsule(style: .continuous))
+                        .contentShape(Capsule(style: .continuous))
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Réessayer")
                     .accessibilityIdentifier("remoteImage.retry")
                 }

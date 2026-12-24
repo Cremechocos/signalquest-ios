@@ -471,6 +471,8 @@ struct SentinelleBoxView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(SQPressButtonStyle())
+            // « + IPv6 » seul se lisait « plus IPv6 » : le bouton dit ce qu'il fait.
+            .accessibilityLabel(Text("Ajouter l’\(family.label)"))
         }
         .padding(.vertical, SQSpace.sm)
         .padding(.horizontal, SQSpace.md)

@@ -272,12 +272,12 @@ struct SpeedtestView: View {
             router.pendingSpeedtestStartInApp = false
             performAfterHistory(.start)
         }
-        .confirmationDialog("Lancer un test de débit ?", isPresented: $confirmExternalStart, titleVisibility: .visible) {
-            Button("Lancer le test") { startFromShortcut() }
-            Button("Annuler", role: .cancel) {}
+        // Confirmation Halo : « Annuler » toujours visible et Échap la ferme. Le texte ne dit pas d'où
+        // vient la demande (Siri, raccourci ou clavier) : il ne pouvait pas le savoir.
+        .sqConfirmation("Lancer un test de débit ?", isPresented: $confirmExternalStart) {
+            SQAction("Lancer le test") { startFromShortcut() }
         } message: {
-            let origin = String(localized: "Demandé depuis Siri, un raccourci ou le Centre de contrôle.")
-            Text(verbatim: [origin, dataNotice].compactMap { $0 }.joined(separator: "\n"))
+            if let dataNotice { Text(verbatim: dataNotice) }
         }
         .background {
             GeometryReader { proxy in
@@ -289,7 +289,8 @@ struct SpeedtestView: View {
         .signalQuestBackground()
         // L'action de l'onglet, au-dessus de la barre, en Drive Test seulement (choix d'Alexandre
         // du 16/12) : en Débit, elle doublait le GO, et l'Expérience a son propre bouton.
-        .modifier(SQDriveAction(model: services.driveTest, visible: mode == .driveTest,
+        // Retirée dès qu'une page est ouverte : sur le Drive Test lui-même, elle le proposait encore.
+        .modifier(SQDriveAction(model: services.driveTest, visible: mode == .driveTest && page == nil,
                                 open: { page = .driveTest }))
         .sqPresent(item: $detailResult) { localDetail($0) }
         .sqPresent(item: $selectedAccountTest) { accountDetail($0) }
@@ -705,7 +706,7 @@ struct SpeedtestView: View {
     private func runNotice(_ notice: String) -> some View {
         Label(notice, systemImage: "arrow.triangle.swap")
             .font(SQType.caption)
-            .foregroundStyle(SQColor.warning)
+            .foregroundStyle(SQColor.warningInk)
             .multilineTextAlignment(.center)
             .lineLimit(2)
             .minimumScaleFactor(0.8)
@@ -1021,7 +1022,7 @@ struct SpeedtestView: View {
                         .font(SQType.micro)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(SQColor.warningSoft, in: Capsule(style: .continuous))
-                        .foregroundStyle(SQColor.warning)
+                        .foregroundStyle(SQColor.warningInk)
                 }
             }
             .frame(minHeight: 28)

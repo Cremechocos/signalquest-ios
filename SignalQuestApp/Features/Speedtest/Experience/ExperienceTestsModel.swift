@@ -396,8 +396,6 @@ final class ExperienceTestsModel: ObservableObject {
         blockedMessage = nil
         page = .home
     }
-
-    func dismissOffline() { offlineAtStart = false }
 }
 
 extension ExperienceTestsModel.Environment {
