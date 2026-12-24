@@ -77,12 +77,13 @@ enum E2EEV2NotificationPresentationPolicy {
         // La cible reste inconnue ici : « un message », jamais « ton message » (choix du 09/11).
         case .reaction: fullText = String(localized: "A réagi à un message")
         // Aucun push n'est envoyé pour un import (E2EE-AUTO §8) : jamais son contenu.
-        case .historyImport: fullText = String(localized: "Nouveau message")
+        // Ni pour des compteurs déclarés (§7.9).
+        case .historyImport, .counterNotice: fullText = String(localized: "Nouveau message")
         case .r17(let body): fullText = r17Text(body, ephemeral: ephemeral)
         }
         var result = presentation(fullText: fullText, privacy: privacy, senderName: senderName)
         switch payload.body {
-        case .edit, .delete, .historyImport: result.playsSound = false
+        case .edit, .delete, .historyImport, .counterNotice: result.playsSound = false
         case .r17(let body) where body.delivery == .annotation: result.playsSound = false
         case .text, .reaction, .r17: break
         }

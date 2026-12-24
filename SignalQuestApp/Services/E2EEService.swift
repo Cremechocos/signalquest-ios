@@ -1824,6 +1824,7 @@ final class E2EEV2APITransport: @unchecked Sendable {
         response: HTTPURLResponse,
         maxSuccessBytes: Int = E2EEV2APITransport.maxJSONResponseBytes
     ) -> E2EEV2TransportResult<Data> {
+        E2EEV2ServerPulse.answered()
         if (200..<300).contains(response.statusCode) {
             guard data.count <= maxSuccessBytes else {
                 return localFailure("oversized-e2ee-json-response")

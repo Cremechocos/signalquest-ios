@@ -1344,6 +1344,27 @@ enum E2EEV2ServerGate {
         return true
     }
 
+    #if DEBUG
+    /// Tests unitaires : compteurs déclarés sans état partagé.
+    nonisolated(unsafe) static var counterNoticeOverrideForTesting: Bool?
+    #endif
+
+    /// Envoi des compteurs déclarés (E2EE-AUTO §7.9, révision 25) : éteint tant que le serveur ne l'a
+    /// pas publié à `true`. La lecture n'en dépend pas.
+    static var counterNoticeActive: Bool {
+        #if DEBUG
+        if let counterNoticeOverrideForTesting { return counterNoticeOverrideForTesting }
+        #endif
+        guard let store = Store.current else { return false }
+        return store.defaults.bool(forKey: store.counterNoticeKey)
+    }
+
+    /// Dernière valeur publiée par `host` : l'éteindre arrête les envois.
+    static func record(counterNoticeActive: Bool, host: String?) {
+        guard let store = Store.current, let host, host.lowercased() == store.host else { return }
+        store.defaults.set(counterNoticeActive, forKey: store.counterNoticeKey)
+    }
+
     private static var published: Set<String> {
         #if DEBUG
         if let overrideForTesting { return overrideForTesting }
@@ -1360,6 +1381,7 @@ enum E2EEV2ServerGate {
         let host: String
         var publishedKey: String { "sq.e2ee.v2.server-capabilities.\(host)" }
         var autoActiveKey: String { "sq.e2ee.auto.active.\(host)" }
+        var counterNoticeKey: String { "sq.e2ee.auto.counter-notice.\(host)" }
 
         static let shared: Store? = {
             let info = Bundle.main

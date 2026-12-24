@@ -446,35 +446,10 @@ final class E2EEV2ConversationSyncV2: @unchecked Sendable {
             // Plus ancienne que toute la liste pleine : elle n'y tiendrait pas.
             if accepted.count >= E2EEV2ConversationStateStore.acceptedEpochLimit,
                number < accepted.first?.epochNumber ?? 0 { continue }
-            guard case .success(let data, _, _) = await bound.getJSON(
-                path: "/api/e2ee/v2/conversations/\(conversationId)/epochs/\(number)/manifest",
-                expectedOwnerScopeId: expectedOwnerScopeId, capabilitySet: .message
-            ), let served = E2EEV2MembershipContractV2.parseManifest(data, epochNumber: number) else { continue }
-            let fields = served.manifest.canonical.components(separatedBy: "\n")
-            // Les époques voisines déjà acceptées encadrent son état d'appartenance.
-            let previous = accepted.last(where: { $0.epochNumber < number })?.membershipChangeNumber
-            let next = accepted.first(where: { $0.epochNumber > number })?.membershipChangeNumber
-                ?? current.membershipChangeNumber
-            // Créateur actif, ou révoqué après l'heure signée du manifeste (règle du 15/12).
-            guard fields.count == 13, E2EEV2Canonical.isDecimal(fields[12]), let createdAtMs = Int64(fields[12]),
-                  let creatorKey = devices.signer(userId: fields[4], deviceId: fields[5], signedAtMs: createdAtMs)?.signingKey,
-                  let manifest = try? E2EEV2EpochManifest.verify(
-                      served.manifest, recipients: served.recipients, creatorSigningKey: creatorKey
-                  ),
-                  manifest.conversationId == conversationId, manifest.epochNumber == number,
-                  number != 1 || E2EEV2Canonical.sha256B64URL(Data(served.manifest.canonical.utf8)) == genesis.manifestDigest,
-                  manifest.membershipChangeNumber >= genesis.membershipChangeNumber,
-                  manifest.membershipChangeNumber <= min(next, chain.count),
-                  served.recipients.compactMap(E2EEV2EpochManifest.Recipient.parse).contains(where: { $0.userId == ownUserId }),
-                  let state = try? E2EEV2MembershipChain.apply(
-                      Array(chain.prefix(manifest.membershipChangeNumber)), conversationId: conversationId, isGroup: isGroup,
-                      genesisLength: genesis.membershipChangeNumber, verifiedCount: manifest.membershipChangeNumber,
-                      signingKey: { _, _ in nil }
-                  ),
-                  (try? E2EEV2EpochBinding.check(
-                      manifest, recipients: served.recipients, state: state,
-                      genesisLength: genesis.membershipChangeNumber, previousMembershipChangeNumber: previous
-                  )) != nil else { continue }
+            guard let (manifest, state, recipients) = await pastManifest(
+                number, conversationId: conversationId, isGroup: isGroup, devices: devices, genesis: genesis, chain: chain,
+                accepted: accepted, current: current, bound: bound, expectedOwnerScopeId: expectedOwnerScopeId
+            ), recipients.contains(where: { $0.userId == ownUserId }) else { continue }
             guard session.isCurrent else { break }
             do {
                 let held = try keyStore.loadEpoch(
@@ -501,6 +476,92 @@ final class E2EEV2ConversationSyncV2: @unchecked Sendable {
             }
         }
         return confirmed
+    }
+
+    private typealias PastManifest = (
+        manifest: E2EEV2EpochManifest, state: E2EEV2MembershipState, recipients: [E2EEV2EpochManifest.Recipient]
+    )
+
+    /// Manifeste signé d'une époque passée, vérifié comme à la synchro : créateur certifié, genèse,
+    /// liaison à la chaîne gardée, entre les états des époques voisines déjà acceptées. nil : manquant,
+    /// refusé, ou lecture en panne.
+    private func pastManifest(
+        _ number: Int, conversationId: String, isGroup: Bool, devices: E2EEV2CertifiedDeviceSet,
+        genesis: E2EEV2ConversationStateStore.Genesis, chain: [E2EEV2SignedString],
+        accepted: [E2EEV2ConversationStateStore.AcceptedEpoch], current: E2EEV2ConversationStateStore.CurrentEpoch,
+        bound: E2EEV2APITransport, expectedOwnerScopeId: String
+    ) async -> PastManifest? {
+        guard case .success(let data, _, _) = await bound.getJSON(
+            path: "/api/e2ee/v2/conversations/\(conversationId)/epochs/\(number)/manifest",
+            expectedOwnerScopeId: expectedOwnerScopeId, capabilitySet: .message
+        ), let served = E2EEV2MembershipContractV2.parseManifest(data, epochNumber: number) else { return nil }
+        let fields = served.manifest.canonical.components(separatedBy: "\n")
+        // Les époques voisines déjà acceptées encadrent son état d'appartenance.
+        let previous = accepted.last(where: { $0.epochNumber < number })?.membershipChangeNumber
+        let next = accepted.first(where: { $0.epochNumber > number })?.membershipChangeNumber
+            ?? current.membershipChangeNumber
+        // Créateur actif, ou révoqué après l'heure signée du manifeste (règle du 15/12).
+        guard fields.count == 13, E2EEV2Canonical.isDecimal(fields[12]), let createdAtMs = Int64(fields[12]),
+              let creatorKey = devices.signer(userId: fields[4], deviceId: fields[5], signedAtMs: createdAtMs)?.signingKey,
+              let manifest = try? E2EEV2EpochManifest.verify(
+                  served.manifest, recipients: served.recipients, creatorSigningKey: creatorKey
+              ),
+              manifest.conversationId == conversationId, manifest.epochNumber == number,
+              number != 1 || E2EEV2Canonical.sha256B64URL(Data(served.manifest.canonical.utf8)) == genesis.manifestDigest,
+              manifest.membershipChangeNumber >= genesis.membershipChangeNumber,
+              manifest.membershipChangeNumber <= min(next, chain.count),
+              let state = try? E2EEV2MembershipChain.apply(
+                  Array(chain.prefix(manifest.membershipChangeNumber)), conversationId: conversationId, isGroup: isGroup,
+                  genesisLength: genesis.membershipChangeNumber, verifiedCount: manifest.membershipChangeNumber,
+                  signingKey: { _, _ in nil }
+              ),
+              (try? E2EEV2EpochBinding.check(
+                  manifest, recipients: served.recipients, state: state,
+                  genesisLength: genesis.membershipChangeNumber, previousMembershipChangeNumber: previous
+              )) != nil else { return nil }
+        return (manifest, state, served.recipients.compactMap(E2EEV2EpochManifest.Recipient.parse))
+    }
+
+    /// E2EE-AUTO §7.9, point 4 : une époque sautée, dont le serveur ne sert aucune clé à cet appareil,
+    /// était-elle pour lui ? `false` : il est prouvé que ce compte n'était pas membre et que l'appareil
+    /// n'en est pas destinataire. `true` : elle l'était, et son absence reste signalée. nil : rien n'est
+    /// prouvé (manifeste manquant, refusé, journal en retard ou panne), à retenter.
+    func skippedEpochConcernsThisDevice(
+        _ number: Int,
+        conversationId: String,
+        isGroup: Bool,
+        devices: E2EEV2CertifiedDeviceSet,
+        expectedOwnerScopeId: String
+    ) async -> Bool? {
+        guard let session = expectedSession ?? LocalAccountScope.sessionSnapshot(), session.isCurrent,
+              session.ownerScopeId == expectedOwnerScopeId, expectedOwnerScopeId.hasPrefix("user:"),
+              E2EEV2Canonical.isOpaque(conversationId) else { return nil }
+        let ownerNamespace = session.ownerNamespace
+        let ownUserId = String(expectedOwnerScopeId.dropFirst("user:".count))
+        guard let device = try? identityStore.load(ownerNamespace: ownerNamespace),
+              let current = try? stateStore.currentEpoch(conversationId: conversationId, ownerNamespace: ownerNamespace),
+              number < current.epochNumber,
+              let genesis = try? stateStore.genesis(conversationId: conversationId, ownerNamespace: ownerNamespace),
+              let chain = try? stateStore.membershipChain(conversationId: conversationId, ownerNamespace: ownerNamespace),
+              let accepted = try? stateStore.acceptedEpochs(conversationId: conversationId, ownerNamespace: ownerNamespace),
+              let (manifest, state, recipients) = await pastManifest(
+                  number, conversationId: conversationId, isGroup: isGroup, devices: devices, genesis: genesis, chain: chain,
+                  accepted: accepted, current: current, bound: transport.bound(to: session),
+                  expectedOwnerScopeId: expectedOwnerScopeId
+              ) else { return nil }
+        // Époque marquée : ses destinataires face aux journaux des membres (§7.1).
+        let firstAuto = E2EEAutoConversationMarkers().guardNumber(
+            local: current.firstAutoEpochNumber, conversationId: conversationId, ownerScopeId: expectedOwnerScopeId
+        )
+        if let firstAuto, number >= firstAuto {
+            guard E2EEAutoEpoch.checkManifest(
+                createdAtMs: manifest.createdAtMs, excludesWeb: manifest.excludesWeb, memberUserIds: Array(state.members),
+                recipients: recipients, accounts: devices.logAccounts,
+                correctedNowMs: nowMs() + (devices.logClockOffsetMs ?? 0),
+                ownManifest: manifest.creatorUserId == ownUserId && manifest.creatorDeviceId == device.deviceId, refreshed: false
+            ) == .adoptable else { return nil }
+        }
+        return state.members.contains(ownUserId) || recipients.contains { $0.deviceId == device.deviceId }
     }
 
     /// Dernière confirmation tentée par conversation, en mémoire.

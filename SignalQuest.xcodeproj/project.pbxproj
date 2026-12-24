@@ -549,6 +549,7 @@
 		7931B6341BA331E1468FBC56 /* ExploreGlobalSearchQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A3D99AB068ED83725E470A8 /* ExploreGlobalSearchQATests.swift */; };
 		793681D2CF8D8A53E6621EE2 /* ZoneAlertSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2239B52410782180E4CB864A /* ZoneAlertSettingsView.swift */; };
 		795C0024EF00BDB8A808981A /* E2EEAutoBlobTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = D190A28A81D2CB60365C2D1E /* E2EEAutoBlobTransport.swift */; };
+		79C3F1959813CB7C65C455BF /* E2EEAutoCounterNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF2459F7E21A6000D6613C92 /* E2EEAutoCounterNoticeTests.swift */; };
 		79EE78FAD3539588F75A4DB1 /* IdentificationStatsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26728194817D5207AC117A63 /* IdentificationStatsService.swift */; };
 		7A1519181F41A9F1C3D44C0E /* ANFRBandsQATests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1553C9B42EA4111509838F86 /* ANFRBandsQATests.swift */; };
 		7A579567CABCF158631673C7 /* SessionTraceSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B45DD78CDF8E25593613FF25 /* SessionTraceSelectionTests.swift */; };
@@ -963,6 +964,7 @@
 		D4A05239E07B114BF5897E58 /* E2EEAutoLogReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82F5F3F57103EBEE5FBD5CAA /* E2EEAutoLogReaderTests.swift */; };
 		D51CA3CADE6EFF922EB818EC /* OutageRadioCaptureBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F2A0E97DFC60C614901475E /* OutageRadioCaptureBuilder.swift */; };
 		D57FB42D1064CB2A6172E6A2 /* RadioLogSiteMapPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0990B1A078A21371068E114 /* RadioLogSiteMapPicker.swift */; };
+		D5F4F9C4311B70FA09CAE197 /* E2EEAutoCounterNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = E958BE7F05EB9262C6B03328 /* E2EEAutoCounterNotice.swift */; };
 		D66392994075971AAE636C1A /* FeedComposerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4723D6E89F076CD2D9B55B9B /* FeedComposerTests.swift */; };
 		D6CEFBA50FB780C0C6B045ED /* NetworkPathDedupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83991EBA39D411D1F2DE6744 /* NetworkPathDedupTests.swift */; };
 		D6DE2ADD3CE6FC6F1DDEC1E8 /* CarPlayRootTemplateBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA0CBAF083A564C5029D6059 /* CarPlayRootTemplateBuilder.swift */; };
@@ -2245,6 +2247,7 @@
 		E91AD5F784D0FCE84CBC6FC8 /* LiveKitClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveKitClient.swift; sourceTree = "<group>"; };
 		E93CA17A4065B199D3F3D58A /* LaunchAndBackgroundCostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAndBackgroundCostTests.swift; sourceTree = "<group>"; };
 		E9545822191F18F53E0EDD61 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
+		E958BE7F05EB9262C6B03328 /* E2EEAutoCounterNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoCounterNotice.swift; sourceTree = "<group>"; };
 		E98AB3B3DAB26FF843400EAD /* DriveTestSessionLifecycleQATests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveTestSessionLifecycleQATests.swift; sourceTree = "<group>"; };
 		E9AB1B5761F3E1CD3E8AB3C2 /* E2EEV2NotificationContextStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEV2NotificationContextStore.swift; sourceTree = "<group>"; };
 		E9B758D5D6419CB4988A7201 /* FavoritesInteropSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoritesInteropSupport.swift; sourceTree = "<group>"; };
@@ -2344,6 +2347,7 @@
 		FE041E6C4F611EA60BD37F9C /* OutageNotificationReceiptSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutageNotificationReceiptSender.swift; sourceTree = "<group>"; };
 		FEC15F91372B4EEA2DEA65E6 /* AppServicesHolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppServicesHolder.swift; sourceTree = "<group>"; };
 		FF15169FFA7B3EAE60467F71 /* E2EEV2ConversationStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEV2ConversationStateTests.swift; sourceTree = "<group>"; };
+		FF2459F7E21A6000D6613C92 /* E2EEAutoCounterNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EEAutoCounterNoticeTests.swift; sourceTree = "<group>"; };
 		FF6243FADB2D8B644F4E836E /* SpeedtestLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeedtestLiveActivity.swift; sourceTree = "<group>"; };
 		FF6741C3A6C32E6A351617E7 /* DriveTestMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveTestMapView.swift; sourceTree = "<group>"; };
 		FF71EBDA3DD738BAEF9242E3 /* GlassCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassCard.swift; sourceTree = "<group>"; };
@@ -3375,6 +3379,7 @@
 				3629EC07D80AF412B583B902 /* DriveTripSummaryService.swift */,
 				D190A28A81D2CB60365C2D1E /* E2EEAutoBlobTransport.swift */,
 				65A6B6D037177A9207E4E336 /* E2EEAutoConversationMarkers.swift */,
+				E958BE7F05EB9262C6B03328 /* E2EEAutoCounterNotice.swift */,
 				874D0BF68DE8BA708F809AB3 /* E2EEAutoDeviceDirectory.swift */,
 				3177326B69FC52C7194D44D9 /* E2EEAutoDeviceLabels.swift */,
 				80688E358C9C44A9F57C5A15 /* E2EEAutoDeviceRevocation.swift */,
@@ -3577,6 +3582,7 @@
 				18A73C2D0FA1DB4517BD9AE0 /* E2EEAutoBlobTransportTests.swift */,
 				4ED1AE0B2BE5039E0B6C6798 /* E2EEAutoContentR17Tests.swift */,
 				A80E425FE1268C53612C0FF2 /* E2EEAutoConversationMarkersTests.swift */,
+				FF2459F7E21A6000D6613C92 /* E2EEAutoCounterNoticeTests.swift */,
 				DB373BAB1AE25FDBA6F8DF24 /* E2EEAutoDeviceLabelsTests.swift */,
 				0AF16D27D79B41690FDAF2A5 /* E2EEAutoDeviceRevocationTests.swift */,
 				580487B685558C2106751EDD /* E2EEAutoEnrollmentTests.swift */,
@@ -4558,6 +4564,7 @@
 				795C0024EF00BDB8A808981A /* E2EEAutoBlobTransport.swift in Sources */,
 				313AF3680CBD826DAAD3BE09 /* E2EEAutoContentR17.swift in Sources */,
 				50EA49858BDD7AA4A17C2767 /* E2EEAutoConversationMarkers.swift in Sources */,
+				D5F4F9C4311B70FA09CAE197 /* E2EEAutoCounterNotice.swift in Sources */,
 				CFB2D1FBE55E4AA0E34CFA32 /* E2EEAutoDeviceDirectory.swift in Sources */,
 				0FF7E9296A81BC467DBE6EFB /* E2EEAutoDeviceLabels.swift in Sources */,
 				37A3AB3BD9CA8F55AFC8B406 /* E2EEAutoDeviceRevocation.swift in Sources */,
@@ -5215,6 +5222,7 @@
 				696B8CB9287ED0A651B4D3BA /* E2EEAutoBlobTransportTests.swift in Sources */,
 				3A0B4201F9768969E58E4EEE /* E2EEAutoContentR17Tests.swift in Sources */,
 				05689A5F4B79762B10A54B29 /* E2EEAutoConversationMarkersTests.swift in Sources */,
+				79C3F1959813CB7C65C455BF /* E2EEAutoCounterNoticeTests.swift in Sources */,
 				8533CAAAFB955A130A395881 /* E2EEAutoDeviceLabelsTests.swift in Sources */,
 				2D2B72860826F218298ADC30 /* E2EEAutoDeviceRevocationTests.swift in Sources */,
 				A26109194E86E4656054F927 /* E2EEAutoEnrollmentTests.swift in Sources */,

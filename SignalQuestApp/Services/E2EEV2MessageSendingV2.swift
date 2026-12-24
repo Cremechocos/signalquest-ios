@@ -42,6 +42,9 @@ enum E2EEV2MessageComposerV2 {
             context.envelopeVersion = E2EEV2MessageCryptoV2.annotationEnvelopeVersion
             context.delivery = .annotation
             context.notifyUserId = notifyUserId
+        } else if case .counterNotice = parsed.body {
+            context.envelopeVersion = E2EEV2MessageCryptoV2.annotationEnvelopeVersion
+            context.delivery = .annotation
         } else if marked {
             context.envelopeVersion = E2EEV2MessageCryptoV2.annotationEnvelopeVersion
             context.delivery = .message
@@ -225,9 +228,11 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
     /// `membership` est l'état en tête de la chaîne relue ; `devices`, les
     /// appareils certifiés des membres ; `messageCount`, les messages acceptés
     /// sous l'époque courante (registre). Pour un envoi déjà préparé, `draft`
-    /// est ignoré : c'est la charge gardée qui part.
+    /// est ignoré : c'est la charge gardée qui part. Sans `draft`, seul un envoi
+    /// déjà préparé part (file d'envoi, E2EE-AUTO §7.9) : rien n'est composé, et
+    /// l'enveloppe refusée ou déjà acceptée reste gardée pour celui qui l'attend.
     func send(
-        _ draft: Draft,
+        _ draft: Draft?,
         conversationId: String,
         clientRequestId: String,
         membership: E2EEV2MembershipState,
@@ -263,7 +268,7 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
         }
         guard let current, membership.changeNumber >= current.membershipChangeNumber else { return .needsEpoch }
         guard membership.members.contains(ownUserId) else {
-            forget(conversationId, clientRequestId, ownerNamespace)
+            drop(conversationId, clientRequestId, ownerNamespace)
             return .failure(localError("e2ee-sender-not-member"))
         }
         guard E2EEV2RotationPolicy.reasons(
@@ -271,9 +276,11 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
         ).isEmpty else { return .needsRotation }
         // §12 : l'émetteur n'envoie pas ce que l'intersection ne contient pas.
         // Sous une époque marquée, la version minimale en tient lieu (E2EE-AUTO §7.3).
-        let missing = current.e2eeAuto == true ? [] : Self.missingCapabilities(
-            draft, devices: devices, members: membership.members, excludesWeb: membership.excludesWeb, nowMs: nowMs
-        )
+        let missing = current.e2eeAuto == true ? [] : draft.map {
+            Self.missingCapabilities(
+                $0, devices: devices, members: membership.members, excludesWeb: membership.excludesWeb, nowMs: nowMs
+            )
+        } ?? []
         guard missing.isEmpty else { return .capabilityMissing(missing) }
 
         // Préparé sous verrou : deux appels pour un même message ne signent
@@ -306,12 +313,28 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
             guard let receipt = E2EEV2MessageReceiptV2.parse(data, clientRequestId: clientRequestId) else {
                 return .failure(localError("invalid-e2ee-message-receipt"))
             }
+            // Preuve de publication de ce compteur (§7.9, point 2), avant d'oublier l'enveloppe.
+            note(outgoing, ownerNamespace) { record in
+                record.open?.publish([outgoing.counter])
+                if let declared = outgoing.declared {
+                    record.notice = .last(record.notice, .init(
+                        counter: outgoing.counter, epochNumber: outgoing.epochNumber, counters: declared
+                    ))
+                }
+            }
             try? stateStore.completeSend(receipt, conversationId: conversationId, ownerNamespace: ownerNamespace)
             return .sent(receipt, messageRef: messageRef(conversationId, device, clientRequestId))
         case .failure(let error) where error.statusCode == 409 && error.code == "E2EE_MESSAGE_CONFLICT":
             // Seul cet appareil signe cette identité : l'enveloppe acceptée est
-            // une version antérieure du même message, de même charge.
-            forget(conversationId, clientRequestId, ownerNamespace)
+            // une version antérieure du même message, de même charge. Une déclaration acceptée ainsi
+            // l'a été sous une autre époque, inconnue ici : elle sera rappelée (§7.9, point 3).
+            note(outgoing, ownerNamespace) { record in
+                record.open?.conflict(clientRequestId: clientRequestId)
+                if let declared = outgoing.declared {
+                    record.notice = .last(record.notice, .init(counter: outgoing.counter, epochNumber: 0, counters: declared))
+                }
+            }
+            if draft != nil || outgoing.declared != nil { forget(conversationId, clientRequestId, ownerNamespace) }
             return .alreadyAccepted(messageRef: messageRef(conversationId, device, clientRequestId))
         case .failure(let error) where error.statusCode == 409 && error.code == "E2EE_CAPABILITY_MISSING":
             // Le serveur voit ce que l'appareil n'a pas su voir : rien ne part, le message reste gardé.
@@ -327,12 +350,26 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
             // Le serveur connaît une époque ou un état plus récent : synchroniser,
             // puis l'envoi suivant rechiffre sous l'époque vérifiée.
             return .needsEpoch
-        case .failure(let error) where error.kind == .permanent:
-            forget(conversationId, clientRequestId, ownerNamespace)
+        case .failure(let error) where error.kind == .permanent && !E2EEAutoSendQueue.retriesAfterReread(error):
+            // Son compteur reste ouvert : la déclaration suivante le dira (§7.9).
+            if outgoing.declared != nil, E2EEAutoCounterNotice.refusesNoticeOnly(error) {
+                note(outgoing, ownerNamespace) { $0.noticeRefusal = .init(epochNumber: outgoing.epochNumber, atMs: nowMs) }
+            }
+            if draft != nil || outgoing.declared != nil { forget(conversationId, clientRequestId, ownerNamespace) }
             return .failure(error)
         case .failure(let error):
             return .failure(error)
         }
+    }
+
+    /// Ce que cet envoi apprend sur les compteurs de l'appareil ; au mieux, la liste relue le redira.
+    private func note(
+        _ outgoing: E2EEV2ConversationStateStore.PendingSend, _ ownerNamespace: String,
+        _ change: (inout E2EEV2ConversationStateStore.SendCounter) -> Void
+    ) {
+        try? stateStore.updateSendCounter(
+            conversationId: outgoing.conversationId, deviceId: outgoing.deviceId, ownerNamespace: ownerNamespace, change
+        )
     }
 
     private static let lock = NSLock()
@@ -392,7 +429,7 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
     /// sous une époque que l'appareil sait remplacée. Sans enveloppe gardée :
     /// compteur réservé, charge et `fk` tirés, puis gardés avant tout envoi.
     private func pendingEnvelope(
-        _ draft: Draft,
+        _ draft: Draft?,
         conversationId: String,
         clientRequestId: String,
         current: E2EEV2ConversationStateStore.CurrentEpoch,
@@ -411,16 +448,16 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
             conversationId: conversationId, clientRequestId: clientRequestId, ownerNamespace: ownerNamespace
         ) {
             guard known.deviceId == device.deviceId else {
-                forget(conversationId, clientRequestId, ownerNamespace)
+                drop(conversationId, clientRequestId, ownerNamespace)
                 throw SendFailure(reason: "e2ee-pending-send-other-device")
             }
             guard nowMs - known.createdAtMs <= E2EEV2ConversationStateStore.pendingSendMaxAgeMs else {
-                forget(conversationId, clientRequestId, ownerNamespace)
+                drop(conversationId, clientRequestId, ownerNamespace)
                 throw SendFailure(reason: "e2ee-pending-send-expired")
             }
             if known.epochNumber == current.epochNumber { return .pending(known) }
             guard let payload = Data(base64Encoded: known.payloadB64), var fk = Data(base64Encoded: known.fkB64) else {
-                forget(conversationId, clientRequestId, ownerNamespace)
+                drop(conversationId, clientRequestId, ownerNamespace)
                 throw SendFailure(reason: "e2ee-pending-send-invalid")
             }
             defer { fk.resetBytes(in: 0..<fk.count) }
@@ -429,9 +466,11 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
                 payload: payload, fk: fk, counter: known.counter, ttlSeconds: known.ttlSeconds,
                 conversationId: conversationId, clientRequestId: clientRequestId, epochNumber: current.epochNumber,
                 device: device, ownerNamespace: ownerNamespace, createdAtMs: known.createdAtMs,
-                notifyUserId: known.notifyUserId ?? "", marked: current.e2eeAuto == true
+                notifyUserId: known.notifyUserId ?? "", marked: current.e2eeAuto == true, declared: known.declared,
+                attempts: known.attempts
             ))
         }
+        guard let draft else { throw SendFailure(reason: "e2ee-pending-send-gone") }
         // La charge canonique doit tenir dans sa borne (D.7), échappements
         // compris, et se relire : vérifié avant de réserver un compteur.
         guard let probe = try? E2EEV2ContentPayloadV2(
@@ -446,7 +485,8 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
         let counter: Int
         do {
             counter = try stateStore.reserveSendCounter(
-                conversationId: conversationId, deviceId: device.deviceId, ownerNamespace: ownerNamespace
+                conversationId: conversationId, deviceId: device.deviceId, clientRequestId: clientRequestId,
+                ownerNamespace: ownerNamespace
             )
         } catch E2EEV2ConversationStateStore.Failure.counterExhausted {
             throw SendFailure(reason: "e2ee-send-counter-exhausted")
@@ -457,11 +497,13 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
         ).encoded()
         var fk = try E2EEV2MessageComposerV2.randomBytes(32)
         defer { fk.resetBytes(in: 0..<fk.count) }
+        var declared: [Int]?
+        if case .counterNotice(let counters) = draft.body { declared = counters }
         return .pending(try prepare(
             payload: payload, fk: fk, counter: counter, ttlSeconds: draft.ttlSeconds, conversationId: conversationId,
             clientRequestId: clientRequestId, epochNumber: current.epochNumber, device: device,
             ownerNamespace: ownerNamespace, createdAtMs: nowMs, notifyUserId: draft.notifyUserId,
-            marked: current.e2eeAuto == true
+            marked: current.e2eeAuto == true, declared: declared, attempts: nil
         ))
     }
 
@@ -478,7 +520,9 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
         ownerNamespace: String,
         createdAtMs: Int64,
         notifyUserId: String,
-        marked: Bool
+        marked: Bool,
+        declared: [Int]?,
+        attempts: E2EEAutoSendQueue.Attempts?
     ) throws -> E2EEV2ConversationStateStore.PendingSend {
         let signed = try signedEnvelope(
             payload: payload, fk: fk, ttlSeconds: ttlSeconds, conversationId: conversationId, clientRequestId: clientRequestId,
@@ -489,7 +533,7 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
             counter: counter, ttlSeconds: ttlSeconds, payloadB64: payload.base64EncodedString(),
             fkB64: fk.base64EncodedString(), epochNumber: epochNumber, createdAtMs: createdAtMs,
             wire: String(decoding: signed.encoded, as: UTF8.self),
-            notifyUserId: notifyUserId.isEmpty ? nil : notifyUserId
+            notifyUserId: notifyUserId.isEmpty ? nil : notifyUserId, declared: declared, attempts: attempts
         )
         try stateStore.savePendingSend(pending, ownerNamespace: ownerNamespace)
         return pending
@@ -524,7 +568,8 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
 
     /// Programme `draft` sous l'époque marquée courante : composé comme un envoi,
     /// avec un compteur neuf, puis déposé tel quel. Rien n'entre dans la file
-    /// d'envoi : seul l'ordonnanceur publie ce message. Avec `scheduledId`, le
+    /// d'envoi : seul l'ordonnanceur publie ce message, et son `201` n'est pas une
+    /// preuve de publication (§7.9). Avec `scheduledId`, le
     /// programmé existant est rechiffré par `PUT`, sous son `clientRequestId`.
     ///
     /// `sentAtMs` de la charge = l'échéance en vigueur (§7.8 F.6), jamais l'heure
@@ -587,7 +632,8 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
                 let counter: Int
                 do {
                     counter = try stateStore.reserveSendCounter(
-                        conversationId: conversationId, deviceId: device.deviceId, ownerNamespace: ownerNamespace
+                        conversationId: conversationId, deviceId: device.deviceId, clientRequestId: clientRequestId,
+                        ownerNamespace: ownerNamespace
                     )
                 } catch E2EEV2ConversationStateStore.Failure.counterExhausted {
                     throw SendFailure(reason: "e2ee-send-counter-exhausted")
@@ -682,6 +728,11 @@ final class E2EEV2MessageSenderV2: @unchecked Sendable {
     /// Envoi abandonné : sa charge en clair quitte le trousseau.
     private func forget(_ conversationId: String, _ clientRequestId: String, _ ownerNamespace: String) {
         try? stateStore.clearPendingSend(conversationId: conversationId, clientRequestId: clientRequestId, ownerNamespace: ownerNamespace)
+    }
+
+    /// Le même, sans savoir si une de ses versions est parue.
+    private func drop(_ conversationId: String, _ clientRequestId: String, _ ownerNamespace: String) {
+        try? stateStore.dropUnresolvedSend(conversationId: conversationId, clientRequestId: clientRequestId, ownerNamespace: ownerNamespace)
     }
 
     private func messageRef(_ conversationId: String, _ device: E2EEV2DeviceDescriptor, _ clientRequestId: String) -> String {

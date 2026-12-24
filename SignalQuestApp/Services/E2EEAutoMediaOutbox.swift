@@ -356,10 +356,11 @@ actor E2EEAutoMediaOutbox {
     }
 
     /// Chiffre, envoie les blobs qui manquent, puis le message, sous le même
-    /// `clientRequestId` à chaque essai : jamais deux signatures pour un message.
+    /// `clientRequestId` à chaque essai : jamais deux signatures pour un message. `abandon` : trop
+    /// ancien, il sort de la file, et son enveloppe déjà signée ne doit plus partir.
     func process(
         clientRequestId: String, ownerScopeId: String, client: E2EEAutoBlobClient, cache: E2EEAutoMediaCache? = nil,
-        send: Send, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1_000)
+        abandon: @Sendable (Record) -> Void = { _ in }, send: Send, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1_000)
     ) async -> Outcome {
         guard running.insert(clientRequestId).inserted else { return .retry }
         defer { running.remove(clientRequestId) }
@@ -369,6 +370,7 @@ actor E2EEAutoMediaOutbox {
         if let reason = record.failureReason { return .failed(reason) }
         guard nowMs - record.createdAtMs <= Self.maxAgeMs else {
             remove(record.clientRequestId, ownerScopeId: ownerScopeId)
+            abandon(record)
             return .failed(String(localized: "Cette pièce jointe n’a pas pu être envoyée à temps."))
         }
         let directory = folder(ownerScopeId).appendingPathComponent(record.clientRequestId, isDirectory: true)
@@ -454,23 +456,29 @@ actor E2EEAutoMediaOutbox {
 
     /// Reprend tout ce qui attend, dans l'ordre d'arrivée. Un 429 arrête la tournée (N1-6) :
     /// le reste attend le prochain passage au lieu d'ajouter des refus.
-    func retryAll(ownerScopeId: String, client: E2EEAutoBlobClient, cache: E2EEAutoMediaCache?, send: Send) async {
+    func retryAll(
+        ownerScopeId: String, client: E2EEAutoBlobClient, cache: E2EEAutoMediaCache?,
+        abandon: @Sendable (Record) -> Void = { _ in }, send: Send
+    ) async {
         for record in records(ownerScopeId: ownerScopeId) where record.failureReason == nil {
             let outcome = await process(clientRequestId: record.clientRequestId, ownerScopeId: ownerScopeId,
-                                        client: client, cache: cache, send: send)
+                                        client: client, cache: cache, abandon: abandon, send: send)
             if outcome == .throttled { return }
         }
     }
 
     /// Abandonne un envoi (par son identifiant ou sa clé locale) : sources et blobs locaux partent avec lui.
-    func remove(_ clientRequestId: String, ownerScopeId: String) {
-        guard var file = try? read(ownerScopeId) else { return }
+    /// Rend ce qui est sorti de la file : son enveloppe, si elle est déjà signée, s'abandonne aussi.
+    @discardableResult
+    func remove(_ clientRequestId: String, ownerScopeId: String) -> [Record] {
+        guard var file = try? read(ownerScopeId) else { return [] }
         let gone = file.records.filter { $0.clientRequestId == clientRequestId || $0.key == clientRequestId }
         file.records.removeAll { $0.clientRequestId == clientRequestId || $0.key == clientRequestId }
         try? write(file, ownerScopeId)
         for record in gone {
             try? fileManager.removeItem(at: folder(ownerScopeId).appendingPathComponent(record.clientRequestId, isDirectory: true))
         }
+        return gone
     }
 
     private func reset(_ blob: Blob, _ directory: URL) -> Blob {

@@ -69,6 +69,9 @@ struct E2EEV2ContentPayloadV2: Equatable, Sendable {
     /// reste sous la limite de 512 Kio des requêtes et réponses JSON.
     static let maxBytes = 262_144 - 33
     static let maxTextBytes = 65_536
+    static let counterNoticeKind = "COUNTER_NOTICE"
+    /// Compteurs d'une déclaration, au plus (E2EE-AUTO §7.9).
+    static let maxDeclaredCounters = 1_024
 
     enum ReactionAction: String, Equatable, Sendable {
         case add = "ADD"
@@ -86,9 +89,13 @@ struct E2EEV2ContentPayloadV2: Equatable, Sendable {
         /// E2EE-AUTO §7.7 (révision 17) : pièces jointes, vocal, sondage, vote,
         /// clôture ou carte, lus et écrits par `E2EEAutoContentR17`.
         case r17(E2EEAutoContentR17.Body)
+        /// E2EE-AUTO §7.9 (révision 25) : compteurs que cet émetteur a réservés sans les savoir
+        /// publiés. Toujours en `annotation`, jamais affichée.
+        case counterNotice([Int])
 
         var kind: String {
             switch self {
+            case .counterNotice: return E2EEV2ContentPayloadV2.counterNoticeKind
             case .r17(let body): return body.kind
             case .text: return "TEXT"
             case .edit: return "EDIT"
@@ -123,6 +130,8 @@ struct E2EEV2ContentPayloadV2: Equatable, Sendable {
                 sentAtMs: sentAtMs, counter: counter, replyToRef: replyToRef, mentions: mentions, body: value
             )
             bodyJSON = E2EEAutoContentR17.json(content).objectValue?["body"] ?? .null
+        case .counterNotice(let counters):
+            bodyJSON = .object(["counters": .array(counters.map { .string(String($0)) })])
         }
         return .object([
             "schema": .string(Self.schema),
@@ -150,7 +159,7 @@ struct E2EEV2ContentPayloadV2: Equatable, Sendable {
               let kind = root["kind"]?.stringValue else { return false }
         // Révision 17 : sa lecture dit seule ce qui est « non pris en charge » (carte d'un autre type).
         if version == "2", E2EEAutoContentR17.kinds.contains(kind) { return E2EEAutoContentR17.read(data) == .unsupported }
-        return version != "2" || !["TEXT", "EDIT", "DELETE", "REACTION", "HISTORY_IMPORT"].contains(kind)
+        return version != "2" || !["TEXT", "EDIT", "DELETE", "REACTION", "HISTORY_IMPORT", counterNoticeKind].contains(kind)
     }
 
     static func parse(_ data: Data) throws -> E2EEV2ContentPayloadV2 {
@@ -217,6 +226,18 @@ struct E2EEV2ContentPayloadV2: Equatable, Sendable {
                 throw E2EEV2MessageV2Error.invalidPayload
             }
             body = .historyImport(value)
+        case counterNoticeKind:
+            // Strictement croissants, tous inférieurs au compteur de la déclaration elle-même.
+            guard replyToRef == nil, mentions.isEmpty, Set(bodyObject.keys) == ["counters"],
+                  let items = bodyObject["counters"]?.arrayValue, items.count <= maxDeclaredCounters else {
+                throw E2EEV2MessageV2Error.invalidPayload
+            }
+            let counters = items.compactMap { $0.stringValue.flatMap(E2EEV2Canonical.sequenceNumber) }
+            guard counters.count == items.count, zip(counters, counters.dropFirst()).allSatisfy(<),
+                  Int64(counters.last ?? 0) < counter else {
+                throw E2EEV2MessageV2Error.invalidPayload
+            }
+            body = .counterNotice(counters)
         case _ where E2EEAutoContentR17.kinds.contains(kind):
             guard case .ok(let content) = E2EEAutoContentR17.read(data), content.replyToRef == replyToRef,
                   content.mentions == mentions else {
@@ -481,6 +502,11 @@ enum E2EEV2MessageCryptoV2 {
         case .r17(let body):
             // §7.7 : chaque nature a sa livraison ; l'autre la rend illisible.
             guard context.delivery == body.delivery else { throw E2EEV2MessageV2Error.invalidEnvelope }
+        case .counterNotice:
+            // §7.9 : jamais éphémère, elle rouvrirait le trou qu'elle explique ; ni pièce ni membre à notifier.
+            guard context.delivery == .annotation, context.ttlSeconds == 0, context.encryptedBlobIds.isEmpty else {
+                throw E2EEV2MessageV2Error.invalidEnvelope
+            }
         case .edit, .delete:
             break
         }

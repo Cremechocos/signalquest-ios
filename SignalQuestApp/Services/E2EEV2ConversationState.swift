@@ -48,6 +48,9 @@ final class E2EEV2ConversationStateStore: @unchecked Sendable {
         /// Plus petit numéro d'époque marquée vu dans la conversation : une époque
         /// non marquée au-dessus est un retour en arrière (§7.2).
         var firstAutoEpochNumber: Int? = nil
+        /// Première époque reçue par la propre enveloppe de cet appareil, ou créée par lui, jamais une
+        /// époque restaurée (§7.9, point 4). Absent des états gardés avant.
+        var firstOwnEpochNumber: Int? = nil
     }
 
     /// Manifeste refusé face au journal (E2EE-AUTO §7.1) : la ligne de sécurité
@@ -86,11 +89,17 @@ final class E2EEV2ConversationStateStore: @unchecked Sendable {
     /// Un envoi en attente plus vieux est abandonné, sa charge effacée.
     static let pendingSendMaxAgeMs: Int64 = 7 * 24 * 60 * 60 * 1_000
 
-    /// Dernier compteur d'envoi réservé par cet appareil (§4.3).
+    /// Dernier compteur d'envoi réservé par cet appareil (§4.3), avec ceux qu'il ne sait pas publiés
+    /// (E2EE-AUTO §7.9) : un seul enregistrement, pour qu'un arrêt ne perde jamais un compteur sans trace.
     struct SendCounter: Codable, Equatable, Sendable {
         let conversationId: String
         let deviceId: String
-        let last: Int
+        var last: Int
+        /// nil dans un enregistrement d'avant la révision 25.
+        var open: E2EEAutoOpenCounters? = nil
+        /// Dernière déclaration acceptée, et dernier refus qui la visait elle-même.
+        var notice: E2EEAutoCounterNotice.Accepted? = nil
+        var noticeRefusal: E2EEAutoCounterNotice.Refusal? = nil
     }
 
     /// Envoi en attente (E.3) : la charge exacte et son compteur, gardés avant le
@@ -111,6 +120,10 @@ final class E2EEV2ConversationStateStore: @unchecked Sendable {
         let wire: String
         /// Réaction (D.16) : le membre à notifier, gardé pour un rechiffrement.
         var notifyUserId: String? = nil
+        /// Compteurs que porte une déclaration (§7.9) ; nil pour un message.
+        var declared: [Int]? = nil
+        /// Essais sans succès, pour la file d'envoi (§7.9, point 3).
+        var attempts: E2EEAutoSendQueue.Attempts? = nil
     }
 
     enum Failure: Error, Equatable {
@@ -208,10 +221,12 @@ final class E2EEV2ConversationStateStore: @unchecked Sendable {
         }
         var epoch = epoch
         epoch.firstAutoEpochNumber = known?.firstAutoEpochNumber ?? (epoch.e2eeAuto == true ? epoch.epochNumber : nil)
+        let previous = try acceptedEpochs(conversationId: epoch.conversationId, ownerNamespace: ownerNamespace)
+        epoch.firstOwnEpochNumber = known.map { Self.firstOwnEpoch(current: $0, accepted: previous) } ?? epoch.epochNumber
         try beforeRecord()
         let data = try JSONEncoder().encode(epoch)
         guard let value = String(data: data, encoding: .utf8) else { throw Failure.invalidRecord }
-        let accepted = try acceptedEpochs(conversationId: epoch.conversationId, ownerNamespace: ownerNamespace)
+        let accepted = previous
             .filter { $0.epochNumber < epoch.epochNumber }
             + [AcceptedEpoch(
                 epochNumber: epoch.epochNumber, membershipChangeNumber: epoch.membershipChangeNumber,
@@ -227,6 +242,12 @@ final class E2EEV2ConversationStateStore: @unchecked Sendable {
             value, for: currentKey(conversationId: epoch.conversationId, ownerNamespace: ownerNamespace),
             accessibility: .afterFirstUnlock
         )
+    }
+
+    /// Première époque propre à cet appareil. Un état gardé avant ne la distingue pas d'une époque
+    /// restaurée : la plus ancienne acceptée en tient lieu, et des trous restent signalés comme avant.
+    static func firstOwnEpoch(current: CurrentEpoch, accepted: [AcceptedEpoch]) -> Int {
+        current.firstOwnEpochNumber ?? accepted.first?.epochNumber ?? current.epochNumber
     }
 
     /// Époque passée confirmée après coup (clé restaurée, §2.8) : acceptée
@@ -365,24 +386,24 @@ final class E2EEV2ConversationStateStore: @unchecked Sendable {
     }
 
     /// Réserve le compteur du prochain message de cet appareil (§4.3) : avant
-    /// de composer, jamais rendu ni réutilisé pour un autre message.
-    func reserveSendCounter(conversationId: String, deviceId: String, ownerNamespace: String) throws -> Int {
+    /// de composer, jamais rendu ni réutilisé pour un autre message. Il est noté « pas encore
+    /// publié » du même geste (E2EE-AUTO §7.9).
+    func reserveSendCounter(
+        conversationId: String, deviceId: String, clientRequestId: String, ownerNamespace: String
+    ) throws -> Int {
         guard allowsOwner(ownerNamespace) else { throw Failure.otherAccount }
         Self.lock.lock()
         defer { Self.lock.unlock() }
-        let key = counterKey(conversationId: conversationId, ownerNamespace: ownerNamespace)
-        var last = 0
-        if let raw = try tokenStore.string(for: key) {
-            guard let data = raw.data(using: .utf8), let known = try? JSONDecoder().decode(SendCounter.self, from: data),
-                  known.conversationId == conversationId else {
-                throw Failure.invalidRecord
-            }
-            if known.deviceId == deviceId { last = known.last }
-        }
-        guard last < E2EEV2Canonical.maxSequenceNumber else { throw Failure.counterExhausted }
-        let data = try JSONEncoder().encode(SendCounter(conversationId: conversationId, deviceId: deviceId, last: last + 1))
-        try tokenStore.set(String(decoding: data, as: UTF8.self), for: key, accessibility: .afterFirstUnlock)
-        return last + 1
+        var record = try noted(
+            storedSendCounter(conversationId: conversationId, deviceId: deviceId, ownerNamespace: ownerNamespace)
+                ?? SendCounter(conversationId: conversationId, deviceId: deviceId, last: 0),
+            ownerNamespace: ownerNamespace
+        )
+        guard record.last < E2EEV2Canonical.maxSequenceNumber else { throw Failure.counterExhausted }
+        record.last += 1
+        record.open?.reserve(record.last, clientRequestId: clientRequestId)
+        try save(record, ownerNamespace: ownerNamespace)
+        return record.last
     }
 
     /// Relève le compteur au plus haut compteur de cet appareil vu dans la
@@ -392,14 +413,107 @@ final class E2EEV2ConversationStateStore: @unchecked Sendable {
         guard (1...E2EEV2Canonical.maxSequenceNumber).contains(floor) else { return }
         Self.lock.lock()
         defer { Self.lock.unlock() }
-        let key = counterKey(conversationId: conversationId, ownerNamespace: ownerNamespace)
-        if let raw = try tokenStore.string(for: key),
-           let known = raw.data(using: .utf8).flatMap({ try? JSONDecoder().decode(SendCounter.self, from: $0) }),
-           known.conversationId == conversationId, known.deviceId == deviceId, known.last >= floor {
-            return
+        // Un enregistrement illisible est repris au compteur vu ; un trousseau qui ne répond pas, jamais.
+        var record = SendCounter(conversationId: conversationId, deviceId: deviceId, last: 0)
+        do {
+            record = try storedSendCounter(conversationId: conversationId, deviceId: deviceId, ownerNamespace: ownerNamespace) ?? record
+        } catch Failure.invalidRecord {}
+        guard record.last < floor else { return }
+        record.last = floor
+        try save(record, ownerNamespace: ownerNamespace)
+    }
+
+    /// Compteurs de cet appareil dans une conversation, la liste des compteurs ouverts reprise des
+    /// envois en attente s'il date d'avant la révision 25. nil : il n'y a rien envoyé.
+    func sendCounter(conversationId: String, deviceId: String, ownerNamespace: String) throws -> SendCounter? {
+        guard allowsOwner(ownerNamespace) else { throw Failure.otherAccount }
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        guard let record = try storedSendCounter(conversationId: conversationId, deviceId: deviceId, ownerNamespace: ownerNamespace)
+        else { return nil }
+        let current = try noted(record, ownerNamespace: ownerNamespace)
+        if current != record { try save(current, ownerNamespace: ownerNamespace) }
+        return current
+    }
+
+    /// Modifie l'enregistrement de cet appareil sous verrou ; sans lui, ou sans changement, rien ne s'écrit.
+    func updateSendCounter(
+        conversationId: String, deviceId: String, ownerNamespace: String, _ change: (inout SendCounter) -> Void
+    ) throws {
+        guard allowsOwner(ownerNamespace) else { throw Failure.otherAccount }
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        guard let record = try storedSendCounter(conversationId: conversationId, deviceId: deviceId, ownerNamespace: ownerNamespace)
+        else { return }
+        var changed = record
+        change(&changed)
+        if changed != record { try save(changed, ownerNamespace: ownerNamespace) }
+    }
+
+    /// Compteurs publiés, prouvés par la liste (§7.9, point 2). Une déclaration dont la réponse s'est
+    /// perdue y est apprise aussi : sinon, elle ne serait jamais corrigée. Illisible, elle est à rappeler.
+    func publishSendCounters(
+        _ published: [Int: E2EEAutoCounterNotice.Published], conversationId: String, deviceId: String, ownerNamespace: String
+    ) throws {
+        guard !published.isEmpty else { return }
+        try updateSendCounter(conversationId: conversationId, deviceId: deviceId, ownerNamespace: ownerNamespace) { record in
+            let open = Set(record.open?.counters ?? [])
+            for (counter, envelope) in published {
+                // Illisible et déjà connue comme publiée : une vieille réaction relue, rien à en apprendre.
+                guard case .annotation(let declared, let epochNumber) = envelope, declared != nil || open.contains(counter) else { continue }
+                record.notice = .last(record.notice, .init(counter: counter, epochNumber: epochNumber, counters: declared))
+            }
+            record.open?.publish(Set(published.keys))
         }
-        let data = try JSONEncoder().encode(SendCounter(conversationId: conversationId, deviceId: deviceId, last: floor))
-        try tokenStore.set(String(decoding: data, as: UTF8.self), for: key, accessibility: .afterFirstUnlock)
+    }
+
+    /// Sous verrou. nil : aucun, ou celui d'une autre identité de cet appareil, qui repart de zéro.
+    private func storedSendCounter(conversationId: String, deviceId: String, ownerNamespace: String) throws -> SendCounter? {
+        guard let raw = try tokenStore.string(for: counterKey(conversationId: conversationId, ownerNamespace: ownerNamespace))
+        else { return nil }
+        guard let data = raw.data(using: .utf8), let known = try? JSONDecoder().decode(SendCounter.self, from: data),
+              known.conversationId == conversationId else {
+            throw Failure.invalidRecord
+        }
+        return known.deviceId == deviceId ? known : nil
+    }
+
+    /// Enregistrement d'avant la révision 25 : ses envois encore en attente amorcent la liste. Les trous
+    /// plus anciens restent sans déclaration (§7.9, point 2). Rien ne dit si leur auteur attend encore
+    /// ces envois (réaction, transfert refait à la main…) : seul lui les renvoie, jamais la file.
+    private func noted(_ record: SendCounter, ownerNamespace: String) throws -> SendCounter {
+        guard record.open == nil else { return record }
+        var open = E2EEAutoOpenCounters()
+        for pending in try pendingSends(conversationId: record.conversationId, ownerNamespace: ownerNamespace)
+        where pending.deviceId == record.deviceId {
+            open.reserve(pending.counter, clientRequestId: pending.clientRequestId)
+            var held = pending
+            held.attempts = .init(blocked: true)
+            try savePendingSend(held, ownerNamespace: ownerNamespace)
+        }
+        var record = record
+        record.open = open
+        return record
+    }
+
+    private func save(_ record: SendCounter, ownerNamespace: String) throws {
+        try tokenStore.set(
+            String(decoding: try JSONEncoder().encode(record), as: UTF8.self),
+            for: counterKey(conversationId: record.conversationId, ownerNamespace: ownerNamespace), accessibility: .afterFirstUnlock
+        )
+    }
+
+    /// Envois gardés d'une conversation, par compteur croissant. Un envoi illisible est passé : il ne
+    /// bloque pas les autres.
+    func pendingSends(conversationId: String, ownerNamespace: String) throws -> [PendingSend] {
+        let prefix = key(conversationId: conversationId, ownerNamespace: ownerNamespace) + ":send:"
+        return try tokenStore.keys(withPrefix: prefix).compactMap { key in
+            guard let raw = try tokenStore.string(for: key), let data = raw.data(using: .utf8),
+                  let pending = try? JSONDecoder().decode(PendingSend.self, from: data),
+                  pending.conversationId == conversationId else { return nil }
+            return pending
+        }
+        .sorted { $0.counter < $1.counter }
     }
 
     func pendingSend(conversationId: String, clientRequestId: String, ownerNamespace: String) throws -> PendingSend? {
@@ -422,6 +536,18 @@ final class E2EEV2ConversationStateStore: @unchecked Sendable {
             for: sendKey(conversationId: pending.conversationId, clientRequestId: pending.clientRequestId, ownerNamespace: ownerNamespace),
             accessibility: .whenUnlocked
         )
+    }
+
+    /// Oublie un envoi sans savoir s'il est paru. Une déclaration l'est peut-être : elle se rappellera,
+    /// comme une déclaration publiée mais illisible (E2EE-AUTO §7.9, point 3).
+    func dropUnresolvedSend(conversationId: String, clientRequestId: String, ownerNamespace: String) throws {
+        if let pending = try? pendingSend(conversationId: conversationId, clientRequestId: clientRequestId, ownerNamespace: ownerNamespace),
+           pending.declared != nil {
+            try updateSendCounter(conversationId: conversationId, deviceId: pending.deviceId, ownerNamespace: ownerNamespace) {
+                $0.notice = .last($0.notice, .init(counter: pending.counter, epochNumber: 0, counters: nil))
+            }
+        }
+        try clearPendingSend(conversationId: conversationId, clientRequestId: clientRequestId, ownerNamespace: ownerNamespace)
     }
 
     func clearPendingSend(conversationId: String, clientRequestId: String, ownerNamespace: String) throws {

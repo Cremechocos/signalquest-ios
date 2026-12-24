@@ -117,7 +117,7 @@ final class E2EEV2MessageReceiverV2Tests: XCTestCase {
         let own = try ownMessage(fixture, seeded: seeded, counter: 7)
         guard case .received = receiver.receive([own], conversationId: seeded.conversationId, isGroup: false, devices: devices, expectedOwnerScopeId: fixture.session.ownerScopeId).first
         else { return XCTFail("Son propre message se relit") }
-        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: seeded.conversationId, deviceId: fixture.descriptor.deviceId, ownerNamespace: namespace), 8)
+        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: seeded.conversationId, deviceId: fixture.descriptor.deviceId, clientRequestId: "message_test_0009", ownerNamespace: namespace), 8)
     }
 
     func testAnAuthenticUnknownKindCountsWithoutBeingInterpreted() throws {

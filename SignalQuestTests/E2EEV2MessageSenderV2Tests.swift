@@ -313,7 +313,7 @@ final class E2EEV2MessageSenderV2Tests: XCTestCase {
         else { return XCTFail("Déjà remis : le même accusé") }
         XCTAssertEqual(bodies.all.count, count, "Aucun nouvel envoi après l'accusé")
         XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: seeded.conversationId, deviceId: fixture.descriptor.deviceId,
-                                                             ownerNamespace: fixture.session.ownerNamespace), 2, "Un seul compteur réservé")
+                                                             clientRequestId: "message_test_0001", ownerNamespace: fixture.session.ownerNamespace), 2, "Un seul compteur réservé")
     }
 
     func testOversizedOrAbandonedMessagesKeepNothing() async throws {
@@ -340,7 +340,7 @@ final class E2EEV2MessageSenderV2Tests: XCTestCase {
         guard case .failure(let failure) = refused, failure.kind == .permanent else { return XCTFail("Refus définitif : \(refused)") }
         XCTAssertNil(try fixture.states.pendingSend(conversationId: seeded.conversationId, clientRequestId: "message_01J7ABCD00000002", ownerNamespace: namespace),
                      "Refus définitif : la charge en clair est effacée")
-        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: seeded.conversationId, deviceId: fixture.descriptor.deviceId, ownerNamespace: namespace), 2,
+        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: seeded.conversationId, deviceId: fixture.descriptor.deviceId, clientRequestId: "message_test_0002", ownerNamespace: namespace), 2,
                        "Le message trop long n'a réservé aucun compteur")
     }
 
@@ -542,15 +542,15 @@ final class E2EEV2MessageSenderV2Tests: XCTestCase {
         let fixture = try E2EEV2AccountFixture(); defer { fixture.close() }
         let namespace = fixture.session.ownerNamespace
         let conversation = "conversation_counter_01J7ABCD"
-        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: conversation, deviceId: "device_ios_01J7ABCD2345", ownerNamespace: namespace), 1)
-        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: conversation, deviceId: "device_ios_01J7ABCD2345", ownerNamespace: namespace), 2)
-        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: "conversation_other_01J7ABCD", deviceId: "device_ios_01J7ABCD2345", ownerNamespace: namespace), 1,
+        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: conversation, deviceId: "device_ios_01J7ABCD2345", clientRequestId: "message_test_0003", ownerNamespace: namespace), 1)
+        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: conversation, deviceId: "device_ios_01J7ABCD2345", clientRequestId: "message_test_0004", ownerNamespace: namespace), 2)
+        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: "conversation_other_01J7ABCD", deviceId: "device_ios_01J7ABCD2345", clientRequestId: "message_test_0005", ownerNamespace: namespace), 1,
                        "Un compteur par conversation")
-        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: conversation, deviceId: "device_ios_new_01J7ABCD", ownerNamespace: namespace), 1,
+        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: conversation, deviceId: "device_ios_new_01J7ABCD", clientRequestId: "message_test_0006", ownerNamespace: namespace), 1,
                        "Une nouvelle identité d'appareil repart de 1")
-        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: conversation, deviceId: "device_ios_new_01J7ABCD", ownerNamespace: namespace), 2)
+        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: conversation, deviceId: "device_ios_new_01J7ABCD", clientRequestId: "message_test_0007", ownerNamespace: namespace), 2)
         try fixture.states.removeCurrentEpochs(ownerNamespace: namespace)
-        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: conversation, deviceId: "device_ios_new_01J7ABCD", ownerNamespace: namespace), 1,
+        XCTAssertEqual(try fixture.states.reserveSendCounter(conversationId: conversation, deviceId: "device_ios_new_01J7ABCD", clientRequestId: "message_test_0008", ownerNamespace: namespace), 1,
                        "Réinitialisation d'identité : compteurs et envois en attente effacés")
     }
 

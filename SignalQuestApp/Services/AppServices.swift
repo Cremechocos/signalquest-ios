@@ -565,28 +565,36 @@ final class AppServices: ObservableObject {
         let messaging = e2eeV2Messaging
         return await Self.replayPendingV2Sends(
             store: store, ownerScopeId: session.ownerScopeId, now: now,
-            reservations: scheduler ?? v2SendRetry, isCurrent: { session.isCurrent }
+            reservations: scheduler ?? v2SendRetry, isCurrent: { session.isCurrent },
+            abandon: { messaging.abandon(clientRequestId: $0.clientRequestId, conversationId: $0.conversationId) },
+            letsNextPass: { messaging.letsNextPass(clientRequestId: $0.clientRequestId, conversationId: $0.conversationId) }
         ) { pending in
             await messaging.send(
                 .init(body: .text(pending.text), replyToRef: pending.replyToRef, mentions: [], ttlSeconds: pending.ttlSeconds),
                 clientRequestId: pending.clientRequestId, conversationId: pending.conversationId,
-                isGroup: pending.isGroup, participantIds: pending.participantIds
+                isGroup: pending.isGroup, participantIds: pending.participantIds, retained: true
             )
         }
     }
 
     /// Un passage sur la file (QA-066, règle d'Android), dans l'ordre d'écriture : un texte remis
-    /// la quitte ; une panne passagère arrête le passage, les suivants attendent l'essai suivant ;
+    /// la quitte ; une panne passagère arrête le passage, les suivants attendent l'essai suivant ; une
+    /// erreur du serveur (5xx) n'arrête que sa conversation, et plus elle non plus quand la file d'envoi
+    /// laisse passer la suite (`letsNextPass`, E2EE-AUTO §7.9) ;
     /// un refus (limite de demandes comprise) n'arrête rien, le texte quitte la file et revient en
     /// tête du brouillon de sa conversation. Un texte réservé par un écran qui l'envoie est sauté.
     static func replayPendingV2Sends(
         store: MessageDraftStore, ownerScopeId: String, now: Date,
         reservations: E2EEV2PendingSendScheduler, isCurrent: () -> Bool,
+        abandon: (MessageDraftStore.PendingV2Send) -> Void = { _ in },
+        letsNextPass: (MessageDraftStore.PendingV2Send) -> Bool = { _ in false },
         send: (MessageDraftStore.PendingV2Send) async -> E2EEV2MessageSendResultV2
     ) async -> Bool {
         let nowMs = Int64(now.timeIntervalSince1970 * 1_000)
         let expiredReason = String(localized: "Ce message est resté plus de 7 jours sans partir. Son texte est dans le brouillon de la conversation : relis-le, puis renvoie-le.")
         var announcedExpiry = false
+        var retryLater = false
+        var held = Set<String>()
         for pending in await store.pendingV2Sends(ownerScopeId: ownerScopeId) {
             guard isCurrent() else { return false }
             if nowMs - pending.createdAtMs > Self.pendingV2MaxAgeMs {
@@ -596,6 +604,7 @@ final class AppServices: ObservableObject {
                     try await store.prependToDraft(pending.text, conversationId: pending.conversationId, ownerScopeId: ownerScopeId)
                 } catch { continue }
                 await store.removeV2Send(clientRequestId: pending.clientRequestId, ownerScopeId: ownerScopeId)
+                abandon(pending)
                 if !announcedExpiry {
                     announcedExpiry = true
                     SQReturnedSubmission.announce(title: String(localized: "Message non envoyé"), body: expiredReason)
@@ -610,14 +619,17 @@ final class AppServices: ObservableObject {
                 continue
             }
             // Laissé « Non envoyé » (mise à jour attendue, renvoi refusé) : jamais rejoué seul.
-            if pending.failureReason != nil { continue }
+            if pending.failureReason != nil || held.contains(pending.conversationId) { continue }
             guard reservations.reserve(pending.clientRequestId) else { continue }
             let result = await send(pending)
             reservations.release(pending.clientRequestId)
             let outcome: E2EEV2PendingSendScheduler.Resolution.Outcome
             switch E2EEV2PendingSendDisposition(result) {
             case .transient:
-                return true
+                guard case .failure(let failure) = result, (500...599).contains(failure.statusCode ?? 0) else { return true }
+                retryLater = true
+                if !letsNextPass(pending) { held.insert(pending.conversationId) }
+                continue
             case .delivered:
                 await store.removeV2Send(clientRequestId: pending.clientRequestId, ownerScopeId: ownerScopeId)
                 outcome = .delivered
@@ -627,6 +639,7 @@ final class AppServices: ObservableObject {
                 outcome = .awaitingUpdate(reason: reason)
             case .refused:
                 await store.removeV2Send(clientRequestId: pending.clientRequestId, ownerScopeId: ownerScopeId)
+                abandon(pending)
                 try? await store.prependToDraft(pending.text, conversationId: pending.conversationId, ownerScopeId: ownerScopeId)
                 outcome = .refused(reason: EncryptedConversationSurfaces.v2SendFailureMessage(result)
                     ?? String(localized: "Ce message chiffré n’a pas pu être envoyé."))
@@ -639,7 +652,7 @@ final class AppServices: ObservableObject {
                 )
             )
         }
-        return false
+        return retryLater
     }
 
     /// Pièces jointes chiffrées restées dans leur file durable (E2EE-AUTO §7.4, §7.7), puis
@@ -647,10 +660,13 @@ final class AppServices: ObservableObject {
     func retryPendingMediaSends(outbox: E2EEAutoMediaOutbox = .shared) async {
         guard e2eeV2Messaging.writesEnabled, let (client, ownerScopeId) = e2eeV2Messaging.blobClient() else { return }
         let messaging = e2eeV2Messaging
-        await outbox.retryAll(ownerScopeId: ownerScopeId, client: client, cache: .shared) { draft, record in
+        await outbox.retryAll(
+            ownerScopeId: ownerScopeId, client: client, cache: .shared,
+            abandon: { messaging.abandon(clientRequestId: $0.clientRequestId, conversationId: $0.conversationId) }
+        ) { draft, record in
             await messaging.send(
                 draft, clientRequestId: record.clientRequestId, conversationId: record.conversationId,
-                isGroup: record.isGroup, participantIds: record.participantIds
+                isGroup: record.isGroup, participantIds: record.participantIds, retained: true
             )
         }
         await outbox.drainPurges(ownerScopeId: ownerScopeId, client: client)
@@ -679,7 +695,7 @@ final class AppServices: ObservableObject {
         let result = await e2eeV2Messaging.send(
             .init(body: .text(text), replyToRef: nil, mentions: [], ttlSeconds: ttlSeconds),
             clientRequestId: pending.clientRequestId, conversationId: conversation.id,
-            isGroup: conversation.isGroup, participantIds: pending.participantIds
+            isGroup: conversation.isGroup, participantIds: pending.participantIds, retained: true
         )
         if reserved { v2SendRetry.release(pending.clientRequestId) }
         switch E2EEV2PendingSendDisposition(result) {
@@ -698,6 +714,7 @@ final class AppServices: ObservableObject {
         case .refused:
             // Comme un refus de la reprise : le texte attend dans le brouillon de la conversation.
             await store.removeV2Send(clientRequestId: pending.clientRequestId, ownerScopeId: session.ownerScopeId)
+            e2eeV2Messaging.abandon(clientRequestId: pending.clientRequestId, conversationId: conversation.id)
             try? await store.prependToDraft(text, conversationId: conversation.id, ownerScopeId: session.ownerScopeId)
         }
         return result

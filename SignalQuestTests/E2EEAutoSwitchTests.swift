@@ -26,6 +26,11 @@ final class E2EEAutoSwitchTests: XCTestCase {
         XCTAssertFalse(try decode("").e2eeAutoActive, "Champ absent = false")
         XCTAssertFalse(try decode(#","e2eeAutoActive":"true""#).e2eeAutoActive, "Une chaîne n'allume rien")
         XCTAssertFalse(try decode(#","e2eeAutoActive":null"#).e2eeAutoActive)
+        // Compteurs déclarés (§7.9) : même lecture stricte.
+        XCTAssertTrue(try decode(#","e2eeCounterNoticeActive":true"#).e2eeCounterNoticeActive)
+        for value in ["", #","e2eeCounterNoticeActive":false"#, #","e2eeCounterNoticeActive":"true""#, #","e2eeCounterNoticeActive":1"#] {
+            XCTAssertFalse(try decode(value).e2eeCounterNoticeActive, value)
+        }
     }
 
     /// Le serveur ne rabaisse jamais l'interrupteur : une fois vu, il reste allumé.

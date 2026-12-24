@@ -26,6 +26,34 @@ final class E2EEV2PendingSendRetryTests: XCTestCase {
         )
     }
 
+    /// E2EE-AUTO §7.9 : une erreur du serveur ne retient que sa conversation, jusqu'à ce que la file
+    /// d'envoi laisse passer la suite.
+    func testAServerErrorHoldsOnlyItsConversation() async throws {
+        let store = store(), now = Date(), ms = Int64(now.timeIntervalSince1970 * 1_000)
+        for (index, id) in ["down", "same", "other"].enumerated() {
+            try await store.stageV2Send(
+                pending(id, conversation: id == "other" ? "conv-2" : "conv-1", at: ms - 3_000 + Int64(index)), ownerScopeId: owner
+            )
+        }
+        func pass(letsNextPass: Bool) async -> (sent: [String], transient: Bool) {
+            var sent: [String] = []
+            let transient = await AppServices.replayPendingV2Sends(
+                store: store, ownerScopeId: owner, now: now, reservations: E2EEV2PendingSendScheduler { _ in false },
+                isCurrent: { true }, letsNextPass: { _ in letsNextPass }
+            ) { entry in
+                sent.append(entry.clientRequestId)
+                return entry.clientRequestId == "down" ? self.failure(500) : .alreadyAccepted(messageRef: "x")
+            }
+            return (sent, transient)
+        }
+        let first = await pass(letsNextPass: false)
+        XCTAssertEqual(first.sent, ["down", "other"])
+        XCTAssertTrue(first.transient, "Il repartira")
+        let second = await pass(letsNextPass: true)
+        XCTAssertEqual(second.sent, ["down", "same"])
+        XCTAssertTrue(second.transient)
+    }
+
     func testOnlyOutagesAreReplayedAndTheRequestLimitIsARefusal() {
         typealias D = E2EEV2PendingSendDisposition
         XCTAssertEqual(D(.alreadyAccepted(messageRef: "r")), .delivered)

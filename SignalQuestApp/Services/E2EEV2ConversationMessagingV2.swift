@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Ce qu'une conversation v2 montre après une relève.
 struct E2EEV2MessagesV2: Equatable, Sendable {
@@ -37,8 +38,25 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
     static let maxRereads = 3
     /// Tentatives d'un envoi : rotation ou synchronisation, puis envoi.
     static let maxSendRounds = 3
+    /// Délai entre deux lectures d'un manifeste qui n'a rien prouvé, ou deux relectures des trous
+    /// interrompues (E2EE-AUTO §7.9, point 4).
+    static let gapRetryMs: Int64 = 15 * 60 * 1_000
+    /// Manifestes d'époques sautées lus au plus par relève.
+    static let maxSkippedManifests = 32
+
+    /// Conversation visée par une opération, avec les appareils certifiés lus pour elle.
+    private struct Target {
+        let conversationId: String
+        let isGroup: Bool
+        let devices: E2EEV2CertifiedDeviceSet
+        let expectedOwnerScopeId: String
+
+        /// Un envoi à la fois par conversation et par compte (§7.9, point 3).
+        var lane: String { expectedOwnerScopeId + "|" + conversationId }
+    }
 
     private let transport: E2EEV2APITransport
+    private let identityStore: E2EEV2DeviceIdentityStore
     private let stateStore: E2EEV2ConversationStateStore
     private let keyStore: E2EEV2EpochKeyStore
     private let ledgerStore: E2EEV2MessageLedgerStore
@@ -54,6 +72,10 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
     private let notificationMirror: E2EEV2NotificationMirrorWriter?
     private let expectedSession: LocalAccountSession?
     private let now: @Sendable () -> Date
+    /// `Retry-After` d'un envoi : il vaut pour tous ceux de cet appareil (§7.9, point 3).
+    private let sendPause = OSAllocatedUnfairLock<Range<Date>?>(initialState: nil)
+    /// Dernières lectures qui n'ont rien prouvé, en mémoire.
+    private let gapAttempts = OSAllocatedUnfairLock<[String: Int64]>(initialState: [:])
 
     init(
         api: APIClient,
@@ -68,6 +90,7 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.notificationMirror = notificationMirror
+        self.identityStore = identityStore
         self.stateStore = stateStore
         self.keyStore = keyStore
         self.ledgerStore = ledgerStore
@@ -167,13 +190,10 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
         }
         pages: for _ in 0..<(rewound ? Self.maxRereadPages : Self.maxPages) {
             let data: Data
-            switch await transport.bound(to: session).getJSON(
-                path: "/api/e2ee/v2/conversations/\(conversationId)/messages",
-                query: [
-                    URLQueryItem(name: "after", value: String(cursor)),
-                    URLQueryItem(name: "limit", value: String(E2EEV2DeliveredMessageV2.pageLimit)),
-                ],
-                expectedOwnerScopeId: expectedOwnerScopeId, capabilitySet: .message
+            switch await listPage(
+                after: cursor,
+                .init(conversationId: conversationId, isGroup: isGroup, devices: devices, expectedOwnerScopeId: expectedOwnerScopeId),
+                session: session
             ) {
             case .failure(let error): return .failure(error)
             case .success(let value, _, _): data = value
@@ -237,12 +257,10 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
             // Les trous ne se comptent qu'une fois la liste rattrapée (E.3).
             var missing: [String: Int] = [:]
             if caughtUp {
-                missing = try ledgerStore.update(conversationId: conversationId, ownerScopeId: expectedOwnerScopeId) { ledger in
-                    Dictionary(uniqueKeysWithValues: Set(snapshot.messages.map(\.senderDeviceId)).compactMap { device in
-                        let count = ledger.missingCount(deviceId: device)
-                        return count > 0 ? (device, count) : nil
-                    })
-                }
+                missing = try await missingByDevice(
+                    Set(snapshot.messages.map(\.senderDeviceId)), through: cursor, session: session,
+                    .init(conversationId: conversationId, isGroup: isGroup, devices: devices, expectedOwnerScopeId: expectedOwnerScopeId)
+                )
             }
             updateMirror(conversationId: conversationId, isGroup: isGroup, devices: devices, generation: mirrorGeneration)
             return .refreshed(E2EEV2MessagesV2(
@@ -258,6 +276,113 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
         } catch {
             return .failure(localError("e2ee-message-store-unavailable"))
         }
+    }
+
+    // MARK: Trous (§4.3, E2EE-AUTO §7.9)
+
+    /// Messages manquants par appareil émetteur. Avant de les signaler : les manifestes des époques
+    /// sautées disent ce qui n'était pas pour ce compte, et la liste se relit une fois pour ce que les
+    /// versions d'avant n'avaient pas su compter.
+    private func missingByDevice(
+        _ senders: Set<String>, through cursor: Int64, session: LocalAccountSession, _ target: Target
+    ) async throws -> [String: Int] {
+        let ownDeviceId = (try? identityStore.load(ownerNamespace: session.ownerNamespace))?.deviceId
+        func count() throws -> (missing: [String: Int], undecided: [Int], reread: Bool) {
+            try ledgerStore.update(conversationId: target.conversationId, ownerScopeId: target.expectedOwnerScopeId) { ledger in
+                let missing = Dictionary(uniqueKeysWithValues: senders.compactMap { device in
+                    let count = ledger.missingCount(deviceId: device)
+                    return count > 0 ? (device, count) : nil
+                })
+                return (missing, ledger.undecidedEpochs, ledger.gapsReread != true)
+            }
+        }
+        var gaps = try count()
+        // Ses propres trous ne s'affichent pas ici : ils ne valent aucune lecture de plus.
+        guard gaps.missing.keys.contains(where: { $0 != ownDeviceId }) else { return gaps.missing }
+        if gaps.reread, mayRetryGap("list|" + target.lane), await rereadForGaps(through: cursor, target) {
+            // Une liste très longue se relit en plusieurs relèves, sans délai entre elles.
+            gapAttempts.withLock { $0["list|" + target.lane] = nil }
+            gaps = try count()
+            guard gaps.missing.keys.contains(where: { $0 != ownDeviceId }) else { return gaps.missing }
+        }
+        var judged = false
+        var tried = 0
+        for number in gaps.undecided.reversed() where tried < Self.maxSkippedManifests && mayRetryGap("\(number)|" + target.lane) {
+            tried += 1
+            guard let concerned = await syncer.skippedEpochConcernsThisDevice(
+                number, conversationId: target.conversationId, isGroup: target.isGroup, devices: target.devices,
+                expectedOwnerScopeId: target.expectedOwnerScopeId
+            ) else { continue }
+            try ledgerStore.update(conversationId: target.conversationId, ownerScopeId: target.expectedOwnerScopeId) {
+                $0.judge(epochNumber: number, fills: !concerned)
+            }
+            judged = true
+        }
+        return judged ? try count().missing : gaps.missing
+    }
+
+    /// Relit la liste du début au curseur sans le déplacer : déclarations rangées comme inconnues et
+    /// enveloppes sans clé, dépassées par une version d'avant. La place atteinte est gardée. Faux si une
+    /// page n'a pas pu être lue : la suite attend.
+    private func rereadForGaps(through cursor: Int64, _ target: Target) async -> Bool {
+        guard let session = expectedSession ?? LocalAccountScope.sessionSnapshot(), session.isCurrent,
+              let start = try? ledgerStore.read(conversationId: target.conversationId, ownerScopeId: target.expectedOwnerScopeId)
+        else { return false }
+        var after = start.rereadThrough ?? 0
+        var finished = after >= cursor, failed = false
+        for _ in 0..<Self.maxPages where !finished {
+            guard case .success(let data, _, _) = await listPage(after: after, target, session: session),
+                  let page = E2EEV2DeliveredMessageV2.parsePage(data, after: after) else {
+                failed = true
+                break
+            }
+            let store = messageStore
+            let results = receiver.receive(
+                page.messages, conversationId: target.conversationId, isGroup: target.isGroup, devices: target.devices,
+                expectedOwnerScopeId: target.expectedOwnerScopeId
+            ) { received, equivocal in
+                guard !received.isEmpty || !equivocal.isEmpty else { return }
+                try store.apply(
+                    received, equivocal: equivocal, cursor: 0, conversationId: target.conversationId,
+                    ownerScopeId: target.expectedOwnerScopeId, nowMs: self.nowMs()
+                )
+            }
+            // Coffre verrouillé ou stockage indisponible : rien n'a été lu. Un appareil inconnu de
+            // l'annuaire, lui, ne s'ouvrira pas mieux plus tard.
+            failed = results.contains {
+                if case .retryLater(let reason) = $0 { return reason != "e2ee-sender-not-certified" }
+                return false
+            }
+            if failed { break }
+            after = page.messages.last?.sequence ?? cursor
+            finished = after >= cursor || !page.hasMore
+        }
+        let saved = (try? ledgerStore.update(conversationId: target.conversationId, ownerScopeId: target.expectedOwnerScopeId) {
+            $0.markReread(through: after, finished: finished)
+        }) != nil
+        return saved && !failed
+    }
+
+    private func mayRetryGap(_ key: String) -> Bool {
+        let nowMs = nowMs()
+        return gapAttempts.withLock { attempts in
+            if let last = attempts[key], nowMs >= last, nowMs - last < Self.gapRetryMs { return false }
+            attempts[key] = nowMs
+            return true
+        }
+    }
+
+    private func listPage(
+        after cursor: Int64, _ target: Target, session: LocalAccountSession
+    ) async -> E2EEV2TransportResult<Data> {
+        await transport.bound(to: session).getJSON(
+            path: "/api/e2ee/v2/conversations/\(target.conversationId)/messages",
+            query: [
+                URLQueryItem(name: "after", value: String(cursor)),
+                URLQueryItem(name: "limit", value: String(E2EEV2DeliveredMessageV2.pageLimit)),
+            ],
+            expectedOwnerScopeId: target.expectedOwnerScopeId, capabilitySet: .message
+        )
     }
 
     /// Ce que le magasin local garde déjà, sans réseau ni synchronisation :
@@ -282,23 +407,201 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
     // MARK: Envoi
 
     /// Envoie un texte, une édition ou une suppression. Une rotation ou une
-    /// synchronisation nécessaire passe d'abord, puis l'envoi reprend.
+    /// synchronisation nécessaire passe d'abord, puis l'envoi reprend. Un envoi à la
+    /// fois par conversation (E2EE-AUTO §7.9, point 3) : les enveloppes restées sans
+    /// réponse repartent d'abord, puis la déclaration des compteurs, s'il en faut une.
+    ///
+    /// `retained` : l'appelant garde ce message et le renverra sous le même
+    /// identifiant. Sinon, l'échec lui est annoncé et l'enveloppe est abandonnée :
+    /// elle ne part jamais plus tard, à son insu.
     func send(
         _ draft: E2EEV2MessageSenderV2.Draft,
         clientRequestId: String,
         conversationId: String,
         isGroup: Bool,
         devices: E2EEV2CertifiedDeviceSet,
-        expectedOwnerScopeId: String
+        expectedOwnerScopeId: String,
+        retained: Bool = false
     ) async -> E2EEV2MessageSendResultV2 {
-        // Avant tout, pour ne rien retirer du miroir : un membre dont l'identité
-        // n'est pas crue suspend l'envoi, il n'est jamais exclu en silence (§2.4).
-        if let context = try? membershipContext(conversationId: conversationId, isGroup: isGroup) {
-            let untrusted = devices.untrustedMembers(context.head.members)
-            guard untrusted.isEmpty else { return .membersNotTrusted(untrusted) }
-            let unread = devices.unread(context.head.members)
-            guard unread.isEmpty else { return .failure(E2EEV2DeviceListReread.failure(unread)) }
+        let target = Target(
+            conversationId: conversationId, isGroup: isGroup, devices: devices, expectedOwnerScopeId: expectedOwnerScopeId
+        )
+        // Un import garde ses cinq envois en vol, sans déclaration entre eux (§8).
+        var importing = false
+        if case .historyImport = draft.body { importing = true }
+        return await E2EEAutoSendTurns.run(target.lane, importing: importing) {
+            if let refusal = trustRefusal(target) ?? pausedSend() { return refusal }
+            if !importing, let waiting = await clearTheWay(for: clientRequestId, target) { return waiting }
+            let result = await deliver(draft, clientRequestId: clientRequestId, target)
+            _ = conclude(result, of: clientRequestId, target, awaitedBy: retained ? .caller : .nobody)
+            return result
         }
+    }
+
+    /// L'appelant abandonne un message qu'il gardait : son enveloppe ne repartira pas. Son compteur
+    /// reste ouvert, et la déclaration suivante le dira.
+    func abandon(clientRequestId: String, conversationId: String) {
+        guard let session = expectedSession ?? LocalAccountScope.sessionSnapshot() else { return }
+        try? stateStore.dropUnresolvedSend(
+            conversationId: conversationId, clientRequestId: clientRequestId, ownerNamespace: session.ownerNamespace
+        )
+    }
+
+    /// L'enveloppe gardée sous cet identifiant ne retient plus la file (trois erreurs du serveur, par exemple).
+    func letsNextPass(clientRequestId: String, conversationId: String) -> Bool {
+        guard let session = expectedSession ?? LocalAccountScope.sessionSnapshot(),
+              let envelope = try? stateStore.pendingSend(
+                  conversationId: conversationId, clientRequestId: clientRequestId, ownerNamespace: session.ownerNamespace
+              ) else { return false }
+        return envelope.attempts?.yields == true
+    }
+
+    /// Fin d'un import d'historique (§7.9, point 3) : une seule déclaration, si la liste a changé.
+    func declareAfterImport(
+        conversationId: String, isGroup: Bool, devices: E2EEV2CertifiedDeviceSet, expectedOwnerScopeId: String
+    ) async -> E2EEV2MessageSendResultV2? {
+        guard E2EEV2ServerGate.counterNoticeActive else { return nil }
+        let target = Target(
+            conversationId: conversationId, isGroup: isGroup, devices: devices, expectedOwnerScopeId: expectedOwnerScopeId
+        )
+        return await E2EEAutoSendTurns.run(target.lane, importing: false) {
+            if let refusal = trustRefusal(target) ?? pausedSend() { return refusal }
+            return await clearTheWay(for: nil, target)
+        }
+    }
+
+    /// Avant tout, pour ne rien retirer du miroir : un membre dont l'identité
+    /// n'est pas crue suspend l'envoi, il n'est jamais exclu en silence (§2.4).
+    private func trustRefusal(_ target: Target) -> E2EEV2MessageSendResultV2? {
+        guard let context = try? membershipContext(conversationId: target.conversationId, isGroup: target.isGroup) else { return nil }
+        let untrusted = target.devices.untrustedMembers(context.head.members)
+        guard untrusted.isEmpty else { return .membersNotTrusted(untrusted) }
+        let unread = target.devices.unread(context.head.members)
+        return unread.isEmpty ? nil : .failure(E2EEV2DeviceListReread.failure(unread))
+    }
+
+    /// Le serveur a demandé d'attendre : aucun envoi, donc aucun compteur, avant l'heure dite.
+    private func pausedSend() -> E2EEV2MessageSendResultV2? {
+        let now = now()
+        guard let pause = sendPause.withLock({ $0 }), pause.contains(now) else { return nil }
+        return .failure(.init(
+            kind: .retryable, statusCode: 429, message: "e2ee-send-paused",
+            retryAfterSeconds: Int(pause.upperBound.timeIntervalSince(now).rounded(.up))
+        ))
+    }
+
+    private func noteRetryAfter(_ failure: E2EEV2TransportFailure) {
+        guard failure.kind == .retryable, let seconds = failure.retryAfterSeconds, seconds > 0 else { return }
+        let from = now()
+        sendPause.withLock { $0 = from..<from.addingTimeInterval(TimeInterval(min(seconds, 86_400))) }
+    }
+
+    /// Libère la voie avant une enveloppe neuve (§7.9, point 3) ; `clientRequestId` nil : pour un
+    /// programmé, ou à la fin d'un import. Rend ce qui fait attendre, sans compteur réservé, ou nil.
+    private func clearTheWay(for clientRequestId: String?, _ target: Target) async -> E2EEV2MessageSendResultV2? {
+        guard let session = expectedSession ?? LocalAccountScope.sessionSnapshot(),
+              let device = try? identityStore.load(ownerNamespace: session.ownerNamespace) else { return nil }
+        let (conversationId, ownerNamespace) = (target.conversationId, session.ownerNamespace)
+        func record() -> E2EEV2ConversationStateStore.SendCounter? {
+            try? stateStore.sendCounter(conversationId: conversationId, deviceId: device.deviceId, ownerNamespace: ownerNamespace)
+        }
+        guard let before = record() else { return nil }
+        var own: E2EEV2ConversationStateStore.PendingSend?
+        if let clientRequestId {
+            // Déjà remis : rien ne part.
+            if (try? stateStore.sentReceipt(
+                conversationId: conversationId, clientRequestId: clientRequestId, ownerNamespace: ownerNamespace
+            )) != nil { return nil }
+            own = try? stateStore.pendingSend(
+                conversationId: conversationId, clientRequestId: clientRequestId, ownerNamespace: ownerNamespace
+            )
+        }
+        // 1. Les enveloppes restées sans réponse, telles quelles, dans l'ordre : le rejeu dit si elles
+        //    sont publiées.
+        let open = Set(before.open?.counters ?? [])
+        let stalled = open.isEmpty ? [] : ((try? stateStore.pendingSends(
+            conversationId: conversationId, ownerNamespace: ownerNamespace
+        )) ?? []).filter {
+            $0.deviceId == device.deviceId && open.contains($0.counter) && $0.clientRequestId != clientRequestId
+                && $0.counter < own?.counter ?? .max && $0.attempts?.yields != true
+        }
+        var declaredNow = false
+        for envelope in stalled {
+            let result = await deliver(nil, clientRequestId: envelope.clientRequestId, target)
+            guard conclude(result, of: envelope.clientRequestId, target, awaitedBy: .queue) else { return result }
+            guard envelope.declared != nil else { continue }
+            if Self.refusesConversation(result) { return result }
+            switch E2EEAutoSendQueue.verdict(result) {
+            case nil: declaredNow = true
+            // Elle vient de céder après trois essais : une autre retiendrait encore l'enveloppe. Son
+            // compteur, resté ouvert, se déclarera avant la suivante.
+            case .serverError?, .unanswered?: return nil
+            case .blocked?, .waiting?: break
+            }
+        }
+        // 2. Une enveloppe déjà préparée garde son compteur : rien à déclarer avant elle.
+        guard own == nil, E2EEV2ServerGate.counterNoticeActive, let after = record(),
+              let current = try? stateStore.currentEpoch(conversationId: conversationId, ownerNamespace: ownerNamespace),
+              current.e2eeAuto == true,
+              let list = E2EEAutoCounterNotice.listToSend(
+                  open: after.open?.counters ?? [], epochNumber: current.epochNumber, accepted: after.notice,
+                  refusal: after.noticeRefusal, nowMs: nowMs()
+              ) else { return nil }
+        // Une déclaration par enveloppe ; acceptée après une attente, elle n'est refaite que si un
+        // compteur s'est ouvert depuis.
+        if declaredNow, let accepted = after.notice?.counters, Set(list).isSubset(of: accepted) { return nil }
+        let noticeId = UUID().uuidString
+        let result = await deliver(
+            .init(body: .counterNotice(list), replyToRef: nil, mentions: [], ttlSeconds: 0), clientRequestId: noticeId, target
+        )
+        guard conclude(result, of: noticeId, target, awaitedBy: .queue) else { return result }
+        return Self.refusesConversation(result) ? result : nil
+    }
+
+    /// Déclaration refusée pour la conversation ou l'appareil : l'enveloppe échouerait de même, aucun
+    /// compteur de plus. Refusée pour elle-même, l'enveloppe part quand même.
+    private static func refusesConversation(_ result: E2EEV2MessageSendResultV2) -> Bool {
+        guard case .failure(let failure) = result, failure.kind == .permanent else { return false }
+        return !E2EEAutoCounterNotice.refusesNoticeOnly(failure)
+    }
+
+    /// Qui renverra une enveloppe restée sans succès.
+    private enum Awaiter { case caller, queue, nobody }
+
+    /// Range l'issue d'un essai avec son enveloppe gardée. Vrai si la suivante peut passer. Une enveloppe
+    /// que personne ne renverra (ou une déclaration qui cède) est oubliée : son compteur reste ouvert,
+    /// donc déclaré. Celle que son auteur voit « Non envoyé » n'est plus renvoyée que par lui.
+    private func conclude(
+        _ result: E2EEV2MessageSendResultV2, of clientRequestId: String, _ target: Target, awaitedBy awaiter: Awaiter
+    ) -> Bool {
+        if case .failure(let failure) = result { noteRetryAfter(failure) }
+        guard let verdict = E2EEAutoSendQueue.verdict(result) else { return true }
+        guard let session = expectedSession ?? LocalAccountScope.sessionSnapshot(),
+              var envelope = try? stateStore.pendingSend(
+                  conversationId: target.conversationId, clientRequestId: clientRequestId, ownerNamespace: session.ownerNamespace
+              ) else { return verdict == .blocked }
+        var attempts = envelope.attempts ?? .init()
+        attempts.note(verdict, nowMs: nowMs(), lastAnswerMs: E2EEV2ServerPulse.lastAnswerMs)
+        // Journaux périmés : l'envoi est refait aussitôt, sous le même identifiant.
+        var retried = false
+        if case .failure(let failure) = result { retried = E2EEAutoSendQueue.retriesAfterReread(failure) }
+        if awaiter == .caller, !retried, E2EEV2PendingSendDisposition(result) != .transient { attempts.blocked = true }
+        if (awaiter == .nobody && !retried) || (envelope.declared != nil && attempts.yields) {
+            abandon(clientRequestId: clientRequestId, conversationId: target.conversationId)
+        } else if attempts != envelope.attempts {
+            envelope.attempts = attempts
+            try? stateStore.savePendingSend(envelope, ownerNamespace: session.ownerNamespace)
+        }
+        return attempts.yields
+    }
+
+    /// Une enveloppe, avec les rotations et synchronisations qu'il lui faut. Sans `draft`, seulement
+    /// celle déjà gardée sous cet identifiant.
+    private func deliver(
+        _ draft: E2EEV2MessageSenderV2.Draft?, clientRequestId: String, _ target: Target
+    ) async -> E2EEV2MessageSendResultV2 {
+        let (conversationId, isGroup) = (target.conversationId, target.isGroup)
+        let (devices, expectedOwnerScopeId) = (target.devices, target.expectedOwnerScopeId)
         let mirrorGeneration = notificationMirror?.invalidate(conversationId)
         var last = E2EEV2MessageSendResultV2.needsEpoch
         // epoch-key-missing-v1 : une seule relecture, une seule rotation par appel, jamais de boucle.
@@ -437,7 +740,7 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
     // MARK: Programmés chiffrés (E2EE-AUTO §7.8 F)
 
     /// Programme ou rechiffre un message ; une rotation ou une synchronisation
-    /// nécessaire passe d'abord, comme pour un envoi.
+    /// nécessaire passe d'abord, comme pour un envoi, et à son tour dans la file.
     func schedule(
         _ draft: E2EEV2MessageSenderV2.Draft,
         clientRequestId: String,
@@ -449,12 +752,37 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
         devices: E2EEV2CertifiedDeviceSet,
         expectedOwnerScopeId: String
     ) async -> E2EEV2ScheduleResultV2 {
-        if let context = try? membershipContext(conversationId: conversationId, isGroup: isGroup) {
-            let untrusted = devices.untrustedMembers(context.head.members)
-            guard untrusted.isEmpty else { return .membersNotTrusted(untrusted) }
-            let unread = devices.unread(context.head.members)
-            guard unread.isEmpty else { return .failure(E2EEV2DeviceListReread.failure(unread)) }
+        let target = Target(
+            conversationId: conversationId, isGroup: isGroup, devices: devices, expectedOwnerScopeId: expectedOwnerScopeId
+        )
+        return await E2EEAutoSendTurns.run(target.lane, importing: false) {
+            var waiting = trustRefusal(target) ?? pausedSend()
+            if waiting == nil { waiting = await clearTheWay(for: nil, target) }
+            if let waiting { return Self.scheduleResult(waiting) }
+            let result = await deposit(
+                draft, clientRequestId: clientRequestId, sendAt: sendAt, currentSendAt: currentSendAt, scheduledId: scheduledId, target
+            )
+            if case .failure(let failure) = result { noteRetryAfter(failure) }
+            return result
         }
+    }
+
+    private static func scheduleResult(_ waiting: E2EEV2MessageSendResultV2) -> E2EEV2ScheduleResultV2 {
+        switch waiting {
+        case .membersNotTrusted(let users): return .membersNotTrusted(users)
+        case .needsRotation: return .needsRotation
+        case .compromisedEpoch: return .compromisedEpoch
+        case .failure(let failure): return .failure(failure)
+        case .needsEpoch, .sent, .alreadyAccepted, .capabilityMissing: return .needsEpoch
+        }
+    }
+
+    private func deposit(
+        _ draft: E2EEV2MessageSenderV2.Draft, clientRequestId: String, sendAt: Date?, currentSendAt: Date?,
+        scheduledId: String?, _ target: Target
+    ) async -> E2EEV2ScheduleResultV2 {
+        let (conversationId, isGroup) = (target.conversationId, target.isGroup)
+        let (devices, expectedOwnerScopeId) = (target.devices, target.expectedOwnerScopeId)
         var last = E2EEV2ScheduleResultV2.needsEpoch
         for _ in 0..<Self.maxSendRounds {
             guard let context = try? membershipContext(conversationId: conversationId, isGroup: isGroup) else {

@@ -1103,6 +1103,8 @@ struct ConversationDetailView: View {
                 usesV2: usesV2
             ) {
                 Haptics.success()
+                // Il s'annule depuis « Messages programmés », même si la programmation se ferme entre-temps.
+                hasScheduledMessages = true
                 // Le texte programmé restait dans le champ et le brouillon : un appui
                 // sur Envoyer le doublait aussitôt (AF-MSG-12).
                 clearComposer()
@@ -3670,8 +3672,11 @@ struct ConversationDetailView: View {
             return E2EEAutoHistoryImporter.outcome(await messaging.send(
                 .init(body: .historyImport(body), replyToRef: nil, mentions: [], ttlSeconds: candidate.ttlSeconds),
                 clientRequestId: candidate.clientRequestId, conversationId: conversationId, isGroup: isGroup,
-                participantIds: participantIds
+                participantIds: participantIds, retained: true
             ))
+        }
+        if !report.stopped {
+            await messaging.declareAfterImport(conversationId: conversationId, isGroup: isGroup, participantIds: participantIds)
         }
         v2ImportSettled.formUnion(report.outcomes.filter { $0.value != .retry && $0.value != .waiting }.keys)
         await loadV2()
@@ -3880,7 +3885,7 @@ struct ConversationDetailView: View {
         let result = await services.e2eeV2Messaging.send(
             .init(body: .text(pending.text), replyToRef: pending.replyToId, mentions: [], ttlSeconds: pending.ttlSeconds),
             clientRequestId: pending.idempotencyKey, conversationId: conversation.id, isGroup: conversation.isGroup,
-            participantIds: conversation.participants.map(\.userId)
+            participantIds: conversation.participants.map(\.userId), retained: true
         )
         retry.release(pending.idempotencyKey)
         if case .sent(let receipt, _) = result, let block = receipt.request {
@@ -3925,6 +3930,7 @@ struct ConversationDetailView: View {
         case .refused where firstAttempt:
             queuedSends.remove(localId)
             await removeV2Send(clientRequestId: pending.idempotencyKey)
+            services.e2eeV2Messaging.abandon(clientRequestId: pending.idempotencyKey, conversationId: conversation.id)
             pendingSends[localId] = nil
             sendStatus[localId] = nil
             withAnimation(SQMotion.resolve(SQMotion.fast, reduceMotion)) { messages.removeAll { $0.id == localId } }
@@ -5078,14 +5084,18 @@ struct ConversationDetailView: View {
     private func discardFailed(localId: String) async {
         if let pending = pendingSends[localId] {
             await service.discardPendingText(clientRequestId: pending.idempotencyKey)
-            // Un texte v2 abandonné ne doit plus repartir avec la reprise en arrière-plan.
+            // Un texte v2 abandonné ne doit plus repartir avec la reprise en arrière-plan, ni son
+            // enveloppe avec le message suivant.
             await removeV2Send(clientRequestId: pending.idempotencyKey)
+            services.e2eeV2Messaging.abandon(clientRequestId: pending.idempotencyKey, conversationId: conversation.id)
         }
         if let attachment = pendingAttachmentSends[localId] {
             await discardOutboxRecords(for: attachment)
         }
         if let key = pendingE2EEMedia[localId], let scope = LocalAccountScope.sessionSnapshot()?.ownerScopeId {
-            await E2EEAutoMediaOutbox.shared.remove(key, ownerScopeId: scope)
+            for record in await E2EEAutoMediaOutbox.shared.remove(key, ownerScopeId: scope) {
+                services.e2eeV2Messaging.abandon(clientRequestId: record.clientRequestId, conversationId: record.conversationId)
+            }
         }
         pendingE2EEMedia[localId] = nil
         pendingSends[localId] = nil
@@ -5625,11 +5635,12 @@ struct ConversationDetailView: View {
         }
         let messaging = services.e2eeV2Messaging
         let outcome = await E2EEAutoMediaOutbox.shared.process(
-            clientRequestId: key, ownerScopeId: ownerScopeId, client: client, cache: .shared
+            clientRequestId: key, ownerScopeId: ownerScopeId, client: client, cache: .shared,
+            abandon: { messaging.abandon(clientRequestId: $0.clientRequestId, conversationId: $0.conversationId) }
         ) { draft, record in
             await messaging.send(
                 draft, clientRequestId: record.clientRequestId, conversationId: record.conversationId,
-                isGroup: record.isGroup, participantIds: record.participantIds
+                isGroup: record.isGroup, participantIds: record.participantIds, retained: true
             )
         }
         switch outcome {

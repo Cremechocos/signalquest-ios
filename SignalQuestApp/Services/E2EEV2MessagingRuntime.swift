@@ -249,23 +249,30 @@ final class E2EEV2MessagingRuntime: @unchecked Sendable {
         }
     }
 
+    /// `retained` : l'appelant garde ce message (file durable, import) et le renverra sous le même
+    /// identifiant. Sinon, un échec est définitif : l'enveloppe ne part jamais plus tard (E2EE-AUTO §7.9).
     func send(
         _ draft: E2EEV2MessageSenderV2.Draft,
         clientRequestId: String,
         conversationId: String,
         isGroup: Bool,
-        participantIds: [String]
+        participantIds: [String],
+        retained: Bool = false
     ) async -> E2EEV2MessageSendResultV2 {
         guard writesEnabled else { return .failure(Self.closed) }
         guard let parts = current() else { return .failure(Self.noSession) }
+        // Échec annoncé que personne ne renverra, relecture des appareils interrompue comprise.
+        func giveUp() {
+            if !retained { parts.messaging.abandon(clientRequestId: clientRequestId, conversationId: conversationId) }
+        }
         do {
-            return try await withDevices(conversationId: conversationId, participantIds: participantIds, parts: parts, staleUserIds: {
-                if case .failure(let failure) = $0 { return Self.stale(failure) }
+            let result = try await withDevices(conversationId: conversationId, participantIds: participantIds, parts: parts, staleUserIds: { (sent: E2EEV2MessageSendResultV2) in
+                if case .failure(let failure) = sent { return Self.stale(failure) }
                 return nil
             }) { devices in
                 let result = await parts.messaging.send(
                     draft, clientRequestId: clientRequestId, conversationId: conversationId, isGroup: isGroup,
-                    devices: devices, expectedOwnerScopeId: parts.session.ownerScopeId
+                    devices: devices, expectedOwnerScopeId: parts.session.ownerScopeId, retained: retained
                 )
                 // Envoi chiffré réussi depuis cet appareil : un moment de la carte « Protège ton
                 // compte » (contrat 2FA r3.4, §6). Ni l'import d'historique ni les programmés ne
@@ -273,8 +280,35 @@ final class E2EEV2MessagingRuntime: @unchecked Sendable {
                 if case .sent = result { SecurityPromptCoordinator.arm(ownerScopeId: parts.session.ownerScopeId) }
                 return result
             }
+            if E2EEV2PendingSendDisposition(result) != .delivered { giveUp() }
+            return result
         } catch {
+            giveUp()
             return .failure(Self.directoryFailure(error))
+        }
+    }
+
+    /// Un message gardé que son auteur supprime, ou qui revient dans son brouillon : son enveloppe
+    /// signée ne doit plus partir.
+    func abandon(clientRequestId: String, conversationId: String) {
+        current()?.messaging.abandon(clientRequestId: clientRequestId, conversationId: conversationId)
+    }
+
+    /// Un message gardé qui échoue sans cesse laisse-t-il passer les suivants de sa conversation ?
+    func letsNextPass(clientRequestId: String, conversationId: String) -> Bool {
+        current()?.messaging.letsNextPass(clientRequestId: clientRequestId, conversationId: conversationId) ?? false
+    }
+
+    /// Fin d'un import d'historique : les compteurs qu'il a perdus se déclarent une fois (E2EE-AUTO §7.9).
+    func declareAfterImport(conversationId: String, isGroup: Bool, participantIds: [String]) async {
+        guard writesEnabled, E2EEV2ServerGate.counterNoticeActive, let parts = current() else { return }
+        _ = try? await withDevices(conversationId: conversationId, participantIds: participantIds, parts: parts, staleUserIds: { (declared: E2EEV2MessageSendResultV2?) in
+            if case .failure(let failure)? = declared { return Self.stale(failure) }
+            return nil
+        }) { devices in
+            await parts.messaging.declareAfterImport(
+                conversationId: conversationId, isGroup: isGroup, devices: devices, expectedOwnerScopeId: parts.session.ownerScopeId
+            )
         }
     }
 

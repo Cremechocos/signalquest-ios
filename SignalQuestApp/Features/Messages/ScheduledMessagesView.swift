@@ -40,7 +40,8 @@ struct ScheduledMessagesView: View {
                 } else if items.isEmpty {
                     EmptyStateView(
                         title: "Aucun message programmé",
-                        message: usesV2 ? "Les envois ne se programment pas dans une conversation chiffrée."
+                        message: usesV2 && !EncryptedConversationSurfaces.allowsScheduling(isV2: true)
+                            ? "Les envois ne se programment pas dans une conversation chiffrée."
                             : "Programme un envoi depuis le « + » du composer.",
                         systemImage: "clock.badge"
                     )
@@ -159,9 +160,9 @@ struct ScheduledMessagesView: View {
         Haptics.error()
         if Self.isFailed(item) {
             errorMessage = String(localized: "Ce message n’est pas parti : il ne peut plus être modifié. Retire-le avec la croix.")
-        } else if item.v3 != nil {
+        } else if item.v3 != nil, !EncryptedConversationSurfaces.allowsScheduling(isV2: true) {
             errorMessage = String(localized: "Un envoi chiffré ne se modifie pas. Tu peux l’annuler avec la croix.")
-        } else if item.isEncrypted {
+        } else if item.isEncrypted || item.v3 != nil {
             errorMessage = String(localized: "Ce message chiffré ne s’ouvre pas sur cet appareil pour l’instant : tu ne peux pas le modifier.")
         } else {
             errorMessage = String(localized: "Ce message est en cours d’envoi : il ne peut plus être modifié.")
@@ -180,10 +181,13 @@ struct ScheduledMessagesView: View {
         return value.isEmpty ? String(localized: "(vide)") : value
     }
 
-    /// Seuls les envois encore en attente se modifient. Un programmé chiffré se lit et s'annule :
-    /// le modifier le signerait sous un nouveau numéro (`allowsScheduling`).
+    /// Seuls les envois encore en attente se modifient. Un programmé chiffré est signé sous un nouveau
+    /// numéro à chaque modification : il faut qu'il s'ouvre ici et que ce numéro se déclare
+    /// (`allowsScheduling`). Sinon, il se lit et s'annule.
     private func canEdit(_ item: ScheduledMessage) -> Bool {
-        item.v3 == nil && (item.status == nil || item.status == "scheduled")
+        guard let v3 = item.v3 else { return item.status == nil || item.status == "scheduled" }
+        guard EncryptedConversationSurfaces.allowsScheduling(isV2: true), decrypted[item.id] != nil else { return false }
+        return v3.status == .scheduled || v3.status == .needsReencrypt
     }
 
     private func editableText(_ item: ScheduledMessage) -> String? {

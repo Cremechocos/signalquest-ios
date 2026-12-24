@@ -22,9 +22,12 @@ final class EncryptedConversationSurfacesTests: XCTestCase {
         XCTAssertFalse(EncryptedConversationSurfaces.isV2(conversation("conversation_plain_0001J7AB", encrypted: false), ownerNamespace: namespace, stateStore: broken))
     }
 
-    /// Choix du 24/12 : pas d'envoi programmé en v2 ; la liste reste tant qu'il y en a un à annuler.
-    func testSchedulingIsClosedInAV2Conversation() {
-        XCTAssertFalse(EncryptedConversationSurfaces.allowsScheduling(isV2: true))
+    /// Choix du 24/12 : pas d'envoi programmé en v2 tant que l'appareil ne déclare pas ses compteurs
+    /// (E2EE-AUTO §7.9) ; la liste reste tant qu'il y en a un à annuler.
+    func testSchedulingInAV2ConversationWaitsForTheSwitch() {
+        XCTAssertFalse(EncryptedConversationSurfaces.allowsScheduling(isV2: true), "Éteint par défaut")
+        XCTAssertTrue(EncryptedConversationSurfaces.allowsScheduling(isV2: true, declaresCounters: true, autoActive: true))
+        XCTAssertFalse(EncryptedConversationSurfaces.allowsScheduling(isV2: true, declaresCounters: true, autoActive: false))
         XCTAssertTrue(EncryptedConversationSurfaces.allowsScheduling(isV2: false))
         XCTAssertFalse(EncryptedConversationSurfaces.showsScheduledMessages(isV2: true, hasScheduled: false))
         XCTAssertTrue(EncryptedConversationSurfaces.showsScheduledMessages(isV2: true, hasScheduled: true))

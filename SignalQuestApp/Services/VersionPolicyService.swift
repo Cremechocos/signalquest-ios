@@ -98,11 +98,13 @@ struct AppVersionPolicy: Decodable, Equatable, Sendable {
     /// Interrupteur global du chiffrement automatique (E2EE-AUTO §7.2) : vrai
     /// seulement pour un booléen `true`, absent ou illisible = faux.
     let e2eeAutoActive: Bool
+    /// Envoi des compteurs déclarés (E2EE-AUTO §7.9) : même lecture stricte.
+    let e2eeCounterNoticeActive: Bool
 
     enum CodingKeys: String, CodingKey {
         case minVersionCode, recommendedVersionCode, warnMessage, blockMessage, storeUrl
         case serverProtocolVersion, minWriteProtocol, legacyWriteDeadline, serverCapabilities
-        case e2eeAutoActive
+        case e2eeAutoActive, e2eeCounterNoticeActive
     }
 
     init(from decoder: Decoder) throws {
@@ -127,6 +129,7 @@ struct AppVersionPolicy: Decodable, Equatable, Sendable {
             return normalized
         })
         e2eeAutoActive = ((try? c.decodeIfPresent(Bool.self, forKey: .e2eeAutoActive)) ?? nil) ?? false
+        e2eeCounterNoticeActive = ((try? c.decodeIfPresent(Bool.self, forKey: .e2eeCounterNoticeActive)) ?? nil) ?? false
     }
 
     init(
@@ -139,7 +142,8 @@ struct AppVersionPolicy: Decodable, Equatable, Sendable {
         minWriteProtocol: Int = 1,
         legacyWriteDeadline: Date? = nil,
         serverCapabilities: Set<String> = [],
-        e2eeAutoActive: Bool = false
+        e2eeAutoActive: Bool = false,
+        e2eeCounterNoticeActive: Bool = false
     ) {
         self.minVersionCode = minVersionCode
         self.recommendedVersionCode = recommendedVersionCode
@@ -151,6 +155,7 @@ struct AppVersionPolicy: Decodable, Equatable, Sendable {
         self.legacyWriteDeadline = legacyWriteDeadline
         self.serverCapabilities = serverCapabilities
         self.e2eeAutoActive = e2eeAutoActive
+        self.e2eeCounterNoticeActive = e2eeCounterNoticeActive
     }
 }
 
@@ -234,6 +239,7 @@ final class VersionPolicyService: ObservableObject {
                     legacyWriteDeadline: policy.legacyWriteDeadline
                 )
             )
+            E2EEV2ServerGate.record(counterNoticeActive: policy.e2eeCounterNoticeActive, host: api.config.apiBaseURL.host)
             let autoChanged = policy.e2eeAutoActive
                 && E2EEV2ServerGate.recordAutoActive(host: api.config.apiBaseURL.host)
             if E2EEV2ServerGate.record(serverCapabilities: policy.serverCapabilities, host: api.config.apiBaseURL.host)

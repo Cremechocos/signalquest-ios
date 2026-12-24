@@ -45,16 +45,43 @@ struct E2EEV2MessageLedgerV2: Codable, Equatable, Sendable {
     /// Heure locale où un registre illisible a été repris de zéro : ses
     /// compteurs ne disent plus tout ce qui a été reçu (miroir de notification).
     private(set) var resetAtMs: Int64?
+    /// E2EE-AUTO §7.9, point 4. Compteurs d'enveloppes signées dont la clé d'époque n'a jamais été pour
+    /// cet appareil : ils comblent un trou, sans jamais compter comme reçus (la clé peut venir plus tard).
+    private(set) var keyless: [String: [[Int]]]?
+    /// Les mêmes, en attente du manifeste de leur époque : par époque, puis par appareil.
+    private(set) var undecided: [String: [String: [[Int]]]]?
+    /// Époques sautées dont le manifeste vérifié a tranché : vrai si ce compte n'en était pas membre.
+    private(set) var judgedEpochs: [String: Bool]?
+    /// Dernière déclaration de chaque appareil, au plus grand compteur signé.
+    private(set) var notices: [String: Notice]?
+    /// Liste relue une fois pour ce que les versions d'avant n'ont pas su compter.
+    private(set) var gapsReread: Bool?
+    /// Séquence déjà relue, tant que cette relecture n'est pas finie.
+    private(set) var rereadThrough: Int64?
+
+    struct Notice: Codable, Equatable, Sendable {
+        let counter: Int
+        let counters: [Int]
+    }
 
     mutating func markReset(atMs: Int64) {
         resetAtMs = atMs
     }
 
+    mutating func markReread(through sequence: Int64, finished: Bool) {
+        gapsReread = finished ? true : nil
+        rereadThrough = finished ? nil : sequence
+    }
+
+    /// Registre neuf : tout y sera lu par cette version.
+    var isBlank: Bool { counters.isEmpty && seenRefs.isEmpty && resetAtMs == nil }
+
     static func refPrefix(_ messageRef: String) -> String { String(messageRef.prefix(16)) }
 
     /// Intervalles bien formés, triés et disjoints ; identités récentes cohérentes.
     var isConsistent: Bool {
-        counters.values.allSatisfy { ranges in
+        let extra = Array((keyless ?? [:]).values) + (undecided ?? [:]).values.flatMap { Array($0.values) }
+        return (Array(counters.values) + extra).allSatisfy { ranges in
             ranges.allSatisfy { $0.count == 2 && 1 <= $0[0] && $0[0] <= $0[1] && $0[1] <= E2EEV2Canonical.maxSequenceNumber }
                 && zip(ranges, ranges.dropFirst()).allSatisfy { $0.0[1] + 1 < $0.1[0] }
         } && order.count == recent.count && Set(order) == Set(recent.keys)
@@ -91,10 +118,55 @@ struct E2EEV2MessageLedgerV2: Codable, Equatable, Sendable {
     /// Compteurs manquants entre le premier et le dernier vus de l'appareil
     /// (§4.3) : « des messages de X n'ont pas été reçus ». Avant le premier
     /// compteur vu, ce n'est pas un trou : l'appareil a pu rejoindre plus tard.
+    /// Ceux que l'émetteur déclare, ou qui n'étaient pas pour cet appareil, n'en sont pas (§7.9).
     func missingCount(deviceId: String) -> Int {
-        let ranges = counters[deviceId] ?? []
-        return zip(ranges, ranges.dropFirst()).reduce(0) { $0 + ($1.1[0] - $1.0[1] - 1) }
+        E2EEAutoCounterNotice.gaps(
+            read: counters[deviceId] ?? [], keyless: keyless?[deviceId] ?? [], declared: notices?[deviceId]?.counters ?? []
+        ).count
     }
+
+    /// Déclaration authentique : elle remplace la précédente si son compteur est plus grand, quel que
+    /// soit l'ordre du serveur.
+    mutating func retain(_ declared: [Int], deviceId: String, counter: Int) {
+        guard counter > notices?[deviceId]?.counter ?? 0 else { return }
+        notices = (notices ?? [:]).merging([deviceId: Notice(counter: counter, counters: declared)]) { $1 }
+    }
+
+    /// Enveloppe signée d'une époque que cet appareil n'a pas acceptée.
+    mutating func recordKeyless(deviceId: String, counter: Int, epochNumber: Int, firstOwnEpoch: Int) {
+        let epoch = String(epochNumber)
+        if epochNumber < firstOwnEpoch || judgedEpochs?[epoch] == true {
+            fill([[counter, counter]], deviceId: deviceId)
+        } else if judgedEpochs?[epoch] == nil {
+            guard undecided?[epoch] != nil || (undecided ?? [:]).count < Self.undecidedEpochLimit else { return }
+            var devices = undecided?[epoch] ?? [:]
+            devices[deviceId] = Self.bounded(Self.merged((devices[deviceId] ?? []) + [[counter, counter]]))
+            undecided = (undecided ?? [:]).merging([epoch: devices]) { $1 }
+        }
+    }
+
+    /// Au-delà, les enveloppes d'autres époques ne sont pas retenues : leurs trous restent signalés.
+    static let undecidedEpochLimit = 256
+
+    var undecidedEpochs: [Int] { (undecided ?? [:]).keys.compactMap(Int.init).sorted() }
+
+    /// Le manifeste vérifié d'une époque sautée a tranché : ses compteurs comblent les trous, ou non.
+    mutating func judge(epochNumber: Int, fills: Bool) {
+        let epoch = String(epochNumber)
+        judgedEpochs = (judgedEpochs ?? [:]).merging([epoch: fills]) { $1 }
+        let waiting = undecided?.removeValue(forKey: epoch) ?? [:]
+        if undecided?.isEmpty == true { undecided = nil }
+        guard fills else { return }
+        for (deviceId, ranges) in waiting { fill(ranges, deviceId: deviceId) }
+    }
+
+    private mutating func fill(_ ranges: [[Int]], deviceId: String) {
+        let all = Self.bounded(Self.merged((keyless?[deviceId] ?? []) + ranges))
+        keyless = (keyless ?? [:]).merging([deviceId: all]) { $1 }
+    }
+
+    /// Les plus anciens intervalles tombent, et leurs trous reviennent : jamais l'inverse.
+    private static func bounded(_ ranges: [[Int]]) -> [[Int]] { Array(ranges.suffix(rangeLimit)) }
 
     func acceptedCount(epochNumber: Int) -> Int {
         acceptedPerEpoch[String(epochNumber)] ?? 0
@@ -111,22 +183,24 @@ struct E2EEV2MessageLedgerV2: Codable, Equatable, Sendable {
     }
 
     private mutating func insert(deviceId: String, counter: Int) {
-        var ranges = counters[deviceId] ?? []
-        ranges.append([counter, counter])
-        ranges.sort { $0[0] < $1[0] }
+        var merged = Self.merged((counters[deviceId] ?? []) + [[counter, counter]])
+        if merged.count > Self.rangeLimit {
+            merged[1][0] = merged[0][0]
+            merged.removeFirst()
+        }
+        counters[deviceId] = merged
+    }
+
+    private static func merged(_ ranges: [[Int]]) -> [[Int]] {
         var merged: [[Int]] = []
-        for range in ranges {
+        for range in ranges.sorted(by: { $0[0] < $1[0] }) {
             if let last = merged.last, range[0] <= last[1] + 1 {
                 merged[merged.count - 1][1] = max(last[1], range[1])
             } else {
                 merged.append(range)
             }
         }
-        if merged.count > Self.rangeLimit {
-            merged[1][0] = merged[0][0]
-            merged.removeFirst()
-        }
-        counters[deviceId] = merged
+        return merged
     }
 }
 
@@ -251,6 +325,8 @@ enum E2EEV2MessageReceptionV2: Equatable, Sendable {
     /// Message authentique d'une version ou d'un `kind` inconnus : « Contenu
     /// non pris en charge » (§5.2). Son compteur est compté.
     case unsupported(messageRef: String, senderUserId: String)
+    /// Compteurs déclarés par leur émetteur (E2EE-AUTO §7.9) : le registre les retient, rien ne s'affiche.
+    case counterNotice
     /// Époque que l'appareil ne connaît pas encore : synchroniser la conversation.
     case needsEpoch
     /// Échec passager (annuaire en retard, coffre verrouillé, stockage, session
@@ -326,27 +402,53 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
                 accepted: try stateStore.acceptedEpochs(conversationId: conversationId, ownerNamespace: ownerNamespace),
                 latestMembers: head.members,
                 departures: try stateStore.departures(conversationId: conversationId, ownerNamespace: ownerNamespace),
+                ownDeviceId: (try? identityStore.load(ownerNamespace: ownerNamespace))?.deviceId,
                 devices: devices, ownerNamespace: ownerNamespace, nowMs: Int64(now().timeIntervalSince1970 * 1_000)
             )
         } catch {
             return messages.map { _ in .retryLater("e2ee-receive-state-unavailable") }
         }
-        let opened = messages.map { open($0, context) }
-        let ownDeviceId = (try? identityStore.load(ownerNamespace: ownerNamespace))?.deviceId
+        // Ses propres enveloppes, lues signées dans la liste : la preuve qu'elles sont publiées (§7.9, point 2).
+        var published: [Int: E2EEAutoCounterNotice.Published] = [:]
+        let opened = messages.map { open($0, context, published: &published) }
+        let ownDeviceId = context.ownDeviceId
+        if let ownDeviceId {
+            try? stateStore.publishSendCounters(
+                published, conversationId: conversationId, deviceId: ownDeviceId, ownerNamespace: ownerNamespace
+            )
+            // Une déclaration publiée n'a plus d'essai à attendre, et personne d'autre ne la rangerait.
+            for message in messages where message.senderDeviceId == ownDeviceId {
+                guard case .annotation(.some, _)? = published[Int(message.signed.envelope.counter)] else { continue }
+                try? stateStore.clearPendingSend(
+                    conversationId: conversationId, clientRequestId: message.signed.envelope.clientRequestId, ownerNamespace: ownerNamespace
+                )
+            }
+        }
         do {
             let (results, ownHighest) = try ledgerStore.update(
                 conversationId: conversationId, ownerScopeId: expectedOwnerScopeId
             ) { ledger -> ([E2EEV2MessageReceptionV2], Int?) in
+                if ledger.isBlank { ledger.markReread(through: 0, finished: true) }
                 let results = opened.map { result -> E2EEV2MessageReceptionV2 in
                     let entry: Counted
                     switch result {
                     case .done(let reception): return reception
+                    case .keyless(let deviceId, let counter, let epochNumber):
+                        ledger.recordKeyless(
+                            deviceId: deviceId, counter: counter, epochNumber: epochNumber, firstOwnEpoch: context.firstOwnEpoch
+                        )
+                        return .rejected("e2ee-epoch-unknown")
                     case .counted(let counted): entry = counted
                     }
-                    switch ledger.record(
+                    let recorded = ledger.record(
                         messageRef: entry.messageRef, deviceId: entry.deviceId, counter: entry.counter,
                         frankTagB64: entry.frankTagB64, epochNumber: entry.epochNumber
-                    ) {
+                    )
+                    // Déjà vue compte aussi : une version d'avant l'avait lue sans la comprendre.
+                    if let declared = entry.declared, [.accepted, .duplicate, .replayed].contains(recorded) {
+                        ledger.retain(declared, deviceId: entry.deviceId, counter: entry.counter)
+                    }
+                    switch recorded {
                     case .accepted:
                         if case .received(let message) = entry.outcome, let expiresAtMs = message.expiresAtMs,
                            expiresAtMs <= context.nowMs {
@@ -384,9 +486,12 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
         let accepted: [E2EEV2ConversationStateStore.AcceptedEpoch]
         let latestMembers: Set<String>
         let departures: [String: Int64]
+        let ownDeviceId: String?
         let devices: E2EEV2CertifiedDeviceSet
         let ownerNamespace: String
         let nowMs: Int64
+
+        var firstOwnEpoch: Int { E2EEV2ConversationStateStore.firstOwnEpoch(current: current, accepted: accepted) }
     }
 
     /// Un message authentique, qui entre au registre avec son issue.
@@ -397,14 +502,20 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
         let frankTagB64: String
         let epochNumber: Int
         let outcome: E2EEV2MessageReceptionV2
+        /// Compteurs que porte une déclaration (§7.9).
+        var declared: [Int]? = nil
     }
 
     private enum Opened {
         case counted(Counted)
+        /// Signature valide, mais époque jamais acceptée ici : seul le compteur en est retenu (§7.9, point 4).
+        case keyless(deviceId: String, counter: Int, epochNumber: Int)
         case done(E2EEV2MessageReceptionV2)
     }
 
-    private func open(_ message: E2EEV2DeliveredMessageV2, _ context: Context) -> Opened {
+    private func open(
+        _ message: E2EEV2DeliveredMessageV2, _ context: Context, published: inout [Int: E2EEAutoCounterNotice.Published]
+    ) -> Opened {
         let envelope = message.signed.envelope
         let epochNumber = envelope.epochNumber
         let current = context.current
@@ -428,17 +539,22 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
         } catch {
             return .done(.rejected("invalid-e2ee-message-signature"))
         }
+        let isOwn = message.senderDeviceId == context.ownDeviceId
+        if isOwn {
+            published[Int(envelope.counter)] = envelope.delivery == .annotation
+                ? .annotation(declared: nil, epochNumber: epochNumber) : .message
+        }
         // 3. Époque connue : la courante, ou une remplacée depuis moins de 24 heures.
         guard epochNumber <= current.epochNumber else { return .done(.needsEpoch) }
         let members: [String]
         if epochNumber == current.epochNumber {
             members = current.memberIds
         } else {
-            guard let epoch = context.accepted.first(where: { $0.epochNumber == epochNumber }),
-                  let followedAtMs = context.accepted.filter({ $0.epochNumber > epochNumber }).map(\.acceptedAtMs).min()
-                    ?? (current.epochNumber > epochNumber ? current.acceptedAtMs : nil) else {
-                return .done(.rejected("e2ee-epoch-unknown"))
+            guard let epoch = context.accepted.first(where: { $0.epochNumber == epochNumber }) else {
+                return .keyless(deviceId: message.senderDeviceId, counter: Int(envelope.counter), epochNumber: epochNumber)
             }
+            let followedAtMs = context.accepted.filter { $0.epochNumber > epochNumber }.map(\.acceptedAtMs).min()
+                ?? current.acceptedAtMs
             // Une époque confirmée après sa suivante (clé restaurée, §2.8)
             // compte depuis sa propre acceptation, comme à la découverte.
             let replacedAtMs = max(followedAtMs, epoch.acceptedAtMs)
@@ -494,6 +610,14 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
                 ? counted(.unsupported(messageRef: messageRef, senderUserId: message.senderUserId))
                 : counted(.rejected("invalid-e2ee-payload"))
         }
+        // La sienne : une réaction ou un vote ne déclare rien, une déclaration dit sa liste.
+        if isOwn {
+            if case .counterNotice(let declared) = payload.body {
+                published[Int(envelope.counter)] = .annotation(declared: declared, epochNumber: epochNumber)
+            } else {
+                published[Int(envelope.counter)] = .message
+            }
+        }
         // Compteur de la charge égal à celui de l'AAD ; jalon A : aucun blob,
         // sauf ceux d'un import, contrôlés avec lui (E2EE-AUTO §8).
         // Révision 17 : règle (a), les blobs du contenu égaux à ceux de l'enveloppe (§7.4).
@@ -512,6 +636,12 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
         // D.16 : `delivery` convient au `kind`, `notifyUserId` seulement pour un ADD.
         guard (try? E2EEV2MessageCryptoV2.checkDelivery(context: signatureContext, payload: payload)) != nil else {
             return counted(.rejected("invalid-e2ee-payload"))
+        }
+        if case .counterNotice(let declared) = payload.body {
+            return .counted(Counted(
+                messageRef: messageRef, deviceId: message.senderDeviceId, counter: Int(envelope.counter),
+                frankTagB64: envelope.frankTagB64, epochNumber: epochNumber, outcome: .counterNotice, declared: declared
+            ))
         }
         let ttlMs = Int64(envelope.ttlSeconds) * 1_000
         let historyImport = E2EEAutoHistoryImport.record(
@@ -544,7 +674,7 @@ enum E2EEV2MessageAuthorization {
         switch message.payload.body {
         // Une réaction vient de n'importe quel membre (D.16).
         // Un vote ou une clôture vient de tout membre : le décompte dit ce qui compte (§7.7).
-        case .text, .reaction, .historyImport, .r17: return true
+        case .text, .reaction, .historyImport, .r17, .counterNotice: return true
         case .edit, .delete: return targetAuthorUserId == message.senderUserId
         }
     }

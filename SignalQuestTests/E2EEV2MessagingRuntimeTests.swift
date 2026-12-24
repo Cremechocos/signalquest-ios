@@ -13,7 +13,9 @@ final class E2EEV2MessagingRuntimeTests: XCTestCase {
         func count(_ user: String) -> Int { lock.lock(); defer { lock.unlock() }; return counts[user] ?? 0 }
     }
 
-    private func runtime(_ fixture: E2EEV2AccountFixture, reads: Reads, ignoresGates: Bool) throws -> E2EEV2MessagingRuntime {
+    private func runtime(
+        _ fixture: E2EEV2AccountFixture, reads: Reads, ignoresGates: Bool, directoryIsDown: Bool = false
+    ) throws -> E2EEV2MessagingRuntime {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("runtime-\(UUID().uuidString)", isDirectory: true)
         let namespace = fixture.session.ownerNamespace
         return E2EEV2MessagingRuntime(
@@ -28,6 +30,7 @@ final class E2EEV2MessagingRuntimeTests: XCTestCase {
                     session: session,
                     directory: E2EEV2TrustDirectory(ownerNamespace: namespace, pins: E2EEV2TrustPinStore(tokenStore: InMemoryTokenStore())) { user, _ in
                         reads.add(user)
+                        if directoryIsDown { throw URLError(.notConnectedToInternet) }
                         throw E2EEV2TrustDirectory.IdentityNotFound()
                     }
                 )
@@ -69,6 +72,27 @@ final class E2EEV2MessagingRuntimeTests: XCTestCase {
         XCTAssertEqual(kept, "brouillon")
         let keptSends = await drafts.pendingV2Sends(ownerScopeId: scope, conversationId: other)
         XCTAssertEqual(keptSends.map(\.clientRequestId), ["req-\(other)"])
+    }
+
+    /// Annuaire coupé au milieu d'un envoi : une réaction annoncée en échec ne garde pas d'enveloppe à
+    /// renvoyer plus tard ; un texte de la file durable garde la sienne (E2EE-AUTO §7.9).
+    func testAnInterruptedSendKeepsItsEnvelopeOnlyForAQueue() async throws {
+        let fixture = try E2EEV2AccountFixture(); defer { fixture.close() }
+        let open = try runtime(fixture, reads: Reads(), ignoresGates: true, directoryIsDown: true)
+        let seeded = try fixture.seedConversation(with: bruno, devices: fixture.deviceSet(adding: []))
+        let namespace = fixture.session.ownerNamespace
+        for (id, retained) in [("message_reaction_0001", false), ("message_queued_00001", true)] {
+            try fixture.states.savePendingSend(.init(
+                conversationId: seeded.conversationId, clientRequestId: id, deviceId: fixture.descriptor.deviceId, counter: 1,
+                ttlSeconds: 0, payloadB64: "", fkB64: "", epochNumber: 1, createdAtMs: 1, wire: ""
+            ), ownerNamespace: namespace)
+            guard case .failure = await open.send(
+                .init(body: .text("Salut"), replyToRef: nil, mentions: [], ttlSeconds: 0), clientRequestId: id,
+                conversationId: seeded.conversationId, isGroup: false, participantIds: [bruno], retained: retained
+            ) else { return XCTFail("Annuaire coupé") }
+            let kept = try fixture.states.pendingSend(conversationId: seeded.conversationId, clientRequestId: id, ownerNamespace: namespace)
+            XCTAssertEqual(kept != nil, retained, id)
+        }
     }
 
     func testNothingRunsWhileTheGatesAreClosed() async throws {

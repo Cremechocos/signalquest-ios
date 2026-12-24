@@ -252,6 +252,9 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
                 reaction = (emoji, action.rawValue)
             case .historyImport:
                 (target, text) = (nil, nil)
+            // Compteurs déclarés (§7.9) : tenus par le registre, jamais par le fil.
+            case .counterNotice:
+                continue
             // Révision 17 : la légende ou la question en texte ; un vote ou une clôture vise son sondage.
             case .r17(let body):
                 (target, text) = (Self.r17Target(body), Self.r17Text(body))
@@ -519,7 +522,7 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
     private static func text(of message: E2EEV2ReceivedMessageV2) -> String? {
         switch message.payload.body {
         case .text(let value), .edit(_, let value): return value
-        case .delete, .reaction, .historyImport, .r17: return nil
+        case .delete, .reaction, .historyImport, .r17, .counterNotice: return nil
         }
     }
 
