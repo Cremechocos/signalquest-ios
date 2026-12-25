@@ -174,7 +174,8 @@ struct PresenceLocationPayload: Encodable, Sendable {
 /// (sinon il purge la position obsolète). On envoie tout de même le toggle miroir
 /// côté client pour ne pas transmettre de coordonnées quand le partage est coupé.
 struct PresencePublishRequest: Encodable, Sendable {
-    let status: String
+    /// nil : seul le texte change. Le statut affiché ici peut être plus ancien qu'un choix fait ailleurs.
+    let status: String?
     let customStatus: String?
     let location: PresenceLocationPayload?
     /// Envoi de l'app (cadence, retour, départ), pas un choix du membre : le serveur ne remplace alors
@@ -184,7 +185,7 @@ struct PresencePublishRequest: Encodable, Sendable {
     private enum CodingKeys: String, CodingKey { case status, customStatus, location, automatic }
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(status, forKey: .status)
+        try container.encodeIfPresent(status, forKey: .status)
         // nil signifie un effacement explicite après chargement/choix utilisateur.
         // Le départ hors ligne conserve le texte enregistré du profil.
         // Un envoi automatique ne le renvoie pas : il a pu changer sur un autre appareil.

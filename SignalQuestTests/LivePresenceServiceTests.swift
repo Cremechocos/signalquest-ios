@@ -170,7 +170,7 @@ final class LivePresenceServiceTests: XCTestCase {
         service.setAppActive(true)
         await fulfillment(of: [published], timeout: 2)
         XCTAssertFalse(recorder.bodies.isEmpty)
-        XCTAssertTrue(recorder.bodies.allSatisfy { $0["status"] as? String == "invisible" })
+        XCTAssertTrue(recorder.bodies.allSatisfy { $0["status"] == nil }, "seul le texte change : aucun statut, surtout pas online")
         XCTAssertTrue(recorder.bodies.allSatisfy { $0["customStatus"] as? String == "confirmed edit" })
         XCTAssertTrue(recorder.bodies.allSatisfy { $0["location"] == nil })
     }
@@ -304,17 +304,17 @@ final class LivePresenceServiceTests: XCTestCase {
     func testTheLoopIsAutomaticAndAChoiceIsNotUntilTheServerTakesIt() async throws {
         let (service, credentials, gate, _, recorder) = try fixture()
         defer { credentials.clearAccessToken(); service.stopForSignOut(); MockURLProtocol.requestHandler = nil }
-        func waitForBody(after count: Int, _ status: String) async throws -> [String: Any] {
-            for _ in 0..<200 {
-                if let body = recorder.bodies.dropFirst(count).first(where: { $0["status"] as? String == status }) {
-                    // La réponse arrive juste après la requête.
-                    try await Task.sleep(nanoseconds: 150_000_000)
-                    return body
-                }
+        func waitForBody(after count: Int, _ status: String?) async throws -> [String: Any] {
+            for _ in 0..<500 {
+                if let body = recorder.bodies.dropFirst(count).first(where: { $0["status"] as? String == status }) { return body }
                 try await Task.sleep(nanoseconds: 20_000_000)
             }
-            XCTFail("Aucun envoi « \(status) »")
+            XCTFail("Aucun envoi « \(status ?? "texte seul") »")
             return [:]
+        }
+        func waitForAcceptedChoice() async throws {
+            for _ in 0..<500 where service.unsentChoice != nil { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertNil(service.unsentChoice)
         }
         let initial = Task { await service.refreshSharingSettings() }
         await gate.waitForRequests(1)
@@ -322,6 +322,8 @@ final class LivePresenceServiceTests: XCTestCase {
         await initial.value
         service.setAppActive(true)
         let first = try await waitForBody(after: 0, "online")
+        // La réponse arrive juste après la requête.
+        try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(first["automatic"] as? Bool, true)
         XCTAssertNil(first["customStatus"], "le texte choisi ailleurs reste")
 
@@ -345,6 +347,7 @@ final class LivePresenceServiceTests: XCTestCase {
         let retried = try await waitForBody(after: count, "invisible")
         XCTAssertNil(retried["automatic"], "toujours un choix")
         XCTAssertEqual(retried["customStatus"] as? String, "Réunion")
+        try await waitForAcceptedChoice()
 
         // Rouverte aussitôt, l'app n'envoie pas « hors ligne » : on lui laisse le temps de partir.
         count = recorder.bodies.count
@@ -355,6 +358,34 @@ final class LivePresenceServiceTests: XCTestCase {
         service.setAppActive(true)
         let settled = try await waitForBody(after: count, "invisible")
         XCTAssertEqual(settled["automatic"] as? Bool, true, "accepté : la cadence redevient automatique")
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        // Le texte seul ne renvoie pas le statut, peut-être changé sur un autre appareil.
+        count = recorder.bodies.count
+        service.setPresence(status: service.status, customStatus: "Dispo ce soir")
+        let text = try await waitForBody(after: count, nil)
+        XCTAssertEqual(text["customStatus"] as? String, "Dispo ce soir")
+        XCTAssertNil(text["automatic"])
+        try await waitForAcceptedChoice()
+
+        // Choisi juste avant de quitter l'app : il part à la place de « hors ligne ».
+        count = recorder.bodies.count
+        service.setPresence(status: .dnd, customStatus: "Dispo ce soir")
+        service.setAppActive(false)
+        let leaving = try await waitForBody(after: count, "dnd")
+        XCTAssertNil(leaving["automatic"])
+        try await waitForAcceptedChoice()
+        XCTAssertFalse(recorder.bodies.dropFirst(count).contains { $0["status"] as? String == "offline" })
+
+        // Une relecture partie avant l'acceptation d'un choix ne ramène pas l'ancien statut.
+        service.setAppActive(true)
+        service.setPresence(status: .away, customStatus: nil)
+        let late = Task { await service.refreshSharingSettings() }
+        await gate.waitForRequests(3)
+        try await waitForAcceptedChoice()
+        await gate.resolve(2, response(sharing: false, status: .dnd))
+        await late.value
+        XCTAssertEqual(service.status, .away)
     }
 
     /// L'app envoie « hors ligne » en partant : au retour, ce n'est pas un choix du membre.
@@ -383,6 +414,7 @@ final class LivePresenceServiceTests: XCTestCase {
             (#"{"presenceStatus":"online","choice":"dnd"}"#, .dnd),
             (#"{"presenceStatus":"offline","choice":"online"}"#, .online),
             (#"{"presenceStatus":"away"}"#, .away),
+            (#"{"presenceStatus":"dnd","choice":"busy"}"#, .dnd),
         ]
         for (index, step) in steps.enumerated() {
             let presence = try JSONDecoder.signalQuest.decode(OwnPresence.self, from: Data(step.json.utf8))

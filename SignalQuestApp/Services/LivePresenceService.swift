@@ -45,7 +45,10 @@ final class LivePresenceService: ObservableObject {
     private var presenceRevision = UUID()
     /// Choix du membre que le serveur n'a pas encore accepté : il part comme un choix à chaque essai,
     /// et une relecture plus ancienne ne le remplace pas.
-    private var unsentChoice: UUID?
+    private(set) var unsentChoice: UUID?
+    /// Ce choix porte sur le statut, pas seulement sur le texte.
+    private var unsentStatus = false
+    private var acceptedChoices = 0
     private var refreshGeneration = UUID()
     private var loopGeneration = UUID()
     /// Cartes des amis actuellement à l'écran, une par fenêtre (pilote `mapOpenOnly`) : fermer
@@ -120,6 +123,8 @@ final class LivePresenceService: ObservableObject {
         refreshGeneration = refresh
         let privacyVersion = settingsRevision
         let presenceVersion = presenceRevision
+        // Lue pendant l'envoi d'un choix, la réponse peut encore porter l'ancien.
+        let accepted = acceptedChoices
         let result = await loadSettings(owner.sessionID)
         guard !Task.isCancelled, api.credentials.isCurrent(owner),
               settingsOwner == owner.sessionID, refreshGeneration == refresh else { return }
@@ -127,7 +132,7 @@ final class LivePresenceService: ObservableObject {
             updateSharingFlags(shareLocation: settings.shareLiveLocationWithFriends,
                                shareRadio: settings.shareRadioDataWithFriends)
         }
-        if presenceRevision == presenceVersion, unsentChoice == nil, let presence = result.presence,
+        if presenceRevision == presenceVersion, acceptedChoices == accepted, unsentChoice == nil, let presence = result.presence,
            let serverStatus = presence.status {
             presenceRevision = UUID()
             // « Hors ligne » vient du départ de l'app, pas du membre : « Absent » et « Ne pas déranger »
@@ -194,7 +199,9 @@ final class LivePresenceService: ObservableObject {
         guard presenceLoaded else { return }
         presenceRevision = UUID()
         unsentChoice = presenceRevision
-        status = newStatus == .offline ? .online : newStatus
+        let chosen = newStatus == .offline ? .online : newStatus
+        if chosen != status { unsentStatus = true }
+        status = chosen
         customStatus = Self.normalizedCustomStatus(newCustomStatus)
         preferences.saveStatus(status, customStatus)
         presenceUpdateTask?.cancel()
@@ -214,6 +221,7 @@ final class LivePresenceService: ObservableObject {
         settingsRevision = UUID()
         presenceRevision = UUID()
         unsentChoice = nil
+        unsentStatus = false
         settingsOwner = nil
         presenceLoaded = false
         settingsLoaded = false
@@ -332,9 +340,11 @@ final class LivePresenceService: ObservableObject {
             lastBroadcastSessionID = nil
             if let owner {
                 let stoppedGeneration = loopGeneration
+                // Un statut choisi juste avant de partir passe d'abord : « Invisible » n'attend pas le retour.
+                let last = unsentStatus ? status : .offline
                 Task { [weak self] in
-                    await self?.publishPresence(status: .offline, location: nil, expectedSessionID: owner,
-                                                expectedLoopGeneration: stoppedGeneration)
+                    await self?.publishPresence(status: last, location: nil, expectedSessionID: owner,
+                                                expectedLoopGeneration: stoppedGeneration, leaving: true)
                 }
             }
         }
@@ -380,14 +390,14 @@ final class LivePresenceService: ObservableObject {
 
     @discardableResult
     private func publishPresence(status: SocialPresenceStatus, location fix: CLLocation?, expectedSessionID: UUID? = nil,
-                                 expectedLoopGeneration: UUID? = nil) async -> PresenceAck? {
+                                 expectedLoopGeneration: UUID? = nil, leaving: Bool = false) async -> PresenceAck? {
         let owner = expectedSessionID ?? api.credentials.snapshot().sessionID
         let runtime = expectedLoopGeneration ?? loopGeneration
         let privacyVersion = settingsRevision
         let presenceVersion = presenceRevision
         guard api.credentials.snapshot().sessionID == owner,
               runtime == loopGeneration,
-              status == .offline || shouldBroadcast else { return nil }
+              leaving || shouldBroadcast else { return nil }
         let validFix = fix.flatMap { location.isUsable($0) ? $0 : nil }
         let payloadLocation: PresenceLocationPayload? = validFix.map { fix in
             PresenceLocationPayload(
@@ -401,7 +411,7 @@ final class LivePresenceService: ObservableObject {
         }
         let choice = status == .offline ? nil : unsentChoice
         let body = PresencePublishRequest(
-            status: status.rawValue,
+            status: choice == nil || unsentStatus ? status.rawValue : nil,
             customStatus: status == .offline ? nil : customStatus,
             location: payloadLocation,
             automatic: choice == nil
@@ -414,15 +424,19 @@ final class LivePresenceService: ObservableObject {
                                 guard let self else { throw APIError.cancelled }
                                 try await self.validateTransmission(owner: owner, runtime: runtime,
                                     privacyVersion: privacyVersion, presenceVersion: presenceVersion,
-                                    offline: status == .offline, fix: validFix, radio: false)
+                                    offline: leaving, fix: validFix, radio: false)
                             }),
                 as: PresenceAck.self, expectedSessionID: owner
             )
             guard !Task.isCancelled, api.credentials.snapshot().sessionID == owner,
                   loopGeneration == runtime, settingsRevision == privacyVersion,
                   presenceRevision == presenceVersion, ack.ok == true else { return nil }
-            if choice != nil, unsentChoice == choice { unsentChoice = nil }
-            if status != .offline {
+            if choice != nil, unsentChoice == choice {
+                unsentChoice = nil
+                unsentStatus = false
+                acceptedChoices += 1
+            }
+            if !leaving {
                 hasBroadcasted = true
                 lastBroadcastSessionID = owner
             }
@@ -554,6 +568,16 @@ struct OwnPresence: Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case status = "presenceStatus"
         case customStatus, choice
+    }
+}
+
+extension OwnPresence {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        status = try container.decodeIfPresent(SocialPresenceStatus.self, forKey: .status)
+        customStatus = try container.decodeIfPresent(String.self, forKey: .customStatus)
+        // Une valeur inconnue ne doit pas bloquer tout l'écran : le statut affiché prend le relais.
+        choice = (try? container.decodeIfPresent(SocialPresenceStatus.self, forKey: .choice)) ?? nil
     }
 }
 
