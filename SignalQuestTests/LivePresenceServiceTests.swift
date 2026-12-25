@@ -299,6 +299,101 @@ final class LivePresenceServiceTests: XCTestCase {
         }
     }
 
+    /// Contrat du 25/12 (signalquest#2290) : la cadence se dit automatique, un choix jamais, jusqu'à ce que
+    /// le serveur l'accepte. Sinon un iPhone resté ouvert remettait « En ligne » un membre devenu invisible.
+    func testTheLoopIsAutomaticAndAChoiceIsNotUntilTheServerTakesIt() async throws {
+        let (service, credentials, gate, _, recorder) = try fixture()
+        defer { credentials.clearAccessToken(); service.stopForSignOut(); MockURLProtocol.requestHandler = nil }
+        func waitForBody(after count: Int, _ status: String) async throws -> [String: Any] {
+            for _ in 0..<200 {
+                if let body = recorder.bodies.dropFirst(count).first(where: { $0["status"] as? String == status }) {
+                    // La réponse arrive juste après la requête.
+                    try await Task.sleep(nanoseconds: 150_000_000)
+                    return body
+                }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            XCTFail("Aucun envoi « \(status) »")
+            return [:]
+        }
+        let initial = Task { await service.refreshSharingSettings() }
+        await gate.waitForRequests(1)
+        await gate.resolve(0, response(sharing: false))
+        await initial.value
+        service.setAppActive(true)
+        let first = try await waitForBody(after: 0, "online")
+        XCTAssertEqual(first["automatic"] as? Bool, true)
+        XCTAssertNil(first["customStatus"], "le texte choisi ailleurs reste")
+
+        // Choix que le serveur n'a pas pris : il reste à envoyer, et une relecture plus ancienne ne l'efface pas.
+        recorder.statusCode = 422
+        var count = recorder.bodies.count
+        service.setPresence(status: .invisible, customStatus: "Réunion")
+        let refused = try await waitForBody(after: count, "invisible")
+        XCTAssertNil(refused["automatic"])
+        XCTAssertEqual(refused["customStatus"] as? String, "Réunion")
+        let reread = Task { await service.refreshSharingSettings() }
+        await gate.waitForRequests(2)
+        await gate.resolve(1, response(sharing: false, status: .online))
+        await reread.value
+        XCTAssertEqual(service.status, .invisible)
+
+        recorder.statusCode = 200
+        service.setAppActive(false)
+        count = recorder.bodies.count
+        service.setAppActive(true)
+        let retried = try await waitForBody(after: count, "invisible")
+        XCTAssertNil(retried["automatic"], "toujours un choix")
+        XCTAssertEqual(retried["customStatus"] as? String, "Réunion")
+
+        // Rouverte aussitôt, l'app n'envoie pas « hors ligne » : on lui laisse le temps de partir.
+        count = recorder.bodies.count
+        service.setAppActive(false)
+        let departure = try await waitForBody(after: count, "offline")
+        XCTAssertEqual(departure["automatic"] as? Bool, true)
+        count = recorder.bodies.count
+        service.setAppActive(true)
+        let settled = try await waitForBody(after: count, "invisible")
+        XCTAssertEqual(settled["automatic"] as? Bool, true, "accepté : la cadence redevient automatique")
+    }
+
+    /// L'app envoie « hors ligne » en partant : au retour, ce n'est pas un choix du membre.
+    func testDoNotDisturbSurvivesLeavingTheApp() async throws {
+        let (service, credentials, gate, _, _) = try fixture()
+        defer { credentials.clearAccessToken(); service.stopForSignOut(); MockURLProtocol.requestHandler = nil }
+        let steps: [(served: SocialPresenceStatus, shown: SocialPresenceStatus)] = [
+            (.dnd, .dnd), (.offline, .dnd), (.away, .away), (.offline, .away), (.online, .online),
+            (.invisible, .invisible), (.offline, .online),
+        ]
+        for (index, step) in steps.enumerated() {
+            let refresh = Task { await service.refreshSharingSettings() }
+            await gate.waitForRequests(index + 1)
+            await gate.resolve(index, response(sharing: false, status: step.served))
+            await refresh.value
+            XCTAssertEqual(service.status, step.shown, "étape \(index)")
+        }
+    }
+
+    /// Le serveur gardera le choix à part : présent, il décide ; absent, la règle d'avant reste.
+    func testTheServedChoiceWinsOverTheShownStatus() async throws {
+        let (service, credentials, gate, _, _) = try fixture()
+        defer { credentials.clearAccessToken(); service.stopForSignOut(); MockURLProtocol.requestHandler = nil }
+        let steps: [(json: String, shown: SocialPresenceStatus)] = [
+            (#"{"presenceStatus":"offline","choice":"invisible"}"#, .invisible),
+            (#"{"presenceStatus":"online","choice":"dnd"}"#, .dnd),
+            (#"{"presenceStatus":"offline","choice":"online"}"#, .online),
+            (#"{"presenceStatus":"away"}"#, .away),
+        ]
+        for (index, step) in steps.enumerated() {
+            let presence = try JSONDecoder.signalQuest.decode(OwnPresence.self, from: Data(step.json.utf8))
+            let refresh = Task { await service.refreshSharingSettings() }
+            await gate.waitForRequests(index + 1)
+            await gate.resolve(index, LivePresenceSettingsResponse(settings: response(sharing: false).settings, presence: presence))
+            await refresh.value
+            XCTAssertEqual(service.status, step.shown, "étape \(index)")
+        }
+    }
+
     func testClearingCustomStatusIsExplicitButGoingOfflinePreservesIt() throws {
         let online = try JSONEncoder.signalQuest.encode(PresencePublishRequest(status: "invisible", customStatus: nil, location: nil))
         let onlineJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: online) as? [String: Any])
@@ -379,6 +474,11 @@ private final class PresenceHTTPRecorder: @unchecked Sendable {
     }
     var bodies: [[String: Any]] { lock.withLock { recorded.map(\.1) } }
     var cookies: [String] { lock.withLock { recorded.map(\.0) } }
+    private var code = 200
+    var statusCode: Int {
+        get { lock.withLock { code } }
+        set { lock.withLock { code = newValue } }
+    }
     fileprivate static func body(_ request: URLRequest) throws -> Data {
         if let data = request.httpBody { return data }
         guard let stream = request.httpBodyStream else { return Data() }
@@ -399,7 +499,7 @@ private final class PresenceHTTPRecorder: @unchecked Sendable {
             return self.callback
         }
         callback?()
-        return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data("{\"ok\":true}".utf8))
+        return (HTTPURLResponse(url: request.url!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!, Data("{\"ok\":true}".utf8))
     }
 }
 

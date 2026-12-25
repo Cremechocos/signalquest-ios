@@ -177,16 +177,21 @@ struct PresencePublishRequest: Encodable, Sendable {
     let status: String
     let customStatus: String?
     let location: PresenceLocationPayload?
+    /// Envoi de l'app (cadence, retour, départ), pas un choix du membre : le serveur ne remplace alors
+    /// jamais un « Invisible » choisi sur un autre appareil. Un choix part sans ce champ.
+    var automatic = false
 
-    private enum CodingKeys: String, CodingKey { case status, customStatus, location }
+    private enum CodingKeys: String, CodingKey { case status, customStatus, location, automatic }
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(status, forKey: .status)
         // nil signifie un effacement explicite après chargement/choix utilisateur.
         // Le départ hors ligne conserve le texte enregistré du profil.
-        if status != SocialPresenceStatus.offline.rawValue {
+        // Un envoi automatique ne le renvoie pas : il a pu changer sur un autre appareil.
+        if status != SocialPresenceStatus.offline.rawValue, !automatic {
             try container.encode(customStatus, forKey: .customStatus)
         }
+        if automatic { try container.encode(true, forKey: .automatic) }
         try container.encodeIfPresent(location, forKey: .location)
     }
 }
