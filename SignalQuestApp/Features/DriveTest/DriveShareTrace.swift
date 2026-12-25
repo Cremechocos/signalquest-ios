@@ -24,52 +24,63 @@ struct DriveShareTrace: Equatable {
         }
     }
 
-    let route: [CLLocationCoordinate2D]
+    /// Le tracé, en plusieurs morceaux quand un passage du milieu est masqué.
+    let pieces: [[CLLocationCoordinate2D]]
     let measures: [Measure]
 
-    /// Distance retirée à chaque bout quand on masque départ et arrivée.
-    static let privacyTrimMeters: CLLocationDistance = 500
+    var route: [CLLocationCoordinate2D] { pieces.flatMap { $0 } }
+
+    init(route: [CLLocationCoordinate2D], measures: [Measure]) {
+        self.init(pieces: route.isEmpty ? [] : [route], measures: measures)
+    }
+
+    private init(pieces: [[CLLocationCoordinate2D]], measures: [Measure]) {
+        self.pieces = pieces
+        self.measures = measures
+    }
+
+    /// Même rayon que les exports (`TripEndpointMask`).
+    static let privacyTrimMeters: CLLocationDistance = TripEndpointMask.radiusMeters
     /// Au-delà, les points sont espacés régulièrement : la carte n'en a pas
     /// besoin de plus pour dessiner la forme du trajet.
     static let maxRoutePoints = 400
 
     static func == (lhs: DriveShareTrace, rhs: DriveShareTrace) -> Bool {
         lhs.measures == rhs.measures
-            && lhs.route.count == rhs.route.count
+            && lhs.pieces.map(\.count) == rhs.pieces.map(\.count)
             && zip(lhs.route, rhs.route).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude }
     }
 
-    /// Le trajet privé de ses `meters` premiers et derniers mètres, et les
-    /// mesures faites dans ces bouts. Un trajet trop court pour cela n'a plus
-    /// rien à montrer.
+    /// Le trajet sans ce qui est à moins de `meters`, à vol d'oiseau, de son départ ou de son arrivée, mesures
+    /// comprises : la règle des exports (TRIP-ENDPOINT-MASK). Un passage du milieu masqué coupe le tracé, au
+    /// lieu d'y laisser un trait droit.
     func trimmingEnds(by meters: CLLocationDistance = privacyTrimMeters) -> DriveShareTrace {
-        guard meters > 0, route.count >= 2 else { return self }
-        var cumulative: [CLLocationDistance] = [0]
-        for index in 1..<route.count {
-            cumulative.append(cumulative[index - 1] + Self.distance(route[index - 1], route[index]))
+        guard meters > 0, let start = pieces.first?.first, let end = pieces.last?.last else { return self }
+        func isHidden(_ point: CLLocationCoordinate2D) -> Bool {
+            Self.distance(point, start) < meters || Self.distance(point, end) < meters
         }
-        let total = cumulative.last ?? 0
-        guard total > meters * 2 else { return DriveShareTrace(route: [], measures: []) }
-        let kept = Set(route.indices.filter { cumulative[$0] >= meters && cumulative[$0] <= total - meters })
-        // Une mesure suit le point du trajet le plus proche : retirée avec lui,
-        // elle ne trahit pas le départ qu'on vient de masquer.
-        let visible = measures.filter { measure in
-            Self.nearestIndex(to: measure.coordinate, in: route).map(kept.contains) ?? false
+        let kept = pieces.flatMap { piece in
+            piece.split(whereSeparator: isHidden).map(Array.init)
         }
-        return DriveShareTrace(route: kept.sorted().map { route[$0] }, measures: visible)
+        return DriveShareTrace(pieces: kept.filter { $0.count >= 2 }, measures: measures.filter { !isHidden($0.coordinate) })
     }
 
-    /// Au plus `maxRoutePoints`, en gardant le premier et le dernier.
+    /// Au plus `maxRoutePoints` environ, en gardant les deux bouts de chaque morceau.
     func thinned(to limit: Int = maxRoutePoints) -> DriveShareTrace {
-        guard route.count > limit, limit >= 2 else { return self }
-        let step = Double(route.count - 1) / Double(limit - 1)
-        let sampled = (0..<limit).map { route[Int((Double($0) * step).rounded())] }
-        return DriveShareTrace(route: sampled, measures: measures)
+        let total = pieces.reduce(0) { $0 + $1.count }
+        guard total > limit, limit >= 2 else { return self }
+        let sampled = pieces.map { piece -> [CLLocationCoordinate2D] in
+            let count = max(2, limit * piece.count / total)
+            guard piece.count > count else { return piece }
+            let step = Double(piece.count - 1) / Double(count - 1)
+            return (0..<count).map { piece[Int((Double($0) * step).rounded())] }
+        }
+        return DriveShareTrace(pieces: sampled, measures: measures)
     }
 
     /// Positions dans un carré 0…1, proportions gardées (une latitude ne
     /// vaut pas une longitude : on corrige par le cosinus de la latitude).
-    func normalized() -> (route: [CGPoint], measures: [(point: CGPoint, qualityRatio: Double)]) {
+    func normalized() -> (route: [[CGPoint]], measures: [(point: CGPoint, qualityRatio: Double)]) {
         let all = route + measures.map(\.coordinate)
         guard let first = all.first else { return ([], []) }
         let cosLat = cos(first.latitude * .pi / 180)
@@ -82,34 +93,7 @@ struct DriveShareTrace: Equatable {
                     // Nord en haut : la latitude croît vers le haut.
                     y: 1 - (c.latitude - minY + offsetY) / span)
         }
-        return (route.map(project), measures.map { (project($0.coordinate), $0.qualityRatio) })
-    }
-
-    /// Indice du point de `route` le plus proche de `target`, au premier rang en cas d'égalité :
-    /// le même que `route.indices.min` sur `CLLocation.distance`, sans deux `CLLocation` par
-    /// comparaison (EXP-5). Un calcul plan trie d'abord ; seuls les points à moins de 2 % de la
-    /// meilleure distance², soit bien plus que l'écart plan / ellipsoïde, sont départagés
-    /// avec la vraie distance.
-    static func nearestIndex(to target: CLLocationCoordinate2D, in route: [CLLocationCoordinate2D]) -> Int? {
-        guard !route.isEmpty else { return nil }
-        let metersPerDegree = 111_320.0
-        let cosLat = cos(target.latitude * .pi / 180)
-        let approximate = route.map { point -> Double in
-            var dLon = point.longitude - target.longitude
-            if dLon > 180 { dLon -= 360 } else if dLon < -180 { dLon += 360 }
-            let dx = dLon * cosLat * metersPerDegree
-            let dy = (point.latitude - target.latitude) * metersPerDegree
-            return dx * dx + dy * dy
-        }
-        let limit = (approximate.min() ?? 0) * 1.02 + 1
-        let origin = CLLocation(latitude: target.latitude, longitude: target.longitude)
-        var best: (index: Int, distance: CLLocationDistance)?
-        for index in route.indices where approximate[index] <= limit {
-            let point = route[index]
-            let d = origin.distance(from: CLLocation(latitude: point.latitude, longitude: point.longitude))
-            if best == nil || d < best!.distance { best = (index, d) }
-        }
-        return best?.index
+        return (pieces.map { $0.map(project) }, measures.map { (project($0.coordinate), $0.qualityRatio) })
     }
 
     private static func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationDistance {

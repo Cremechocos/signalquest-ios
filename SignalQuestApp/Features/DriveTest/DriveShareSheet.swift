@@ -9,8 +9,7 @@ struct DriveShareOptions: Equatable, Hashable {
 }
 
 enum DriveShareCardBuilder {
-    /// Avant le rognage des bouts : assez fin pour mesurer les distances, sans
-    /// comparer chaque mesure à des milliers de points.
+    /// Avant le masquage des bouts : assez fin pour en suivre le bord.
     private static let workingRoutePoints = 2_000
 
     static func model(
@@ -22,13 +21,13 @@ enum DriveShareCardBuilder {
         var shown = options.showsRoute ? trace?.thinned(to: workingRoutePoints) : nil
         if options.hidesEnds { shown = shown?.trimmingEnds() }
         let normalized = shown?.thinned().normalized()
-        let route = normalized?.route ?? []
+        let route = (normalized?.route ?? []).filter { $0.count >= 2 }
         let caption: String?
         if !options.showsRoute {
             caption = String(localized: "Tracé masqué")
         } else if (trace?.route.count ?? 0) < 2 {
             caption = String(localized: "Tracé indisponible")
-        } else if route.count < 2 {
+        } else if route.isEmpty {
             caption = String(localized: "Trajet trop court pour montrer le tracé")
         } else {
             caption = nil
@@ -124,7 +123,7 @@ struct DriveShareSheet: View {
                 }
                 .sqCardBackground()
 
-                Text("Le tracé est dessiné sans fond de carte. Retirer le départ et l’arrivée enlève 500 m à chaque bout.")
+                Text("Le tracé est dessiné sans fond de carte. Masquer le départ et l’arrivée retire tout ce qui est à moins de 500 m de chacun.")
                     .font(SQType.caption)
                     .foregroundStyle(SQColor.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)

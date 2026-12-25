@@ -33,6 +33,27 @@ final class DriveShareTests: XCTestCase {
         XCTAssertTrue(short.trimmingEnds().measures.isEmpty)
     }
 
+    /// Un trajet qui repasse devant son départ : même règle que les exports, 500 m à vol d'oiseau, au milieu
+    /// aussi, sans trait droit d'un bord à l'autre du trou.
+    func testPassingByTheStartAgainIsHiddenToo() {
+        func point(_ north: Int, _ east: Int) -> CLLocationCoordinate2D {
+            CLLocationCoordinate2D(latitude: 45.0 + Double(north) * 0.001, longitude: 4.8 + Double(east) * 0.001)
+        }
+        // 2,2 km au nord, retour, passage à 160 m du départ, puis 2,2 km au sud.
+        let route = (0...20).map { point($0, 0) } + (0...20).map { point(20 - $0, 2) } + (1...20).map { point(-$0, 2) }
+        let measures = [point(1, 2), point(10, 2), point(0, 0)].map {
+            DriveShareTrace.Measure(coordinate: $0, downloadMbps: 100, qualityRatio: 0.5)
+        }
+        let trimmed = DriveShareTrace(route: route, measures: measures).trimmingEnds()
+        let start = CLLocation(latitude: route[0].latitude, longitude: route[0].longitude)
+        XCTAssertFalse(trimmed.route.isEmpty)
+        XCTAssertTrue(trimmed.route.allSatisfy { start.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) >= 500 })
+        XCTAssertEqual(trimmed.pieces.count, 2, "coupé autour du passage, pas relié")
+        XCTAssertEqual(trimmed.measures.count, 1)
+        XCTAssertEqual(trimmed.thinned(to: 12).pieces.count, 2)
+        XCTAssertEqual(DriveShareTrace.privacyTrimMeters, TripEndpointMask.radiusMeters)
+    }
+
     func testThinningKeepsBothEnds() {
         let trip = straightTrip(points: 1_000)
         let thin = trip.thinned(to: 50)
@@ -43,7 +64,7 @@ final class DriveShareTests: XCTestCase {
 
     func testNormalizedRouteFitsTheSquareWithNorthUp() {
         let normalized = straightTrip().normalized()
-        let ys = normalized.route.map(\.y), xs = normalized.route.map(\.x)
+        let ys = normalized.route.flatMap { $0 }.map(\.y), xs = normalized.route.flatMap { $0 }.map(\.x)
         XCTAssertEqual(ys.min() ?? -1, 0, accuracy: 1e-9)
         XCTAssertEqual(ys.max() ?? -1, 1, accuracy: 1e-9)
         // Vers le nord : le premier point est en bas, le dernier en haut.

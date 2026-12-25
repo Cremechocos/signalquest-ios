@@ -18,8 +18,8 @@ struct DriveShareCardModel {
     let theme: SQShareCardTheme
     let title: String
     let dateText: String
-    /// Tracé normalisé (0…1, nord en haut). Vide : masqué ou trop court.
-    let route: [CGPoint]
+    /// Morceaux du tracé normalisé (0…1, nord en haut). Vide : masqué ou trop court.
+    let route: [[CGPoint]]
     let measures: [(point: CGPoint, qualityRatio: Double)]
     /// Ce qu'on écrit à la place d'un tracé absent.
     let routeCaption: String?
@@ -85,7 +85,7 @@ enum DriveShareCardRenderer {
         cg.strokePath()
         cg.restoreGState()
 
-        guard model.route.count >= 2 else {
+        guard !model.route.isEmpty else {
             if let caption = model.routeCaption {
                 let font = SQShareFonts.mono(size: 26 * s, weight: 400)
                 let width = (caption as NSString).size(withAttributes: [.font: font]).width
@@ -102,8 +102,7 @@ enum DriveShareCardRenderer {
         cg.setLineJoin(.round)
         cg.setLineWidth(10 * s)
         t.textPrimary.withAlphaComponent(t.isDark ? 0.45 : 0.30).setStroke()
-        cg.move(to: project(model.route[0]))
-        for point in model.route.dropFirst() { cg.addLine(to: project(point)) }
+        for piece in model.route { cg.addLines(between: piece.map(project)) }
         cg.strokePath()
 
         for measure in model.measures {

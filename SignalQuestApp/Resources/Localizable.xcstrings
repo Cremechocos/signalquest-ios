@@ -69946,18 +69946,18 @@
       },
       "shouldTranslate" : false
     },
-    "Le tracé est dessiné sans fond de carte. Retirer le départ et l’arrivée enlève 500 m à chaque bout." : {
+    "Le tracé est dessiné sans fond de carte. Masquer le départ et l’arrivée retire tout ce qui est à moins de 500 m de chacun." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The route is drawn without a map background. Hiding the start and the end removes 500 m at each end."
+            "value" : "The route is drawn without a map background. Hiding the start and the end removes everything within 500 m of each."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le tracé est dessiné sans fond de carte. Retirer le départ et l’arrivée enlève 500 m à chaque bout."
+            "value" : "Le tracé est dessiné sans fond de carte. Masquer le départ et l’arrivée retire tout ce qui est à moins de 500 m de chacun."
           }
         }
       }
