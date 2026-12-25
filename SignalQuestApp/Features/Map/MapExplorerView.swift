@@ -3020,7 +3020,7 @@ struct MapExplorerView: View {
                 VStack(spacing: SQSpace.sm2) {
                     mapTopControls
                         .padding(.horizontal, SQSpace.md)
-                        .sqClearsWindowCorners()
+                        .sqClearsWindowCorner(margin: usesAntennaSidePanel && selectedAntenna != nil ? .infinity : SQSpace.md)
                     if sessionFocus == nil, filters.contains(.friend), services.auth.hasStoredCredentials() {
                         if showsFriendsStatusPanel {
                             friendsStatusPanel
@@ -6318,7 +6318,8 @@ struct MapExplorerView: View {
         Binding(
             get: { usesAntennaSidePanel ? nil : selectedAntenna },
             // iPhone déplié : la feuille se ferme parce que le panneau la remplace, le site reste choisi.
-            set: { if !usesAntennaSidePanel { selectAntenna($0) } }
+            // SwiftUI rappelle ici le réglage d'avant le dépliage : `usesAntennaSidePanel` y est périmé.
+            set: { if !antennaPlace.isInPanel { selectAntenna($0) } }
         )
     }
 
@@ -6345,6 +6346,7 @@ struct MapExplorerView: View {
         // Tous les chemins mènent ici : recherche, carte, lien, historique.
         .onAppear {
             antennaPlace.open(site.id)
+            antennaPlace.isInPanel = onClose != nil
             RecentlyViewedStore.record(.site(site, market: routed?.market ?? model.marketFilter))
         }
     }

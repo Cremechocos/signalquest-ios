@@ -753,6 +753,7 @@ final class SQDockScroll: ObservableObject {
 struct SQDockScrubVeil: View {
     @ObservedObject var scroll: SQDockScroll
     @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.sqFitsTwoColumns) private var fitsTwoColumns
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Pilule d'action de chaque onglet qui en a une : montrée pour l'onglet survolé, à la
     /// place exacte de sa pilule, comme dans l'app Claude (lot 2 de la refonte, 16/12).
@@ -846,7 +847,8 @@ struct SQDockScrubVeil: View {
                             .id(tab)
                             .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
                             .padding(.leading, SQSpace.lg)
-                            .frame(maxWidth: 560, alignment: .leading)
+                            .frame(maxWidth: SQTabActionHost.maxWidth(tab: tab, twoColumns: horizontalSize == .regular && fitsTwoColumns),
+                                   alignment: .leading)
                             .frame(maxWidth: .infinity)
                             .padding(.bottom, SQTabActionHost.bottomInset)
                             .allowsHitTesting(false)
@@ -1235,6 +1237,12 @@ extension View {
     func sqDockNavigationReserve(_ active: Bool = true) -> some View {
         modifier(SQDockNavigationReserve(active: active))
     }
+
+    /// À poser AUTOUR de la pile d'un onglet qui garde elle-même la place du dock : ses écrans ne
+    /// l'ajoutent pas, et une page ouverte avant sa racine la garde quand même.
+    func sqStackKeepsDockSpace(_ active: Bool) -> some View {
+        environment(\.sqHasDock, false).environment(\.sqStackDockReserve, active)
+    }
 }
 
 /// La place du dock, gardée par la pile de navigation de l'onglet. Un `safeAreaInset` posé AUTOUR
@@ -1256,6 +1264,23 @@ private struct SQDockNavigationReserve: ViewModifier {
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
         )
+    }
+}
+
+/// La même place, gardée par une page poussée. Ouverte avant la racine de son onglet (menu de l'appui
+/// long sur la barre, notification), elle s'affiche seule : la racine n'est pas encore rattachée à la
+/// pile, sa réserve non plus, et « Démarrer le Drive Test » passait sous la barre.
+struct SQPushedDockReserve: ViewModifier {
+    @Environment(\.sqStackDockReserve) private var active
+    /// Une feuille ouverte depuis l'onglet a sa propre pile, sans dock dessous.
+    @Environment(\.sqPresentation) private var presentation
+
+    func body(content: Content) -> some View {
+        if let active, presentation == .page {
+            content.sqDockNavigationReserve(active)
+        } else {
+            content
+        }
     }
 }
 
@@ -1507,6 +1532,18 @@ extension EnvironmentValues {
     var sqHasDock: Bool {
         get { self[SQHasDockKey.self] }
         set { self[SQHasDockKey.self] = newValue }
+    }
+}
+
+private struct SQStackDockReserveKey: EnvironmentKey {
+    static let defaultValue: Bool? = nil
+}
+
+extension EnvironmentValues {
+    /// Pile d'onglet qui garde la place du dock (faux quand il est masqué) ; nil ailleurs.
+    var sqStackDockReserve: Bool? {
+        get { self[SQStackDockReserveKey.self] }
+        set { self[SQStackDockReserveKey.self] = newValue }
     }
 }
 

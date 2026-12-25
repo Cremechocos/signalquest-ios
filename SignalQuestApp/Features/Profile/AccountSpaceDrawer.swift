@@ -90,7 +90,7 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                                 Spacer()
                             }
                             .padding(.horizontal, SQSpace.lg)
-                            .sqClearsWindowCorners()
+                            .sqClearsWindowCorner()
                         }
                         drawer()
                             .accessibilityIdentifier("account.drawer")
@@ -153,6 +153,7 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                         }
                     }
             }
+            .environment(\.sqWindowCornerInset, SQWindowCornerClearance.inset(geo))
             // Balayer vers la gauche referme le tiroir. Un geste UIKit, comme l'ouverture : il annule
             // le toucher de la rangée sous le doigt. Le DragGesture simultané d'avant laissait la
             // rangée s'ouvrir au relâché : le tiroir se refermait sur un écran poussé, puis se
@@ -220,6 +221,46 @@ enum SQTwoColumns {
     static func isShort(_ size: CGSize) -> Bool { fit(in: size.width) && size.height < 700 }
 }
 
+struct SQWindowCornerClearance: ViewModifier {
+    /// Marge que l'en-tête a déjà depuis le bord de la fenêtre, ou de sa colonne.
+    let margin: CGFloat
+    @Environment(\.sqWindowCornerInset) private var inset
+    /// Une feuille a ses propres coins.
+    @Environment(\.sqInSheet) private var inSheet
+
+    func body(content: Content) -> some View {
+        content.padding(.leading, inSheet ? 0 : max(0, inset - margin))
+    }
+
+    /// Largeur occupée au coin haut gauche. À lire à la racine de la fenêtre : plus bas, la découpe de la
+    /// page fait perdre ses coins. Zéro pour l'arrondi ordinaire d'une fenêtre, qui ne touche pas les en-têtes.
+    static func inset(_ geo: GeometryProxy) -> CGFloat {
+        guard #available(iOS 26.0, *) else { return 0 }
+        let width = geo.containerCornerInsets.topLeading.width
+        return width > SQSpace.lg + SQSpace.sm ? width : 0
+    }
+
+    /// Ce qu'il en reste dans une colonne centrée, déjà écartée du bord par ses marges.
+    static func inset(_ inset: CGFloat, inColumn maxWidth: CGFloat, of width: CGFloat) -> CGFloat {
+        max(0, inset - max(0, (width - maxWidth) / 2)).rounded(.up)
+    }
+}
+
+/// Même écart pour un écran présenté hors du tiroir (l'appel).
+struct SQWindowCornerScope: ViewModifier {
+    func body(content: Content) -> some View {
+        GeometryReader { geo in
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.sqWindowCornerInset, SQWindowCornerClearance.inset(geo))
+        }
+    }
+}
+
+private struct SQWindowCornerInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
 private struct SQIsWideAndShortKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -234,6 +275,12 @@ extension EnvironmentValues {
     var sqFitsTwoColumns: Bool {
         get { self[SQFitsTwoColumnsKey.self] }
         set { self[SQFitsTwoColumnsKey.self] = newValue }
+    }
+
+    /// Largeur occupée au coin haut gauche de la fenêtre (les boutons d'une fenêtre d'iPad) ; zéro sinon.
+    var sqWindowCornerInset: CGFloat {
+        get { self[SQWindowCornerInsetKey.self] }
+        set { self[SQWindowCornerInsetKey.self] = newValue }
     }
 
     /// Fenêtre large et basse (`SQTwoColumns.isShort`).

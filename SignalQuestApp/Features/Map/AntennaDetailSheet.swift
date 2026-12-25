@@ -2729,6 +2729,8 @@ final class AntennaSheetPlace {
     private(set) var siteId: String?
     var tab: AntennaDetailTab = .essential
     var operatorName: String?
+    /// La fiche affichée est le panneau de côté, et non la feuille.
+    var isInPanel = false
 
     /// Une autre fiche, ou plus aucune, repart de l'Essentiel ; la même garde sa place.
     func open(_ siteId: String?) {

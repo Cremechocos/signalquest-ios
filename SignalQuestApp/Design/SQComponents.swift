@@ -1233,7 +1233,7 @@ struct SQTopBar<Trailing: View>: View {
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.xs)
         .padding(.bottom, SQSpace.sm)
-        .sqClearsWindowCorners()
+        .sqClearsWindowCorner()
         .frame(maxWidth: .infinity)
         // Le fond commun reste visible jusqu’à la condensation du titre.
         // En feuille vitrée, la barre reste transparente même après défilement.

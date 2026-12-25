@@ -1032,6 +1032,7 @@ struct RootView: View {
         .sqAnimation(SQMotion.smooth, value: session.state)
         .sqCover(isPresented: $callManager.showCallScreen) {
             CallScreen(callManager: callManager)
+                .modifier(SQWindowCornerScope())
         }
         // Les bandeaux du haut partagent un même conteneur : chacun se place sous
         // la hauteur réelle du précédent (Dynamic Type compris), sans se superposer.
@@ -1539,7 +1540,7 @@ struct MainTabView: View {
                     .sqDockNavigationReserve(!router.isDockHidden)
                     .sqTabReselection(.home, isBusy: { isWorkInProgress })
             }
-                .environment(\.sqHasDock, false)
+                .sqStackKeepsDockSpace(!router.isDockHidden)
                 .tag(AppRouter.AppTab.home)
 
             NavigationStack {
@@ -1560,15 +1561,15 @@ struct MainTabView: View {
                 .tag(AppRouter.AppTab.map)
 
             speedtestTab.toolbar(.hidden, for: .tabBar)
-                .environment(\.sqHasDock, false)
+                .sqStackKeepsDockSpace(!router.isDockHidden)
                 .tag(AppRouter.AppTab.speed)
 
             communityTab.toolbar(.hidden, for: .tabBar)
-                .environment(\.sqHasDock, false)
+                .sqStackKeepsDockSpace(!router.isDockHidden)
                 .tag(AppRouter.AppTab.community)
 
             messagesTab.toolbar(.hidden, for: .tabBar)
-                .environment(\.sqHasDock, false)
+                .sqStackKeepsDockSpace(!router.isDockHidden)
                 .tag(AppRouter.AppTab.messages)
         }
         .tint(SQColor.brandRed)

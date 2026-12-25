@@ -1782,6 +1782,7 @@ struct DriveTestView: View {
             .accessibilityIdentifier("drivetest.back")
             .padding(.leading, SQSpace.md)
             .padding(.top, SQSpace.sm)
+            .sqClearsWindowCorner(margin: SQSpace.md)
         }
         .overlay(alignment: .top) { sessionClockPill }
         .onReceive(services.location.$authorizationStatus) { status in

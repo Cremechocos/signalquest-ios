@@ -1682,7 +1682,7 @@ struct ConversationDetailView: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.vertical, SQSpace.sm)
-        .sqClearsWindowCorners()
+        .sqClearsWindowCorner()
         .background {
             SQColor.bg
                 .overlay(alignment: .bottom) { Rectangle().fill(SQColor.separator).frame(height: 1) }

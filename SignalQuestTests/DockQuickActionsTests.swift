@@ -27,10 +27,10 @@ final class DockQuickActionsTests: XCTestCase {
         let entry = SQTabActionRegistry.Entry(title: "Publier", systemImage: "square.and.pencil",
                                               identifier: "publish", action: {})
         registry.show(entry, for: .community)
-        registry.hide("publish", for: .community, leaving: true)
+        registry.hide(entry.owner, for: .community, leaving: true)
         XCTAssertNil(registry.entries[.community])
         XCTAssertEqual(registry.previews[.community]?.systemImage, entry.systemImage)
-        registry.hide("publish", for: .community)
+        registry.hide(entry.owner, for: .community)
         XCTAssertNil(registry.previews[.community])
         registry.show(entry, for: .community)
         registry.reset()

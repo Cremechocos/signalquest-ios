@@ -91,6 +91,39 @@ final class FoldingLayoutTests: XCTestCase {
         XCTAssertEqual(place.tab, .essential)
     }
 
+    /// En pliant, la nouvelle page déclare sa pilule avant que l'ancienne ne retire la sienne : elle
+    /// disparaissait, et « Nouveau message » avec elle.
+    func testTheActionPillSurvivesTheChangeOfPage() {
+        let registry = SQTabActionRegistry()
+        func entry() -> SQTabActionRegistry.Entry {
+            .init(title: "Nouveau message", systemImage: "square.and.pencil", identifier: "messages.new", action: {})
+        }
+        let unfolded = entry(), folded = entry()
+        registry.show(unfolded, for: .messages)
+        registry.show(folded, for: .messages)
+        registry.hide(unfolded.owner, for: .messages)
+        XCTAssertEqual(registry.entries[.messages]?.owner, folded.owner)
+        XCTAssertNotNil(registry.previews[.messages])
+        registry.hide(folded.owner, for: .messages)
+        XCTAssertNil(registry.entries[.messages])
+        XCTAssertNil(registry.previews[.messages])
+    }
+
+    /// Boutons d'une fenêtre d'iPad (66 pt) : une colonne centrée en est déjà écartée par ses marges.
+    func testACentredColumnNeedsLessRoomForTheWindowButtons() {
+        func left(_ width: CGFloat) -> CGFloat { SQWindowCornerClearance.inset(66, inColumn: 700, of: width) }
+        XCTAssertEqual(left(466), 66, "plié : la colonne touche le bord")
+        XCTAssertEqual(left(700), 66)
+        XCTAssertEqual(left(740), 46)
+        XCTAssertEqual(left(951), 0, "déplié : la colonne est plus loin que les boutons")
+    }
+
+    func testTheMessagesPillStaysOnTheList() {
+        XCTAssertEqual(SQTabActionHost.maxWidth(tab: .messages, twoColumns: true), .infinity)
+        XCTAssertEqual(SQTabActionHost.maxWidth(tab: .messages, twoColumns: false), 560)
+        XCTAssertEqual(SQTabActionHost.maxWidth(tab: .speed, twoColumns: true), 560)
+    }
+
     func testReadableWidthKeepsThePageWhenThePhoneFoldsAndUnfolds() async throws {
         let kept = try await pagesCreated(branches: false)
         XCTAssertEqual(kept, 1, "la page a été recréée en pliant ou dépliant")

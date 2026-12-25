@@ -103,6 +103,7 @@ struct MessageImageViewer: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.sm)
+        .sqClearsWindowCorner()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 

@@ -32,16 +32,11 @@ extension View {
         modifier(SQReadableWidthModifier(maxWidth: maxWidth))
     }
 
-    /// Écarte un en-tête maison de ce qui occupe les coins de la fenêtre : le grand arrondi de l'iPhone
-    /// Duo, dont l'heure est sur le côté, et les boutons rouge, jaune et vert d'une fenêtre d'iPad, qui
-    /// recouvraient l'avatar et le retour. Sans effet ailleurs.
-    @ViewBuilder
-    func sqClearsWindowCorners() -> some View {
-        if #available(iOS 26.0, *) {
-            containerCornerOffset(.horizontal, sizeToFit: true)
-        } else {
-            self
-        }
+    /// Écarte un en-tête maison de ce qui occupe le coin haut gauche de la fenêtre : les boutons rouge,
+    /// jaune et vert d'une fenêtre d'iPad, qui recouvraient l'avatar et le retour, ou le grand arrondi de
+    /// l'iPhone Duo. `margin` : celle qu'il a déjà depuis le bord.
+    func sqClearsWindowCorner(margin: CGFloat = SQSpace.lg) -> some View {
+        modifier(SQWindowCornerClearance(margin: margin))
     }
 
     /// Feuille Halo : 26 pt de coins en haut, poignée visible, fond carte (ou
@@ -68,13 +63,13 @@ extension View {
         // recréer la destination. Sans identité, iOS 16 gardait la vue de A et
         // son état sous l'en-tête de B (SOC-11).
         if #available(iOS 17.0, *) {
-            self.navigationDestination(item: item) { destination($0).id($0) }
+            self.navigationDestination(item: item) { destination($0).id($0).modifier(SQPushedDockReserve()) }
         } else {
             self.navigationDestination(isPresented: Binding(
                 get: { item.wrappedValue != nil },
                 set: { if !$0 { item.wrappedValue = nil } }
             )) {
-                if let value = item.wrappedValue { destination(value).id(value) }
+                if let value = item.wrappedValue { destination(value).id(value).modifier(SQPushedDockReserve()) }
             }
         }
     }
@@ -273,14 +268,29 @@ extension UNUserNotificationCenter {
 private struct SQReadableWidthModifier: ViewModifier {
     let maxWidth: CGFloat
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.sqWindowCornerInset) private var cornerInset
+    @State private var columnCornerInset: CGFloat?
 
     /// Toujours la même structure, bornée ou non : avec un `if`, plier ou déplier un iPhone Duo
     /// (ou réduire la fenêtre sur iPad) recréait la page, qui perdait défilement et saisie.
     func body(content: Content) -> some View {
         let isWide = horizontalSizeClass == .regular
         content
+            .environment(\.sqWindowCornerInset, isWide ? columnCornerInset ?? cornerInset : cornerInset)
             .frame(maxWidth: isWide ? maxWidth : nil)
             .frame(maxWidth: isWide ? .infinity : nil)
+            .background {
+                // Fenêtre d'iPad seulement. La position à l'écran ne sert pas : lue pendant l'ouverture de la
+                // fenêtre, elle restait fausse et envoyait l'en-tête au milieu.
+                if cornerInset > 0 {
+                    GeometryReader { geo in
+                        let left = SQWindowCornerClearance.inset(cornerInset, inColumn: maxWidth, of: geo.size.width)
+                        Color.clear
+                            .onAppear { columnCornerInset = left }
+                            .onChangeCompat(of: left) { _, left in columnCornerInset = left }
+                    }
+                }
+            }
     }
 }
 

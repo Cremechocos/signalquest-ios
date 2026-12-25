@@ -804,6 +804,7 @@ struct MessagesView: View {
                     .navigationSplitViewColumnWidth(min: SQTwoColumns.listMinimum, ideal: 400, max: 460)
             } detail: {
                 splitDetail
+                    .environment(\.sqWindowCornerInset, 0)
                     // Sans ce minimum, iOS gardait à la conversation une largeur plus grande et, dans une
                     // fenêtre moyenne, posait la liste par-dessus, la conversation grisée.
                     .navigationSplitViewColumnWidth(min: SQTwoColumns.detailMinimum, ideal: 520)

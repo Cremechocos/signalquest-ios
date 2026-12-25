@@ -436,6 +436,7 @@ struct StoryViewer: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.xs2)
+        .sqClearsWindowCorner()
     }
 
     private let quickReactions = ["❤️", "🔥", "👏"]

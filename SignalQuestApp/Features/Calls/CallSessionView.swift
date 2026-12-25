@@ -118,6 +118,7 @@ struct CallScreen: View {
             Spacer(minLength: SQSpace.sm)
             encryptionNote
         }
+        .sqClearsWindowCorner()
     }
 
     /// Ce que protège l'appel, dit simplement. Aucun appel n'est encore

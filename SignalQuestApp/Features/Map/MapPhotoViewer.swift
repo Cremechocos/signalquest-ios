@@ -274,6 +274,7 @@ struct MapPhotoViewer: View {
         }
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.sm)
+        .sqClearsWindowCorner()
     }
 
     private func glassButton(systemImage: String, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {

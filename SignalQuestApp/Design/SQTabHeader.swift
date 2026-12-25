@@ -28,6 +28,7 @@ struct SQTabHeader: View {
     var mode: AnyView? = nil
     @EnvironmentObject private var services: AppServices
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.sqWindowCornerInset) private var windowCornerInset
     /// Hauteur d'une ligne du mode (Figtree 16 pt, comme `SQTabModeLabel`), à la taille du texte.
     @ScaledMetric(relativeTo: .subheadline) private var modeLineHeight: CGFloat = 21
 
@@ -42,13 +43,19 @@ struct SQTabHeader: View {
             .accessibilityIdentifier(titleIdentifier)
     }
 
+    private var sharesLineWithWindowButtons: Bool { windowCornerInset > 0 && dynamicTypeSize < .xxLarge }
+
     private var headingAndMode: some View {
         VStack(alignment: .leading, spacing: 0) {
             // 24 pt sur toutes les pages (choix d'Alexandre du 17/12) : il trouvait le titre trop
             // gros, et la cascade 30 → 26 → 22 pt changeait la taille d'une page à l'autre
             // (« Communauté » plus petit qu'« Accueil »). « Communauté » tient à 24 pt à côté de
             // l'avatar et des deux boutons, même sur iPhone SE ; aux grandes tailles, il passe à la ligne.
-            heading(Self.titleSize).fixedSize(horizontal: false, vertical: true)
+            heading(Self.titleSize)
+                // Petite fenêtre d'iPad : ses boutons prennent la place d'une lettre ou deux (« Communa-uté »).
+                .lineLimit(sharesLineWithWindowButtons ? 1 : nil)
+                .minimumScaleFactor(sharesLineWithWindowButtons ? 0.75 : 1)
+                .fixedSize(horizontal: false, vertical: true)
             // L'avatar et les boutons se calent sur la ligne du titre, pas sur le bloc titre + mode
             // (ils tombaient entre les deux, retour d'Alexandre du 17/12).
             .alignmentGuide(.sqTabTitle) { $0[VerticalAlignment.center] }
@@ -107,7 +114,7 @@ struct SQTabHeader: View {
             }
         }
         .padding(.top, SQSpace.xs)
-        .sqClearsWindowCorners()
+        .sqClearsWindowCorner()
         .accessibilityElement(children: .contain)
     }
 }
@@ -242,6 +249,9 @@ final class SQTabActionRegistry: ObservableObject {
         let title: LocalizedStringKey
         let systemImage: String
         let identifier: String
+        /// La page qui l'a déclarée : en pliant l'écran, la nouvelle page déclare sa pilule avant que
+        /// l'ancienne ne retire la sienne.
+        var owner = UUID()
         let action: () -> Void
     }
 
@@ -261,9 +271,10 @@ final class SQTabActionRegistry: ObservableObject {
         previews.removeAll()
     }
 
-    func hide(_ identifier: String, for tab: AppRouter.AppTab, leaving: Bool = false) {
+    func hide(_ owner: UUID, for tab: AppRouter.AppTab, leaving: Bool = false) {
+        if let shown = entries[tab], shown.owner != owner { return }
         if !leaving { previews[tab] = nil }
-        if entries[tab]?.identifier == identifier { entries[tab] = nil }
+        entries[tab] = nil
     }
 }
 
@@ -273,6 +284,7 @@ private struct SQTabActionRegistrar: ViewModifier {
     let isShown: Bool
     let version: AnyHashable
     @EnvironmentObject private var router: AppRouter
+    @State private var owner = UUID()
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -281,7 +293,7 @@ private struct SQTabActionRegistrar: ViewModifier {
                 .modifier(SQActionClearance(registry: router.tabActions, active: tab != .community && isShown && !router.isDockHidden))
                 .onAppear(perform: update)
                 // Page quittée (autre onglet, écran poussé) : sa pilule part avec elle.
-                .onDisappear { router.tabActions.hide(entry.identifier, for: tab, leaving: router.selectedTab != tab) }
+                .onDisappear { router.tabActions.hide(owner, for: tab, leaving: router.selectedTab != tab) }
                 .onChangeCompat(of: isShown) { _, _ in update() }
                 .onChangeCompat(of: version) { _, _ in update() }
         } else {
@@ -298,9 +310,11 @@ private struct SQTabActionRegistrar: ViewModifier {
 
     private func update() {
         if isShown {
+            var entry = entry
+            entry.owner = owner
             router.tabActions.show(entry, for: tab)
         } else {
-            router.tabActions.hide(entry.identifier, for: tab)
+            router.tabActions.hide(owner, for: tab)
         }
     }
 }
@@ -330,6 +344,12 @@ struct SQTabActionHost: View {
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.sqFitsTwoColumns) private var fitsTwoColumns
+
+    /// Sur iPad, dans la colonne centrée du dock (560 pt), et non au bord de l'écran. Messages en deux
+    /// colonnes : au bord, donc sur la liste, sinon la pilule est à cheval sur la conversation.
+    static func maxWidth(tab: AppRouter.AppTab, twoColumns: Bool) -> CGFloat { tab == .messages && twoColumns ? .infinity : 560 }
 
     /// Hauteur de la pilule au-dessus du bas de la zone sûre : 4 pt au-dessus de la barre.
     static let bottomInset: CGFloat = SQDock.clearance + SQSpace.xs
@@ -353,8 +373,8 @@ struct SQTabActionHost: View {
                 .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: compact)
                 // En très grand texte, à droite : à gauche, le rond cachait le début des noms.
                 .padding(.horizontal, SQSpace.lg)
-                // Sur iPad, dans la colonne centrée du dock (560 pt), et non au bord de l'écran.
-                .frame(maxWidth: 560, alignment: dynamicTypeSize.isAccessibilitySize ? .trailing : .leading)
+                .frame(maxWidth: Self.maxWidth(tab: tab, twoColumns: horizontalSize == .regular && fitsTwoColumns),
+                       alignment: dynamicTypeSize.isAccessibilitySize ? .trailing : .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, Self.bottomInset)
                 // En Liquid Glass, la barre se réduit sur place : la pilule ne bouge pas.
