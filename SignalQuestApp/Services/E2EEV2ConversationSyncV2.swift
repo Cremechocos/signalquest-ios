@@ -523,16 +523,17 @@ final class E2EEV2ConversationSyncV2: @unchecked Sendable {
     }
 
     /// E2EE-AUTO §7.9, point 4 : une époque sautée, dont le serveur ne sert aucune clé à cet appareil,
-    /// était-elle pour lui ? `false` : il est prouvé que ce compte n'était pas membre et que l'appareil
-    /// n'en est pas destinataire. `true` : elle l'était, et son absence reste signalée. nil : rien n'est
-    /// prouvé (manifeste manquant, refusé, journal en retard ou panne), à retenter.
-    func skippedEpochConcernsThisDevice(
+    /// était-elle pour lui ? `concernsThisDevice` faux : il est prouvé que ce compte n'était pas membre et
+    /// que l'appareil n'en est pas destinataire, pour la clé de ce manifeste seulement. Vrai : elle l'était,
+    /// et son absence reste signalée. nil : rien n'est prouvé (manifeste manquant, refusé, journal en retard
+    /// ou panne), à retenter.
+    func skippedEpoch(
         _ number: Int,
         conversationId: String,
         isGroup: Bool,
         devices: E2EEV2CertifiedDeviceSet,
         expectedOwnerScopeId: String
-    ) async -> Bool? {
+    ) async -> (concernsThisDevice: Bool, keyCommitmentB64: String)? {
         guard let session = expectedSession ?? LocalAccountScope.sessionSnapshot(), session.isCurrent,
               session.ownerScopeId == expectedOwnerScopeId, expectedOwnerScopeId.hasPrefix("user:"),
               E2EEV2Canonical.isOpaque(conversationId) else { return nil }
@@ -561,7 +562,9 @@ final class E2EEV2ConversationSyncV2: @unchecked Sendable {
                 ownManifest: manifest.creatorUserId == ownUserId && manifest.creatorDeviceId == device.deviceId, refreshed: false
             ) == .adoptable else { return nil }
         }
-        return state.members.contains(ownUserId) || recipients.contains { $0.deviceId == device.deviceId }
+        return (
+            state.members.contains(ownUserId) || recipients.contains { $0.deviceId == device.deviceId }, manifest.keyCommitmentB64
+        )
     }
 
     /// Dernière confirmation tentée par conversation, en mémoire.

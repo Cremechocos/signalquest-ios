@@ -214,6 +214,8 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
             // la relève trop souvent. Sous une époque dont l'appareil n'est pas
             // destinataire, un message ne se lira jamais : il est dépassé.
             var stop = false
+            /// Place d'avant la première enveloppe passée faute de clé.
+            var passedAfter: Int64?
             for (message, result) in zip(page.messages, results) {
                 // Seul un émetteur inconnu de l'annuaire (appareil révoqué) peut
                 // être dépassé après quelques relèves ; une clé verrouillée, le
@@ -225,7 +227,9 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
                 case .retryLater(let reason):
                     reread = true
                     bounded = reason == "e2ee-sender-not-certified"
-                case .needsEpoch: reread = synced != .waitingForEpoch
+                case .needsEpoch:
+                    reread = synced != .waitingForEpoch
+                    if !reread, passedAfter == nil { passedAfter = cursor }
                 case .unsupported(let ref, _): unsupported.append(ref)
                 default: break
                 }
@@ -240,6 +244,13 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
                 cursor = message.sequence
             }
             do {
+                // Remis dans le groupe avant que la clé tourne : leurs compteurs seront jugés plus tard. Retenu
+                // avant le curseur : un arrêt entre les deux les ferait signaler à tort pour toujours.
+                if let passedAfter {
+                    try ledgerStore.update(conversationId: conversationId, ownerScopeId: expectedOwnerScopeId) {
+                        $0.rereadLater(after: passedAfter)
+                    }
+                }
                 try messageStore.advanceCursor(to: cursor, conversationId: conversationId, ownerScopeId: expectedOwnerScopeId)
             } catch {
                 return .failure(localError("e2ee-message-store-unavailable"))
@@ -251,16 +262,24 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
             }
         }
         do {
-            let snapshot = try messageStore.snapshot(
+            var snapshot = try messageStore.snapshot(
                 conversationId: conversationId, ownerScopeId: expectedOwnerScopeId, nowMs: nowMs()
             )
             // Les trous ne se comptent qu'une fois la liste rattrapée (E.3).
             var missing: [String: Int] = [:]
             if caughtUp {
-                missing = try await missingByDevice(
-                    Set(snapshot.messages.map(\.senderDeviceId)), through: cursor, session: session,
+                let gaps = try await missingByDevice(
+                    Set(snapshot.messages.map(\.senderDeviceId)), through: cursor, waitsForEpoch: synced == .waitingForEpoch,
+                    session: session,
                     .init(conversationId: conversationId, isGroup: isGroup, devices: devices, expectedOwnerScopeId: expectedOwnerScopeId)
                 )
+                missing = gaps.missing
+                // Des messages dont la clé est arrivée depuis se sont peut-être ouverts.
+                if gaps.reread {
+                    snapshot = try messageStore.snapshot(
+                        conversationId: conversationId, ownerScopeId: expectedOwnerScopeId, nowMs: nowMs()
+                    )
+                }
             }
             updateMirror(conversationId: conversationId, isGroup: isGroup, devices: devices, generation: mirrorGeneration)
             return .refreshed(E2EEV2MessagesV2(
@@ -284,41 +303,46 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
     /// sautées disent ce qui n'était pas pour ce compte, et la liste se relit une fois pour ce que les
     /// versions d'avant n'avaient pas su compter.
     private func missingByDevice(
-        _ senders: Set<String>, through cursor: Int64, session: LocalAccountSession, _ target: Target
-    ) async throws -> [String: Int] {
+        _ senders: Set<String>, through cursor: Int64, waitsForEpoch: Bool, session: LocalAccountSession, _ target: Target
+    ) async throws -> (missing: [String: Int], reread: Bool) {
         let ownDeviceId = (try? identityStore.load(ownerNamespace: session.ownerNamespace))?.deviceId
-        func count() throws -> (missing: [String: Int], undecided: [Int], reread: Bool) {
+        func count() throws -> (missing: [String: Int], undecided: [Int], unread: Bool, owed: Bool) {
             try ledgerStore.update(conversationId: target.conversationId, ownerScopeId: target.expectedOwnerScopeId) { ledger in
                 let missing = Dictionary(uniqueKeysWithValues: senders.compactMap { device in
                     let count = ledger.missingCount(deviceId: device)
                     return count > 0 ? (device, count) : nil
                 })
-                return (missing, ledger.undecidedEpochs, ledger.gapsReread != true)
+                return (missing, ledger.undecidedEpochs, ledger.gapsReread != true, ledger.rereadThrough != nil)
             }
         }
         var gaps = try count()
         // Ses propres trous ne s'affichent pas ici : ils ne valent aucune lecture de plus.
-        guard gaps.missing.keys.contains(where: { $0 != ownDeviceId }) else { return gaps.missing }
-        if gaps.reread, mayRetryGap("list|" + target.lane), await rereadForGaps(through: cursor, target) {
+        var isReported: Bool { gaps.missing.keys.contains { $0 != ownDeviceId } }
+        var reread = false
+        // Une relecture due se fait même sans trou : un appareil dont rien n'a encore été lu n'en laisse
+        // pas. Sans la clé attendue, elle n'apprendrait rien de plus : elle attend avec elle.
+        if gaps.owed || (gaps.unread && isReported), !waitsForEpoch, mayRetryGap("list|" + target.lane),
+           await rereadForGaps(through: cursor, target) {
             // Une liste très longue se relit en plusieurs relèves, sans délai entre elles.
             gapAttempts.withLock { $0["list|" + target.lane] = nil }
             gaps = try count()
-            guard gaps.missing.keys.contains(where: { $0 != ownDeviceId }) else { return gaps.missing }
+            reread = true
         }
+        guard isReported else { return (gaps.missing, reread) }
         var judged = false
         var tried = 0
         for number in gaps.undecided.reversed() where tried < Self.maxSkippedManifests && mayRetryGap("\(number)|" + target.lane) {
             tried += 1
-            guard let concerned = await syncer.skippedEpochConcernsThisDevice(
+            guard let epoch = await syncer.skippedEpoch(
                 number, conversationId: target.conversationId, isGroup: target.isGroup, devices: target.devices,
                 expectedOwnerScopeId: target.expectedOwnerScopeId
             ) else { continue }
             try ledgerStore.update(conversationId: target.conversationId, ownerScopeId: target.expectedOwnerScopeId) {
-                $0.judge(epochNumber: number, fills: !concerned)
+                $0.judge(epochNumber: number, keyCommitmentB64: epoch.keyCommitmentB64, fills: !epoch.concernsThisDevice)
             }
             judged = true
         }
-        return judged ? try count().missing : gaps.missing
+        return (judged ? try count().missing : gaps.missing, reread)
     }
 
     /// Relit la liste du début au curseur sans le déplacer : déclarations rangées comme inconnues et
@@ -350,8 +374,11 @@ final class E2EEV2ConversationMessagingV2: @unchecked Sendable {
             // Coffre verrouillé ou stockage indisponible : rien n'a été lu. Un appareil inconnu de
             // l'annuaire, lui, ne s'ouvrira pas mieux plus tard.
             failed = results.contains {
-                if case .retryLater(let reason) = $0 { return reason != "e2ee-sender-not-certified" }
-                return false
+                switch $0 {
+                case .retryLater(let reason): return reason != "e2ee-sender-not-certified"
+                case .needsEpoch: return true
+                default: return false
+                }
             }
             if failed { break }
             after = page.messages.last?.sequence ?? cursor
