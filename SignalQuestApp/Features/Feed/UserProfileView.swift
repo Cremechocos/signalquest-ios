@@ -595,7 +595,7 @@ struct UserProfileView: View {
                 .padding(.horizontal, SQSpace.lg)
                 .padding(.vertical, SQSpace.xs)
                 .sqReadableWidth()
-                .background { SQPageSurface().ignoresSafeArea(edges: .top) }
+                .background { SQPageSurface().ignoresSafeArea(edges: [.top, .horizontal]) }
         }
         .navigationTitle(model.profile?.displayName ?? model.prefill?.displayName ?? String(localized: "Profil"))
         .toolbar(.hidden, for: .navigationBar)

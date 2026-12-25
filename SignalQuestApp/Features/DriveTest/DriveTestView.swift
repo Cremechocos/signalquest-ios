@@ -1758,7 +1758,7 @@ struct DriveTestView: View {
                 // au-dessus du dock : le panneau les recouvrait.
                 .padding(.bottom, Self.mapLegalBand)
         }
-        .overlay(alignment: .topTrailing) { mapLegendControl }
+        .overlay(alignment: .topTrailing) { mapLegendControl.sqClearsWindowCorner(margin: .infinity) }
         .overlay(alignment: .topLeading) {
             // Même verre que le bouton de légende, en face : posé sur la carte.
             Button {
@@ -1784,7 +1784,7 @@ struct DriveTestView: View {
             .padding(.top, SQSpace.sm)
             .sqClearsWindowCorner(margin: SQSpace.md)
         }
-        .overlay(alignment: .top) { sessionClockPill }
+        .overlay(alignment: .top) { sessionClockPill.sqClearsWindowCorner(margin: .infinity) }
         .onReceive(services.location.$authorizationStatus) { status in
             locationAuthorized = status == .authorizedWhenInUse || status == .authorizedAlways
         }

@@ -1238,7 +1238,7 @@ struct SQTopBar<Trailing: View>: View {
         // Le fond commun reste visible jusqu’à la condensation du titre.
         // En feuille vitrée, la barre reste transparente même après défilement.
         .background(SQColor.bg.opacity((usesGlass && inSheet) || (sharedBackground && !showsTitle) ? 0 : 1)
-            .ignoresSafeArea(edges: .top))
+            .ignoresSafeArea(edges: [.top, .horizontal]))
         .overlay(alignment: .bottom) {
             LinearGradient(colors: [SQColor.bg, SQColor.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: Self.fadeHeight)

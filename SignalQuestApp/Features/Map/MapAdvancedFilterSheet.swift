@@ -118,7 +118,7 @@ struct MapAdvancedFilterSheet: View {
                 footer
             }
             // Le fond court jusqu'au bord bas : sous le bouton, la zone sûre gardait une autre teinte.
-            .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
+            .background { SQPageSurface().ignoresSafeArea(edges: [.bottom, .horizontal]) }
             // En-tête fixe : titre à gauche, « Effacer » puis la croix à droite (maquette v2 du 16/12).
             .sqSheetBar(Text(verbatim: title), closeIdentifier: "map.filters.cancel", background: SQColor.bg) {
                 Button { resetDraft() } label: {
@@ -365,7 +365,7 @@ struct MapAdvancedFilterSheet: View {
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.md)
         .padding(.bottom, SQSpace.sm)
-        .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
+        .background { SQPageSurface().ignoresSafeArea(edges: [.bottom, .horizontal]) }
         .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
     }
 
@@ -887,7 +887,7 @@ struct MapSheetSubpage<Content: View>: View {
                 .padding(.bottom, SQSpace.xl)
         }
         .sqSheetSubpageBar(title, subtitle: subtitle, backIdentifier: backIdentifier, background: SQColor.bg) { dismiss() }
-        .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
+        .background { SQPageSurface().ignoresSafeArea(edges: [.bottom, .horizontal]) }
         .toolbar(.hidden, for: .navigationBar)
         .sqKeepsSwipeBack()
     }

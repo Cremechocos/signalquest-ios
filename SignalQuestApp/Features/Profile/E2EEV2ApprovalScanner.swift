@@ -50,7 +50,7 @@ struct E2EEV2ApprovalScannerView: View {
                         },
                         onUnavailable: { access = .unavailable }
                     )
-                    .ignoresSafeArea(edges: .bottom)
+                    .ignoresSafeArea(edges: [.bottom, .horizontal])
                     .overlay(alignment: .bottom) {
                         Text(verbatim: copy.hint())
                             .font(SQType.body)

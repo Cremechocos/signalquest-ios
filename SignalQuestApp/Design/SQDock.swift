@@ -1262,7 +1262,22 @@ private struct SQDockNavigationReserve: ViewModifier {
         let reserve = active && SQDock.isInUse
             ? SQDock.reservedHeight(usesGlass: usesGlass, screenBottomInset: screenBottomInset) : 0
         content.background(
-            SQNavigationBottomInset(bottom: reserve)
+            SQNavigationInset(edge: \.bottom, value: reserve)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+        )
+    }
+}
+
+/// À poser sur la racine de la pile du tiroir : lui retire la marge de l'heure de l'iPhone Duo. Le contrôleur
+/// de navigation la donne à ses pages même quand la pile s'arrête avant (mesuré le 25/12, iOS 27.1 : 0 sur la
+/// pile, 84 pt sur la page), et `ignoresSafeArea` ne l'atteint pas.
+struct SQDropsStrayTrailingInset: ViewModifier {
+    @Environment(\.sqStrayTrailingInset) private var trailing
+
+    func body(content: Content) -> some View {
+        content.background(
+            SQNavigationInset(edge: \.right, value: -trailing, onPageOnly: true)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
         )
@@ -1418,18 +1433,31 @@ struct SQTabReselectionAnchor: UIViewControllerRepresentable {
 }
 
 /// Pose `bottom` dans la marge sûre additionnelle de la pile de navigation qui l'héberge.
-private struct SQNavigationBottomInset: UIViewControllerRepresentable {
-    let bottom: CGFloat
+private struct SQNavigationInset: UIViewControllerRepresentable {
+    let edge: WritableKeyPath<UIEdgeInsets, CGFloat>
+    let value: CGFloat
+    /// Sur la page qui porte cette vue, et non sur toute la pile.
+    var onPageOnly = false
 
-    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func makeUIViewController(context: Context) -> Controller { Controller(edge: edge, onPageOnly: onPageOnly) }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.bottom = bottom
+        controller.value = value
         controller.apply()
     }
 
     final class Controller: UIViewController {
-        var bottom: CGFloat = 0
+        let edge: WritableKeyPath<UIEdgeInsets, CGFloat>
+        let onPageOnly: Bool
+        var value: CGFloat = 0
+
+        init(edge: WritableKeyPath<UIEdgeInsets, CGFloat>, onPageOnly: Bool) {
+            self.edge = edge
+            self.onPageOnly = onPageOnly
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) { nil }
 
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
@@ -1442,9 +1470,10 @@ private struct SQNavigationBottomInset: UIViewControllerRepresentable {
         }
 
         func apply() {
-            guard let navigation = navigationController,
-                  navigation.additionalSafeAreaInsets.bottom != bottom else { return }
-            navigation.additionalSafeAreaInsets.bottom = bottom
+            guard let navigation = navigationController else { return }
+            let target = onPageOnly ? navigation.viewControllers.first { view.isDescendant(of: $0.view) } : navigation
+            guard let target, target.additionalSafeAreaInsets[keyPath: edge] != value else { return }
+            target.additionalSafeAreaInsets[keyPath: edge] = value
         }
     }
 }
@@ -1489,7 +1518,9 @@ private struct SQDockScrim: View {
                 }
             }
         }
-        .ignoresSafeArea(edges: .bottom)
+        // iPhone Duo : l'heure prend une marge sur le côté ; sans `.horizontal`, la carte restait visible
+        // dans cette bande, à droite de la barre.
+        .ignoresSafeArea(edges: [.bottom, .horizontal])
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

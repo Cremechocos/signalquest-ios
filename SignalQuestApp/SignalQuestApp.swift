@@ -1469,7 +1469,7 @@ struct MainTabView: View {
     @ViewBuilder
     private var accountSpace: some View {
         if let user {
-            NavigationStack { ProfileView(user: user) }
+            NavigationStack { ProfileView(user: user).modifier(SQDropsStrayTrailingInset()) }
                 // Pas de dock sous le tiroir : ses écrans ne lui gardent pas de place.
                 .environment(\.sqHasDock, false)
         } else {

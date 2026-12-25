@@ -34,9 +34,9 @@ extension View {
 
     /// Écarte un en-tête maison de ce qui occupe le coin haut gauche de la fenêtre : les boutons rouge,
     /// jaune et vert d'une fenêtre d'iPad, qui recouvraient l'avatar et le retour, ou le grand arrondi de
-    /// l'iPhone Duo. `margin` : celle qu'il a déjà depuis le bord.
-    func sqClearsWindowCorner(margin: CGFloat = SQSpace.lg) -> some View {
-        modifier(SQWindowCornerClearance(margin: margin))
+    /// l'iPhone Duo déplié. `margin` : celle qu'il a déjà depuis le bord.
+    func sqClearsWindowCorner(margin: CGFloat = SQSpace.lg, lowersHeader: Bool = true) -> some View {
+        modifier(SQWindowCornerClearance(margin: margin, lowersHeader: lowersHeader))
     }
 
     /// Feuille Halo : 26 pt de coins en haut, poignée visible, fond carte (ou

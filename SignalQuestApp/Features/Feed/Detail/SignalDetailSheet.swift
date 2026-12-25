@@ -193,7 +193,7 @@ struct SignalDetailSheet: View {
                 .padding(.top, SQSpace.md)
                 .padding(.bottom, SQSpace.xs)
                 .sqReadableWidth()
-                .background { SQPageSurface().ignoresSafeArea(edges: .top) }
+                .background { SQPageSurface().ignoresSafeArea(edges: [.top, .horizontal]) }
         }
         .environment(\.networkVocabulary,
                      NetworkVocabulary(marketCode: item.metadataString("marketCode"), mcc: item.signal?.observedPlmn))

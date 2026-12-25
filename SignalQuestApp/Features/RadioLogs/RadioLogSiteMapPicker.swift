@@ -280,7 +280,7 @@ struct RadioLogSiteMapPicker: View {
         .onMapCameraChange(frequency: .onEnd) { context in
             region = context.region
         }
-        .ignoresSafeArea(edges: .bottom)
+        .ignoresSafeArea(edges: [.bottom, .horizontal])
     }
 
     /// Des anneaux qui ne se croisent nulle part APPRENNENT quelque chose — handover, TA
@@ -345,7 +345,7 @@ struct RadioLogSiteMapPicker: View {
                 .accessibilityLabel(pin.isOrigin ? String(localized: "Position des relevés") : String(localized: "Antenne \(pin.antenna?.siteId ?? "")"))
             }
         }
-        .ignoresSafeArea(edges: .bottom)
+        .ignoresSafeArea(edges: [.bottom, .horizontal])
     }
 
     private struct PickerPin: Identifiable {

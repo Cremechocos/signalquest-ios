@@ -1794,7 +1794,7 @@ struct AntennaSitePickerSheet: View {
                         .accessibilityLabel(String(localized: "Choisir le site \(site.siteId ?? site.id)"))
                     }
                 }
-                .ignoresSafeArea(edges: .bottom)
+                .ignoresSafeArea(edges: [.bottom, .horizontal])
                 // Ne charge pas Paris par défaut : le centre initial est seulement
                 // un cadrage visuel. Le premier fetch suit un déplacement explicite
                 // ou une position autorisée, jamais un marché supposé.

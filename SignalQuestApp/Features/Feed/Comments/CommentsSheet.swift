@@ -911,7 +911,7 @@ struct CommentsSheet: View {
         .padding(.vertical, SQSpace.sm)
         .sqReadableWidth(600)
         .fixedSize(horizontal: false, vertical: true)
-        .background { SQPageSurface().ignoresSafeArea(edges: .bottom) }
+        .background { SQPageSurface().ignoresSafeArea(edges: [.bottom, .horizontal]) }
     }
 
     private func replyPreview(_ reply: SocialComment) -> some View {

@@ -252,7 +252,7 @@ struct StoryViewer: View {
             .init(color: .black.opacity(opaqueControls ? 1 : 0.68), location: 0.85),
             .init(color: .clear, location: 1)
         ], startPoint: top ? .top : .bottom, endPoint: top ? .bottom : .top)
-        .ignoresSafeArea(edges: top ? .top : .bottom)
+        .ignoresSafeArea(edges: top ? [.top, .horizontal] : [.bottom, .horizontal])
         .allowsHitTesting(false)
     }
 

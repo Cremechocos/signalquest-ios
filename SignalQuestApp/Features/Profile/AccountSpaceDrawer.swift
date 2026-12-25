@@ -96,6 +96,9 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                             Color.clear.frame(height: SQSpace.xl)
                         }
                         drawer()
+                            // iPhone Duo : la marge de l'heure, à droite de l'écran, réduisait aussi le tiroir,
+                            // qui n'y touche pas (« Recher-cher »). En plein, il va jusqu'à elle.
+                            .environment(\.sqStrayTrailingInset, isExpanded ? 0 : geo.safeAreaInsets.trailing)
                             .accessibilityIdentifier("account.drawer")
                     }
                     .environment(\.sqAccountSpaceExpanded, $isExpanded)
@@ -157,6 +160,7 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                     }
             }
             .environment(\.sqWindowCornerInset, SQWindowCornerClearance.inset(geo))
+            .environment(\.sqRoundedCornerDrop, SQWindowCornerClearance.drop(geo))
             // Balayer vers la gauche referme le tiroir. Un geste UIKit, comme l'ouverture : il annule
             // le toucher de la rangée sous le doigt. Le DragGesture simultané d'avant laissait la
             // rangée s'ouvrir au relâché : le tiroir se refermait sur un écran poussé, puis se
@@ -227,17 +231,34 @@ enum SQTwoColumns {
 struct SQWindowCornerClearance: ViewModifier {
     /// Marge que l'en-tête a déjà depuis le bord de la fenêtre, ou de sa colonne.
     let margin: CGFloat
+    /// Faux pour une ligne qui n'est pas en haut de l'écran, mais dans un panneau.
+    var lowersHeader = true
     @Environment(\.sqWindowCornerInset) private var inset
+    @Environment(\.sqRoundedCornerDrop) private var drop
     /// Une feuille a ses propres coins.
     @Environment(\.sqInSheet) private var inSheet
 
     func body(content: Content) -> some View {
-        content.padding(.leading, inSheet ? 0 : max(0, inset - margin))
+        content
+            .padding(.leading, inSheet ? 0 : max(0, inset - margin))
+            .padding(.top, inSheet || !lowersHeader ? 0 : drop)
     }
 
     /// Largeur occupée au coin haut gauche. À lire à la racine de la fenêtre : plus bas, la découpe de la
     /// page fait perdre ses coins. Zéro pour l'arrondi ordinaire d'une fenêtre, qui ne touche pas les en-têtes.
     static func inset(_ geo: GeometryProxy) -> CGFloat {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return 0 }
+        return corner(geo)
+    }
+
+    /// iPhone Duo déplié : aucune marge en haut, et de grands arrondis. L'en-tête descend un peu au lieu de
+    /// partir à droite : il reste aligné sur les cartes de la page.
+    static func drop(_ geo: GeometryProxy) -> CGFloat {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return 0 }
+        return corner(geo) > 0 ? SQSpace.sm2 : 0
+    }
+
+    private static func corner(_ geo: GeometryProxy) -> CGFloat {
         guard #available(iOS 26.0, *) else { return 0 }
         let width = geo.containerCornerInsets.topLeading.width
         return width > SQSpace.lg + SQSpace.sm ? width : 0
@@ -256,11 +277,20 @@ struct SQWindowCornerScope: ViewModifier {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .environment(\.sqWindowCornerInset, SQWindowCornerClearance.inset(geo))
+                .environment(\.sqRoundedCornerDrop, SQWindowCornerClearance.drop(geo))
         }
     }
 }
 
+private struct SQRoundedCornerDropKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
 private struct SQWindowCornerInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+private struct SQStrayTrailingInsetKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
 
@@ -284,6 +314,18 @@ extension EnvironmentValues {
     var sqWindowCornerInset: CGFloat {
         get { self[SQWindowCornerInsetKey.self] }
         set { self[SQWindowCornerInsetKey.self] = newValue }
+    }
+
+    /// De combien l'en-tête descend sous un grand arrondi d'écran sans marge en haut (iPhone Duo déplié).
+    var sqRoundedCornerDrop: CGFloat {
+        get { self[SQRoundedCornerDropKey.self] }
+        set { self[SQRoundedCornerDropKey.self] = newValue }
+    }
+
+    /// Marge de droite de l'écran que la pile du tiroir reçoit sans y toucher (`sqDropsStrayTrailingInset`).
+    var sqStrayTrailingInset: CGFloat {
+        get { self[SQStrayTrailingInsetKey.self] }
+        set { self[SQStrayTrailingInsetKey.self] = newValue }
     }
 
     /// Fenêtre large et basse (`SQTwoColumns.isShort`).

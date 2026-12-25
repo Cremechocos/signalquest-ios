@@ -200,7 +200,7 @@ struct AntennaDetailHeader<Reserved: View>: View {
         VStack(alignment: .leading, spacing: SQSpace.xs) {
             if let kicker = content.kicker {
                 // Dans le panneau de côté, cette ligne passe à la hauteur des boutons de la fenêtre.
-                Text(verbatim: kicker).sqKicker().sqClearsWindowCorner(margin: SQSpace.lg * 2)
+                Text(verbatim: kicker).sqKicker().sqClearsWindowCorner(margin: SQSpace.lg * 2, lowersHeader: false)
             }
             Text(verbatim: content.title)
                 .font(SQType.display)
