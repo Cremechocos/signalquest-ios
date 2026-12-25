@@ -753,6 +753,7 @@ final class SQDockScroll: ObservableObject {
 struct SQDockScrubVeil: View {
     @ObservedObject var scroll: SQDockScroll
     @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.verticalSizeClass) private var verticalSize
     @Environment(\.sqFitsTwoColumns) private var fitsTwoColumns
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Pilule d'action de chaque onglet qui en a une : montrée pour l'onglet survolé, à la
@@ -847,7 +848,8 @@ struct SQDockScrubVeil: View {
                             .id(tab)
                             .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomLeading)))
                             .padding(.leading, SQSpace.lg)
-                            .frame(maxWidth: SQTabActionHost.maxWidth(tab: tab, twoColumns: horizontalSize == .regular && fitsTwoColumns),
+                            .frame(maxWidth: SQTabActionHost.maxWidth(onList: SQTabActionHost.isOnList(
+                                tab: tab, horizontal: horizontalSize, vertical: verticalSize, fitsTwoColumns: fitsTwoColumns)),
                                    alignment: .leading)
                             .frame(maxWidth: .infinity)
                             .padding(.bottom, SQTabActionHost.bottomInset)

@@ -119,9 +119,16 @@ final class FoldingLayoutTests: XCTestCase {
     }
 
     func testTheMessagesPillStaysOnTheList() {
-        XCTAssertEqual(SQTabActionHost.maxWidth(tab: .messages, twoColumns: true), .infinity)
-        XCTAssertEqual(SQTabActionHost.maxWidth(tab: .messages, twoColumns: false), 560)
-        XCTAssertEqual(SQTabActionHost.maxWidth(tab: .speed, twoColumns: true), 560)
+        func onList(_ tab: AppRouter.AppTab, _ horizontal: UserInterfaceSizeClass, _ vertical: UserInterfaceSizeClass, _ fits: Bool) -> Bool {
+            SQTabActionHost.isOnList(tab: tab, horizontal: horizontal, vertical: vertical, fitsTwoColumns: fits)
+        }
+        XCTAssertTrue(onList(.messages, .regular, .regular, true))
+        XCTAssertFalse(onList(.messages, .regular, .regular, false), "fenêtre étroite : une seule colonne")
+        XCTAssertFalse(onList(.messages, .regular, .compact, true), "grand iPhone en paysage : une seule colonne")
+        XCTAssertFalse(onList(.messages, .compact, .regular, true))
+        XCTAssertFalse(onList(.speed, .regular, .regular, true))
+        XCTAssertEqual(SQTabActionHost.maxWidth(onList: true), .infinity)
+        XCTAssertEqual(SQTabActionHost.maxWidth(onList: false), 560)
     }
 
     func testReadableWidthKeepsThePageWhenThePhoneFoldsAndUnfolds() async throws {

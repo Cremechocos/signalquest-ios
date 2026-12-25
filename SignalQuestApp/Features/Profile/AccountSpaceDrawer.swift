@@ -91,6 +91,9 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                             }
                             .padding(.horizontal, SQSpace.lg)
                             .sqClearsWindowCorner()
+                        } else if !isExpanded && SQWindowCornerClearance.inset(geo) > 0 {
+                            // Petite fenêtre d'iPad : ses boutons recouvraient le haut de l'avatar.
+                            Color.clear.frame(height: SQSpace.xl)
                         }
                         drawer()
                             .accessibilityIdentifier("account.drawer")

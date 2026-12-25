@@ -345,11 +345,17 @@ struct SQTabActionHost: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.verticalSizeClass) private var verticalSize
     @Environment(\.sqFitsTwoColumns) private var fitsTwoColumns
 
     /// Sur iPad, dans la colonne centrée du dock (560 pt), et non au bord de l'écran. Messages en deux
     /// colonnes : au bord, donc sur la liste, sinon la pilule est à cheval sur la conversation.
-    static func maxWidth(tab: AppRouter.AppTab, twoColumns: Bool) -> CGFloat { tab == .messages && twoColumns ? .infinity : 560 }
+    static func maxWidth(onList: Bool) -> CGFloat { onList ? .infinity : 560 }
+
+    /// Messages montre sa liste et la conversation côte à côte (même condition que `MessagesView`).
+    static func isOnList(tab: AppRouter.AppTab, horizontal: UserInterfaceSizeClass?, vertical: UserInterfaceSizeClass?, fitsTwoColumns: Bool) -> Bool {
+        tab == .messages && horizontal == .regular && vertical == .regular && fitsTwoColumns
+    }
 
     /// Hauteur de la pilule au-dessus du bas de la zone sûre : 4 pt au-dessus de la barre.
     static let bottomInset: CGFloat = SQDock.clearance + SQSpace.xs
@@ -367,14 +373,16 @@ struct SQTabActionHost: View {
             // Rond quand on fait défiler vers le bas, et toujours aux tailles d'accessibilité : sur deux
             // lignes, le libellé recouvrait la liste (UI-20). Un appui prolongé le montre en grand.
             let compact = scroll.progress > 0.5 || dynamicTypeSize.isAccessibilitySize
+            let onList = Self.isOnList(tab: tab, horizontal: horizontalSize, vertical: verticalSize, fitsTwoColumns: fitsTwoColumns)
             SQTabActionButton(title: entry.title, systemImage: entry.systemImage,
                               compact: compact, identifier: entry.identifier, action: entry.action)
                 .background(SQHeightReader(height: $registry.height))
                 .animation(SQMotion.resolve(SQMotion.snappy, reduceMotion), value: compact)
-                // En très grand texte, à droite : à gauche, le rond cachait le début des noms.
+                // En très grand texte, à droite : à gauche, le rond cachait le début des noms. Pas en deux
+                // colonnes, où la droite est le bouton d'envoi de la conversation.
                 .padding(.horizontal, SQSpace.lg)
-                .frame(maxWidth: Self.maxWidth(tab: tab, twoColumns: horizontalSize == .regular && fitsTwoColumns),
-                       alignment: dynamicTypeSize.isAccessibilitySize ? .trailing : .leading)
+                .frame(maxWidth: Self.maxWidth(onList: onList),
+                       alignment: dynamicTypeSize.isAccessibilitySize && !onList ? .trailing : .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, Self.bottomInset)
                 // En Liquid Glass, la barre se réduit sur place : la pilule ne bouge pas.

@@ -276,7 +276,7 @@ private struct SQReadableWidthModifier: ViewModifier {
     func body(content: Content) -> some View {
         let isWide = horizontalSizeClass == .regular
         content
-            .environment(\.sqWindowCornerInset, isWide ? columnCornerInset ?? cornerInset : cornerInset)
+            .environment(\.sqWindowCornerInset, isWide && cornerInset > 0 ? columnCornerInset ?? cornerInset : cornerInset)
             .frame(maxWidth: isWide ? maxWidth : nil)
             .frame(maxWidth: isWide ? .infinity : nil)
             .background {
