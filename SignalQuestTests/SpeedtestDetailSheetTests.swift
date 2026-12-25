@@ -436,7 +436,7 @@ final class SpeedtestDetailSheetTests: XCTestCase {
         XCTAssertEqual(try limit(120, 17, key: "upload"), 1_000)
     }
 
-    /// L'envoi a sa propre échelle (20/12) : 100 Mbit/s à 272°, prolongée jusqu'à 1 G sans
+    /// L'envoi a sa propre échelle (20/12) : 100 Mbit/s à 272°, prolongée jusqu'à 10 G sans
     /// reculer. Sur celle de la réception, un envoi 4G médian tenait dans le premier tiers.
     func testLiveRingUsesTheUploadScaleDuringUpload() throws {
         XCTAssertEqual(SpeedtestRingScale.Direction(.upload), .upload)
@@ -445,19 +445,24 @@ final class SpeedtestDetailSheetTests: XCTestCase {
         XCTAssertGreaterThan(SpeedtestRingScale.coordinate(18, .upload), 136, "Un envoi 4G médian passe la moitié de l'arc")
         XCTAssertLessThan(SpeedtestRingScale.coordinate(18), 100, "Sur l'échelle de la réception, il en restait au tiers")
         var previous = 0.0
-        for rate in 1...1_000 {
+        for rate in 1...10_000 {
             let angle = SpeedtestRingScale.coordinate(Double(rate), .upload)
             XCTAssertGreaterThan(angle, previous)
+            if [101, 501, 1_001, 2_501, 5_001].contains(rate) { XCTAssertLessThan(angle - previous, 0.2) }
             previous = angle
         }
-        XCTAssertLessThan(previous, 320, "L'ouverture sous la jauge reste dégagée")
+        XCTAssertLessThan(previous, 330, "L'ouverture sous la jauge reste dégagée")
+        XCTAssertEqual(SpeedtestRingScale.coordinate(12_000, .upload), previous)
         let tracker = SpeedtestScaleTracker()
         func limit(_ rate: Double, _ t: Double) throws -> Double {
             let reading = try XCTUnwrap(SpeedtestRingReading(rate))
             return tracker.step(reading, key: "upload", direction: .upload, at: Date(timeIntervalSinceReferenceDate: t)).limit
         }
         XCTAssertEqual(try limit(30, 0), 100)
-        XCTAssertEqual(try limit(140, 0.1), 250)
+        XCTAssertEqual(try limit(140, 0.1), 500)
+        // Retour du 25/12 : un envoi à 1 334 Mbit/s restait au bout d'une jauge arrêtée à 1 G.
+        XCTAssertEqual(try limit(1_334, 0.2), 2_500)
+        XCTAssertEqual(try limit(8_200, 0.3), 10_000)
         XCTAssertEqual(SQQualityScale.Throughput(uploadMbps: 18), .good)
         XCTAssertEqual(SQQualityScale.Throughput(mbps: 18), .slow, "Les seuils de la réception le disaient lent")
     }

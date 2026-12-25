@@ -1857,6 +1857,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
         let place: ResolvedPlace
         let wifiSSID: String?
         let operatorContext: CellularOperatorContext
+        let accessProviderName: String?
     }
 
     private func resultContextTask(pathStatus: NetworkPathStatus, location: Coordinates?) -> Task<RunContextInfo, Never> {
@@ -1864,7 +1865,9 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             async let place = self.reverseGeocodedPlace(for: location)
             async let ssid = self.currentWiFiSSID(for: pathStatus)
             async let operatorContext = self.resolveCellularOperatorContext(pathStatus: pathStatus, location: location)
-            return await RunContextInfo(place: place, wifiSSID: ssid, operatorContext: operatorContext)
+            async let accessProvider = self.accessProviderName(for: pathStatus)
+            return await RunContextInfo(place: place, wifiSSID: ssid, operatorContext: operatorContext,
+                                        accessProviderName: accessProvider)
         }
     }
 
@@ -1972,6 +1975,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             uploadServerPort: m.uploadServerPort,
             servedBrand: operatorContext.brandWithoutNetwork
         )
+        result.accessProviderName = info.accessProviderName
         result.packetLossPct = m.pingLoss?.percent
         result.pingSampleCount = m.pingLoss?.samples
         result.streamCount = m.streamCount
@@ -2891,6 +2895,26 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
             marketCode: nil,
             operatorKey: nil
         )
+    }
+
+    /// Fournisseur de la box, à l'adresse IP comme l'opérateur d'un test cellulaire. L'image de partage
+    /// l'attendait en Wi-Fi, mais rien ne le cherchait : elle n'écrivait que « Wi-Fi ».
+    func accessProviderName(for pathStatus: NetworkPathStatus) async -> String? {
+        guard pathStatus.connection == .wifi || pathStatus.connection == .wired else { return nil }
+        let viaVpn = vpnIsActive()
+        // Trois secondes au plus, comme le lieu : ce nom ne retarde pas l'affichage du résultat.
+        let detected = await withTaskGroup(of: DetectedOperator?.self) { [networkOperator] group in
+            group.addTask { await networkOperator.resolve(viaVpn: viaVpn) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                return nil
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? nil
+        }
+        // Sous VPN, l'adresse vue est celle du tunnel : aucun nom.
+        guard let detected, detected.viaVpn != true else { return nil }
+        return detected.shortLabel ?? detected.label
     }
 
     /// Construit le contexte opérateur d'un test cellulaire.
@@ -7440,11 +7464,13 @@ private enum SpeedtestOfflineQA {
             try await Task.sleep(for: .milliseconds(125))
         }
         let average = sum / Double(rates.count)
-        for sample in 1...48 {
+        // Un envoi 5G, puis celui d'une fibre à plus d'un gigabit.
+        for sample in 1...96 {
             try Task.checkCancellation()
             let elapsed = Double(sample) / 8
-            progress?(.init(phase: .upload, currentMbps: 120, fraction: elapsed / 30,
-                            downloadAverageMbps: average, uploadLiveMbps: 120, uploadAverageMbps: 120,
+            let rate = sample <= 48 ? 120.0 : 1_334
+            progress?(.init(phase: .upload, currentMbps: rate, fraction: elapsed / 30,
+                            downloadAverageMbps: average, uploadLiveMbps: rate, uploadAverageMbps: rate,
                             serverName: name, stage: "measurement", usefulElapsedSeconds: elapsed, usefulDurationSeconds: 30))
             try await Task.sleep(for: .milliseconds(125))
         }

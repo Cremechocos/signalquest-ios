@@ -200,7 +200,7 @@ enum SQShareCardBuilder {
     ///
     /// Le SSID n'y figure JAMAIS : le nom d'un réseau domestique identifie un
     /// foyer, et cette image est faite pour être publiée. C'est le FAI qui prend
-    /// sa place — `networkOperatorName` le porte en Wi-Fi, résolu par IP/ASN,
+    /// sa place — `accessOperatorName` le porte en Wi-Fi, résolu par IP/ASN,
     /// donc sans rien révéler du réseau local.
     ///
     /// Opérateur hors palette : son nom, sans barre. MVNO multi-réseaux sans
@@ -232,7 +232,8 @@ enum SQShareCardBuilder {
     /// box ; ici le type de lien est mesuré, pas déduit de l'ASN. Hors
     /// palette : le nom reçu, tel quel.
     static func operatorDisplayName(for result: SpeedtestRunResult) -> String? {
-        guard result.connectionType != .other, let operatorName = result.displayOperatorName?.shareTrimmed else { return nil }
+        guard result.connectionType != .other,
+              let operatorName = (result.displayOperatorName ?? result.accessOperatorName)?.shareTrimmed else { return nil }
         let colors = SQBrand.operatorColors(operatorName)
         guard colors.name != SQBrand.defaultOperator.name else { return operatorName }
         if colors.name == SQBrand.operatorName("free"), result.connectionType != .cellular {

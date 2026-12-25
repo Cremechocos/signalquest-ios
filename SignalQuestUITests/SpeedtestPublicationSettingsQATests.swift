@@ -324,8 +324,9 @@ final class SpeedtestPreparationQATests: XCTestCase {
         check("Réception", rate: 4_200, ceiling: 5_000)
         check("Réception", rate: 8_640, ceiling: 10_000)
         check("Réception", rate: 842, ceiling: 1_000, timeout: 14)
-        // L'envoi a sa propre échelle (20/12) : 100 Mbit/s à 272°, puis 250, 500 et 1 G.
-        check("Envoi", rate: 120, ceiling: 250, timeout: 14)
+        // L'envoi a sa propre échelle (20/12) : 100 Mbit/s à 272°, puis 500 et jusqu'à 10 G (25/12).
+        check("Envoi", rate: 120, ceiling: 500, timeout: 14)
+        check("Envoi", rate: 1_334, ceiling: 2_500, timeout: 14)
         XCTAssertTrue(stop.waitForExistence(timeout: 2))
         stop.tap()
         XCTAssertTrue(start.waitForExistence(timeout: 5))

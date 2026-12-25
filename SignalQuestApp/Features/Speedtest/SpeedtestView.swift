@@ -194,16 +194,17 @@ struct SpeedtestView: View {
         let connection = result?.connectionType ?? currentNetworkStatus.connection
         switch connection {
         case .wifi:
-            return result?.networkOperatorName
-                ?? detectedOperator?.shortLabel
-                ?? detectedOperator?.label
+            return result?.accessOperatorName
+                ?? (detectedOperator?.shortLabel ?? detectedOperator?.label).map(SQBrand.accessProviderName)
         case .cellular:
             // AIRMOB-1 : à défaut de réseau, la marque seule d'un MVNO multi-réseaux.
-            return result?.displayOperatorName
+            let name = result?.displayOperatorName
                 ?? currentNetworkStatus.operatorName
                 ?? detectedOperator?.shortLabel
                 ?? detectedOperator?.label
                 ?? detectedOperator?.brandWithoutNetwork
+            // Nom complet, comme sur l'image de partage (demande du 25/12).
+            return SQBrand.operatorName(name) ?? name
         case .wired, .other:
             return nil
         }
@@ -2272,17 +2273,20 @@ struct SpeedtestView: View {
         let bytes = SpeedtestRunTransferredBytes(download: 357_000_000, upload: 111_800_000)
         let down = trace("download", rates: [320, 338, 330, 297, 253, 261, 263, 266], start: 3_000, total: bytes.download)
         let up = trace("upload", rates: [65, 71, 91, 99, 100, 98, 98, 98], start: 13_600, total: bytes.upload)
-        return SpeedtestRunResult(
+        var result = SpeedtestRunResult(
             label: "QA bilan", downloadMbps: 291, downloadAverageMbps: 291, downloadMaxMbps: 338,
             uploadMbps: 90, uploadAverageMbps: 90, uploadMaxMbps: 100,
             pingMs: 27, pingMinMs: 13, jitterMs: 9.6, pingDlMs: 63, pingUlMs: 45, pingProtocol: "TCP",
             durationSeconds: 23.6, connectionType: wifi ? .wifi : .cellular,
-            cellularTechnology: wifi ? nil : .fiveGNSA, networkOperatorName: "Bouygues",
+            cellularTechnology: wifi ? nil : .fiveGNSA, networkOperatorName: wifi ? nil : "Bouygues",
             serverName: "Lyon BBR", downloadServerName: "Lyon BBR",
             measurementTrace: SpeedtestMeasurementTrace(runId: "qa-result", phases: [down, up],
                                                        abandonedAttempts: [], runTransferredBytes: bytes),
             methodologyVersion: SpeedtestMethodology.current
         )
+        // Comme un vrai test : en Wi-Fi, le nom vient de la box et reste sur l'iPhone.
+        if wifi { result.accessProviderName = "Bouygues" }
+        return result
     }
     #endif
 

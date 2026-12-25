@@ -402,8 +402,9 @@ struct SpeedtestRingReading {
 /// dans l'espace libre en bas du cadran, sans jamais déplacer une graduation
 /// ni faire reculer l'arc quand le débit augmente.
 ///
-/// L'envoi a sa propre échelle : 100 Mbit/s à 272°, prolongée jusqu'à 1 G, sur les paliers
-/// communs du débit montant (2, 5, 15, 40, 100). Sur celle de la réception, un envoi 4G
+/// L'envoi a sa propre échelle : 100 Mbit/s à 272°, sur les paliers communs du débit montant
+/// (2, 5, 15, 40, 100), prolongée jusqu'à 10 G comme la réception. Arrêtée à 1 G, elle restait
+/// au bout de sa course sur une fibre rapide (retour du 25/12). Sur celle de la réception, un envoi 4G
 /// tenait dans le premier tiers de l'arc, en orange (retour du 20/12).
 struct SpeedtestRingScale {
     enum Direction: Sendable {
@@ -413,7 +414,13 @@ struct SpeedtestRingScale {
         var full: Double { self == .download ? 1_000 : 100 }
         /// Débit qui règle la courbure de l'échelle logarithmique.
         var reference: Double { self == .download ? 10 : 2 }
-        var limits: [Double] { self == .download ? [1_000, 2_500, 5_000, 10_000] : [100, 250, 500, 1_000] }
+        var limits: [Double] { self == .download ? [1_000, 2_500, 5_000, 10_000] : Self.uploadExtension.map(\.rate) }
+
+        /// Deux décennies à loger sous le cadran, contre une en réception : graduations à intervalles
+        /// presque égaux, sinon « 500 » touche « 1 G ».
+        static let uploadExtension: [(rate: Double, sweep: Double)] = [
+            (100, 0), (500, 12), (1_000, 23), (2_500, 34), (5_000, 45), (10_000, 56),
+        ]
 
         init(_ phase: SpeedtestPhase) { self = phase == .upload ? .upload : .download }
 
@@ -430,7 +437,12 @@ struct SpeedtestRingScale {
         if rate <= direction.full {
             return baseSweep * log1p(max(0, rate) / direction.reference) / log1p(direction.full / direction.reference)
         }
-        return baseSweep + 40 * log10(min(direction.limits.last ?? direction.full, rate) / direction.full)
+        let rate = min(direction.limits.last ?? direction.full, rate)
+        guard direction == .upload else { return baseSweep + 40 * log10(rate / direction.full) }
+        let steps = Direction.uploadExtension
+        let next = steps.firstIndex { rate <= $0.rate } ?? steps.count - 1
+        let from = steps[next - 1], to = steps[next]
+        return baseSweep + from.sweep + (to.sweep - from.sweep) * log(rate / from.rate) / log(to.rate / from.rate)
     }
 
     static func limit(for rate: Double, _ direction: Direction = .download) -> Double {

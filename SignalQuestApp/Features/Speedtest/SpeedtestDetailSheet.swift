@@ -206,17 +206,24 @@ struct SpeedtestDetailContent: View {
 
     private var deviceModel: String? { result.deviceModel?.trimmedNonEmptyDetail }
 
-    /// « Orange » plutôt que « ORANGE » en mobile ; en Wi‑Fi, le FAI tel quel
+    /// « Orange » plutôt que « ORANGE » en mobile ; en Wi‑Fi, le nom complet du FAI
     /// (le FAI « Free » n'est pas Free Mobile).
-    private var operatorLabel: String? {
+    private var operatorLabel: String? { Self.operatorLabel(for: result) }
+
+    nonisolated static func operatorLabel(for result: SpeedtestRunResult) -> String? {
+        if let provider = result.accessOperatorName { return provider }
         guard let raw = result.displayOperatorName?.trimmedNonEmptyDetail else { return nil }
         return result.connectionType == .cellular ? SQBrand.operatorName(raw) ?? raw : raw
     }
 
     /// Ligne « Réseau », avec le même nom d'opérateur que le sur-titre.
-    private var networkLine: String {
-        Self.networkLine(result.networkShareDisplayName, served: result.networkOperatorName?.trimmedNonEmptyDetail,
-                         label: operatorLabel)
+    private var networkLine: String { Self.networkLine(for: result) }
+
+    nonisolated static func networkLine(for result: SpeedtestRunResult) -> String {
+        // Sur une box, la ligne porte déjà le nom complet du fournisseur.
+        guard result.connectionType == .cellular else { return result.networkShareDisplayName }
+        return networkLine(result.networkShareDisplayName, served: result.networkOperatorName?.trimmedNonEmptyDetail,
+                           label: operatorLabel(for: result))
     }
 
     /// Le nom du réseau, en tête de ligne, prend le nom du sur-titre ; seule sa PREMIÈRE

@@ -183,7 +183,7 @@ struct SpeedtestResultSummary: View {
     }
 
     private var contextLine: String {
-        let network = result.networkShareDisplayName
+        let network = SpeedtestDetailContent.networkLine(for: result)
         guard let server = (result.downloadServerName ?? result.serverName)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !server.isEmpty, server != network else { return network }
         let target = figures.usedFallbackServer ? String(localized: "Serveur de repli") + " · " + server : server

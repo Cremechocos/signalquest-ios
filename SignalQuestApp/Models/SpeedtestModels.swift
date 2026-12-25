@@ -590,6 +590,10 @@ struct SpeedtestRunResult: Codable, Identifiable, Equatable {
     /// `/api/speedtest/operator` reconnaît un MVNO multi-réseaux sans réseau (« Airmob »).
     /// Affichage seul : jamais envoyée (voir `displayOperatorName`).
     let servedBrand: String?
+    /// Fournisseur de la box d'un test en Wi-Fi ou en Ethernet, reconnu à l'adresse IP (« Free »).
+    /// Affichage seul, jamais envoyé : dans `networkOperatorName`, le serveur compterait ce test
+    /// parmi ceux du réseau mobile de cet opérateur.
+    var accessProviderName: String?
     let wifiSSID: String?
     let city: String?
     /// Adresse (rue + commune) reverse-géocodée du point de mesure. Envoyée au
@@ -808,6 +812,16 @@ struct SpeedtestRunResult: Codable, Identifiable, Equatable {
         return brand
     }
 
+    /// Le nom complet du fournisseur d'un test fait sur une box : celui servi pour un test relu,
+    /// sinon celui que l'iPhone a reconnu. Nil en cellulaire et sous VPN.
+    var accessOperatorName: String? {
+        guard connectionType == .wifi || connectionType == .wired else { return nil }
+        return [networkOperatorName, accessProviderName]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+            .map(SQBrand.accessProviderName)
+    }
+
     /// Les mots du pays du réseau mesuré : le PLMN observé, sinon le marché du test (position ou
     /// serveur). Jamais `networkOperatorMcc`, qui vient de la SIM sur un test fait ici.
     var networkVocabulary: NetworkVocabulary { NetworkVocabulary(marketCode: marketCode, mcc: observedPlmn) }
@@ -828,9 +842,9 @@ struct SpeedtestRunResult: Codable, Identifiable, Equatable {
     var networkShareDisplayName: String {
         switch connectionType {
         case .wifi:
-            // Affiche le FAI (résolu par IP, porté par networkOperatorName) plutôt
+            // Affiche le FAI (résolu par IP) plutôt
             // que le SSID — plus parlant et évite d'exposer le nom du réseau privé.
-            if let fai = networkOperatorName?.trimmingCharacters(in: .whitespacesAndNewlines), !fai.isEmpty {
+            if let fai = accessOperatorName {
                 return "Wi‑Fi · \(fai)"
             }
             return "Wi‑Fi"

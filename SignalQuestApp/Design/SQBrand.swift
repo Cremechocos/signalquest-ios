@@ -162,6 +162,12 @@ enum SQBrand {
         return brand.name == operators["videotron"]?.name ? operatorDisplayLabel(rawName) : brand.name
     }
 
+    /// Nom complet du fournisseur d'une box (« Bouygues Telecom »). « Free » n'y est pas Free Mobile.
+    static func accessProviderName(_ rawName: String) -> String {
+        guard let name = operatorName(rawName) else { return rawName }
+        return name == operators["free"]?.name ? operators["free"]?.shortName ?? rawName : name
+    }
+
     /// Nom court, pour une pastille ou une puce où le nom complet ne tient pas.
     static func operatorShortName(_ rawName: String?) -> String? {
         guard let rawName, let brand = knownOperator(rawName) else { return nil }

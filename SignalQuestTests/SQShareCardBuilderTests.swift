@@ -316,6 +316,80 @@ final class SQShareCardBuilderTests: XCTestCase {
         XCTAssertEqual(hex(network?.barColor), 0x6B7280)
     }
 
+    /// Retour d'Alexandre du 25/12 : un test Wi-Fi de l'iPhone ne portait aucun nom, l'image écrivait
+    /// « Wi-Fi » seul. Le fournisseur reconnu à l'IP y figure, sans partir au serveur avec le test.
+    func testAWifiTestMadeOnTheIphoneNamesTheProviderOnTheImageOnly() throws {
+        var measured = result(connection: .wifi, ssid: "Maison-Germain")
+        measured.accessProviderName = "Free"
+        let network = model(measured).network
+        XCTAssertEqual(network?.name, "Free")
+        XCTAssertEqual(network?.detail, "Wi-Fi")
+        XCTAssertEqual(measured.networkShareDisplayName, "Wi‑Fi · Free")
+        XCTAssertNil(measured.displayOperatorName)
+        // Nom complet (Alexandre, 25/12), sur l'image comme dans la fiche, même si le serveur sert le court.
+        for name in ["Bouygues", "Bouygues Telecom", "BOUYGUES"] {
+            var box = result(connection: .wifi)
+            box.accessProviderName = name
+            XCTAssertEqual(model(box).network?.name, "Bouygues Telecom")
+            XCTAssertEqual(SpeedtestDetailContent.networkLine(for: box), "Wi‑Fi · Bouygues Telecom")
+            XCTAssertEqual(SpeedtestDetailContent.networkLine(for: result(connection: .wifi, operatorName: name)),
+                           "Wi‑Fi · Bouygues Telecom")
+        }
+        XCTAssertEqual(SpeedtestDetailContent.networkLine(for: result(operatorName: "Bouygues")), "Bouygues Telecom 5G SA")
+        XCTAssertEqual(SQBrand.accessProviderName("Free Mobile"), "Free")
+        XCTAssertEqual(SQBrand.accessProviderName("OVHcloud"), "OVHcloud")
+        // L'image seulement : ni le texte, ni l'envoi, où le test compterait pour le réseau mobile de Free.
+        XCTAssertFalse(SpeedtestShareImageRenderer.shareText(for: measured).contains("Free"))
+        let payload = SpeedtestSubmission.iosPayload(from: measured, streams: 4, deviceModel: "iPhone18,1")
+        XCTAssertNil(payload.mobileOperator)
+        XCTAssertNil(payload.operatorKey)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(payload), as: UTF8.self).contains("Free"))
+        // Gardé avec le test, et un ancien test sans ce champ se relit.
+        let saved = try JSONEncoder().encode(measured)
+        XCTAssertEqual(try JSONDecoder().decode(SpeedtestRunResult.self, from: saved).accessProviderName, "Free")
+        var older = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        older["accessProviderName"] = nil
+        let reread = try JSONDecoder().decode(SpeedtestRunResult.self, from: JSONSerialization.data(withJSONObject: older))
+        XCTAssertNil(reread.accessProviderName)
+        XCTAssertEqual(model(reread).network?.name, "Wi-Fi")
+    }
+
+    func testTheProviderIsLookedUpOnABoxOnlyAndNeverBehindAVpn() async {
+        struct Slow: NetworkOperatorServicing {
+            func resolve(viaVpn: Bool) async -> DetectedOperator? {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                return nil
+            }
+        }
+        struct Lookup: NetworkOperatorServicing {
+            func resolve(viaVpn: Bool) async -> DetectedOperator? {
+                DetectedOperator(operatorKey: viaVpn ? nil : "FREE", label: viaVpn ? nil : "Free Mobile",
+                                 shortLabel: viaVpn ? nil : "Free", color: nil, viaVpn: viaVpn)
+            }
+        }
+        func path(_ connection: NetworkConnectionKind) -> NetworkPathStatus {
+            NetworkPathStatus(connection: connection, cellularTechnology: nil, operatorName: nil, operatorMcc: nil,
+                              operatorMnc: nil, isExpensive: false, isConstrained: false)
+        }
+        func service(vpn: Bool, lookup: NetworkOperatorServicing = Lookup()) -> SpeedtestService {
+            SpeedtestService(api: APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore())),
+                             networkOperator: lookup, vpnIsActive: { vpn })
+        }
+        let home = await service(vpn: false).accessProviderName(for: path(.wifi))
+        let cable = await service(vpn: false).accessProviderName(for: path(.wired))
+        let mobile = await service(vpn: false).accessProviderName(for: path(.cellular))
+        let tunnel = await service(vpn: true).accessProviderName(for: path(.wifi))
+        XCTAssertEqual(home, "Free")
+        XCTAssertEqual(cable, "Free")
+        XCTAssertNil(mobile, "en cellulaire, le nom suit l'autre chemin")
+        XCTAssertNil(tunnel)
+        // Un serveur lent ne retient pas le résultat du test.
+        let began = Date()
+        let late = await service(vpn: false, lookup: Slow()).accessProviderName(for: path(.wifi))
+        XCTAssertNil(late)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 10)
+    }
+
     /// FAI inconnu : « Wi-Fi » seul et sans barre plutôt qu'un opérateur inventé.
     func testWifiHeaderFallsBackToWifiAlone() {
         let network = model(result(connection: .wifi, ssid: "Maison-Germain")).network
