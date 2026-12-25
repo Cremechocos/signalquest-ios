@@ -178,11 +178,13 @@ final class ConversationBubbleFixesTests: XCTestCase {
 
     private func change(
         from old: (top: CGFloat, height: CGFloat), to new: (top: CGFloat, height: CGFloat),
-        visible: (CGFloat, CGFloat) = (400, 400), wasNear: Bool = true, isScrolling: Bool = false
+        visible: (CGFloat, CGFloat) = (400, 400), wasNear: Bool = true, isScrolling: Bool = false,
+        justResized: Bool = false
     ) -> ThreadPlace.Change? {
         ThreadPlace.change(
             from: ThreadPlace(top: old.top, visibleHeight: visible.0, height: old.height),
-            to: ThreadPlace(top: new.top, visibleHeight: visible.1, height: new.height), wasNear: wasNear, isScrolling: isScrolling
+            to: ThreadPlace(top: new.top, visibleHeight: visible.1, height: new.height), wasNear: wasNear, isScrolling: isScrolling,
+            justResized: justResized
         )
     }
 
@@ -190,10 +192,13 @@ final class ConversationBubbleFixesTests: XCTestCase {
         XCTAssertEqual(change(from: (600, 1_000), to: (600, 1_200)), .grew, "Un message de 200 points arrive")
         XCTAssertNil(change(from: (600, 1_200), to: (640, 1_200)), "Le fil descend : rien à redemander")
         XCTAssertEqual(change(from: (600, 1_000), to: (600, 1_000), visible: (400, 150)), .grew, "Le clavier s'ouvre")
+        XCTAssertEqual(
+            change(from: (600, 1_057), to: (508, 1_057), justResized: true), .grew, "« écrit… » apparaît : iOS remonte la liste lui-même"
+        )
     }
 
     func testOnlyAScrollLeavesTheBottom() {
-        XCTAssertEqual(change(from: (600, 1_000), to: (450, 1_000), isScrolling: true), .left)
+        XCTAssertEqual(change(from: (600, 1_000), to: (450, 1_000), isScrolling: true, justResized: true), .left)
         XCTAssertEqual(
             change(from: (600, 1_000), to: (610, 1_160), isScrolling: true), .left, "Une ligne d'au-dessus se mesure pendant le geste"
         )

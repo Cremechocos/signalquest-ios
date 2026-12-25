@@ -8145,13 +8145,18 @@ struct ThreadPlace: Equatable {
 
     /// Seul un défilement fait quitter le bas : le doigt, ou un saut vers un autre message. Un fil qui
     /// s'allonge sous le lecteur, non : pris pour tel, le message arrivé restait sous l'écran (25/12).
-    static func change(from old: ThreadPlace, to new: ThreadPlace, wasNear: Bool, isScrolling: Bool) -> Change? {
+    /// `justResized` : la hauteur vient de changer. iOS replace alors la liste lui-même, parfois plus haut
+    /// que le bas (« écrit… » qui apparaît) : ce n'est pas le lecteur non plus.
+    static func change(
+        from old: ThreadPlace, to new: ThreadPlace, wasNear: Bool, isScrolling: Bool, justResized: Bool
+    ) -> Change? {
         if new.isNearBottom { return wasNear ? nil : .reached }
         // Le fil tenait dans l'écran et vient de le dépasser : complété par ses anciens messages, il
         // restait tout en haut (24/12).
         if old.fits { return .overflowed }
         guard wasNear else { return nil }
-        if isScrolling || new.top < old.top - 1 { return .left }
+        if isScrolling { return .left }
+        if new.top < old.top - 1 { return justResized ? .grew : .left }
         return new.height > old.height || new.visibleHeight < old.visibleHeight ? .grew : nil
     }
 }
@@ -8164,10 +8169,14 @@ final class ThreadMotion {
     var isTouched = false
     /// Saut demandé vers un message, le temps de son animation.
     var jumpsUntil = Date.distantPast
+    private var resizedAt = Date.distantPast
 
     var isScrolling: Bool { isTouched || Date() < jumpsUntil }
 
+    var justResized: Bool { Date().timeIntervalSince(resizedAt) < 0.3 }
+
     func jumps() { jumpsUntil = Date().addingTimeInterval(1) }
+    func resized() { resizedAt = Date() }
 }
 
 /// En bas de la conversation ou non, lu dans la géométrie du défilement (iOS 18+). Le repère
@@ -8193,7 +8202,11 @@ private struct NearBottomWatcher: ViewModifier {
                     top: geometry.visibleRect.minY, visibleHeight: geometry.visibleRect.height, height: geometry.contentSize.height
                 )
             } action: { old, new in
-                switch ThreadPlace.change(from: old, to: new, wasNear: isNear, isScrolling: motion.isScrolling) {
+                if old.height != new.height || old.visibleHeight != new.visibleHeight { motion.resized() }
+                let change = ThreadPlace.change(
+                    from: old, to: new, wasNear: isNear, isScrolling: motion.isScrolling, justResized: motion.justResized
+                )
+                switch change {
                 case .reached?: onChange(true)
                 case .left?: onChange(false)
                 case .overflowed?: onOverflow()
