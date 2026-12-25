@@ -643,7 +643,7 @@ struct ConversationDetailView: View {
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, SQSpace.xl)
                                 }
-                            } else if errorMessage == nil, v2Notices.isEmpty {
+                            } else if errorMessage == nil, v2Notices.allSatisfy(\.isMissingMessages) {
                                 if EncryptedConversationSurfaces.showsEarlierMessagesUnreadable(conversation, readableCount: messages.count) {
                                     EmptyStateView(
                                         title: "Messages d’avant cet appareil",
