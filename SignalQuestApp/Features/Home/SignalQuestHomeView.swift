@@ -24,6 +24,7 @@ struct SignalQuestHomeView: View {
     let user: AuthUser?
 
     @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.sqIsWideAndShort) private var isShort
     @State private var layout = HomeLayoutStore.layout()
 
     private var wideDashboard: Bool {
@@ -595,7 +596,7 @@ struct SignalQuestHomeView: View {
         let join = (!preview || (userLocation != nil && (nearbyOutages != nil || outagesFailed)))
             && rows.first?.first?.module == .localMap && rows.first?.first?.size == .large
             && rows.dropFirst().first?.first?.module == .outages && rows.dropFirst().first?.first?.size == .medium
-        let full = join ? 2 : (wideDashboard && rows.first?.first?.size == .large ? 1 : 0)
+        let full = join ? 2 : (wideDashboard && !isShort && rows.first?.first?.size == .large ? 1 : 0)
         if join {
             VStack(spacing: 0) {
                 mapContent(size: .large, layers: source.mapLayers, news: source == layout ? derived.news : news(layout))
@@ -615,9 +616,10 @@ struct SignalQuestHomeView: View {
         let rest = Array(rows.dropFirst(full))
         if wideDashboard {
             Grid(alignment: .topLeading, horizontalSpacing: SQSpace.md, verticalSpacing: SQSpace.md) {
-                ForEach(HomeDashboardRow.columns(rest), id: \.id) { group in
+                ForEach(HomeDashboardRow.columns(rest, isShort: isShort), id: \.id) { group in
                     GridRow(alignment: .top) {
-                        homeRow(group.first, source: source, preview: preview, derived: derived)
+                        homeRow(group.first, source: source, preview: preview, derived: derived,
+                                fillsHeight: isShort && group.second != nil)
                             .gridCellColumns(group.spansBothColumns ? 2 : 1)
                         if let second = group.second {
                             homeRow(second, source: source, preview: preview, derived: derived, fillsHeight: true)
@@ -649,6 +651,7 @@ struct SignalQuestHomeView: View {
             .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
         } else if let entry = row.first {
             module(entry, source: source, preview: preview, derived: derived)
+                .environment(\.homeMapFillsRow, fillsHeight && isShort)
         }
     }
 

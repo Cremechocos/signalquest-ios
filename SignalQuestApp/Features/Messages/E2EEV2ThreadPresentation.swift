@@ -32,6 +32,13 @@ struct E2EEV2ThreadPresentation: Equatable {
         /// §3.5 point 5) : rien ne lui est envoyé, l'avis mène au signalement.
         case logMismatch(userId: String, name: String?)
 
+        var isMissingMessages: Bool {
+            switch self {
+            case .missing, .missingFromOwnDevices: return true
+            default: return false
+            }
+        }
+
         var text: String {
             switch self {
             case .identityUnverified(_, let name?):

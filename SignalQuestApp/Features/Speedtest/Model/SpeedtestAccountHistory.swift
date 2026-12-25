@@ -15,9 +15,23 @@ enum SpeedtestAccountHistory {
         }
     }
 
-    enum Latest: Equatable {
+    enum Latest: Equatable, Identifiable {
         case local(SpeedtestRunResult)
         case account(SocialShareableSpeedtest)
+
+        var id: String {
+            switch self {
+            case .local(let test): return "local-\(test.id)"
+            case .account(let test): return "account-\(test.id)"
+            }
+        }
+    }
+
+    /// Les derniers tests, ceux du téléphone et ceux du compte faits ailleurs, du plus récent au plus ancien.
+    static func recent(local: [SpeedtestRunResult], account: [SocialShareableSpeedtest], limit: Int) -> [Latest] {
+        let phone = local.map { (test: Latest.local($0), date: $0.measurementEndedAt) }
+        let other = accountOnly(account, local: local).map { (test: Latest.account($0), date: $0.displayedDate ?? .distantPast) }
+        return (phone + other).sorted { $0.date > $1.date }.prefix(limit).map(\.test)
     }
 
     /// Le compte reçoit la fin de mesure. Le début local peut précéder

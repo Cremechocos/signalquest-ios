@@ -587,6 +587,8 @@ struct ConversationDetailView: View {
                 v2UpgradeNotice
             }
 
+            missingMessagesBar
+
             pinnedBar
 
             ScrollViewReader { proxy in
@@ -3128,6 +3130,28 @@ struct ConversationDetailView: View {
             return String(localized: "\(name) n’a pas encore activé le nouveau chiffrement. La conversation y passera d’elle-même.")
         }
         return String(localized: "\(membersNotActivated.count) membres n’ont pas encore activé le nouveau chiffrement. La conversation y passera d’elle-même.")
+    }
+
+    // MARK: Messages perdus
+
+    /// « Des messages envoyés par X n'ont pas été reçus » sous l'en-tête, toujours visible, comme sur Android
+    /// (choix d'Alexandre du 25/12) : en tête du fil, personne ne remontait jusqu'à lui.
+    @ViewBuilder
+    private var missingMessagesBar: some View {
+        if let text = DatedNoticePlacement.missingText(v2Notices) {
+            Label(text, systemImage: "lock.trianglebadge.exclamationmark")
+                .font(SQType.subhead(.semibold))
+                .foregroundStyle(SQColor.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .padding(SQSpace.md)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(SQColor.warningSoft, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+                .padding(.horizontal, SQSpace.md)
+                .padding(.top, SQSpace.sm)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("conversation.missingMessages")
+        }
     }
 
     // MARK: Barre d'épinglés
@@ -8106,7 +8130,8 @@ private struct BottomAnchoredScroll: ViewModifier {
 }
 
 /// Avis du fil chiffré placés : un changement d'appareils daté va devant le premier message
-/// plus récent, ou après le dernier ; les autres avis restent en tête de la conversation.
+/// plus récent, ou après le dernier ; les messages perdus ont leur bandeau sous l'en-tête ; les autres
+/// avis restent en tête de la conversation.
 struct DatedNoticePlacement {
     var leading: [E2EEV2ThreadPresentation.Notice] = []
     var before: [String: [E2EEV2ThreadPresentation.Notice]] = [:]
@@ -8116,7 +8141,7 @@ struct DatedNoticePlacement {
         messages: [MessageItem], notices: [E2EEV2ThreadPresentation.Notice], deviceChangeTimesMs: [String: Int64]
     ) -> DatedNoticePlacement {
         var placement = DatedNoticePlacement()
-        for notice in notices {
+        for notice in notices where !notice.isMissingMessages {
             guard case .devicesChanged(let userId, _) = notice, let atMs = deviceChangeTimesMs[userId] else {
                 placement.leading.append(notice)
                 continue
@@ -8129,6 +8154,13 @@ struct DatedNoticePlacement {
             }
         }
         return placement
+    }
+
+    /// Le texte du bandeau. Plusieurs membres concernés : une seule phrase, sans les citer un à un.
+    static func missingText(_ notices: [E2EEV2ThreadPresentation.Notice]) -> String? {
+        let missing = notices.filter(\.isMissingMessages)
+        guard let first = missing.first else { return nil }
+        return missing.count == 1 ? first.text : E2EEV2ThreadPresentation.Notice.missing(senderName: nil, count: 0).text
     }
 }
 

@@ -77,6 +77,20 @@ final class SpeedtestAccountHistoryTests: XCTestCase {
         XCTAssertNil(SpeedtestAccountHistory.latest(local: [], account: []))
     }
 
+    /// Tester sur l'iPhone Duo déplié : les derniers tests des deux sources, sans doublon, du plus récent au plus ancien.
+    func testRecentTestsMergeThePhoneAndTheAccount() {
+        let phone = local(80, at: t0), older = local(10, at: t0.addingTimeInterval(-900))
+        var duplicate = account("retry", average: 80, at: t0.addingTimeInterval(3600))
+        duplicate.measuredAt = phone.measurementEndedAt
+        var other = account("other", average: 40, at: t0.addingTimeInterval(-300))
+        other.measuredAt = t0.addingTimeInterval(-300)
+        let all = SpeedtestAccountHistory.recent(local: [older, phone], account: [duplicate, other], limit: 5)
+        XCTAssertEqual(all, [.local(phone), .account(other), .local(older)])
+        XCTAssertEqual(Set(all.map(\.id)).count, 3)
+        XCTAssertEqual(SpeedtestAccountHistory.recent(local: [older, phone], account: [other], limit: 2), [.local(phone), .account(other)])
+        XCTAssertTrue(SpeedtestAccountHistory.recent(local: [], account: [], limit: 5).isEmpty)
+    }
+
     func testMeasuredAtIsSentInUTCWithMilliseconds() throws {
         let date = Date(timeIntervalSince1970: 1_794_227_696.7896)
         XCTAssertEqual(SpeedtestSubmission.measuredAtString(date), "2026-11-09T12:34:56.789Z")

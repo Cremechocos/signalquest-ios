@@ -20,6 +20,7 @@ struct HomeLocalMap: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.homeMapFillsRow) private var fillsRow
     @State private var renderer: MKMapSnapshotter?
     @State private var rendered: Rendered?
 
@@ -175,7 +176,7 @@ struct HomeLocalMap: View {
                 }
             }
         }
-        .frame(height: height)
+        .frame(minHeight: height, maxHeight: fillsRow ? .infinity : height)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.module.localMap")
     }
@@ -359,11 +360,24 @@ struct HomeLocalMap: View {
     }
 }
 
+private struct HomeMapFillsRowKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// La carte partage sa rangée avec un module plus haut : elle en prend la hauteur.
+    var homeMapFillsRow: Bool {
+        get { self[HomeMapFillsRowKey.self] }
+        set { self[HomeMapFillsRowKey.self] = newValue }
+    }
+}
+
 /// L'attente de la position : un fond sans carte propre, à la hauteur de la carte. Le module
 /// (ou la carte commune avec la panne) fournit déjà la carte, sans en superposer une seconde.
 struct HomeLocalMapPlaceholder: View {
     let size: HomeModuleSize
     @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.homeMapFillsRow) private var fillsRow
 
     var body: some View {
         ZStack {
@@ -374,7 +388,8 @@ struct HomeLocalMapPlaceholder: View {
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: HomeLocalMap.height(for: size, regular: widthClass == .regular))
+        .frame(minHeight: HomeLocalMap.height(for: size, regular: widthClass == .regular),
+               maxHeight: fillsRow ? .infinity : HomeLocalMap.height(for: size, regular: widthClass == .regular))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Chargement…")
     }

@@ -77,6 +77,20 @@ final class Wave8HomeTests: XCTestCase {
         XCTAssertFalse(pair[0].spansBothColumns)
     }
 
+    /// iPhone Duo déplié (choix du 25/12) : le dernier test à côté de la carte, les deux petites tuiles
+    /// chacune dans sa colonne. Sur un iPad plein écran, rien ne change.
+    func testUnfoldedPhoneShowsTheLatestTestNextToTheMap() {
+        let rows = HomeLayout.default.displayRows(pairingSmall: true)
+        let short = HomeDashboardRow.columns(rows, isShort: true)
+        XCTAssertEqual(short.map { $0.first.map(\.module) + ($0.second ?? []).map(\.module) },
+                       [[.outages], [.latestTest, .localMap], [.operators, .week], [.evolutions, .network]])
+        XCTAssertEqual(short.map(\.spansBothColumns), [true, false, true, false])
+        let tablet = HomeDashboardRow.columns(rows)
+        XCTAssertTrue(tablet.contains { $0.first.map(\.module) == [.latestTest] && $0.spansBothColumns })
+        // Un grand module seul en fin de page garde toute la largeur.
+        XCTAssertEqual(HomeDashboardRow.columns([[.init(module: .operators, size: .large)]], isShort: true).map(\.spansBothColumns), [true])
+    }
+
     @MainActor
     func testTheDefaultMapIsLowerThanTheLargeOne() {
         for regular in [false, true] {

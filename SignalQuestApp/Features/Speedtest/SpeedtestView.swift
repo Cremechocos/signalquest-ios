@@ -51,6 +51,8 @@ struct SpeedtestView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.sqIsWideAndShort) private var isShort
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Défaut « Auto » : préflight hybride iPerf3 (OVH/Bouygues/Scaleway/MilkyWan)
     // + Cloudflare, le plus rapide gagne.
@@ -394,8 +396,10 @@ struct SpeedtestView: View {
                 ExperienceTestsView(model: services.experienceSession) {
                     scrollProxy.scrollTo(Self.topAnchor, anchor: .top)
                 }
+                .frame(maxWidth: Self.readingWidth)
             case .driveTest:
                 SpeedtestDriveTestPanel(model: services.driveTest)
+                    .frame(maxWidth: Self.readingWidth)
             case .throughput:
                 throughputContent
             }
@@ -403,12 +407,78 @@ struct SpeedtestView: View {
         .padding(.horizontal, SQSpace.lg)
         .padding(.top, SQSpace.sm)
         .padding(.bottom, SQSpace.huge + SQSpace.huge)
-        .sqReadableWidth()
+        .sqReadableWidth(isUnfolded ? 980 : 700)
+    }
+
+    /// Colonne de lecture (700 pt) moins ses marges.
+    private static let readingWidth: CGFloat = 700 - SQSpace.lg * 2
+
+    /// iPhone Duo déplié : large et bas. GO à gauche, les derniers tests à droite (choix d'Alexandre du
+    /// 25/12) ; pendant la mesure, le cadran à gauche, les étapes et « Arrêter » à droite.
+    private var isUnfolded: Bool { isShort && horizontalSize == .regular && dynamicTypeSize < .xxLarge }
+
+    /// Une seule structure, en ligne ou en colonne : plier le téléphone garde le GO, le cadran et leur état.
+    private func columns(_ sideBySide: Bool, spacing: CGFloat, alignment: VerticalAlignment = .top) -> AnyLayout {
+        sideBySide ? AnyLayout(HStackLayout(alignment: alignment, spacing: SQSpace.xxl)) : AnyLayout(VStackLayout(spacing: spacing))
     }
 
     /// Le speedtest : GO, mesure, résultat, puis l'historique.
-    @ViewBuilder
     private var throughputContent: some View {
+        // Pas pendant la mesure : l'historique y est caché, et le relire à chaque image coûterait.
+        let recent = isUnfolded && !isMeasuring
+            ? SpeedtestAccountHistory.recent(local: history, account: accountHistory, limit: 5) : []
+        let layout = columns(!recent.isEmpty, spacing: SQSpace.xl)
+        return layout {
+            VStack(spacing: SQSpace.xl) { testContent(showsHistory: recent.isEmpty) }
+                .frame(maxWidth: .infinity)
+            if !recent.isEmpty {
+                recentTests(recent).frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func recentTests(_ tests: [SpeedtestAccountHistory.Latest]) -> some View {
+        VStack(spacing: SQSpace.xs) {
+            HStack(spacing: SQSpace.sm) {
+                Text("Derniers tests")
+                    .font(SQFont.body(17, .bold, relativeTo: .headline))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                historyButton(hasLatest: true)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(tests.enumerated()), id: \.element.id) { index, test in
+                    if index > 0 { historyDivider }
+                    Button {
+                        Haptics.selection()
+                        switch test {
+                        case .local(let local): detailResult = local
+                        case .account(let account): selectedAccountTest = account
+                        }
+                    } label: {
+                        switch test {
+                        case .local(let local):
+                            SpeedtestRecordLabel(result: local, isPending: pendingHistoryIds.contains(local.id) || failedSaveID == local.id)
+                        case .account(let account):
+                            SpeedtestRecordLabel(account: account)
+                        }
+                    }
+                    .buttonStyle(SQPressButtonStyle())
+                    .accessibilityHint("Voir le détail du test")
+                    .accessibilityIdentifier("speedtest.recent.\(index)")
+                }
+            }
+            .padding(.vertical, 2)
+            .sqCardBackground()
+            guestReceiptsRow
+                .padding(.top, SQSpace.sm)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("speedtest.recent")
+    }
+
+    @ViewBuilder
+    private func testContent(showsHistory: Bool) -> some View {
         if isVPNActive {
             alertCard(
                 title: "VPN actif",
@@ -418,7 +488,7 @@ struct SpeedtestView: View {
             )
         }
 
-        stage
+        stage(showsHistory: showsHistory)
 
         if let burstSummary {
             burstSummaryCard(burstSummary)
@@ -459,10 +529,15 @@ struct SpeedtestView: View {
             .transition(.opacity)
         }
 
-        if !isRunning {
+        if !isRunning, showsHistory {
             if result != nil { historyAccess(showsLatest: false) }
             guestReceiptsRow
         }
+    }
+
+    /// La mesure est à l'écran, et non son résultat (qui reste affiché pendant la sauvegarde).
+    private var isMeasuring: Bool {
+        isRunning && (burstProgress != nil || result == nil || (phase != .saving && phase != .finished))
     }
 
     /// L'invité accède à ses reçus même sans aucun résultat conservé sur l'appareil.
@@ -491,10 +566,10 @@ struct SpeedtestView: View {
 
     /// GO au repos, courbes puis jauge pendant la mesure, résultat une fois le test fini.
     @ViewBuilder
-    private var stage: some View {
+    private func stage(showsHistory: Bool) -> some View {
         // Dès que la mesure simple est disponible, garder ses chiffres à
         // l'écran pendant la sauvegarde. Une rafale reste arrêtable entre tests.
-        if isRunning && (burstProgress != nil || result == nil || (phase != .saving && phase != .finished)) {
+        if isMeasuring {
             runStage
                 .transition(.opacity)
         } else if let result {
@@ -515,7 +590,7 @@ struct SpeedtestView: View {
                 settingsSummary: settingsSummary,
                 saving: isRunning && phase == .saving,
                 pending: pendingHistoryIds.contains(result.id) || failedSaveID == result.id,
-                compact: stageScale < 0.84,
+                compact: stageScale < 0.84 || isUnfolded,
                 receipt: resultReceipt?.receipt,
                 onReceipt: {
                     guard let resultReceipt else { return }
@@ -527,7 +602,7 @@ struct SpeedtestView: View {
             .id(result.id)
             dataNoticeLabel
         } else {
-            idleStage
+            idleStage(showsHistory: showsHistory)
                 .transition(.opacity)
         }
     }
@@ -535,6 +610,8 @@ struct SpeedtestView: View {
     /// Écrans courts (iPhone SE, 8) : le GO et l'anneau rétrécissent pour garder
     /// « Arrêter » et le dernier test au-dessus de la barre d'onglets (UI-01).
     private var stageScale: CGFloat {
+        // Déplié, l'historique et les étapes sont à côté : la hauteur revient au GO et au cadran.
+        if isUnfolded { return viewportHeight > 0 ? min(1, max(0.6, (viewportHeight - 230) / 300)) : 1 }
         // En grand texte, la ligne réseau/serveur prend une ligne de plus : le GO lui laisse la place.
         let largeText = dynamicTypeSize.isAccessibilitySize
         return viewportHeight > 0
@@ -543,7 +620,7 @@ struct SpeedtestView: View {
 
     // MARK: - Repos
 
-    private var idleStage: some View {
+    private func idleStage(showsHistory: Bool) -> some View {
         VStack(spacing: SQSpace.sm2) {
             networkLine
             SpeedtestGoButton(action: start)
@@ -551,7 +628,7 @@ struct SpeedtestView: View {
                 .frame(width: 300 * stageScale, height: 300 * stageScale)
             settingsLine
             dataNoticeLabel
-            historyAccess(showsLatest: true)
+            if showsHistory { historyAccess(showsLatest: true) }
         }
         .frame(maxWidth: .infinity)
     }
@@ -640,65 +717,73 @@ struct SpeedtestView: View {
     // MARK: - Mesure
 
     private var runStage: some View {
-        VStack(spacing: stageScale < 0.8 ? 6 : 12) {
-            networkLine
-            if let burstProgress {
-                burstRunningPill(index: burstProgress.index, total: burstProgress.total)
+        let spacing: CGFloat = stageScale < 0.8 ? 6 : 12
+        let layout = columns(isUnfolded, spacing: spacing, alignment: .center)
+        return layout {
+            VStack(spacing: spacing) {
+                networkLine
+                if let burstProgress {
+                    burstRunningPill(index: burstProgress.index, total: burstProgress.total)
+                }
+                // Le cadran détermine seulement la hauteur, pour éviter de déplacer
+                // Arrêter à la transition. Les courbes occupent toute la largeur.
+                Color.clear
+                    .aspectRatio(428.0 / 404, contentMode: .fit)
+                    .frame(maxWidth: 428 * stageScale)
+                    .frame(maxWidth: .infinity)
+                    .overlay {
+                        if liveProgress.showsStability {
+                            SpeedtestStabilityView(progress: liveProgress)
+                        } else {
+                            SpeedtestRunRing(
+                                label: liveProgress.displayTitle,
+                                target: liveProgress.gaugeValue,
+                                phase: phase,
+                                stage: liveProgress.stage,
+                                glideKey: "\(runGeneration)-\(phase.order)-\(transferGeneration)",
+                                progress: liveProgress.fraction,
+                                elapsedSeconds: liveProgress.stage == "measurement" ? liveProgress.usefulElapsedSeconds : nil,
+                                totalSeconds: liveProgress.usefulDurationSeconds,
+                                reduceMotion: reduceMotion
+                            )
+                            .frame(maxWidth: 428 * stageScale)
+                        }
+                    }
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: liveProgress.showsStability)
+                    .padding(.horizontal, -SQSpace.lg)
             }
-            // Le cadran détermine seulement la hauteur, pour éviter de déplacer
-            // Arrêter à la transition. Les courbes occupent toute la largeur.
-            Color.clear
-                .aspectRatio(428.0 / 404, contentMode: .fit)
-                .frame(maxWidth: 428 * stageScale)
-                .frame(maxWidth: .infinity)
-                .overlay {
-                    if liveProgress.showsStability {
-                        SpeedtestStabilityView(progress: liveProgress)
+            .frame(maxWidth: .infinity)
+
+            VStack(spacing: spacing) {
+                // En grand texte, les étapes s'empilent et repoussent l'arrêt sous le dock.
+                if dynamicTypeSize.isAccessibilitySize { stopButton }
+
+                SpeedtestRunSteps(steps: runSteps)
+
+                // Une même hauteur pour le temps à vide, le tracé du débit et
+                // les messages de préparation. L'arrêt ne change pas de place.
+                Group {
+                    if let notice = liveProgress.notice,
+                       liveProgress.isSelectingServer || liveProgress.resetsTransfer {
+                        runNotice(notice)
+                    } else if liveProgress.showsStability {
+                        if let idlePingStart {
+                            SpeedtestIdleTimer(start: idlePingStart, end: idlePingEnd)
+                        } else {
+                            Color.clear.accessibilityHidden(true)
+                        }
                     } else {
-                        SpeedtestRunRing(
-                            label: liveProgress.displayTitle,
-                            target: liveProgress.gaugeValue,
-                            phase: phase,
-                            stage: liveProgress.stage,
-                            glideKey: "\(runGeneration)-\(phase.order)-\(transferGeneration)",
-                            progress: liveProgress.fraction,
-                            elapsedSeconds: liveProgress.stage == "measurement" ? liveProgress.usefulElapsedSeconds : nil,
-                            totalSeconds: liveProgress.usefulDurationSeconds,
-                            reduceMotion: reduceMotion
-                        )
-                        .frame(maxWidth: 428 * stageScale)
+                        SpeedtestSparkline(points: sparkPoints)
                     }
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: liveProgress.showsStability)
-                .padding(.horizontal, -SQSpace.lg)
+                .frame(height: 52)
 
-            // En grand texte, les étapes s'empilent et repoussent l'arrêt sous le dock.
-            if dynamicTypeSize.isAccessibilitySize { stopButton }
-
-            SpeedtestRunSteps(steps: runSteps)
-
-            // Une même hauteur pour le temps à vide, le tracé du débit et
-            // les messages de préparation. L'arrêt ne change pas de place.
-            Group {
-                if let notice = liveProgress.notice,
-                   liveProgress.isSelectingServer || liveProgress.resetsTransfer {
+                if !dynamicTypeSize.isAccessibilitySize { stopButton }
+                if let notice = liveProgress.notice, !liveProgress.isSelectingServer, !liveProgress.resetsTransfer {
                     runNotice(notice)
-                } else if liveProgress.showsStability {
-                    if let idlePingStart {
-                        SpeedtestIdleTimer(start: idlePingStart, end: idlePingEnd)
-                    } else {
-                        Color.clear.accessibilityHidden(true)
-                    }
-                } else {
-                    SpeedtestSparkline(points: sparkPoints)
                 }
             }
-            .frame(height: 52)
-
-            if !dynamicTypeSize.isAccessibilitySize { stopButton }
-            if let notice = liveProgress.notice, !liveProgress.isSelectingServer, !liveProgress.resetsTransfer {
-                runNotice(notice)
-            }
+            .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity)
     }
@@ -1262,23 +1347,7 @@ struct SpeedtestView: View {
                         .accessibilityAddTraits(.isHeader)
                     if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 }
-                Button {
-                    Haptics.selection()
-                    showHistory = true
-                } label: {
-                    HStack(spacing: SQSpace.xs) {
-                        if !hasLatest { Image(systemName: "clock.arrow.circlepath").accessibilityHidden(true) }
-                        Text(hasLatest ? "Tout voir" : "Historique")
-                        Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
-                    }
-                    .font(SQFont.body(14, .bold, relativeTo: .subheadline))
-                    .foregroundStyle(SQColor.brandRed)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(SQPressButtonStyle())
-                .accessibilityHint("Historique")
-                .accessibilityIdentifier("speedtest.openHistory")
+                historyButton(hasLatest: hasLatest)
             }
             if case .account(let account) = latest {
                 SpeedtestLastTestCard(account: account) { selectedAccountTest = account }
@@ -1291,6 +1360,26 @@ struct SpeedtestView: View {
         .padding(.top, SQSpace.sm)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("speedtest.history")
+    }
+
+    private func historyButton(hasLatest: Bool) -> some View {
+        Button {
+            Haptics.selection()
+            showHistory = true
+        } label: {
+            HStack(spacing: SQSpace.xs) {
+                if !hasLatest { Image(systemName: "clock.arrow.circlepath").accessibilityHidden(true) }
+                Text(hasLatest ? "Tout voir" : "Historique")
+                Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
+            }
+            .font(SQFont.body(14, .bold, relativeTo: .subheadline))
+            .foregroundStyle(SQColor.brandRed)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityHint("Historique")
+        .accessibilityIdentifier("speedtest.openHistory")
     }
 
     /// Les fiches s’ouvrent depuis la feuille qui les présente. Fermer une fiche

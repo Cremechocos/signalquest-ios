@@ -769,12 +769,24 @@ final class ConversationPinUnreadTests: XCTestCase {
         let undated = E2EEV2ThreadPresentation.Notice.devicesChanged(userId: "c", name: "C")
         let placement = DatedNoticePlacement.make(
             messages: thread,
-            notices: [.keyUnverified, middle, late, undated],
+            notices: [.keyUnverified, .missing(senderName: "D", count: 1), middle, late, undated],
             deviceChangeTimesMs: ["a": ms(30), "b": ms(500)]
         )
         XCTAssertEqual(placement.leading, [.keyUnverified, undated])
         XCTAssertEqual(placement.before, ["m2": [middle]])
         XCTAssertEqual(placement.trailing, [late])
+    }
+
+    /// Recette du 25/12 : l'avis de messages perdus, posé en tête du fil, ne se voyait pas. Il a son bandeau.
+    func testMissingMessagesHaveTheirOwnBar() {
+        typealias Notice = E2EEV2ThreadPresentation.Notice
+        let marc = Notice.missing(senderName: "Marc", count: 2), lea = Notice.missing(senderName: "Léa", count: 1)
+        XCTAssertNil(DatedNoticePlacement.missingText([.keyUnverified, .waitingForEpoch]))
+        XCTAssertEqual(DatedNoticePlacement.missingText([.keyUnverified, marc]), marc.text)
+        XCTAssertEqual(DatedNoticePlacement.missingText([.missingFromOwnDevices(count: 1)]), Notice.missingFromOwnDevices(count: 1).text)
+        XCTAssertEqual(DatedNoticePlacement.missingText([marc, lea]), Notice.missing(senderName: nil, count: 0).text)
+        let placement = DatedNoticePlacement.make(messages: [], notices: [marc, .keyUnverified], deviceChangeTimesMs: [:])
+        XCTAssertEqual(placement.leading, [.keyUnverified], "Une seule place : pas dans le fil en plus")
     }
 
     /// Vidéo du 17/11 : la bulle d'une image suit ses proportions (240 pt au plus long côté,

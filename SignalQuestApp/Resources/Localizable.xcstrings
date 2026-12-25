@@ -28405,6 +28405,22 @@
         }
       }
     },
+    "Derniers tests" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent tests"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Derniers tests"
+          }
+        }
+      }
+    },
     "Latence min." : {
       "localizations" : {
         "en" : {

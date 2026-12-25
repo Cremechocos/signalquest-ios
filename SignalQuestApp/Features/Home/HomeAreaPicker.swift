@@ -140,12 +140,20 @@ struct HomeDashboardRow: Identifiable {
     var id: String { first.first?.id ?? "" }
     var fullWidth: Bool { first.first?.size == .large }
     /// Une rangée seule, suivie d'un grand module, prend les deux colonnes : sinon sa voisine reste vide.
-    var spansBothColumns: Bool { fullWidth || second == nil }
+    var spansBothColumns: Bool { second == nil }
 
-    static func columns(_ rows: [[HomeModuleEntry]]) -> [Self] {
+    /// `isShort` : fenêtre large et basse (iPhone Duo déplié). Un grand module y partage sa rangée avec le
+    /// suivant au lieu de remplir l'écran à lui seul ; deux petites tuiles ont déjà chacune leur colonne
+    /// (choix d'Alexandre du 25/12).
+    static func columns(_ rows: [[HomeModuleEntry]], isShort: Bool = false) -> [Self] {
+        func shares(_ previous: Self, with row: [HomeModuleEntry]) -> Bool {
+            guard previous.second == nil else { return false }
+            guard isShort else { return !previous.fullWidth && row.first?.size != .large }
+            return previous.first.count == 1 && row.count == 1 && (previous.fullWidth || row.first?.size != .large)
+        }
         var result: [Self] = []
         for row in rows where !row.isEmpty {
-            if let previous = result.last, !previous.fullWidth, previous.second == nil, row.first?.size != .large {
+            if let previous = result.last, shares(previous, with: row) {
                 result[result.count - 1] = Self(first: previous.first, second: row)
             } else {
                 result.append(Self(first: row, second: nil))
