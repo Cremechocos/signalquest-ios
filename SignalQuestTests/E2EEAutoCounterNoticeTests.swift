@@ -188,8 +188,8 @@ final class E2EEAutoCounterNoticeTests: XCTestCase {
             // Le registre suit la même règle.
             var ledger = E2EEV2MessageLedgerV2()
             for counter in [1, 3] { _ = record(&ledger, counter) }
-            ledger.recordKeyless(deviceId: "device", counter: 2, epochNumber: epoch, firstOwnEpoch: first ?? .max)
-            if case .verified(let recipient, let member) = manifest { ledger.judge(epochNumber: epoch, fills: !recipient && !member) }
+            ledger.recordKeyless(deviceId: "device", counter: 2, epochNumber: epoch, keyCommitmentB64: "cle", firstOwnEpoch: first ?? .max)
+            if case .verified(let recipient, let member) = manifest { ledger.judge(epochNumber: epoch, keyCommitmentB64: "cle", fills: !recipient && !member) }
             XCTAssertEqual(ledger.missingCount(deviceId: "device"), item.expected ? 0 : 1, item.case)
             XCTAssertTrue(ledger.isConsistent, item.case)
         }
@@ -199,7 +199,9 @@ final class E2EEAutoCounterNoticeTests: XCTestCase {
         for item in try vector().gaps {
             var ledger = E2EEV2MessageLedgerV2()
             for counter in try numbers(item.read) { XCTAssertEqual(record(&ledger, counter), .accepted, item.case) }
-            for counter in try numbers(item.keyless) { ledger.recordKeyless(deviceId: "device", counter: counter, epochNumber: 1, firstOwnEpoch: 2) }
+            for counter in try numbers(item.keyless) {
+                ledger.recordKeyless(deviceId: "device", counter: counter, epochNumber: 1, keyCommitmentB64: "cle", firstOwnEpoch: 2)
+            }
             for notice in item.notices { ledger.retain(try numbers(notice.counters), deviceId: "device", counter: try XCTUnwrap(Int(notice.counter))) }
             XCTAssertEqual(E2EEAutoCounterNotice.gaps(
                 read: ledger.counters["device"] ?? [], keyless: ledger.keyless?["device"] ?? [], declared: ledger.notices?["device"]?.counters ?? []
@@ -212,11 +214,23 @@ final class E2EEAutoCounterNoticeTests: XCTestCase {
     func testAKeylessCounterIsNeverADuplicate() throws {
         var ledger = E2EEV2MessageLedgerV2()
         for counter in [1, 3] { _ = record(&ledger, counter) }
-        ledger.recordKeyless(deviceId: "device", counter: 2, epochNumber: 1, firstOwnEpoch: 2)
+        ledger.recordKeyless(deviceId: "device", counter: 2, epochNumber: 1, keyCommitmentB64: "cle", firstOwnEpoch: 2)
         XCTAssertEqual(record(&ledger, 2), .accepted)
         XCTAssertEqual(ledger.missingCount(deviceId: "device"), 0)
         let decoded = try JSONDecoder().decode(E2EEV2MessageLedgerV2.self, from: JSONEncoder().encode(ledger))
         XCTAssertEqual(decoded, ledger)
+    }
+
+    /// Même preuve, reçue avant les enveloppes : elle se compare aussi à celles qui arrivent après.
+    func testALateEnvelopeIsComparedWithTheProvenKey() {
+        var ledger = E2EEV2MessageLedgerV2()
+        for counter in [1, 5] { _ = record(&ledger, counter) }
+        ledger.recordKeyless(deviceId: "device", counter: 2, epochNumber: 4, keyCommitmentB64: "absence", firstOwnEpoch: 1)
+        ledger.judge(epochNumber: 4, keyCommitmentB64: "absence", fills: true)
+        ledger.recordKeyless(deviceId: "device", counter: 3, epochNumber: 4, keyCommitmentB64: "absence", firstOwnEpoch: 1)
+        ledger.recordKeyless(deviceId: "device", counter: 4, epochNumber: 4, keyCommitmentB64: "retour", firstOwnEpoch: 1)
+        XCTAssertEqual(ledger.missingCount(deviceId: "device"), 1, "Seul le 4, sous l'autre clé")
+        XCTAssertEqual(ledger.undecidedEpochs, [])
     }
 
     /// Les envois d'un import passent à plusieurs, jamais en même temps qu'un autre ; personne ne reste à attendre.
@@ -645,10 +659,80 @@ final class E2EEAutoCounterNoticeMessagingTests: XCTestCase {
         XCTAssertEqual(stage.server.manifestReads, ["3", "3"], "Une lecture sans conclusion se retente")
     }
 
-    private enum EpochThree { case duringTheAbsence, whileMember, manifestMissing }
+    /// Remis dans le groupe avant que la clé tourne, et sans pouvoir la faire tourner : les messages de
+    /// l'absence sont passés pendant l'attente. Leurs compteurs se jugent une fois la nouvelle clé reçue.
+    func testCountersPassedWhileWaitingForTheKeyAreJudgedLater() async throws {
+        let (stage, receiveKey) = try readmission(epochThreeState: .duringTheAbsence); defer { stage.close() }
+        stage.server.withholdsKey = true
+        for _ in 0..<2 {
+            let waiting = try await stage.refreshed()
+            XCTAssertTrue(waiting.waitingForEpoch)
+            XCTAssertEqual(waiting.snapshot.cursor, 4, "Ils ne se liront jamais : la relève les dépasse")
+            XCTAssertEqual(waiting.missingByDevice, [:])
+        }
+        stage.server.withholdsKey = false
+        try receiveKey(4)
+        let after = try await stage.refreshed()
+        XCTAssertEqual(after.snapshot.messages.count, 3, "Deux d'avant, un d'après")
+        XCTAssertEqual(after.missingByDevice, [:], "Ils n'étaient pas pour ce compte")
+        XCTAssertEqual(stage.server.manifestReads, ["3", "2"])
+        XCTAssertEqual(stage.server.listAfters.suffix(2), ["4", "2"], "Relue à partir du premier message passé")
+    }
 
-    /// Groupe dont Bruno retire ce compte, puis l'y remet : époque 1 avant, 2 et 3 pendant, 4 après.
+    /// Le manifeste servi prouve l'absence, mais pas pour la clé de ces enveloppes : le numéro d'époque
+    /// ne suffit pas, l'avis sort.
+    func testAProofOnlyHoldsForItsOwnKey() async throws {
+        let stage = try readmitted(epochThreeState: .manifestOfAnotherKey); defer { stage.close() }
+        for _ in 0..<2 {
+            let messages = try await stage.refreshed()
+            XCTAssertEqual(messages.missingByDevice, [stage.phone.device.deviceId: 2])
+        }
+        XCTAssertEqual(stage.server.manifestReads, ["3"], "Le manifeste a tranché : il ne se relit pas")
+    }
+
+    /// Même attente, avec un expéditeur dont rien n'avait été lu : aucun trou ne le dit, et la relecture
+    /// se fait quand même, avec la clé arrivée entre-temps.
+    func testMessagesPassedWhileWaitingAreRereadWithoutAnyGap() async throws {
+        let (stage, receiveKey) = try readmission(epochThreeState: .duringTheAbsence, saidBefore: false); defer { stage.close() }
+        stage.server.withholdsKey = true
+        let waiting = try await stage.refreshed()
+        XCTAssertEqual(waiting.snapshot.cursor, 2)
+        stage.server.withholdsKey = false
+        try receiveKey(4)
+        let after = try await stage.refreshed()
+        XCTAssertEqual(after.snapshot.messages.count, 1)
+        XCTAssertEqual(after.missingByDevice, [:])
+        XCTAssertEqual(stage.server.listAfters, ["0", "2", "0"])
+        _ = try await stage.refreshed()
+        XCTAssertEqual(stage.server.listAfters.last, "3", "Une seule relecture")
+    }
+
+    /// La clé de ces messages était bien pour ce compte, et n'arrive qu'après : ils s'affichent.
+    func testMessagesPassedWhileWaitingOpenOnceTheirKeyArrives() async throws {
+        let (stage, receiveKey) = try readmission(epochThreeState: .whileMember); defer { stage.close() }
+        stage.server.withholdsKey = true
+        _ = try await stage.refreshed()
+        stage.server.withholdsKey = false
+        try receiveKey(3)
+        let after = try await stage.refreshed()
+        XCTAssertEqual(after.snapshot.messages.count, 5, "Dès cette relève")
+        XCTAssertEqual(after.missingByDevice, [:])
+        XCTAssertEqual(stage.server.manifestReads, [])
+    }
+
+    private enum EpochThree { case duringTheAbsence, whileMember, manifestMissing, manifestOfAnotherKey }
+
     private func readmitted(epochThreeState: EpochThree) throws -> Stage {
+        let (stage, receiveKey) = try readmission(epochThreeState: epochThreeState)
+        try receiveKey(4)
+        return stage
+    }
+
+    /// Groupe dont Bruno retire ce compte, puis l'y remet : époque 1 avant, 2 et 3 pendant, 4 après
+    /// `receiveKey`, avec le premier message qu'elle porte.
+    private func readmission(
+        epochThreeState: EpochThree, saidBefore: Bool = true
+    ) throws -> (stage: Stage, receiveKey: (Int) throws -> Void) {
         let stage = try Stage(self, group: [bruno, carol], marked: false)
         let fixture = stage.fixture, conversationId = stage.seeded.conversationId, namespace = fixture.session.ownerNamespace
         var chain = try fixture.states.membershipChain(conversationId: conversationId, ownerNamespace: namespace)
@@ -669,30 +753,36 @@ final class E2EEAutoCounterNoticeMessagingTests: XCTestCase {
         try fixture.states.appendMembership(Array(chain.dropFirst(genesis)), conversationId: conversationId, ownerNamespace: namespace)
         stage.server.chain = chain
 
-        let keyFour = Data(repeating: 4, count: 32)
-        XCTAssertTrue(try fixture.keys.put(
-            recordInput: .init(conversationId: conversationId, epochId: "epoch_seeded_000000000004", epochNumber: 4,
-                               keyCommitmentB64: try E2EEV2EpochCrypto.keyCommitment(keyFour)),
-            epochKey: keyFour, ownerNamespace: namespace, expectedSession: fixture.session
-        ))
-        let current = stage.seeded.current
-        try fixture.states.recordCurrentEpoch(
-            .init(conversationId: conversationId, epochNumber: 4, membershipChangeNumber: chain.count, memberIds: current.memberIds,
-                  recipientsDigest: current.recipientsDigest, excludesWeb: false, createdAtMs: stage.startMs, acceptedAtMs: stage.startMs,
-                  epochId: "epoch_seeded_000000000004", keyCommitmentB64: try E2EEV2EpochCrypto.keyCommitment(keyFour)),
-            ownerNamespace: namespace
-        )
+        let changeCount = chain.count
+        let receiveKey = { (epoch: Int) in
+            let key = Data(repeating: UInt8(epoch), count: 32), epochId = "epoch_seeded_00000000000\(epoch)"
+            XCTAssertTrue(try fixture.keys.put(
+                recordInput: .init(conversationId: conversationId, epochId: epochId, epochNumber: epoch,
+                                   keyCommitmentB64: try E2EEV2EpochCrypto.keyCommitment(key)),
+                epochKey: key, ownerNamespace: namespace, expectedSession: fixture.session
+            ))
+            let current = stage.seeded.current
+            try fixture.states.recordCurrentEpoch(
+                .init(conversationId: conversationId, epochNumber: epoch, membershipChangeNumber: changeCount, memberIds: current.memberIds,
+                      recipientsDigest: current.recipientsDigest, excludesWeb: false, createdAtMs: stage.startMs, acceptedAtMs: stage.startMs,
+                      epochId: epochId, keyCommitmentB64: try E2EEV2EpochCrypto.keyCommitment(key)),
+                ownerNamespace: namespace
+            )
+            stage.server.add(try stage.message(counter: 5, .text("Après"), epoch: (epoch, key)))
+        }
         // Pendant l'absence, deux époques ; ailleurs, une seule sautée.
         let skipped = epochThreeState == .duringTheAbsence ? [2, 3] : [3]
         for epoch in skipped where epochThreeState != .manifestMissing {
             // Pendant l'absence : l'état du retrait. Sinon, celui d'avant, où ce compte est membre mais son appareil omis.
-            let number = epochThreeState == .duringTheAbsence ? genesis + 2 : genesis + 1
+            let number = epochThreeState == .whileMember ? genesis + 1 : genesis + 2
             let lines = [stage.phone, stage.carolPhone].map {
                 E2EEV2EpochManifest.recipient(userId: $0.device.userId, deviceId: $0.device.deviceId, platform: $0.device.platform, fingerprint: $0.device.fingerprint)
             }.sorted()
             let manifest = E2EEV2EpochManifest.make(
                 conversationId: conversationId, epochNumber: epoch, creatorUserId: bruno, creatorDeviceId: stage.phone.device.deviceId,
-                keyCommitmentB64: try E2EEV2EpochCrypto.keyCommitment(Data(repeating: UInt8(epoch), count: 32)), recipients: lines, excludesWeb: false,
+                keyCommitmentB64: try E2EEV2EpochCrypto.keyCommitment(
+                    Data(repeating: UInt8(epoch + (epochThreeState == .manifestOfAnotherKey ? 100 : 0)), count: 32)
+                ), recipients: lines, excludesWeb: false,
                 membershipChangeNumber: number, membershipDigest: E2EEV2MembershipChange.digest(of: chain[number - 1].canonical),
                 createdAtMs: stage.startMs
             )
@@ -701,12 +791,11 @@ final class E2EEAutoCounterNoticeMessagingTests: XCTestCase {
                 "epochNumber": .string(String(epoch)), "manifest": E2EEV2EpochManifest.json(signed, recipients: lines),
             ]))
         }
-        for counter in [1, 2] { stage.server.add(try stage.message(counter: counter, .text("Avant \(counter)"))) }
+        for counter in saidBefore ? [1, 2] : [] { stage.server.add(try stage.message(counter: counter, .text("Avant \(counter)"))) }
         for (counter, epoch) in [(3, skipped[0]), (4, 3)] {
             stage.server.add(try stage.message(counter: counter, .text("Pendant"), epoch: (epoch, Data(repeating: UInt8(epoch), count: 32))))
         }
-        stage.server.add(try stage.message(counter: 5, .text("Après"), epoch: (4, keyFour)))
-        return stage
+        return (stage, receiveKey)
     }
 
     // MARK: Aides
@@ -893,6 +982,8 @@ final class E2EEAutoCounterNoticeMessagingTests: XCTestCase {
         /// Réponses des prochains envois ; vide : acceptés.
         var replies: [Reply] = []
         var delay: TimeInterval = 0
+        /// Ce compte est membre, mais pas destinataire de l'époque courante, et n'en crée pas non plus.
+        var withholdsKey = false
         /// Appelé avant de servir une page de la liste.
         var onList: ((String) -> Void)?
 
@@ -933,6 +1024,11 @@ final class E2EEAutoCounterNoticeMessagingTests: XCTestCase {
             if path.hasSuffix("/membership") {
                 let page = chain.dropFirst(Int(after) ?? 0).map(E2EEV2MembershipChange.json)
                 return respond(request, .object(["changes": .array(Array(page)), "hasMore": .bool(false)]))
+            }
+            if withholdsKey, !path.hasSuffix("/messages") {
+                let isCurrent = path.hasSuffix("/epochs/current")
+                let body = Data(#"{"code":"\#(isCurrent ? "E2EE_EPOCH_ENVELOPE_NOT_FOUND" : "UNAVAILABLE")"}"#.utf8)
+                return E2EEV2AccountFixture.response(request, body, status: isCurrent ? 404 : 503)
             }
             if path.hasSuffix("/epochs/current") { return E2EEV2AccountFixture.response(request, current) }
             if path.hasSuffix("/manifest") {

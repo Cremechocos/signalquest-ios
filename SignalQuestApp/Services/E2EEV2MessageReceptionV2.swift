@@ -48,10 +48,13 @@ struct E2EEV2MessageLedgerV2: Codable, Equatable, Sendable {
     /// E2EE-AUTO §7.9, point 4. Compteurs d'enveloppes signées dont la clé d'époque n'a jamais été pour
     /// cet appareil : ils comblent un trou, sans jamais compter comme reçus (la clé peut venir plus tard).
     private(set) var keyless: [String: [[Int]]]?
-    /// Les mêmes, en attente du manifeste de leur époque : par époque, puis par appareil.
+    /// Les mêmes, en attente du manifeste de leur époque : par clé d'époque (`epochKeyId`), puis par appareil.
     private(set) var undecided: [String: [String: [[Int]]]]?
     /// Époques sautées dont le manifeste vérifié a tranché : vrai si ce compte n'en était pas membre.
     private(set) var judgedEpochs: [String: Bool]?
+    /// Clés dont il est prouvé qu'elles n'étaient pas pour ce compte. Une preuve ne vaut que pour les
+    /// enveloppes de cette clé : le numéro d'époque seul ne la désigne pas.
+    private(set) var provenAbsences: Set<String>?
     /// Dernière déclaration de chaque appareil, au plus grand compteur signé.
     private(set) var notices: [String: Notice]?
     /// Liste relue une fois pour ce que les versions d'avant n'ont pas su compter.
@@ -73,8 +76,15 @@ struct E2EEV2MessageLedgerV2: Codable, Equatable, Sendable {
         rereadThrough = finished ? nil : sequence
     }
 
-    /// Registre neuf : tout y sera lu par cette version.
-    var isBlank: Bool { counters.isEmpty && seenRefs.isEmpty && resetAtMs == nil }
+    /// Des enveloppes viennent d'être passées sans clé, sous une époque dont on attend encore la suite :
+    /// la liste se relira à partir d'ici, une fois cette suite connue, pour savoir si elles comptent.
+    mutating func rereadLater(after sequence: Int64) {
+        rereadThrough = gapsReread == true ? sequence : min(rereadThrough ?? 0, sequence)
+        gapsReread = nil
+    }
+
+    /// Registre neuf : tout y sera lu par cette version. Une relecture due veut dire que non.
+    var isBlank: Bool { counters.isEmpty && seenRefs.isEmpty && resetAtMs == nil && rereadThrough == nil }
 
     static func refPrefix(_ messageRef: String) -> String { String(messageRef.prefix(16)) }
 
@@ -133,32 +143,39 @@ struct E2EEV2MessageLedgerV2: Codable, Equatable, Sendable {
     }
 
     /// Enveloppe signée d'une époque que cet appareil n'a pas acceptée.
-    mutating func recordKeyless(deviceId: String, counter: Int, epochNumber: Int, firstOwnEpoch: Int) {
-        let epoch = String(epochNumber)
-        if epochNumber < firstOwnEpoch || judgedEpochs?[epoch] == true {
+    mutating func recordKeyless(deviceId: String, counter: Int, epochNumber: Int, keyCommitmentB64: String, firstOwnEpoch: Int) {
+        let key = Self.epochKeyId(epochNumber, keyCommitmentB64)
+        if epochNumber < firstOwnEpoch || provenAbsences?.contains(key) == true {
             fill([[counter, counter]], deviceId: deviceId)
-        } else if judgedEpochs?[epoch] == nil {
-            guard undecided?[epoch] != nil || (undecided ?? [:]).count < Self.undecidedEpochLimit else { return }
-            var devices = undecided?[epoch] ?? [:]
+        } else if judgedEpochs?[String(epochNumber)] == nil {
+            guard undecided?[key] != nil || (undecided ?? [:]).count < Self.undecidedKeyLimit else { return }
+            var devices = undecided?[key] ?? [:]
             devices[deviceId] = Self.bounded(Self.merged((devices[deviceId] ?? []) + [[counter, counter]]))
-            undecided = (undecided ?? [:]).merging([epoch: devices]) { $1 }
+            undecided = (undecided ?? [:]).merging([key: devices]) { $1 }
         }
     }
 
-    /// Au-delà, les enveloppes d'autres époques ne sont pas retenues : leurs trous restent signalés.
-    static let undecidedEpochLimit = 256
+    /// Au-delà, les enveloppes d'autres clés ne sont pas retenues : leurs trous restent signalés.
+    static let undecidedKeyLimit = 256
 
-    var undecidedEpochs: [Int] { (undecided ?? [:]).keys.compactMap(Int.init).sorted() }
+    var undecidedEpochs: [Int] {
+        Set((undecided ?? [:]).keys.compactMap { $0.split(separator: "|").first.flatMap { Int($0) } }).sorted()
+    }
 
-    /// Le manifeste vérifié d'une époque sautée a tranché : ses compteurs comblent les trous, ou non.
-    mutating func judge(epochNumber: Int, fills: Bool) {
-        let epoch = String(epochNumber)
-        judgedEpochs = (judgedEpochs ?? [:]).merging([epoch: fills]) { $1 }
-        let waiting = undecided?.removeValue(forKey: epoch) ?? [:]
+    /// Le manifeste vérifié d'une époque sautée a tranché. Les compteurs de sa clé comblent les trous, ou
+    /// non ; ceux d'une autre clé sous le même numéro restent des trous.
+    mutating func judge(epochNumber: Int, keyCommitmentB64: String, fills: Bool) {
+        judgedEpochs = (judgedEpochs ?? [:]).merging([String(epochNumber): fills]) { $1 }
+        let key = Self.epochKeyId(epochNumber, keyCommitmentB64)
+        let waiting = undecided?[key] ?? [:]
+        undecided = undecided?.filter { !$0.key.hasPrefix("\(epochNumber)|") }
         if undecided?.isEmpty == true { undecided = nil }
         guard fills else { return }
+        provenAbsences = (provenAbsences ?? []).union([key])
         for (deviceId, ranges) in waiting { fill(ranges, deviceId: deviceId) }
     }
+
+    private static func epochKeyId(_ epochNumber: Int, _ keyCommitmentB64: String) -> String { "\(epochNumber)|\(keyCommitmentB64)" }
 
     private mutating func fill(_ ranges: [[Int]], deviceId: String) {
         let all = Self.bounded(Self.merged((keyless?[deviceId] ?? []) + ranges))
@@ -433,9 +450,10 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
                     let entry: Counted
                     switch result {
                     case .done(let reception): return reception
-                    case .keyless(let deviceId, let counter, let epochNumber):
+                    case .keyless(let deviceId, let counter, let epochNumber, let keyCommitmentB64):
                         ledger.recordKeyless(
-                            deviceId: deviceId, counter: counter, epochNumber: epochNumber, firstOwnEpoch: context.firstOwnEpoch
+                            deviceId: deviceId, counter: counter, epochNumber: epochNumber, keyCommitmentB64: keyCommitmentB64,
+                            firstOwnEpoch: context.firstOwnEpoch
                         )
                         return .rejected("e2ee-epoch-unknown")
                     case .counted(let counted): entry = counted
@@ -509,7 +527,7 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
     private enum Opened {
         case counted(Counted)
         /// Signature valide, mais époque jamais acceptée ici : seul le compteur en est retenu (§7.9, point 4).
-        case keyless(deviceId: String, counter: Int, epochNumber: Int)
+        case keyless(deviceId: String, counter: Int, epochNumber: Int, keyCommitmentB64: String)
         case done(E2EEV2MessageReceptionV2)
     }
 
@@ -551,7 +569,10 @@ final class E2EEV2MessageReceiverV2: @unchecked Sendable {
             members = current.memberIds
         } else {
             guard let epoch = context.accepted.first(where: { $0.epochNumber == epochNumber }) else {
-                return .keyless(deviceId: message.senderDeviceId, counter: Int(envelope.counter), epochNumber: epochNumber)
+                return .keyless(
+                    deviceId: message.senderDeviceId, counter: Int(envelope.counter), epochNumber: epochNumber,
+                    keyCommitmentB64: envelope.keyCommitmentB64
+                )
             }
             let followedAtMs = context.accepted.filter { $0.epochNumber > epochNumber }.map(\.acceptedAtMs).min()
                 ?? current.acceptedAtMs
