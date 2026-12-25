@@ -156,6 +156,7 @@ struct ConversationDetailView: View {
     /// Suivi du bas de la conversation : un message qui arrive pendant la
     /// lecture de l'historique n'y ramène plus de force (SOC-20).
     @State private var isNearBottom = true
+    @State private var threadMotion = ThreadMotion()
     @State private var hasUnseenMessages = false
     /// Ouverture : la liste attend d'être placée avant d'apparaître.
     @State private var isPlacingOpening = false
@@ -811,8 +812,8 @@ struct ConversationDetailView: View {
                     .opacity(isPlacingOpening ? 0 : 1)
                 }
                 .modifier(BottomAnchoredScroll(pinsToBottom: isNearBottom))
-                .modifier(ScrollInteractionWatcher { userScrolledSinceOpening = true })
-                .modifier(NearBottomWatcher { near in
+                .modifier(ScrollInteractionWatcher(motion: threadMotion) { userScrolledSinceOpening = true })
+                .modifier(NearBottomWatcher(motion: threadMotion, isNear: isNearBottom) { near in
                     if near != isNearBottom { isNearBottom = near }
                     if near, hasUnseenMessages { hasUnseenMessages = false }
                     if near { reachedBottom() }
@@ -827,6 +828,8 @@ struct ConversationDetailView: View {
                         transaction.disablesAnimations = true
                         withTransaction(transaction) { proxy.scrollTo(Self.bottomRowId, anchor: .bottom) }
                     }
+                } onGrowth: {
+                    followBottom(proxy, SQMotion.snappy)
                 })
                 // On suit le DERNIER id (pas le count) : prepender d'anciens messages
                 // ne doit pas refaire défiler vers le bas.
@@ -879,7 +882,7 @@ struct ConversationDetailView: View {
                             }
                         } else if !(openedFromStore && (unreadDivider?.count ?? 0) >= UnreadDivider.scrollsToDividerFrom) {
                             // Même ressort que l'entrée de la bulle : la liste et la bulle montent ensemble.
-                            withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) { proxy.scrollTo(Self.bottomRowId, anchor: .bottom) }
+                            followBottom(proxy, SQMotion.snappy)
                         }
                     } else {
                         hasUnseenMessages = true
@@ -892,6 +895,7 @@ struct ConversationDetailView: View {
                     guard openedFromStore, hasLoadedOnce, let id, let divider = unreadDivider,
                           divider.count >= UnreadDivider.scrollsToDividerFrom else { return }
                     openedFromStore = false
+                    threadMotion.jumps()
                     withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { proxy.scrollTo(id, anchor: .top) }
                 }
                 // Anciens messages (v1) ajoutés en tête après l'ouverture : on reste en bas
@@ -906,16 +910,16 @@ struct ConversationDetailView: View {
                 .onChangeCompat(of: callEvents.first?.callId) { _, _ in
                     guard isNearBottom, let last = messages.last, let newest = callEvents.first,
                           let lastDate = last.createdAt, newest.startedAt > lastDate else { return }
-                    withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { proxy.scrollTo(Self.bottomRowId, anchor: .bottom) }
+                    followBottom(proxy, SQMotion.standard)
                 }
                 // La frappe ou le « Lu » ajoutent une ligne en bas : on y reste si on y était.
                 .onChangeCompat(of: typingUntil != nil) { _, visible in
                     guard visible, isNearBottom else { return }
-                    withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { proxy.scrollTo(Self.bottomRowId, anchor: .bottom) }
+                    followBottom(proxy, SQMotion.standard)
                 }
                 .onChangeCompat(of: receiptFooterKey) { _, key in
                     guard key != nil, isNearBottom, !messages.isEmpty else { return }
-                    proxy.scrollTo(Self.bottomRowId, anchor: .bottom)
+                    followBottom(proxy, nil)
                 }
                 // Le clavier s'ouvre : le dernier message reste toujours visible,
                 // même lu plus haut (retour du 09/11).
@@ -957,6 +961,7 @@ struct ConversationDetailView: View {
                 }
                 .onChangeCompat(of: scrollTargetId) { _, target in
                     guard let target else { return }
+                    threadMotion.jumps()
                     withAnimation(SQMotion.resolve(SQMotion.standard, reduceMotion)) { proxy.scrollTo(target, anchor: .center) }
                     scrollTargetId = nil
                 }
@@ -2530,6 +2535,14 @@ struct ConversationDetailView: View {
                 .combined(with: .opacity),
             removal: .opacity
         )
+    }
+
+    /// Garde le bas du fil à l'écran, une fois sa nouvelle hauteur posée : demandé dans la foulée du
+    /// changement, le défilement visait le bas d'avant et coupait le message arrivé (25/12).
+    private func followBottom(_ proxy: ScrollViewProxy, _ animation: Animation?) {
+        Task { @MainActor in
+            withAnimation(animation.flatMap { SQMotion.resolve($0, reduceMotion) }) { proxy.scrollTo(Self.bottomRowId, anchor: .bottom) }
+        }
     }
 
     /// Des messages reçus ajoutés en bas, sans rien retirer ni ajouter en tête :
@@ -8116,20 +8129,54 @@ struct DatedNoticePlacement {
     }
 }
 
+/// Où en est le défilement du fil, et ce qui vient de le faire bouger.
+struct ThreadPlace: Equatable {
+    var top: CGFloat
+    var visibleHeight: CGFloat
+    var height: CGFloat
+
+    var isNearBottom: Bool { top + visibleHeight >= height - 120 }
+    var fits: Bool { height <= visibleHeight }
+
+    enum Change { case reached, left, overflowed, grew }
+
+    /// Seul un défilement fait quitter le bas : le doigt, ou un saut vers un autre message. Un fil qui
+    /// s'allonge sous le lecteur, non : pris pour tel, le message arrivé restait sous l'écran (25/12).
+    static func change(from old: ThreadPlace, to new: ThreadPlace, wasNear: Bool, isScrolling: Bool) -> Change? {
+        if new.isNearBottom { return wasNear ? nil : .reached }
+        // Le fil tenait dans l'écran et vient de le dépasser : complété par ses anciens messages, il
+        // restait tout en haut (24/12).
+        if old.fits { return .overflowed }
+        guard wasNear else { return nil }
+        if isScrolling || new.top < old.top - 1 { return .left }
+        return new.height > old.height || new.visibleHeight < old.visibleHeight ? .grew : nil
+    }
+}
+
+/// Ce qui fait défiler le fil en ce moment. Lu et écrit sans redessiner la conversation.
+@MainActor
+final class ThreadMotion {
+    /// Le doigt, ou l'élan qu'il a donné. Les défilements animés par l'app ne comptent pas : iOS n'annonce
+    /// pas la fin de celui qui n'avait rien à parcourir (clavier ouvert alors qu'on est déjà en bas).
+    var isTouched = false
+    /// Saut demandé vers un message, le temps de son animation.
+    var jumpsUntil = Date.distantPast
+
+    var isScrolling: Bool { isTouched || Date() < jumpsUntil }
+
+    func jumps() { jumpsUntil = Date().addingTimeInterval(1) }
+}
+
 /// En bas de la conversation ou non, lu dans la géométrie du défilement (iOS 18+). Le repère
 /// de fin d'une liste paresseuse ne disait pas toujours qu'il avait quitté l'écran : la
 /// conversation se croyait en bas et y revenait seule, par exemple en fermant une photo
 /// (vidéo du 17/11).
 private struct NearBottomWatcher: ViewModifier {
+    let motion: ThreadMotion
+    let isNear: Bool
     let onChange: (Bool) -> Void
-    /// Le fil tenait dans l'écran et vient de le dépasser. Ce n'est pas le lecteur qui est remonté :
-    /// pris pour tel, un fil court complété par ses anciens messages restait tout en haut (24/12).
     let onOverflow: () -> Void
-
-    private struct Place: Equatable {
-        var near: Bool
-        var fits: Bool
-    }
+    let onGrowth: () -> Void
 
     static var isAvailable: Bool {
         if #available(iOS 18.0, *) { return true }
@@ -8138,13 +8185,18 @@ private struct NearBottomWatcher: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            content.onScrollGeometryChange(for: Place.self) { geometry in
-                Place(
-                    near: geometry.visibleRect.maxY >= geometry.contentSize.height - 120,
-                    fits: geometry.contentSize.height <= geometry.visibleRect.height
+            content.onScrollGeometryChange(for: ThreadPlace.self) { geometry in
+                ThreadPlace(
+                    top: geometry.visibleRect.minY, visibleHeight: geometry.visibleRect.height, height: geometry.contentSize.height
                 )
             } action: { old, new in
-                if old.fits, !new.near { onOverflow() } else if new.near != old.near { onChange(new.near) }
+                switch ThreadPlace.change(from: old, to: new, wasNear: isNear, isScrolling: motion.isScrolling) {
+                case .reached?: onChange(true)
+                case .left?: onChange(false)
+                case .overflowed?: onOverflow()
+                case .grew?: onGrowth()
+                case nil: break
+                }
             }
         } else {
             content
@@ -8155,11 +8207,13 @@ private struct NearBottomWatcher: ViewModifier {
 /// Le doigt prend la liste (iOS 18+, seule version qui dit la phase du défilement) : les
 /// recalages de l'ouverture s'arrêtent au lieu de ramener en bas un défilement commencé.
 private struct ScrollInteractionWatcher: ViewModifier {
+    let motion: ThreadMotion
     let onInteraction: () -> Void
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content.onScrollPhaseChange { _, phase in
+                motion.isTouched = phase != .idle && phase != .animating
                 if phase == .interacting { onInteraction() }
             }
         } else {
