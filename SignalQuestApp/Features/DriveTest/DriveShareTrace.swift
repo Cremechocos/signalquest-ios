@@ -53,14 +53,27 @@ struct DriveShareTrace: Equatable {
 
     /// Le trajet sans ce qui est à moins de `meters`, à vol d'oiseau, de son départ ou de son arrivée, mesures
     /// comprises : la règle des exports (TRIP-ENDPOINT-MASK). Un passage du milieu masqué coupe le tracé, au
-    /// lieu d'y laisser un trait droit.
+    /// lieu d'y laisser un trait droit. Le tracé reçu est déjà simplifié : un long trait qui traverse la zone
+    /// sans y avoir de point est coupé lui aussi.
     func trimmingEnds(by meters: CLLocationDistance = privacyTrimMeters) -> DriveShareTrace {
         guard meters > 0, let start = pieces.first?.first, let end = pieces.last?.last else { return self }
         func isHidden(_ point: CLLocationCoordinate2D) -> Bool {
             Self.distance(point, start) < meters || Self.distance(point, end) < meters
         }
-        let kept = pieces.flatMap { piece in
-            piece.split(whereSeparator: isHidden).map(Array.init)
+        var kept: [[CLLocationCoordinate2D]] = []
+        for piece in pieces {
+            var current: [CLLocationCoordinate2D] = []
+            for point in piece {
+                let crosses = current.last.map {
+                    Self.distance(from: start, toSegment: $0, point) < meters || Self.distance(from: end, toSegment: $0, point) < meters
+                } ?? false
+                if isHidden(point) || crosses {
+                    kept.append(current)
+                    current = []
+                }
+                if !isHidden(point) { current.append(point) }
+            }
+            kept.append(current)
         }
         return DriveShareTrace(pieces: kept.filter { $0.count >= 2 }, measures: measures.filter { !isHidden($0.coordinate) })
     }
@@ -94,6 +107,18 @@ struct DriveShareTrace: Equatable {
                     y: 1 - (c.latitude - minY + offsetY) / span)
         }
         return (pieces.map { $0.map(project) }, measures.map { (project($0.coordinate), $0.qualityRatio) })
+    }
+
+    /// Distance d'un lieu au trait dessiné entre deux points, à plat : l'image le trace ainsi.
+    private static func distance(from place: CLLocationCoordinate2D, toSegment a: CLLocationCoordinate2D,
+                                 _ b: CLLocationCoordinate2D) -> CLLocationDistance {
+        let cosLat = cos(place.latitude * .pi / 180)
+        let ax = (a.longitude - place.longitude) * cosLat, ay = a.latitude - place.latitude
+        let dx = (b.longitude - a.longitude) * cosLat, dy = b.latitude - a.latitude
+        let length = dx * dx + dy * dy
+        let t = length > 0 ? min(1, max(0, -(ax * dx + ay * dy) / length)) : 0
+        return distance(place, CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t,
+                                                      longitude: a.longitude + (b.longitude - a.longitude) * t))
     }
 
     private static func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationDistance {

@@ -54,6 +54,19 @@ final class DriveShareTests: XCTestCase {
         XCTAssertEqual(DriveShareTrace.privacyTrimMeters, TripEndpointMask.radiusMeters)
     }
 
+    /// Le tracé gardé est simplifié : un trait de 4 km qui repasse au départ n'y a parfois aucun point.
+    func testALongLineAcrossTheHiddenAreaIsCutToo() {
+        func point(_ north: Double, _ east: Double) -> CLLocationCoordinate2D {
+            CLLocationCoordinate2D(latitude: 45.0 + north * 0.001, longitude: 4.8 + east * 0.001)
+        }
+        let route = [point(0, 0), point(10, 0), point(20, 0), point(20, 1), point(-20, 1), point(-30, 1), point(-40, 1), point(-50, 1)]
+        let trimmed = DriveShareTrace(route: route, measures: []).trimmingEnds()
+        XCTAssertEqual(trimmed.pieces.map(\.count), [3, 3], "le trait de 20 à -20 passe à 80 m du départ")
+        // Un trait qui reste loin n'est pas coupé.
+        let far = [point(0, 0), point(10, 0), point(20, 10), point(-20, 10), point(-30, 10), point(-40, 10)]
+        XCTAssertEqual(DriveShareTrace(route: far, measures: []).trimmingEnds().pieces.map(\.count), [4])
+    }
+
     func testThinningKeepsBothEnds() {
         let trip = straightTrip(points: 1_000)
         let thin = trip.thinned(to: 50)
