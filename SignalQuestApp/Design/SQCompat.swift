@@ -32,6 +32,18 @@ extension View {
         modifier(SQReadableWidthModifier(maxWidth: maxWidth))
     }
 
+    /// Écarte un en-tête maison de ce qui occupe les coins de la fenêtre : le grand arrondi de l'iPhone
+    /// Duo, dont l'heure est sur le côté, et les boutons rouge, jaune et vert d'une fenêtre d'iPad, qui
+    /// recouvraient l'avatar et le retour. Sans effet ailleurs.
+    @ViewBuilder
+    func sqClearsWindowCorners() -> some View {
+        if #available(iOS 26.0, *) {
+            containerCornerOffset(.horizontal, sizeToFit: true)
+        } else {
+            self
+        }
+    }
+
     /// Feuille Halo : 26 pt de coins en haut, poignée visible, fond carte (ou
     /// papier quand la feuille contient des cartes). Coins et fond sont iOS 16.4+ ;
     /// avant, la feuille système garde les siens.

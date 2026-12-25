@@ -71,6 +71,9 @@ struct StoryViewer: View {
     /// Largeur réelle de la vue : les zones de tap se calculaient sur l'écran
     /// entier, faux en Split View ou Stage Manager sur iPad (SOC-27).
     @State private var viewWidth: CGFloat = 0
+    /// Écran plus large que haut (iPhone Duo déplié, iPad) : une photo ou une vidéo verticale s'y
+    /// montre entière, sur fond noir. En plein cadre, il en restait à peine un tiers.
+    @State private var isWide = false
 
     /// Durée d'affichage dérivée du choix de l'auteur (5/10/15 s côté backend),
     /// bornée 5...15 (STORY-BUG-01 : la constante 6 s ignorait `durationSeconds`).
@@ -160,8 +163,8 @@ struct StoryViewer: View {
         .background {
             GeometryReader { proxy in
                 Color.clear
-                    .onAppear { viewWidth = proxy.size.width }
-                    .onChangeCompat(of: proxy.size.width) { _, width in viewWidth = width }
+                    .onAppear { viewWidth = proxy.size.width; isWide = proxy.size.width > proxy.size.height }
+                    .onChangeCompat(of: proxy.size) { _, size in viewWidth = size.width; isWide = size.width > size.height }
             }
         }
         // Doigt posé : pause après un court délai, reprise au relâchement.
@@ -265,6 +268,7 @@ struct StoryViewer: View {
                 StoryVideoPlayer(
                     url: url,
                     thumbnail: story.thumbnailUrl,
+                    showsWholePicture: isWide,
                     isPaused: contentPaused,
                     autoplays: !voiceOverOn,
                     label: mediaLabel(for: story),
@@ -273,7 +277,7 @@ struct StoryViewer: View {
                 )
                 .ignoresSafeArea()
             } else {
-                RemoteImage(url: url, maxDimension: 1400, contentMode: .fill, cacheScope: scope, showsFailureUI: true) {
+                RemoteImage(url: url, maxDimension: 1400, contentMode: isWide ? .fit : .fill, cacheScope: scope, showsFailureUI: true) {
                     Color.black
                 }
                 .ignoresSafeArea()
@@ -795,6 +799,7 @@ enum StoryBlockNavigation {
 private struct StoryVideoPlayer: View {
     let url: URL
     let thumbnail: URL?
+    let showsWholePicture: Bool
     let isPaused: Bool
     /// Faux sous VoiceOver : la lecture attend un geste.
     let autoplays: Bool
@@ -806,12 +811,13 @@ private struct StoryVideoPlayer: View {
     @StateObject private var model: StoryVideoModel
     @State private var userStarted = false
 
-    init(url: URL, thumbnail: URL?, isPaused: Bool, autoplays: Bool, label: String,
+    init(url: URL, thumbnail: URL?, showsWholePicture: Bool, isPaused: Bool, autoplays: Bool, label: String,
          cacheScope: ImageCacheScope, onStart: @escaping () -> Void) {
         self.cacheScope = cacheScope
         self.onStart = onStart
         self.url = url
         self.thumbnail = thumbnail
+        self.showsWholePicture = showsWholePicture
         self.isPaused = isPaused
         self.autoplays = autoplays
         self.label = label
@@ -826,12 +832,13 @@ private struct StoryVideoPlayer: View {
             Color.black
             // La vignette reste dessous jusqu'à la première image de la vidéo.
             if let thumbnail {
-                RemoteImage(url: thumbnail, maxDimension: 1400, contentMode: .fill, cacheScope: cacheScope, showsFailureUI: false) {
+                RemoteImage(url: thumbnail, maxDimension: 1400, contentMode: showsWholePicture ? .fit : .fill,
+                            cacheScope: cacheScope, showsFailureUI: false) {
                     Color.black
                 }
             }
             if !model.failed {
-                StoryPlayerLayerView(player: model.player)
+                StoryPlayerLayerView(player: model.player, gravity: showsWholePicture ? .resizeAspect : .resizeAspectFill)
                     .allowsHitTesting(false)
             }
         }
@@ -890,15 +897,18 @@ private final class StoryVideoModel: ObservableObject {
 /// Couche AVPlayerLayer plein cadre, hors des gestes du viewer.
 private struct StoryPlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
+    let gravity: AVLayerVideoGravity
 
     func makeUIView(context: Context) -> StoryPlayerContainer {
         let view = StoryPlayerContainer()
         view.playerLayer.player = player
+        view.playerLayer.videoGravity = gravity
         return view
     }
 
     func updateUIView(_ view: StoryPlayerContainer, context: Context) {
         if view.playerLayer.player !== player { view.playerLayer.player = player }
+        view.playerLayer.videoGravity = gravity
     }
 }
 
@@ -908,7 +918,6 @@ private final class StoryPlayerContainer: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
-        playerLayer.videoGravity = .resizeAspectFill
         layer.addSublayer(playerLayer)
     }
 

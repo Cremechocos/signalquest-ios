@@ -2057,6 +2057,8 @@ struct MapExplorerView: View {
     }
     @State private var selectedItem: MapDisplayItem?
     @State private var selectedAntenna: AntennaSite?
+    /// Onglet et opérateur de la fiche ouverte, gardés quand elle passe de la feuille au panneau.
+    @State private var antennaPlace = AntennaSheetPlace()
     /// Marché et opérateur demandés par le lien qui a ouvert la fiche (site suivi d'un autre
     /// pays, fil d'un opérateur précis) ; ne valent que pour ce site-là.
     @State private var routedSite: (id: String, market: String, operatorKey: String?, commentId: String?)?
@@ -2931,6 +2933,7 @@ struct MapExplorerView: View {
             // vaut les 64 pt d'avant sur iPhone ; sous le dock SignalQuest, la rangée
             // remonte de toute la hauteur du dock et la mention monte d'autant.
             ornamentBottomInset: SQDock.floatingContentInset + 44 + SQSpace.xs,
+            ornamentLeadingInset: sidePanelInset(in: CGFloat(viewportGate.latest?.widthPoints ?? 0)),
             center: $mapCenter,
             zoom: $mapZoom,
             onMoveEnd: { viewport, region in
@@ -3017,6 +3020,7 @@ struct MapExplorerView: View {
                 VStack(spacing: SQSpace.sm2) {
                     mapTopControls
                         .padding(.horizontal, SQSpace.md)
+                        .sqClearsWindowCorners()
                     if sessionFocus == nil, filters.contains(.friend), services.auth.hasStoredCredentials() {
                         if showsFriendsStatusPanel {
                             friendsStatusPanel
@@ -3333,14 +3337,14 @@ struct MapExplorerView: View {
                 VStack(alignment: .leading, spacing: SQSpace.sm2) {
                     colorScalePill
                         // Le repli doit dégager lui aussi la ligne d’attribution de Plans.
-                        .padding(.bottom, horizontalSizeClass == .regular ? 0 : 24)
+                        .padding(.bottom, 24)
                     mapControlsRow(showsScale: false)
                 }
             }
-            // Sur iPhone, la mention légale de Plans court juste au-dessus de la rangée, à gauche :
-            // tout ce qui s'empile au-dessus (échelle ouverte, messages, bandeaux) monte d'une
-            // ligne pour ne pas la couvrir. Sur iPad, elle passe au-dessus de la rangée, loin à gauche.
-            .padding(.top, horizontalSizeClass == .regular ? 0 : 24)
+            // La mention légale de Plans court juste au-dessus de la rangée, à gauche : tout ce qui
+            // s'empile au-dessus (échelle ouverte, messages, bandeaux) monte d'une ligne pour ne pas
+            // la couvrir. Sur l'écran déplié d'un iPhone aussi, moins large qu'un iPad.
+            .padding(.top, 24)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, SQSpace.md)
@@ -6313,8 +6317,14 @@ struct MapExplorerView: View {
     private var compactAntennaSelection: Binding<AntennaSite?> {
         Binding(
             get: { usesAntennaSidePanel ? nil : selectedAntenna },
-            set: { selectedAntenna = $0 }
+            // iPhone déplié : la feuille se ferme parce que le panneau la remplace, le site reste choisi.
+            set: { if !usesAntennaSidePanel { selectAntenna($0) } }
         )
+    }
+
+    private func selectAntenna(_ site: AntennaSite?) {
+        selectedAntenna = site
+        if site == nil { antennaPlace.open(nil) }
     }
 
     private func antennaDetail(_ site: AntennaSite, onClose: (() -> Void)? = nil) -> some View {
@@ -6326,20 +6336,24 @@ struct MapExplorerView: View {
             service: services.antennas,
             focusCommentId: routed?.commentId,
             sightOrigin: sightOrigin,
+            place: antennaPlace,
             onIsolateCoverage: { focus in isolateCoverage(focus) },
             onClose: onClose,
             // Signaler, confirmer ou clore une panne change son marqueur : on recharge la région.
             onOutageChanged: { Task { await reloadCurrentRegion() } }
         )
         // Tous les chemins mènent ici : recherche, carte, lien, historique.
-        .onAppear { RecentlyViewedStore.record(.site(site, market: routed?.market ?? model.marketFilter)) }
+        .onAppear {
+            antennaPlace.open(site.id)
+            RecentlyViewedStore.record(.site(site, market: routed?.market ?? model.marketFilter))
+        }
     }
 
     @ViewBuilder
     private var antennaSidePanel: some View {
         if usesAntennaSidePanel, let site = selectedAntenna {
             GeometryReader { geo in
-                antennaDetail(site, onClose: { selectedAntenna = nil })
+                antennaDetail(site, onClose: { selectAntenna(nil) })
                     // Un autre site remplace la fiche au lieu de garder l'état du précédent.
                     .id(site.id)
                     .frame(width: sidePanelWidth(in: geo.size.width))

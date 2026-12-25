@@ -84,6 +84,8 @@ extension UnifiedSocialFeedItem {
 
 /// Même densité que le fil chargé, sans faux compte, lieu ou compteur.
 struct FeedReadingSkeleton: View {
+    @Environment(\.sqIsWideAndShort) private var isShort
+
     var body: some View {
         VStack(alignment: .leading, spacing: SQSpace.lg) {
             HStack(spacing: SQSpace.md) {
@@ -95,7 +97,7 @@ struct FeedReadingSkeleton: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()
             Rectangle().fill(SQColor.surfaceMuted)
-                .aspectRatio(1.13, contentMode: .fit)
+                .aspectRatio(FeedPhotoFrame.ratio(isShort: isShort), contentMode: .fit)
                 .padding(.horizontal, -SQSpace.lg)
             HStack(spacing: SQSpace.sm) {
                 SQAvatarShape().fill(SQColor.chip).frame(width: 40, height: 40)

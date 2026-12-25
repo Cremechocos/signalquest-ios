@@ -72,13 +72,14 @@ struct FeedFullBleedPhoto: View {
     @State private var page = 0
     var companionTitle: String?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.sqIsWideAndShort) private var isShort
     @State private var expanded = false
 
     private var item: UnifiedSocialFeedItem { card.item }
 
     var body: some View {
         VStack(spacing: 0) {
-            FeedPhotoFrame {
+            FeedPhotoFrame(isShort: isShort) {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     if album.pages.count > 1 { nextButton }
@@ -285,10 +286,16 @@ struct FeedFullBleedPhoto: View {
 /// Dans la pile verticale du fil la hauteur proposée est libre. L’auteur reste
 /// au bord haut et les actions au bord bas, même sur une grande largeur iPad.
 struct FeedPhotoFrame: Layout {
+    /// Fenêtre large et basse : la photo entière doit tenir entre l'en-tête et le dock.
+    var isShort = false
+
+    /// Largeur ÷ hauteur d'une photo du fil.
+    static func ratio(isShort: Bool) -> CGFloat { isShort ? 1.6 : 1.13 }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? FeedPhotoAlbum.maxDimension
         let content = subviews.first?.sizeThatFits(.init(width: width, height: nil)) ?? .zero
-        return CGSize(width: width, height: max(content.height, min(width / 1.13, 550)))
+        return CGSize(width: width, height: max(content.height, min(width / Self.ratio(isShort: isShort), 550)))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -333,6 +340,7 @@ struct FeedAlbumMedia: View {
     @State private var viewer: Gallery?
     @State private var likePulse: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sqIsWideAndShort) private var isShort
 
     private struct Gallery: Identifiable {
         let id = UUID()
@@ -348,7 +356,7 @@ struct FeedAlbumMedia: View {
                 media
             } else {
                 Color.clear
-                    .aspectRatio(1.13, contentMode: .fit)
+                    .aspectRatio(FeedPhotoFrame.ratio(isShort: isShort), contentMode: .fit)
                     .background { media }
                     .overlay(alignment: .topLeading) {
                         if album.pages.count > 1 {

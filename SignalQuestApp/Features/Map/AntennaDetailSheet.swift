@@ -179,7 +179,8 @@ struct AntennaDetailSheet: View {
         let operatorName: String
     }
     @State private var showPhotoOperatorPicker = false
-    @State private var tab: AntennaDetailTab = .essential
+    @State private var tab: AntennaDetailTab
+    private let place: AntennaSheetPlace?
     /// La photo en tête de la fiche est montrée : les boutons épinglés passent en blanc dessus.
     @State private var heroShown = false
     /// Hauteur de la barre « Sa couverture » / « Itinéraire », réservée sous le contenu.
@@ -267,11 +268,13 @@ struct AntennaDetailSheet: View {
         focusCommentId: String? = nil,
         customSite: AndroidCustomSiteMarker? = nil,
         sightOrigin: AntennaSightOrigin = .device,
+        place: AntennaSheetPlace? = nil,
         onIsolateCoverage: ((AntennaCoverageFocus) -> Void)? = nil,
         onClose: (() -> Void)? = nil,
         onOutageChanged: (() -> Void)? = nil
     ) {
         self.site = site
+        self.place = place
         self.market = market
         self.customSite = customSite
         self.sightOrigin = sightOrigin
@@ -282,11 +285,13 @@ struct AntennaDetailSheet: View {
         // ouvert sous une facette française inventée. On conserve le choix reçu
         // lorsqu'il existe réellement, sinon la première facette connue du site ;
         // sans facette fiable, "ALL" laisse le backend répondre honnêtement.
-        let requested = operatorName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let kept = place?.siteId == site.id ? place : nil
+        let requested = (kept?.operatorName ?? operatorName).trimmingCharacters(in: .whitespacesAndNewlines)
         let resolved = site.operators.first {
             $0.caseInsensitiveCompare(requested) == .orderedSame
         } ?? site.operators.first ?? (requested.isEmpty ? "ALL" : requested)
         _selectedOperator = State(initialValue: resolved)
+        _tab = State(initialValue: kept?.tab ?? .essential)
         // Notification d'un message : la fiche ouvre sa discussion (`scrollContent`).
         let opensThread = focusCommentId != nil && resolved.uppercased() != "ALL"
         self.focusCommentId = opensThread ? focusCommentId : nil
@@ -311,6 +316,7 @@ struct AntennaDetailSheet: View {
             // `id: selectedOperator` → recharge la fiche quand l'utilisateur change
             // d'opérateur sur un site partagé.
             .task(id: selectedOperator) {
+                place?.operatorName = selectedOperator
                 // Les pannes sont scopées à l'opérateur : si leur relecture échoue, celles de la
                 // facette précédente ne doivent pas rester affichées sous la nouvelle.
                 outages = []
@@ -778,7 +784,7 @@ struct AntennaDetailSheet: View {
                         // discussion de l'opérateur est une ligne de l'Essentiel.
                         VStack(alignment: .leading, spacing: SQSpace.md) {
                             contributionBanner
-                            MapSegmented(selection: $tab,
+                            MapSegmented(selection: Binding(get: { tab }, set: { tab = $0; place?.tab = $0 }),
                                          options: AntennaDetailTab.allCases.map { ($0, tabLabel($0)) },
                                          identifier: "antenna.detail.tab")
                                 .id(Self.tabsAnchor)
@@ -831,6 +837,7 @@ struct AntennaDetailSheet: View {
     /// Ouvre un onglet et remonte le défilement à son sélecteur.
     private func show(_ target: AntennaDetailTab, _ proxy: ScrollViewProxy) {
         tab = target
+        place?.tab = target
         Task { @MainActor in
             withAnimation(reduceMotionForScroll ? nil : .easeOut(duration: 0.3)) {
                 proxy.scrollTo(Self.tabsAnchor, anchor: .top)
@@ -2711,8 +2718,25 @@ struct AzimuthFanView: View {
 }
 
 /// Les quatre onglets de la fiche antenne. La discussion d'un opérateur est une ligne de l'Essentiel.
-private enum AntennaDetailTab: Hashable, CaseIterable {
+enum AntennaDetailTab: Hashable, CaseIterable {
     case essential, identifiers, measures, photos
+}
+
+/// Où en est la fiche ouverte sur la carte : plier ou déplier l'iPhone la fait passer de la feuille au
+/// panneau, donc la recrée ; elle reprend l'onglet et l'opérateur qu'on regardait.
+@MainActor
+final class AntennaSheetPlace {
+    private(set) var siteId: String?
+    var tab: AntennaDetailTab = .essential
+    var operatorName: String?
+
+    /// Une autre fiche, ou plus aucune, repart de l'Essentiel ; la même garde sa place.
+    func open(_ siteId: String?) {
+        guard siteId != self.siteId else { return }
+        self.siteId = siteId
+        tab = .essential
+        operatorName = nil
+    }
 }
 
 /// Un fait du bloc « Ce que la communauté sait » et l'onglet qu'il ouvre.

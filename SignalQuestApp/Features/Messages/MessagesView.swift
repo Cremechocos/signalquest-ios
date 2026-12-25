@@ -603,6 +603,10 @@ extension EnvironmentValues {
 struct MessagesView: View {
     @State private var continuity = SQConversationContinuity()
     @State private var keyboardCoversDock = false
+    /// Deux colonnes ou une pile ; nil avant le premier affichage.
+    @State private var showsColumns: Bool?
+    /// L'écran vient de s'élargir : la pile se vide avant que les colonnes la remplacent.
+    @State private var leavesStack = false
     /// Faux sous l'onglet Messages, dont la pile garde déjà la place du dock (`sqDockNavigationReserve`).
     @Environment(\.sqHasDock) private var hasDock
     @StateObject private var model: MessagesViewModel
@@ -619,6 +623,7 @@ struct MessagesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.sqFitsTwoColumns) private var fitsTwoColumns
     /// Dernière conversation ouverte à côté de la liste (iPad), rétablie au lancement suivant.
     @SceneStorage("sq.messages.selectedConversationId") private var persistedSelection = ""
     private let service: MessagesServicing
@@ -727,9 +732,27 @@ struct MessagesView: View {
     private var listIsPolling: Bool { scenePhase == .active && (usesSplitLayout || routedConversationId == nil) }
 
     /// iPad et iPhone Duo déplié : la liste à gauche, la conversation à droite. Un grand iPhone
-    /// en paysage, large mais bas, garde la pile.
-    private var usesSplitLayout: Bool {
-        horizontalSizeClass == .regular && verticalSizeClass == .regular
+    /// en paysage, large mais bas, garde la pile, comme un Duo déplié tenu en hauteur.
+    private var hasRoomForColumns: Bool {
+        horizontalSizeClass == .regular && verticalSizeClass == .regular && fitsTwoColumns
+    }
+
+    /// La disposition affichée, qui suit `hasRoomForColumns` un instant après (`followRoom`).
+    private var usesSplitLayout: Bool { showsColumns ?? hasRoomForColumns }
+
+    /// Écran déplié, ou fenêtre agrandie : la page poussée se referme d'abord, puis les colonnes
+    /// s'affichent. Passer droit aux colonnes laissait la conversation seule en pleine page, sans la
+    /// liste, et son champ sous la barre d'onglets (vu sur iPad le 24/12).
+    private func followRoom(_ hasRoom: Bool) {
+        guard hasRoom else {
+            leavesStack = false
+            showsColumns = false
+            return
+        }
+        guard showsColumns == false else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { leavesStack = true }
     }
 
     /// Pages ouvertes depuis l'en-tête et le menu de la liste.
@@ -761,12 +784,29 @@ struct MessagesView: View {
     }
 
     var body: some View {
+        layout
+            .onAppear { if showsColumns == nil { showsColumns = hasRoomForColumns } }
+            .onChangeCompat(of: hasRoomForColumns) { _, hasRoom in followRoom(hasRoom) }
+            .task(id: leavesStack) {
+                guard leavesStack else { return }
+                try? await Task.sleep(for: .milliseconds(60))
+                guard !Task.isCancelled else { return }
+                showsColumns = true
+                leavesStack = false
+            }
+    }
+
+    @ViewBuilder
+    private var layout: some View {
         if usesSplitLayout {
             NavigationSplitView(columnVisibility: .constant(.all)) {
                 listColumn
-                    .navigationSplitViewColumnWidth(min: 340, ideal: 400, max: 460)
+                    .navigationSplitViewColumnWidth(min: SQTwoColumns.listMinimum, ideal: 400, max: 460)
             } detail: {
                 splitDetail
+                    // Sans ce minimum, iOS gardait à la conversation une largeur plus grande et, dans une
+                    // fenêtre moyenne, posait la liste par-dessus, la conversation grisée.
+                    .navigationSplitViewColumnWidth(min: SQTwoColumns.detailMinimum, ideal: 520)
                     // La pile de l'onglet garde la place du dock, détail compris (17/12) ; hors
                     // d'elle, le détail l'ajoute lui-même.
                     .padding(.bottom, hasDock && SQDock.isInUse && !keyboardCoversDock ? SQDock.clearance : 0)
@@ -1118,7 +1158,7 @@ struct MessagesView: View {
             showNewConversation = true
         }
         // Deux colonnes sur iPad : la colonne de gauche ne peut rien pousser, ces pages s'ouvrent en feuille.
-        .sqPushes(usesSplitLayout ? [] : listPages + [conversationPush])
+        .sqPushes(usesSplitLayout || leavesStack ? [] : listPages + [conversationPush])
         .sqPushesInSheet(usesSplitLayout ? listPages : [], in: .messages)
         // Une demande d'ami ouvre Amis, ici depuis que Messages est un onglet.
         .onAppear { openFriendRequestsIfAsked() }

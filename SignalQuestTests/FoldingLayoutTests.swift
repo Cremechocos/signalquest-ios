@@ -55,6 +55,42 @@ final class FoldingLayoutTests: XCTestCase {
         return PageState.created
     }
 
+    /// Duo plié (466), déplié en hauteur (669), déplié en largeur moins l'heure sur le côté (~880).
+    func testTwoColumnsNeedTheUnfoldedWidth() {
+        XCTAssertFalse(SQTwoColumns.fit(in: 466))
+        XCTAssertFalse(SQTwoColumns.fit(in: 669))
+        XCTAssertTrue(SQTwoColumns.fit(in: 880))
+        XCTAssertTrue(SQTwoColumns.fit(in: 820), "iPad en portrait")
+    }
+
+    /// Photo du fil : entière entre l'en-tête et le dock sur un Duo déplié, inchangée ailleurs.
+    func testFeedPhotosFitTheUnfoldedHeight() {
+        XCTAssertTrue(SQTwoColumns.isShort(CGSize(width: 951, height: 669)))
+        XCTAssertFalse(SQTwoColumns.isShort(CGSize(width: 466, height: 678)), "plié, comme un iPhone")
+        XCTAssertFalse(SQTwoColumns.isShort(CGSize(width: 1194, height: 834)), "iPad en paysage")
+        XCTAssertLessThan(700 / FeedPhotoFrame.ratio(isShort: true), 450)
+        XCTAssertEqual(FeedPhotoFrame.ratio(isShort: false), 1.13)
+    }
+
+    /// La fiche d'un site garde son onglet en passant de la feuille au panneau ; une autre repart de
+    /// l'Essentiel, comme la même rouverte.
+    func testTheSiteSheetKeepsItsPlaceOnlyWhileItStaysOpen() {
+        let place = AntennaSheetPlace()
+        place.open("site-1")
+        place.tab = .measures
+        place.operatorName = "ORANGE"
+        place.open("site-1")
+        XCTAssertEqual(place.tab, .measures)
+        XCTAssertEqual(place.operatorName, "ORANGE")
+        place.open("site-2")
+        XCTAssertEqual(place.tab, .essential)
+        XCTAssertNil(place.operatorName)
+        place.tab = .photos
+        place.open(nil)
+        place.open("site-2")
+        XCTAssertEqual(place.tab, .essential)
+    }
+
     func testReadableWidthKeepsThePageWhenThePhoneFoldsAndUnfolds() async throws {
         let kept = try await pagesCreated(branches: false)
         XCTAssertEqual(kept, 1, "la page a été recréée en pliant ou dépliant")

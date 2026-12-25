@@ -107,6 +107,7 @@ struct SQTabHeader: View {
             }
         }
         .padding(.top, SQSpace.xs)
+        .sqClearsWindowCorners()
         .accessibilityElement(children: .contain)
     }
 }

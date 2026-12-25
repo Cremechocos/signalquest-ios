@@ -77,8 +77,10 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
             let width = full ? geo.size.width : Self.drawerWidth(for: geo.size.width)
             let shown = isExpanded ? geo.size.width : width
             let showsDrawer = isPresented || isDragging
+            // Tiroir en plein : la page sort de l'écran, marge de l'heure sur le côté comprise.
             let follow = SQDrawerFollow.Geometry(isPresented: isPresented, sidePanel: sidePanel, isExpanded: isExpanded,
-                                                 width: width, shown: shown)
+                                                 width: width, shown: shown,
+                                                 pageShift: isExpanded ? shown + geo.safeAreaInsets.trailing : shown)
             ZStack(alignment: .topLeading) {
                 if showsDrawer {
                     VStack(spacing: 0) {
@@ -88,6 +90,7 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                                 Spacer()
                             }
                             .padding(.horizontal, SQSpace.lg)
+                            .sqClearsWindowCorners()
                         }
                         drawer()
                             .accessibilityIdentifier("account.drawer")
@@ -108,6 +111,11 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                     .zIndex(sidePanel ? 1 : 0)
                 }
                 page()
+                    .environment(\.sqFitsTwoColumns, SQTwoColumns.fit(in: geo.size.width))
+                    // Hauteur de la fenêtre : le clavier passe de la page à la marge du bas, la somme ne bouge pas.
+                    .environment(\.sqIsWideAndShort, SQTwoColumns.isShort(CGSize(
+                        width: geo.size.width,
+                        height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)))
                     .frame(width: geo.size.width, height: geo.size.height)
                     // La page passe au second plan sous un voile qui suit le doigt, comme dans Claude.
                     .modifier(SQDrawerFollow(part: .pageVeil, swipe: swipe, geometry: follow))
@@ -200,6 +208,41 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
     }
 }
 
+/// Place pour une liste et son détail côte à côte, d'après la largeur de la fenêtre.
+enum SQTwoColumns {
+    static let listMinimum: CGFloat = 340
+    static let detailMinimum: CGFloat = 360
+
+    static func fit(in width: CGFloat) -> Bool { width >= listMinimum + detailMinimum }
+
+    /// Large mais basse, comme l'iPhone Duo déplié (951 × 669) : une carte dimensionnée sur sa largeur
+    /// y dépasse la hauteur visible.
+    static func isShort(_ size: CGSize) -> Bool { fit(in: size.width) && size.height < 700 }
+}
+
+private struct SQIsWideAndShortKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct SQFitsTwoColumnsKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// La fenêtre a la largeur de deux colonnes. Un oui ou un non, pas la largeur : elle change à chaque
+    /// image quand on redimensionne, et recalculerait les pages qui la lisent.
+    var sqFitsTwoColumns: Bool {
+        get { self[SQFitsTwoColumnsKey.self] }
+        set { self[SQFitsTwoColumnsKey.self] = newValue }
+    }
+
+    /// Fenêtre large et basse (`SQTwoColumns.isShort`).
+    var sqIsWideAndShort: Bool {
+        get { self[SQIsWideAndShortKey.self] }
+        set { self[SQIsWideAndShortKey.self] = newValue }
+    }
+}
+
 /// Forme de découpe de la page (voir `AccountSpaceDrawer.pageClip`) ; son rayon s'anime.
 struct SQDrawerPageShape: Shape {
     var radius: CGFloat
@@ -240,6 +283,7 @@ private struct SQDrawerFollow: ViewModifier {
         let isExpanded: Bool
         let width: CGFloat
         let shown: CGFloat
+        let pageShift: CGFloat
     }
 
     let part: Part
@@ -254,7 +298,7 @@ private struct SQDrawerFollow: ViewModifier {
         let opening = g.isPresented ? 0 : min(max(0, swipe.translation), g.width)
         let closing = g.isPresented ? min(0, swipe.translation) : 0
         let pageX = g.sidePanel ? 0
-            : (g.isPresented ? AccountSpaceDrawer<EmptyView, EmptyView>.pageOffset(shown: g.shown, drag: closing) : opening)
+            : (g.isPresented ? AccountSpaceDrawer<EmptyView, EmptyView>.pageOffset(shown: g.pageShift, drag: closing) : opening)
         switch part {
         case .drawer:
             content.offset(x: g.isPresented ? (g.sidePanel ? closing : 0) : opening - g.shown)

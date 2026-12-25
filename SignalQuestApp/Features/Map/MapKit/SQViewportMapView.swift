@@ -8,7 +8,7 @@ final class SQViewportMapView: MKMapView {
     var onViewportLayout: ((MapViewportSnapshot) -> Void)?
     private var lastSize: CGSize = .zero
     private var layoutGeneration = UUID()
-    private var requestedBottomInset: CGFloat?
+    private var requestedInsets: (bottom: CGFloat, leading: CGFloat)?
     #if DEBUG
     private var qaEventCount = 0
     private let recordsViewportQA = ProcessInfo.processInfo.environment["SQ_MAP_VIEWPORT_QA"] == "1"
@@ -30,14 +30,14 @@ final class SQViewportMapView: MKMapView {
         else { requestViewportDelivery() }
     }
 
-    func setOrnamentBottomInset(_ inset: CGFloat) {
-        guard inset.isFinite else { return }
-        let requested = max(0, inset)
-        guard requestedBottomInset != requested else { return }
-        requestedBottomInset = requested
+    func setOrnamentInsets(bottom: CGFloat, leading: CGFloat = 0) {
+        guard bottom.isFinite, leading.isFinite else { return }
+        let requested = (bottom: max(0, bottom), leading: max(0, leading))
+        guard requestedInsets.map({ $0 == requested }) != true else { return }
+        requestedInsets = requested
         // layoutMargins reads back effective values including the safe area.
         // Reapplying those values accumulates the top inset on every render.
-        directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: requested, trailing: 0)
+        directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: requested.leading, bottom: requested.bottom, trailing: 0)
         requestViewportDelivery()
     }
 

@@ -282,6 +282,8 @@ struct MapKitMapView: UIViewRepresentable {
     /// La carte peut rester plein écran, mais ses mentions ne doivent pas passer
     /// sous le dock flottant de l'application.
     let ornamentBottomInset: CGFloat
+    /// Même espace à gauche, quand un panneau y couvre la carte.
+    var ornamentLeadingInset: CGFloat = 0
     @Binding var center: CLLocationCoordinate2D
     @Binding var zoom: Double
     let onMoveEnd: (MapViewportSnapshot, MKCoordinateRegion) -> Void
@@ -393,7 +395,7 @@ struct MapKitMapView: UIViewRepresentable {
     }
 
     private func applyOrnamentInsets(to map: MKMapView) {
-        (map as? SQViewportMapView)?.setOrnamentBottomInset(ornamentBottomInset)
+        (map as? SQViewportMapView)?.setOrnamentInsets(bottom: ornamentBottomInset, leading: ornamentLeadingInset)
     }
 
     @MainActor final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
