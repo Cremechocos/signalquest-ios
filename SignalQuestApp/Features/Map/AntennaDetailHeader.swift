@@ -171,15 +171,21 @@ struct AntennaDetailHeader<Reserved: View>: View {
                     // Dit à la barre épinglée quand le titre passe dessous.
                     .background(GeometryReader { geo in
                         Color.clear
-                            .onAppear { barState.update(titleBottom: geo.frame(in: .global).maxY) }
-                            .onChangeCompat(of: geo.frame(in: .global).maxY) { _, bottom in
+                            .onAppear { barState.update(titleBottom: AntennaDetailHeaderSpace.titleBottom(geo)) }
+                            .onChangeCompat(of: AntennaDetailHeaderSpace.titleBottom(geo)) { _, bottom in
                                 barState.update(titleBottom: bottom)
                             }
                     })
                 // Sans photo, la place des boutons épinglés : le titre ne passe pas dessous.
                 if !heroVisible { reservedActions.hidden() }
             }
-            if !heroVisible, content.status != nil || content.sharedCount > 1 {
+            if placeFollowsStatus, let status = content.status {
+                // L'état et le lieu sur une ligne (choix d'Alexandre du 26/12).
+                FlowLayout(spacing: SQSpace.sm) {
+                    AntennaStatusPill(status: status, onPhoto: false)
+                    place.padding(.vertical, SQSpace.xs + 1)
+                }
+            } else if !heroVisible, content.status != nil || content.sharedCount > 1 {
                 HStack(spacing: SQSpace.sm) {
                     if let status = content.status { AntennaStatusPill(status: status, onPhoto: false) }
                     if content.sharedCount > 1 {
@@ -206,12 +212,22 @@ struct AntennaDetailHeader<Reserved: View>: View {
                 .font(SQType.display)
                 .foregroundStyle(SQColor.label)
                 .fixedSize(horizontal: false, vertical: true)
-            if let subtitle {
-                Text(verbatim: subtitle)
-                    .font(SQType.subhead)
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if !placeFollowsStatus { place }
+        }
+    }
+
+    /// Sans photo ni partage, le lieu suit la pastille d'état au lieu de prendre une ligne de plus.
+    private var placeFollowsStatus: Bool {
+        !heroVisible && content.status != nil && content.sharedCount <= 1 && subtitle != nil
+    }
+
+    @ViewBuilder
+    private var place: some View {
+        if let subtitle {
+            Text(verbatim: subtitle)
+                .font(SQType.subhead)
+                .foregroundStyle(SQColor.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -259,6 +275,8 @@ struct AntennaStatusPill: View {
 /// de la fiche : toujours visibles. Si l'une n'existe pas pour ce site, l'autre prend la largeur.
 /// Elle mesure sa hauteur, que la fiche réserve en bas de son défilement.
 struct AntennaBottomBar: View {
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqInSheet) private var inSheet
     let coverage: (() -> Void)?
     let route: (() -> Void)?
     @Binding var height: CGFloat
@@ -284,13 +302,16 @@ struct AntennaBottomBar: View {
         .frame(maxWidth: .infinity)
         // Fondu : le contenu qui défile passe sous la barre sans être coupé net.
         .background(alignment: .bottom) {
-            LinearGradient(
-                stops: [.init(color: SQColor.bg.opacity(0), location: 0), .init(color: SQColor.bg, location: 0.32)],
-                startPoint: .top, endPoint: .bottom
-            )
-            // Jusqu'au bord de l'écran : le contenu ne réapparaît pas sous les boutons.
-            .ignoresSafeArea(edges: .bottom)
-            .allowsHitTesting(false)
+            // Sur une feuille vitrée, le contenu s'efface de lui-même (`AntennaScrollEdges`).
+            if !(usesGlass && inSheet) {
+                LinearGradient(
+                    stops: [.init(color: SQColor.bg.opacity(0), location: 0), .init(color: SQColor.bg, location: 0.32)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                // Jusqu'au bord de l'écran : le contenu ne réapparaît pas sous les boutons.
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+            }
         }
         .background(GeometryReader { geo in
             Color.clear
@@ -300,56 +321,15 @@ struct AntennaBottomBar: View {
     }
 }
 
-/// La ligne « Discussion » de la fiche d'un opérateur, avec le nombre de messages quand on le sait.
-/// Un échec de lecture du compteur n'écrit jamais « aucun message » : la ligne n'a alors pas de compteur.
-struct AntennaDiscussionRow: View {
-    /// `nil` : compteur pas encore lu, ou lecture en échec.
-    let count: Int?
-    let action: () -> Void
+/// Repère du défilement de la fiche : le titre s'y mesure sans dépendre de la place de la feuille à l'écran.
+enum AntennaDetailHeaderSpace {
+    static let scroll = "antenna.detail.scroll"
 
-    var body: some View {
-        Button {
-            Haptics.selection()
-            action()
-        } label: {
-            HStack(spacing: SQSpace.sm2) {
-                Image(systemName: "bubble.left.and.bubble.right")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .frame(width: 22)
-                    .accessibilityHidden(true)
-                Text("antenna.tab.discussion")
-                    .font(SQType.callout(.semibold))
-                    .foregroundStyle(SQColor.label)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let countText = Self.countText(count) {
-                    Text(verbatim: countText)
-                        .font(SQType.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(SQColor.labelSecondary)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(SQColor.labelTertiary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, SQSpace.md)
-            .frame(minHeight: 52)
-            .frame(maxWidth: .infinity)
-            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
-        }
-        .buttonStyle(SQPressButtonStyle())
-        .accessibilityIdentifier("antenna.detail.discussion")
-    }
+    static func titleBottom(_ geo: GeometryProxy) -> CGFloat { titleBottom(geo.frame(in: .named(scroll))) }
 
-    /// « Aucun message », « 1 message », « 12 messages » ; rien tant que le nombre est inconnu.
-    nonisolated static func countText(_ count: Int?) -> String? {
-        guard let count else { return nil }
-        switch count {
-        case ..<1: return String(localized: "Aucun message")
-        case 1: return String(localized: "\(count) message")
-        default: return String(localized: "\(count) messages")
-        }
+    /// Bas du titre pour la barre du haut, une fois seulement que le défilement l'a entamé : au
+    /// repos, un titre d'une ligne finit plus haut que la barre sans être passé dessous.
+    static func titleBottom(_ frame: CGRect) -> CGFloat {
+        frame.minY < 0 ? frame.maxY : .greatestFiniteMagnitude
     }
 }

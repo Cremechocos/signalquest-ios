@@ -14,6 +14,8 @@ struct FrequencyBlocksCard: View {
     let operatorColor: (String) -> Color
     /// Opérateurs du support sans bloc servi (« Bandes non publiées »).
     let unpublished: [String]
+    /// Support à un seul opérateur : son nom est déjà dans la carte juste au-dessus.
+    private let isAlone: Bool
 
     /// `supportOperators` : les opérateurs du support dans l'ordre de la fiche, l'actif en tête.
     init(blocks: FrequencyBlocks, supportOperators: [String] = [],
@@ -22,6 +24,7 @@ struct FrequencyBlocksCard: View {
          operatorColor: @escaping (String) -> Color) {
         self.blocks = blocks.ordered(by: supportOperators)
         self.unpublished = blocks.unpublishedOperators(of: supportOperators)
+        self.isAlone = supportOperators.count == 1
         self.operatorLabel = operatorLabel
         self.operatorShortLabel = operatorShortLabel ?? operatorLabel
         self.operatorColor = operatorColor
@@ -91,7 +94,7 @@ struct FrequencyBlocksCard: View {
     }
 
     /// « SFR · 6 bandes », « 3 opérateurs · 7 bandes », « Bell · 7 porteuses · 5 bandes » (Canada),
-    /// comme le site : un opérateur seul est nommé, plus rien n'est à deviner.
+    /// comme le site : un opérateur seul est nommé, sauf si le support n'a que lui (« 7 bandes »).
     var countLine: String {
         let bands = String(localized: "\(rows.count) bandes")
         let carriers = blocks.carrierCount.flatMap { $0 > 0 ? String(localized: "\($0) porteuses") : nil }
@@ -99,7 +102,7 @@ struct FrequencyBlocksCard: View {
             let count = blocks.operators.count + unpublished.count
             return ([String(localized: "\(count) opérateurs"), bands] + [carriers].compactMap { $0 }).joined(separator: " · ")
         }
-        let name = blocks.operators.first.map(\.operatorKey).flatMap { $0.uppercased() == "ALL" ? nil : operatorLabel($0) }
+        let name = isAlone ? nil : blocks.operators.first.map(\.operatorKey).flatMap { $0.uppercased() == "ALL" ? nil : operatorLabel($0) }
         return ([name, carriers].compactMap { $0 } + [bands]).joined(separator: " · ")
     }
 
@@ -160,8 +163,8 @@ struct FrequencyBandRowView: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.networkVocabulary) private var vocabulary
-    /// Colonne du chiffre et des noms d'opérateur d'une rangée partagée (72 px sur la planche).
-    @ScaledMetric(relativeTo: .caption) private var sharedColumn: CGFloat = 72
+    /// Colonne de la bande (« 1800 MHz » sur une ligne) et des noms d'opérateur d'une rangée partagée.
+    @ScaledMetric(relativeTo: .caption) private var bandColumn: CGFloat = 84
 
     var body: some View {
         if isShared { sharedBody } else { singleBody }
@@ -178,8 +181,8 @@ struct FrequencyBandRowView: View {
                 }
             } else {
                 HStack(alignment: .center, spacing: SQSpace.sm) {
-                    VStack(alignment: .leading, spacing: 3) { number; unit }
-                        .frame(width: sharedColumn, alignment: .leading)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) { number; unit }
+                        .frame(width: bandColumn, alignment: .leading)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     sharedHeading.frame(maxWidth: .infinity, alignment: .leading)
@@ -245,7 +248,7 @@ struct FrequencyBandRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
-                name.frame(width: sharedColumn, alignment: .leading)
+                name.frame(width: bandColumn, alignment: .leading)
                 lines.frame(maxWidth: .infinity, alignment: .leading)
                 tags
             }
@@ -276,12 +279,12 @@ struct FrequencyBandRowView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                HStack(alignment: .center, spacing: SQSpace.sm2) {
-                    VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .center, spacing: SQSpace.sm) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
                         number
                         unit
                     }
-                    .frame(width: 58, alignment: .leading)
+                    .frame(width: bandColumn, alignment: .leading)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     ranges
@@ -304,19 +307,29 @@ struct FrequencyBandRowView: View {
 
     private var unit: some View {
         Text(verbatim: "MHz")
-            .font(SQType.micro(.bold))
+            .font(SQType.micro)
             .foregroundStyle(SQColor.labelSecondary)
     }
 
     private var ranges: some View {
         VStack(alignment: .leading, spacing: 2) {
-            (Text(verbatim: row.label).foregroundColor(row.isPlanned ? SQColor.labelSecondary : SQColor.label)
-                + Text(verbatim: detail).foregroundColor(SQColor.labelSecondary))
-                .font(SQType.caption(.bold))
+            heading.font(SQType.caption(.bold))
             ForEach(row.operators, id: \.operatorKey) { entry in
                 rangeLines(entry)
             }
         }
+    }
+
+    /// « 10 MHz B20 · FDD » : la largeur d'abord, c'est elle qu'on vient lire ; la bande quand il
+    /// n'y a pas une largeur unique (« n78 · TDD », « B3 · FDD · 2 porteuses »).
+    private var heading: Text {
+        let ink = row.isPlanned ? SQColor.labelSecondary : SQColor.label
+        guard row.carriers == nil, let width = row.widthMhz else {
+            return Text(verbatim: row.label).foregroundColor(ink) + Text(verbatim: detail).foregroundColor(SQColor.labelSecondary)
+        }
+        let band = [row.label, row.duplex].compactMap { $0 }.joined(separator: " · ")
+        return Text(verbatim: "\(FrequencyBlocksCard.mhz(width))\u{00A0}MHz").foregroundColor(ink)
+            + Text(verbatim: " " + band).foregroundColor(SQColor.labelSecondary)
     }
 
     private var tags: some View {
@@ -340,7 +353,8 @@ struct FrequencyBandRowView: View {
 
     private func rangeLines(_ entry: FrequencyBlocks.OperatorRanges) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            ForEach(Array(Self.rangeLines(entry).enumerated()), id: \.offset) { _, line in
+            // « MHz » est écrit une fois, à côté de la bande.
+            ForEach(Array(Self.rangeLines(entry, unit: false).enumerated()), id: \.offset) { _, line in
                 rangeText(line)
             }
         }

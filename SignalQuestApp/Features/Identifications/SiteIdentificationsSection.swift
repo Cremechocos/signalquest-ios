@@ -72,6 +72,7 @@ struct SiteIdentificationsSection: View {
                 }
             }
         }
+        .padding(.top, model.targets.isEmpty ? 0 : SQSpace.md)
         .task(id: model.siteId) { await model.load() }
         .accessibilityIdentifier("antenna.detail.myIdentifications")
     }

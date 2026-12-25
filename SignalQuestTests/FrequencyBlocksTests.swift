@@ -260,6 +260,9 @@ final class FrequencyBlocksTests: XCTestCase {
                                 operatorColor: { _ in .gray }).countLine
         }
         XCTAssertEqual(line(try blocks(Self.france)), "Orange · 6 bandes")
+        // Seul sur le support, il est déjà nommé juste au-dessus ; à plusieurs, il le reste ici.
+        XCTAssertEqual(line(try blocks(Self.france), ["ORANGE"]), "6 bandes")
+        XCTAssertEqual(line(try blocks(Self.france), ["ORANGE", "SFR"]), "Orange · 6 bandes")
         XCTAssertEqual(line(try blocks(Self.canada)), "Bell · 5 porteuses · 4 bandes")
         let real = try fixture("frequency-blocks-fr-shared-v1")
         XCTAssertEqual(line(real, ["SFR", "BOUYGUES"]), "2 opérateurs · 7 bandes")

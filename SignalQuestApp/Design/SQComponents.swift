@@ -1158,7 +1158,7 @@ struct SQIconButton: View {
 @MainActor
 final class SQPageBarState: ObservableObject {
     @Published private(set) var titleIsUnderBar = false
-    private var barBottom: CGFloat = 0
+    private(set) var barBottom: CGFloat = 0
 
     func update(barBottom: CGFloat) { self.barBottom = barBottom }
 

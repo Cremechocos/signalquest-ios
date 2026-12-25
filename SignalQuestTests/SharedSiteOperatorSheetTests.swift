@@ -119,6 +119,26 @@ final class SharedSiteOperatorSheetTests: XCTestCase {
         XCTAssertNil(site.technologies(attributedTo: "SFR"))
     }
 
+    // MARK: Secteurs aux mêmes bandes
+
+    /// Une phrase remplace la grille quand chaque secteur porte toutes les bandes en service ; un
+    /// écart, une bande seulement en projet ou des bandes inconnues gardent la grille.
+    @MainActor
+    func testTheSectorGridGivesWayToASentenceOnlyWhenEverySectorIsTheSame() {
+        func grid(bands: [String], sectors: [AntennaSectorSystems] = [], planned: [String] = [],
+                  azimuths: [Double] = [15, 120, 280]) -> AntennaSectorGridView {
+            AntennaSectorGridView(azimuths: azimuths, siteBands: bands, sectorSystems: sectors, technologies: ["5G", "4G"],
+                                  projectBands: planned, antennaHeightMeters: 26, tint: .blue)
+        }
+        let bands = ["5G NR 3500", "LTE 800"]
+        XCTAssertTrue(grid(bands: bands).hasSameBandsEverywhere)
+        XCTAssertFalse(grid(bands: bands, planned: ["5G 2100"]).hasSameBandsEverywhere)
+        XCTAssertFalse(grid(bands: []).hasSameBandsEverywhere)
+        XCTAssertFalse(grid(bands: bands, azimuths: [15]).hasSameBandsEverywhere)
+        XCTAssertFalse(grid(bands: bands, sectors: [AntennaSectorSystems(azimuth: 15, systems: bands),
+                                                    AntennaSectorSystems(azimuth: 120, systems: ["LTE 800"])]).hasSameBandsEverywhere)
+    }
+
     // MARK: Largeur de la grille des secteurs
 
     /// Largeur utile réelle de la grille dans la fiche : écran d'iPhone moins la

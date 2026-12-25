@@ -31,11 +31,53 @@ struct AntennaSectorGridView: View {
     /// Système intérieur ou distribué : pas de secteurs orientés, la fiche le dit
     /// au-dessus de la grille ; la note du bas ne parle alors que des bandes.
     var isDistributedSystem: Bool = false
+    /// Faux quand le cadre Fréquences, juste au-dessus, donne déjà les bandes.
+    var listsBands: Bool = true
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.networkVocabulary) private var vocabulary
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        if hasSameBandsEverywhere { uniformBody } else { detailedBody }
+    }
+
+    /// Les mêmes bandes en service sur chaque secteur : la grille ne serait qu'un mur de points
+    /// identiques, une phrase le dit (choix d'Alexandre du 26/12).
+    var hasSameBandsEverywhere: Bool {
+        columns.count > 1 && !rows.isEmpty && rows.allSatisfy { isUniform($0) }
+    }
+
+    private var uniformBody: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if listsBands {
+                technologyRow
+                bandRow
+            }
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.sm))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: SQSpace.md))
+            layout {
+                AzimuthFanView(azimuths: columns.map(\.azimuth), fhAzimuths: fhBeams.map(\.azimuth), color: tint)
+                    .frame(width: 144, height: 144)
+                VStack(alignment: .leading, spacing: SQSpace.xs) {
+                    Text(verbatim: columns.map { "\(AntennaAzimuth.degrees($0.azimuth))°" }.joined(separator: " · "))
+                        .font(SQType.heading)
+                        .monospacedDigit()
+                        .foregroundStyle(SQColor.label)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(sectorCountLabel)
+                        .font(SQType.caption)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            fhNote
+        }
+    }
+
+    private var detailedBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             technologyRow
             if columns.count > 1 {

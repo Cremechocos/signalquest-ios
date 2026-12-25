@@ -240,9 +240,9 @@ final class AntennaMarketAdaptationTests: XCTestCase {
                        french ? "n° non publié par l’ARCEP" : "no. not published by ARCEP")
         // Rangée Radio de l'onglet Essentiel (choix du 21/11) : le n° ARCEP de chaque opérateur,
         // rien tant que sa fiche n'est pas lue, la forme courte une fois lue sans numéro.
-        XCTAssertEqual(AntennaDetailSheet.operatorNumberShortText(.some("170023")), french ? "n° 170023" : "no. 170023")
+        XCTAssertEqual(AntennaDetailSheet.operatorNumberShortText(.some("170023")), french ? "N° de site 170023" : "Site no. 170023")
         XCTAssertEqual(AntennaDetailSheet.operatorNumberShortText(.some(nil)),
-                       french ? "n° non publié" : "number not published")
+                       french ? "N° de site non publié" : "Site number not published")
         XCTAssertNil(AntennaDetailSheet.operatorNumberShortText(nil))
     }
 
@@ -295,6 +295,9 @@ final class AntennaMarketAdaptationTests: XCTestCase {
                        : ["eNB 812345 · 812346 validated", "2 photos", "Measured on Nov 3, 2026"])
         XCTAssertEqual(full.map(\.tab), [.identifiers, .photos, .measures])
         XCTAssertEqual(full.map(\.validated), [true, false, false])
+        // À droite de la ligne : la phrase entière, le nombre de photos, la date seule.
+        XCTAssertEqual(full.map { $0.value ?? $0.text }, french
+                       ? ["eNB 812345 · 812346 validés", "2", "3 nov. 2026"] : ["eNB 812345 · 812346 validated", "2", "Nov 3, 2026"])
 
         let gnbOnly = AntennaDetailSheet.communityFacts(enb: [], gnb: ["1203344"], identifiesNodes: true,
                                                         photos: 1, lastMeasurement: nil)
@@ -303,6 +306,7 @@ final class AntennaMarketAdaptationTests: XCTestCase {
         let nothing = AntennaDetailSheet.communityFacts(enb: [], gnb: [], identifiesNodes: true, photos: 0, lastMeasurement: nil)
         XCTAssertEqual(nothing.map(\.text), french ? ["Pas encore identifié", "Aucune photo"] : ["Not identified yet", "No photos"])
         XCTAssertEqual(nothing.map(\.validated), [false, false])
+        XCTAssertEqual(nothing.compactMap(\.value), french ? ["Pas encore", "Aucune"] : ["Not yet", "None"])
 
         let canada = AntennaDetailSheet.communityFacts(enb: ["4501"], gnb: [], identifiesNodes: false, photos: 0,
                                                        lastMeasurement: "pas une date")
@@ -336,8 +340,8 @@ final class AntennaMarketAdaptationTests: XCTestCase {
             for (variant, scheme, size) in variants {
                 let view = ScrollView {
                     VStack(alignment: .leading, spacing: SQSpace.md) {
-                        AntennaLatestChangeCard(text: latest)
-                        AntennaCommunityCard(facts: facts) { _ in }
+                        AntennaLinksCard(facts: facts, onOpenFact: { _ in }, discussionCount: 0, onOpenDiscussion: {},
+                                         latestChange: latest, historyCount: 3, onOpenHistory: {})
                     }
                     .padding(16)
                 }

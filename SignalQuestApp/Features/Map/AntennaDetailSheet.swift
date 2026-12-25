@@ -796,6 +796,7 @@ struct AntennaDetailSheet: View {
                         .padding(.bottom, SQSpace.xl + reservedBottom)
                     }
                 }
+                .modifier(AntennaScrollEdges(state: headerBarState, bottomBarHeight: reservedBottom))
             }
             .accessibilityIdentifier("antenna.detail.scroll")
             if hasBottomBar {
@@ -1092,11 +1093,14 @@ struct AntennaDetailSheet: View {
             // le dernier changement ANFR, ce que la communauté sait, puis les identifications du membre.
             if let details = model.details {
                 if !displayedAzimuths.isEmpty || !details.bands.isEmpty || isDistributedSystem {
-                    section("Secteurs et bandes") {
+                    let sectors = sectorContent(details)
+                    section(sectors.hasSameBandsEverywhere ? "Secteurs" : "Secteurs et bandes",
+                            detail: sectors.hasSameBandsEverywhere ? antennaHeightText(details) : nil) {
                         if isDistributedSystem {
                             SQNotice(message: "Système intérieur ou distribué : les azimuts ne sont pas une direction.")
                         }
-                        sectorContent(details)
+                        sectors
+                            .foregroundStyle(SQColor.label)
                             // Sans rose (système distribué), le contenu ne remplit plus la largeur.
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(SQSpace.md)
@@ -1113,24 +1117,15 @@ struct AntennaDetailSheet: View {
             } else {
                 SQSpinner().tint(SQColor.label).frame(maxWidth: .infinity)
             }
-            if let latest = Self.latestAnfrChange(anfrHistory) {
-                AntennaLatestChangeCard(text: latest, entryCount: anfrHistory?.entries.count ?? 0) {
-                    Haptics.selection()
-                    showsAnfrHistory = true
-                }
+            // Ensemble : sans identification du membre, la seconde ne laisse pas un double espace.
+            VStack(alignment: .leading, spacing: 0) {
+                linksCard(proxy)
+                // Les cellules que le membre a placées ici, à corriger sans passer par les logs.
+                // Relues sous la clé où elles s'écrivent (au Canada, l'empreinte du site).
+                SiteIdentificationsSection(siteId: detailsSiteId, service: services.identify,
+                                           sectorCounts: model.details?.core?.cellIdentifiers)
+                    .id(detailsSiteId)
             }
-            if let details = model.details {
-                communityBlock(details, proxy)
-            }
-            // La discussion de l'opérateur : une ligne, la page s'ouvre dessus.
-            if selectedOperator.uppercased() != "ALL" {
-                AntennaDiscussionRow(count: discussionCount) { showsDiscussion = true }
-            }
-            // Les cellules que le membre a placées ici, à corriger sans passer par les logs.
-            // Relues sous la clé où elles s'écrivent (au Canada, l'empreinte du site).
-            SiteIdentificationsSection(siteId: detailsSiteId, service: services.identify,
-                                       sectorCounts: model.details?.core?.cellIdentifiers)
-                .id(detailsSiteId)
             // SECTOR-ORIGIN r1.3 : les lignes que le membre a votées, avec leur « Je confirme ».
             SectorVoterSection(
                 identifiers: model.details?.core?.cellIdentifiers, siteId: detailsSiteId,
@@ -1160,7 +1155,7 @@ struct AntennaDetailSheet: View {
     /// Une ligne par opérateur du support : sa couleur, ses technologies et son
     /// identifiant. Sur un site partagé, une ligne bascule la fiche sur lui.
     private var radioBlock: some View {
-        section("Radio") {
+        VStack(alignment: .leading, spacing: SQSpace.xs2) {
             VStack(spacing: 0) {
                 ForEach(Array(supportOperators.enumerated()), id: \.element) { index, op in
                     operatorRow(op)
@@ -1203,23 +1198,41 @@ struct AntennaDetailSheet: View {
     private func operatorRow(_ op: String) -> some View {
         let isActive = op == selectedOperator
         let isSwitchable = supportOperators.count > 1 && !isActive
-        let header = HStack(spacing: SQSpace.sm) {
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(registryColor(op))
-                .frame(width: 4, height: 22)
-            Text(photoOperatorLabel(op))
-                .font(SQType.callout(.bold))
-                .foregroundStyle(SQColor.label)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            // N° ARCEP de chaque opérateur, comme le Web (choix d'Alexandre du 21/11) :
-            // l'identifiant radio (eNB/gNB) reste dans l'onglet Identifiants.
-            if let number = isCustomSite ? customRadioIdentity : Self.operatorNumberShortText(operatorSiteNumber(op)) {
-                Text(verbatim: number)
-                    .font(SQType.caption(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(SQColor.labelSecondary)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("antenna.detail.operatorRowNumber")
+        let name = Text(photoOperatorLabel(op))
+            .font(SQType.callout(.bold))
+            .foregroundStyle(SQColor.label)
+        // Le nom, ses générations à droite (dessous s'il n'y a pas la place), puis son numéro
+        // (choix d'Alexandre du 26/12). Les bandes vont dans le cadre Fréquences et, génération
+        // par génération, dans l'onglet Identifiants.
+        let row = HStack(spacing: SQSpace.sm) {
+            HStack(alignment: .top, spacing: SQSpace.sm) {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(registryColor(op))
+                    .frame(width: 4, height: 22)
+                VStack(alignment: .leading, spacing: SQSpace.xs) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: SQSpace.sm) {
+                            name.lineLimit(1).fixedSize()
+                            Spacer(minLength: 0)
+                            operatorGenerations(op, isActive: isActive).fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: SQSpace.xs2) {
+                            name
+                            operatorGenerations(op, isActive: isActive)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    // N° ARCEP de chaque opérateur, comme le Web (choix d'Alexandre du 21/11) :
+                    // l'identifiant radio (eNB/gNB) reste dans l'onglet Identifiants.
+                    if let number = isCustomSite ? customRadioIdentity : Self.operatorNumberShortText(operatorSiteNumber(op)) {
+                        Text(verbatim: number)
+                            .font(SQType.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(SQColor.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("antenna.detail.operatorRowNumber")
+                    }
+                }
             }
             if isSwitchable {
                 Image(systemName: "chevron.right")
@@ -1227,38 +1240,7 @@ struct AntennaDetailSheet: View {
                     .foregroundStyle(SQColor.labelTertiary)
             }
         }
-        .frame(minHeight: 46)
-        // Forme B du 19/11 : sous chaque opérateur, ses générations en pastilles ; ses bandes
-        // vont dans le cadre Fréquences et, génération par génération, dans l'onglet Identifiants.
-        let row = VStack(alignment: .leading, spacing: 0) {
-            header
-            Group {
-                if let rows = bandRows(for: op) {
-                    HStack(spacing: 4) {
-                        ForEach(Self.generationTags(rows), id: \.generation) {
-                            FrequencyGenerationTag(generation: $0.generation, planned: $0.planned,
-                                                   label: generationLabel($0.generation, in: rows))
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(verbatim: Self.generationTags(rows).map {
-                        let label = generationLabel($0.generation, in: rows)
-                        return $0.planned ? String(localized: "\(label) en projet") : label
-                    }.joined(separator: ", ")))
-                } else if (isActive && model.details == nil && model.error == nil) || (!isActive && loadingOtherOperators.contains(op)) {
-                    // La fiche scopée charge et la tuile ne lui attribue rien :
-                    // un squelette plutôt que les bandes du support.
-                    SkeletonBlock(width: 160, height: 14, radius: SQRadius.sm)
-                        .accessibilityHidden(true)
-                } else {
-                    Text("Bandes non publiées")
-                        .font(SQType.caption)
-                        .foregroundStyle(SQColor.labelSecondary)
-                }
-            }
-            .padding(.leading, 4 + SQSpace.sm)
-            .padding(.bottom, SQSpace.sm2)
-        }
+        .padding(.vertical, SQSpace.md)
         .contentShape(Rectangle())
         if isSwitchable {
             Button {
@@ -1273,6 +1255,33 @@ struct AntennaDetailSheet: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(supportOperators.count > 1 ? .isSelected : [])
                 .accessibilityIdentifier("antenna.detail.operator.\(op)")
+        }
+    }
+
+    /// Les générations d'un opérateur en pastilles (forme B du 19/11).
+    @ViewBuilder
+    private func operatorGenerations(_ op: String, isActive: Bool) -> some View {
+        if let rows = bandRows(for: op) {
+            HStack(spacing: 4) {
+                ForEach(Self.generationTags(rows), id: \.generation) {
+                    FrequencyGenerationTag(generation: $0.generation, planned: $0.planned,
+                                           label: generationLabel($0.generation, in: rows))
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: Self.generationTags(rows).map {
+                let label = generationLabel($0.generation, in: rows)
+                return $0.planned ? String(localized: "\(label) en projet") : label
+            }.joined(separator: ", ")))
+        } else if (isActive && model.details == nil && model.error == nil) || (!isActive && loadingOtherOperators.contains(op)) {
+            // La fiche scopée charge et la tuile ne lui attribue rien :
+            // un squelette plutôt que les bandes du support.
+            SkeletonBlock(width: 120, height: 14, radius: SQRadius.sm)
+                .accessibilityHidden(true)
+        } else {
+            Text("Bandes non publiées")
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
         }
     }
 
@@ -1305,11 +1314,11 @@ struct AntennaDetailSheet: View {
         number.map { String(localized: "n° \($0)") } ?? String(localized: "n° non publié par l’ARCEP")
     }
 
-    /// Forme courte de la rangée Radio (Essentiel) : « n° 170023 », ou « n° non publié » une fois
+    /// Sous le nom de l'opérateur (Essentiel) : « N° de site 170023 », ou « N° de site non publié » une fois
     /// la fiche lue sans numéro ; rien tant qu'elle ne l'est pas.
     nonisolated static func operatorNumberShortText(_ number: String??) -> String? {
         guard let number else { return nil }
-        return number.map { String(localized: "n° \($0)") } ?? String(localized: "n° non publié")
+        return number.map { String(localized: "N° de site \($0)") } ?? String(localized: "N° de site non publié")
     }
 
     /// Lit une fois par support son historique ANFR : en France, et outre-mer une fois ses relevés
@@ -1348,22 +1357,34 @@ struct AntennaDetailSheet: View {
         return [ANFRText.date(latest.date), what].compactMap { $0 }.joined(separator: "\u{00A0}· ")
     }
 
-    /// « Ce que la communauté sait » (Web, planche du 13/11) : seulement ce que la fiche a déjà chargé.
+    /// Ce que la communauté sait, la discussion et le dernier changement ANFR : une ligne chacun,
+    /// dans une seule carte (choix d'Alexandre du 26/12). Seulement ce que la fiche a déjà chargé.
     @ViewBuilder
-    private func communityBlock(_ details: AntennaDetails, _ proxy: ScrollViewProxy) -> some View {
-        let identifiers = details.core?.cellIdentifiers
-        let facts = Self.communityFacts(
-            enb: identifiers?.enb ?? [],
-            gnb: identifiers?.gnb ?? [],
-            // Canada : les eNB/gNB servis sont tirés du registre ISED, pas des identifications.
-            identifiesNodes: market.uppercased() != "CA",
-            photos: details.photosCount ?? details.photos.count,
-            lastMeasurement: details.signalStats.flatMap { $0.measurementCount > 0 ? $0.lastMeasurement : nil }
-        )
-        if !facts.isEmpty {
-            AntennaCommunityCard(facts: facts) { target in
-                show(target.detailTab, proxy)
-            }
+    private func linksCard(_ proxy: ScrollViewProxy) -> some View {
+        let details = model.details
+        let identifiers = details?.core?.cellIdentifiers
+        let facts = details.map { details in
+            Self.communityFacts(
+                enb: identifiers?.enb ?? [],
+                gnb: identifiers?.gnb ?? [],
+                // Canada : les eNB/gNB servis sont tirés du registre ISED, pas des identifications.
+                identifiesNodes: market.uppercased() != "CA",
+                photos: details.photosCount ?? details.photos.count,
+                lastMeasurement: details.signalStats.flatMap { $0.measurementCount > 0 ? $0.lastMeasurement : nil }
+            )
+        } ?? []
+        let hasDiscussion = selectedOperator.uppercased() != "ALL"
+        let latest = Self.latestAnfrChange(anfrHistory)
+        if !facts.isEmpty || hasDiscussion || latest != nil {
+            AntennaLinksCard(
+                facts: facts,
+                onOpenFact: { show($0.detailTab, proxy) },
+                discussionCount: discussionCount,
+                onOpenDiscussion: hasDiscussion ? { showsDiscussion = true } : nil,
+                latestChange: latest,
+                historyCount: anfrHistory?.entries.count ?? 0,
+                onOpenHistory: { showsAnfrHistory = true }
+            )
         }
     }
 
@@ -1381,13 +1402,14 @@ struct AntennaDetailSheet: View {
                 facts.append(.init(text: gnb.count == 1 ? String(localized: "gNB \(list) validé") : String(localized: "gNB \(list) validés"),
                                    validated: true, tab: .identifiers))
             } else {
-                facts.append(.init(text: String(localized: "Pas encore identifié"), validated: false, tab: .identifiers))
+                facts.append(.init(text: String(localized: "Pas encore identifié"), value: String(localized: "Pas encore"),
+                                   validated: false, tab: .identifiers))
             }
         }
         facts.append(.init(text: photos > 0 ? String(localized: "\(photos) photo") : String(localized: "Aucune photo"),
-                           validated: false, tab: .photos))
+                           value: photos > 0 ? photos.formatted() : String(localized: "Aucune"), validated: false, tab: .photos))
         if let date = ANFRText.date(lastMeasurement, month: .abbreviated) {
-            facts.append(.init(text: String(localized: "Mesuré le \(date)"), validated: false, tab: .measures))
+            facts.append(.init(text: String(localized: "Mesuré le \(date)"), value: date, validated: false, tab: .measures))
         }
         return facts
     }
@@ -1647,9 +1669,16 @@ struct AntennaDetailSheet: View {
     }
 
     /// Bloc à petites capitales : le titre, puis son contenu.
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func section<Content: View>(_ title: String, detail: String? = nil,
+                                        @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.xs2) {
-            Text(LocalizedStringKey(title)).sqKicker().accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline, spacing: SQSpace.sm) {
+                Text(LocalizedStringKey(title)).sqKicker().accessibilityAddTraits(.isHeader)
+                if let detail {
+                    Spacer(minLength: 0)
+                    Text(verbatim: detail).font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
+                }
+            }
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2004,7 +2033,7 @@ struct AntennaDetailSheet: View {
 
     /// Le rayonnement du site : technologies, bandes, et — seulement quand les
     /// secteurs diffèrent réellement — la grille qui montre où est l'écart.
-    private func sectorContent(_ details: AntennaDetails) -> some View {
+    private func sectorContent(_ details: AntennaDetails) -> AntennaSectorGridView {
         // Canada : bandes et secteurs tirés des porteuses ISED (« LTE AWS », « 5G NR 3500 »).
         let carriers = market.uppercased() == "CA" ? (details.core?.radioCarriers ?? []) : []
         let isedBands = ISEDBandFamily.siteSystems(carriers)
@@ -2022,9 +2051,14 @@ struct AntennaDetailSheet: View {
             projectBands: details.core?.technologiesInProject ?? [],
             antennaHeightMeters: details.core?.siteInfo.radiatingHeightMeters,
             tint: operatorColor,
-            isDistributedSystem: isDistributedSystem
+            isDistributedSystem: isDistributedSystem,
+            listsBands: details.core?.frequencyBlocks == nil
         )
-        .foregroundStyle(SQColor.label)
+    }
+
+    /// « Antennes à 26 m », la hauteur d'émission déclarée.
+    private func antennaHeightText(_ details: AntennaDetails) -> String? {
+        details.core?.siteInfo.radiatingHeightMeters.map { String(localized: "Antennes à \(SQUnits.height(meters: $0.rounded()))") }
     }
 
     // MARK: Identifiants
@@ -2754,6 +2788,14 @@ struct AntennaCommunityFact: Equatable {
             }
         }
 
+        var title: String {
+            switch self {
+            case .identifiers: return String(localized: "Identification")
+            case .photos: return String(localized: "Photos")
+            case .measures: return String(localized: "Mesures")
+            }
+        }
+
         var hint: String {
             switch self {
             case .identifiers: return String(localized: "Ouvre l’onglet Identifiants")
@@ -2763,56 +2805,13 @@ struct AntennaCommunityFact: Equatable {
         }
     }
 
+    /// La phrase entière, que lit VoiceOver.
     let text: String
+    /// À droite du titre de sa ligne ; `nil` : la phrase entière.
+    var value: String? = nil
     /// Identifié par la communauté : coche verte, comme la pastille du Web.
     let validated: Bool
     let tab: Tab
-}
-
-/// Titre en kicker puis carte, comme les sections de la fiche.
-private struct AntennaEssentialSection<Content: View>: View {
-    let title: LocalizedStringKey
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: SQSpace.xs2) {
-            Text(title).sqKicker().accessibilityAddTraits(.isHeader)
-            content
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// « Dernier changement ANFR » de l'Essentiel (choix d'Alexandre du 20/11, comme le Web).
-struct AntennaLatestChangeCard: View {
-    let text: String
-    /// Relevés de l'historique ANFR du support ; le lien vers l'historique complet n'apparaît qu'au-delà d'un.
-    var entryCount: Int = 0
-    var onOpenHistory: (() -> Void)? = nil
-
-    var body: some View {
-        AntennaEssentialSection(title: "Dernier changement ANFR") {
-            VStack(alignment: .leading, spacing: SQSpace.sm) {
-                Text(verbatim: text)
-                    .font(SQType.body)
-                    .foregroundStyle(SQColor.label)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("antenna.detail.latestChange")
-                if entryCount > 1, let onOpenHistory {
-                    Button(action: onOpenHistory) {
-                        Label("Voir tout l’historique (\(entryCount) relevés)", systemImage: "clock.arrow.circlepath")
-                            .font(SQType.subhead(.semibold))
-                            .frame(minHeight: 44, alignment: .leading)
-                    }
-                    .tint(SQColor.accentInk)
-                    .accessibilityIdentifier("antenna.detail.anfrHistory")
-                }
-            }
-            .padding(SQSpace.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
-        }
-    }
 }
 
 /// Historique ANFR complet d'un support, ouvert depuis la fiche (IOS-037, comme l'onglet
@@ -2845,50 +2844,131 @@ struct AntennaAnfrHistorySheet: View {
     }
 }
 
-/// « Ce que la communauté sait » : une ligne par fait, chacune ouvrant son onglet (choix du 20/11).
-struct AntennaCommunityCard: View {
+/// Les liens de l'Essentiel en une carte : identification, photos, mesures, discussion et dernier
+/// changement ANFR. Le titre à gauche, ce qu'on en sait à droite (dessous s'il n'y a pas la place).
+struct AntennaLinksCard: View {
     let facts: [AntennaCommunityFact]
-    let onOpen: (AntennaCommunityFact.Tab) -> Void
+    let onOpenFact: (AntennaCommunityFact.Tab) -> Void
+    /// `nil` : compteur pas encore lu, ou lecture en échec.
+    let discussionCount: Int?
+    /// `nil` : pas de discussion sans opérateur choisi.
+    let onOpenDiscussion: (() -> Void)?
+    let latestChange: String?
+    /// Relevés de l'historique ANFR du support ; la ligne ne s'ouvre qu'au-delà d'un.
+    let historyCount: Int
+    let onOpenHistory: () -> Void
 
     var body: some View {
-        AntennaEssentialSection(title: "Ce que la communauté sait") {
-            VStack(spacing: 0) {
-                ForEach(Array(facts.enumerated()), id: \.offset) { index, fact in
-                    Button {
-                        onOpen(fact.tab)
-                    } label: {
-                        HStack(spacing: SQSpace.sm) {
-                            if fact.validated {
-                                Image(systemName: "checkmark.seal.fill")
-                                    .font(.subheadline)
-                                    .foregroundStyle(SQColor.success)
-                                    .accessibilityHidden(true)
-                            }
-                            Text(verbatim: fact.text)
-                                .font(SQType.body)
-                                .foregroundStyle(SQColor.label)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: SQSpace.sm)
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(SQColor.labelSecondary)
-                                .accessibilityHidden(true)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(SQPressButtonStyle())
-                    .accessibilityHint(fact.tab.hint)
-                    .overlay(alignment: .top) {
-                        if index > 0 { Rectangle().fill(SQColor.separator).frame(height: 1) }
-                    }
-                }
+        VStack(spacing: 0) {
+            ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                AntennaLinkRow(title: fact.tab.title, value: fact.value ?? fact.text, spoken: fact.text,
+                               validated: fact.validated, hint: fact.tab.hint) { onOpenFact(fact.tab) }
             }
-            .padding(.horizontal, SQSpace.md)
-            .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+            if let onOpenDiscussion {
+                AntennaLinkRow(title: String(localized: "antenna.tab.discussion"), value: Self.countText(discussionCount),
+                               action: onOpenDiscussion)
+                    .accessibilityIdentifier("antenna.detail.discussion")
+            }
+            if let latestChange {
+                AntennaLinkRow(title: String(localized: "Dernier changement ANFR"), value: latestChange,
+                               hint: historyCount > 1 ? String(localized: "Voir tout l’historique (\(historyCount) relevés)") : nil,
+                               action: historyCount > 1 ? onOpenHistory : nil)
+                    .accessibilityIdentifier("antenna.detail.latestChange")
+            }
         }
+        // Le filet du haut de la première ligne se confond avec le bord de la carte.
+        .padding(.top, -1)
+        .padding(.horizontal, SQSpace.md)
+        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("antenna.detail.community")
+    }
+
+    /// « Aucun message », « 1 message », « 12 messages » ; rien tant que le nombre est inconnu : un
+    /// échec de lecture n'écrit jamais « aucun message ».
+    nonisolated static func countText(_ count: Int?) -> String? {
+        guard let count else { return nil }
+        switch count {
+        case ..<1: return String(localized: "Aucun message")
+        case 1: return String(localized: "\(count) message")
+        default: return String(localized: "\(count) messages")
+        }
+    }
+}
+
+private struct AntennaLinkRow: View {
+    let title: String
+    let value: String?
+    /// Ce que lit VoiceOver à la place de `value`.
+    var spoken: String? = nil
+    var validated = false
+    var hint: String? = nil
+    let action: (() -> Void)?
+
+    var body: some View {
+        if let action {
+            Button {
+                Haptics.selection()
+                action()
+            } label: { row }
+            .buttonStyle(SQPressButtonStyle())
+            .accessibilityLabel(Text(verbatim: label))
+            .accessibilityHint(Text(verbatim: hint ?? ""))
+        } else {
+            row
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: label))
+        }
+    }
+
+    private var label: String { [title, spoken ?? value].compactMap { $0 }.joined(separator: ", ") }
+
+    private var row: some View {
+        HStack(spacing: SQSpace.sm) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: SQSpace.sm) {
+                    titleText.lineLimit(1).fixedSize()
+                    Spacer(minLength: SQSpace.sm)
+                    valueLine.lineLimit(1).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    titleText
+                    valueLine
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if action != nil {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(SQColor.labelTertiary)
+            }
+        }
+        .padding(.vertical, SQSpace.sm)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .contentShape(Rectangle())
+        .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
+    }
+
+    private var titleText: some View {
+        Text(verbatim: title).font(SQType.body).foregroundStyle(SQColor.label)
+    }
+
+    @ViewBuilder
+    private var valueLine: some View {
+        if let value {
+            HStack(spacing: SQSpace.xs) {
+                if validated {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.caption)
+                        .foregroundStyle(SQColor.success)
+                }
+                Text(verbatim: value)
+                    .font(SQType.subhead)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .multilineTextAlignment(.leading)
+            }
+        }
     }
 }
 
@@ -2908,9 +2988,15 @@ private struct BandLeaderLine: Shape {
 /// (`SQTopBar`) ; la croix reste à droite, comme sur toutes les feuilles.
 private struct AntennaPinnedBar<Actions: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqInSheet) private var inSheet
     let title: String
     @ObservedObject var state: SQPageBarState
     @ViewBuilder let actions: Actions
+
+    /// Sur une feuille vitrée, un fond opaque ferait une bande noire : le contenu s'efface
+    /// de lui-même sous la barre (`AntennaScrollEdges`).
+    private var showsFill: Bool { state.titleIsUnderBar && !(usesGlass && inSheet) }
 
     var body: some View {
         HStack(spacing: SQSpace.sm) {
@@ -2931,10 +3017,10 @@ private struct AntennaPinnedBar<Actions: View>: View {
         .padding(.top, SQSpace.lg)
         .padding(.bottom, SQSpace.sm)
         .background {
-            if state.titleIsUnderBar { SQColor.bg }
+            if showsFill { SQColor.bg }
         }
         .overlay(alignment: .bottom) {
-            if state.titleIsUnderBar {
+            if showsFill {
                 LinearGradient(colors: [SQColor.bg, SQColor.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
                     .frame(height: SQTopBar<EmptyView>.fadeHeight)
                     .offset(y: SQTopBar<EmptyView>.fadeHeight)
@@ -2942,11 +3028,53 @@ private struct AntennaPinnedBar<Actions: View>: View {
                     .accessibilityHidden(true)
             }
         }
+        // La barre commence en haut du défilement : sa hauteur suffit, dans le repère où
+        // l'en-tête mesure son titre. En coordonnées d'écran, la feuille qui monte à l'ouverture
+        // laissait une mesure périmée, et la barre se croyait défilée (retour d'Alexandre du 25/12).
         .background(GeometryReader { geo in
             Color.clear
-                .onAppear { state.update(barBottom: geo.frame(in: .global).maxY) }
-                .onChangeCompat(of: geo.frame(in: .global).maxY) { _, bottom in state.update(barBottom: bottom) }
+                .onAppear { state.update(barBottom: geo.size.height) }
+                .onChangeCompat(of: geo.size.height) { _, height in state.update(barBottom: height) }
         })
         .animation(reduceMotion ? nil : SQMotion.snappy, value: state.titleIsUnderBar)
+    }
+}
+
+/// Repère du défilement de la fiche et, sur une feuille vitrée, ses bords : le contenu s'efface
+/// sous la barre du haut et sous celle du bas, sans fond posé sur le verre.
+private struct AntennaScrollEdges: ViewModifier {
+    @ObservedObject var state: SQPageBarState
+    let bottomBarHeight: CGFloat
+    @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqInSheet) private var inSheet
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if usesGlass && inSheet {
+            content
+                .coordinateSpace(name: AntennaDetailHeaderSpace.scroll)
+                .mask { edges }
+        } else {
+            content.coordinateSpace(name: AntennaDetailHeaderSpace.scroll)
+        }
+    }
+
+    private var edges: some View {
+        VStack(spacing: 0) {
+            if state.titleIsUnderBar {
+                Color.clear.frame(height: state.barBottom)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                    .frame(height: SQTopBar<EmptyView>.fadeHeight)
+            }
+            Color.black
+            if bottomBarHeight > 0 {
+                // Effacé avant les boutons : le contenu ne se lit pas coupé à leur bord.
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: SQSpace.xxl)
+                Color.clear.frame(height: max(0, bottomBarHeight - SQSpace.sm))
+            }
+        }
+        // Sans barre du bas, le contenu va jusqu'au bord de l'écran.
+        .ignoresSafeArea(edges: bottomBarHeight > 0 ? [.top, .horizontal] : .all)
     }
 }

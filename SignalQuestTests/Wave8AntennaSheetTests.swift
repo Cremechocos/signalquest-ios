@@ -127,10 +127,10 @@ final class Wave8AntennaSheetTests: XCTestCase {
 
     func testDiscussionRowNeverTurnsAFailedReadIntoZero() {
         // Compteur inconnu (lecture en échec ou pas encore faite) : aucun texte, donc pas de « 0 ».
-        XCTAssertNil(AntennaDiscussionRow.countText(nil))
-        let none = AntennaDiscussionRow.countText(0)
-        let one = AntennaDiscussionRow.countText(1)
-        let many = AntennaDiscussionRow.countText(12)
+        XCTAssertNil(AntennaLinksCard.countText(nil))
+        let none = AntennaLinksCard.countText(0)
+        let one = AntennaLinksCard.countText(1)
+        let many = AntennaLinksCard.countText(12)
         XCTAssertNotNil(none)
         XCTAssertTrue(one?.contains("1") == true)
         XCTAssertTrue(many?.contains("12") == true)
@@ -177,5 +177,26 @@ final class Wave8AntennaSheetTests: XCTestCase {
     @MainActor
     func testCarPlayCommuneKeepsSmallWordsLowercase() {
         XCTAssertEqual(CarPlayDetailTemplateBuilder.communeLabel("AIX-EN-PROVENCE"), "Aix-en-Provence")
+    }
+
+    /// La barre du haut ne se condense qu'après un vrai défilement : au repos, un titre d'une ligne
+    /// finit plus haut qu'elle, et la fiche s'ouvrait avec son titre caché (retour du 25/12).
+    @MainActor
+    func testTheBarCondensesOnlyOnceTheTitleHasScrolledUnderIt() {
+        let bar = SQPageBarState()
+        bar.update(barBottom: 62)
+        func title(top: CGFloat, height: CGFloat) -> CGFloat {
+            AntennaDetailHeaderSpace.titleBottom(CGRect(x: 0, y: top, width: 200, height: height))
+        }
+        bar.update(titleBottom: title(top: 16, height: 40))
+        XCTAssertFalse(bar.titleIsUnderBar, "Fiche ouverte, rien n'a défilé")
+        bar.update(titleBottom: title(top: 0, height: 0))
+        XCTAssertFalse(bar.titleIsUnderBar, "Première mesure, avant la mise en page")
+        bar.update(titleBottom: title(top: -10, height: 90))
+        XCTAssertFalse(bar.titleIsUnderBar, "Un titre de deux lignes dépasse encore de la barre")
+        bar.update(titleBottom: title(top: -40, height: 90))
+        XCTAssertTrue(bar.titleIsUnderBar)
+        bar.update(titleBottom: title(top: 16, height: 40))
+        XCTAssertFalse(bar.titleIsUnderBar, "Revenu en haut")
     }
 }
