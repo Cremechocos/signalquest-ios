@@ -173,4 +173,37 @@ final class ConversationBubbleFixesTests: XCTestCase {
         await coordinator.load(conversationId: "c1", currentUserId: "me")
         XCTAssertNotNil(coordinator.errorMessage)
     }
+
+    // MARK: Bas de la conversation (MSB-35)
+
+    private func change(
+        from old: (top: CGFloat, height: CGFloat), to new: (top: CGFloat, height: CGFloat),
+        visible: (CGFloat, CGFloat) = (400, 400), wasNear: Bool = true, isScrolling: Bool = false
+    ) -> ThreadPlace.Change? {
+        ThreadPlace.change(
+            from: ThreadPlace(top: old.top, visibleHeight: visible.0, height: old.height),
+            to: ThreadPlace(top: new.top, visibleHeight: visible.1, height: new.height), wasNear: wasNear, isScrolling: isScrolling
+        )
+    }
+
+    func testAThreadThatGrowsUnderTheReaderIsStillFollowed() {
+        XCTAssertEqual(change(from: (600, 1_000), to: (600, 1_200)), .grew, "Un message de 200 points arrive")
+        XCTAssertNil(change(from: (600, 1_200), to: (640, 1_200)), "Le fil descend : rien à redemander")
+        XCTAssertEqual(change(from: (600, 1_000), to: (600, 1_000), visible: (400, 150)), .grew, "Le clavier s'ouvre")
+    }
+
+    func testOnlyAScrollLeavesTheBottom() {
+        XCTAssertEqual(change(from: (600, 1_000), to: (450, 1_000), isScrolling: true), .left)
+        XCTAssertEqual(
+            change(from: (600, 1_000), to: (610, 1_160), isScrolling: true), .left, "Une ligne d'au-dessus se mesure pendant le geste"
+        )
+        XCTAssertEqual(change(from: (600, 1_000), to: (100, 1_000)), .left, "Saut sans animation")
+        XCTAssertNil(change(from: (450, 1_000), to: (450, 1_200), wasNear: false), "Plus haut dans le fil, on y reste")
+    }
+
+    func testReachingTheBottomAndOutgrowingTheScreen() {
+        XCTAssertEqual(change(from: (400, 1_000), to: (520, 1_000), wasNear: false, isScrolling: true), .reached)
+        XCTAssertNil(change(from: (590, 1_000), to: (600, 1_000), isScrolling: true))
+        XCTAssertEqual(change(from: (0, 300), to: (0, 900)), .overflowed)
+    }
 }
