@@ -22,6 +22,21 @@ final class MapOutageFilterTests: XCTestCase {
         XCTAssertEqual(sheet(market: "FR", markets: markets).countryLabel, MapMarketNaming.name(france))
     }
 
+    func testCountrySearchIgnoresAccentsAndHyphens() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "market_registry_fallback", withExtension: "json"))
+        let markets = try JSONDecoder.signalQuest.decode(MarketRegistryPayload.self, from: Data(contentsOf: url)).markets
+        func codes(_ query: String) -> [String] { MapMarketNaming.search(markets, query: query).map(\.marketCode) }
+
+        XCTAssertGreaterThan(markets.count, 200)
+        XCTAssertEqual(codes("  ").count, markets.count, "Une recherche vide montre toute la liste")
+        let unitedStates = try XCTUnwrap(markets.first { $0.marketCode == "US" })
+        let typed = MapMarketNaming.name(unitedStates).folding(options: .diacriticInsensitive, locale: nil)
+            .lowercased().replacingOccurrences(of: "-", with: " ")
+        XCTAssertTrue(codes(typed).contains("US"), typed)
+        XCTAssertEqual(codes("martinique"), ["DROM"])
+        XCTAssertEqual(codes("zzz"), [])
+    }
+
     func testLocaleWithoutRegionDoesNotInventFrance() {
         XCTAssertEqual(MapMarketStore.resolvedLocaleMarketCode(nil), "UNKNOWN")
         XCTAssertEqual(MapMarketStore.resolvedLocaleMarketCode("   "), "UNKNOWN")

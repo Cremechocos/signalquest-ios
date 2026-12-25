@@ -306,21 +306,7 @@ struct MapLayersSheet: View {
     }
 
     private var countryPage: some View {
-        MapSheetSubpage(title: "Pays", backIdentifier: "map.layers.country.back") {
-            MapRowsTile {
-                ForEach(Array(allMarkets.enumerated()), id: \.element.id) { index, entry in
-                    let chosen = entry.code.caseInsensitiveCompare(market) == .orderedSame
-                        || entry.marketCode.caseInsensitiveCompare(market) == .orderedSame
-                    MapCheckRow(isOn: chosen, identifier: "map.filters.country.\(entry.code)") {
-                        onChooseMarket(entry)
-                    } label: {
-                        Text(MapMarketNaming.flag(entry.countryCode)).accessibilityHidden(true)
-                        Text(MapMarketNaming.name(entry)).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
-                    }
-                    .mapRowDivider(index > 0)
-                }
-            }
-        }
+        MapCountryPage(markets: allMarkets, market: market, onChoose: onChooseMarket)
     }
 
     private var networkPage: some View {
@@ -630,6 +616,46 @@ struct MapLayersSheet: View {
 
 }
 
+/// Page « Pays » de la feuille Carte. Le registre compte plus de 200 pays : la recherche évite de
+/// faire défiler toute la liste (demande d'Alexandre du 25/12).
+struct MapCountryPage: View {
+    let markets: [MarketRegistryEntry]
+    let market: String
+    let onChoose: (MarketRegistryEntry) -> Void
+    @State private var query = ""
+
+    var body: some View {
+        let found = MapMarketNaming.search(markets, query: query)
+        MapSheetSubpage(title: "Pays", backIdentifier: "map.layers.country.back") {
+            SQSearchField(text: $query, placeholder: "Rechercher un pays")
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("map.layers.country.search")
+            if found.isEmpty {
+                Text("Aucun résultat")
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .padding(.horizontal, SQSpace.xs)
+                    .task { UIAccessibility.post(notification: .announcement, argument: String(localized: "Aucun résultat")) }
+            } else {
+                MapRowsTile {
+                    ForEach(Array(found.enumerated()), id: \.element.id) { index, entry in
+                        let chosen = entry.code.caseInsensitiveCompare(market) == .orderedSame
+                            || entry.marketCode.caseInsensitiveCompare(market) == .orderedSame
+                        MapCheckRow(isOn: chosen, identifier: "map.filters.country.\(entry.code)") {
+                            onChoose(entry)
+                        } label: {
+                            Text(MapMarketNaming.flag(entry.countryCode)).accessibilityHidden(true)
+                            Text(MapMarketNaming.name(entry)).font(SQType.callout(.semibold)).foregroundStyle(SQColor.label)
+                        }
+                        .mapRowDivider(index > 0)
+                    }
+                }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+}
+
 /// Noms et drapeaux des pays du registre, partagés par la feuille Carte.
 enum MapMarketNaming {
     /// Le code interne sans région ne désigne aucun pays. N’inviter à
@@ -643,6 +669,24 @@ enum MapMarketNaming {
     static func name(_ entry: MarketRegistryEntry) -> String {
         if entry.marketCode.uppercased() == "DROM" { return String(localized: "Outre-mer français") }
         return Locale.current.localizedString(forRegionCode: entry.countryCode.uppercased()) ?? entry.label
+    }
+
+    /// Sans tenir compte des accents, des majuscules ni des traits d'union (« etats unis »).
+    /// L'outre-mer se trouve aussi par ses territoires.
+    static func search(_ entries: [MarketRegistryEntry], query: String) -> [MarketRegistryEntry] {
+        let needle = folded(query)
+        guard !needle.isEmpty else { return entries }
+        return entries.filter { entry in
+            let territories = entry.marketCode.uppercased() == "DROM" ? DromRegion.allCases.map(\.displayName) : []
+            return ([name(entry)] + territories).contains { folded($0).contains(needle) }
+        }
+    }
+
+    private static func folded(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
     }
 
     static func title(_ entry: MarketRegistryEntry) -> String { "\(flag(entry.countryCode)) \(name(entry))" }

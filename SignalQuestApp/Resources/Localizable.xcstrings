@@ -81939,6 +81939,22 @@
         }
       }
     },
+    "Rechercher un pays" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search for a country"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher un pays"
+          }
+        }
+      }
+    },
     "Rechercher un site" : {
       "localizations" : {
         "en" : {
