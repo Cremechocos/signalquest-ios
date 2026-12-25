@@ -594,6 +594,9 @@ struct SpeedtestRunResult: Codable, Identifiable, Equatable {
     /// Affichage seul, jamais envoyé : dans `networkOperatorName`, le serveur compterait ce test
     /// parmi ceux du réseau mobile de cet opérateur.
     var accessProviderName: String?
+    /// iPhone à l'étranger avec la SIM de chez lui : le réseau visité est inconnu, le nom affiché est
+    /// celui de la SIM (choix d'Alexandre du 25/12). Dit par le serveur, jamais deviné ici.
+    var roamsWithoutNetwork: Bool?
     let wifiSSID: String?
     let city: String?
     /// Adresse (rue + commune) reverse-géocodée du point de mesure. Envoyée au
@@ -812,6 +815,11 @@ struct SpeedtestRunResult: Codable, Identifiable, Equatable {
         return brand
     }
 
+    /// « Free Mobile · itinérance » pour un test fait à l'étranger, le nom seul sinon.
+    func withRoaming(_ name: String) -> String {
+        roamsWithoutNetwork == true ? SpeedtestServedOperatorDisplay.roamingLabel(name) : name
+    }
+
     /// Le nom complet du fournisseur d'un test fait sur une box : celui servi pour un test relu,
     /// sinon celui que l'iPhone a reconnu. Nil en cellulaire et sous VPN.
     var accessOperatorName: String? {
@@ -839,7 +847,9 @@ struct SpeedtestRunResult: Codable, Identifiable, Equatable {
         }
     }
 
-    var networkShareDisplayName: String {
+    var networkShareDisplayName: String { withRoaming(networkNameWithoutRoaming) }
+
+    private var networkNameWithoutRoaming: String {
         switch connectionType {
         case .wifi:
             // Affiche le FAI (résolu par IP) plutôt
@@ -1440,6 +1450,17 @@ struct SpeedtestSaveResponse: Codable {
     var resolvedOperatorKey: String? { responseString("operatorKey") }
     var resolvedMvnoKey: String? { responseString("mvnoKey") }
     var resolvedMvnoName: String? { responseString("mvnoName") }
+
+    /// Le serveur a rangé ce test dans le pays visité, sans réseau connu.
+    var roamsWithoutNetwork: Bool {
+        guard case .object(let display)? = responseObject?["operatorDisplay"] else { return false }
+        func text(_ key: String) -> String? {
+            guard case .string(let value)? = display[key] else { return nil }
+            return value
+        }
+        return SpeedtestServedOperatorDisplay(brand: text("brand"), network: text("network"), networkKey: text("networkKey"),
+                                              brandSource: text("brandSource")).roamsWithoutNetwork
+    }
 }
 
 /// MVNO-1 r3 : l'opérateur d'un speedtest servi en PARTIES par l'API (jamais une phrase).
@@ -1450,6 +1471,15 @@ struct SpeedtestServedOperatorDisplay: Codable, Equatable {
     let brand: String?
     let network: String?
     let networkKey: String?
+    var brandSource: String? = nil
+
+    /// iPhone à l'étranger : la SIM seule est connue (PR backend #2292). Avec un réseau, c'est
+    /// l'itinérance d'Android, qui nomme les deux.
+    var roamsWithoutNetwork: Bool {
+        brandSource == "sim-roaming" && brand?.isEmpty == false && network?.isEmpty != false
+    }
+
+    static func roamingLabel(_ brand: String) -> String { String(localized: "\(brand) · itinérance") }
 }
 
 struct SpeedtestDetail: Decodable, Identifiable, Equatable {

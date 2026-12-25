@@ -294,6 +294,25 @@ final class SpeedtestPublicationDefaultsTests: XCTestCase {
         XCTAssertNil(body["automationId"])
     }
 
+    /// Test fait en Turquie avec une SIM Free (backend #2292) : la réponse du serveur change le nom
+    /// affiché de l'historique local, jamais ce que l'iPhone a mesuré.
+    func testRoamingAnswerNamesTheTestInLocalHistory() async throws {
+        let f = try fixture(user: "roaming-owner")
+        let value = result().withDriveTestContext(runID: UUID())
+        MockURLProtocol.requestHandler = { request in
+            (HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!, Data("""
+            {"success":true,"data":{"id":"srv-1","marketCode":"TR","isRoaming":true,"operatorKey":null,"mobileOperator":null,
+             "operatorDisplay":{"brand":"Free Mobile","brandSource":"sim-roaming","network":null,"networkKey":null}}}
+            """.utf8))
+        }
+        try await f.service.save(value)
+        let history = await f.recreatedService().history()
+        XCTAssertEqual(history.map(\.id), [value.id])
+        XCTAssertEqual(history.first?.roamsWithoutNetwork, true)
+        XCTAssertEqual(history.first?.downloadAverageMbps, value.downloadAverageMbps)
+        XCTAssertNil(history.first?.networkOperatorName, "la mesure n'est pas réécrite")
+    }
+
     func testMissingPositionIsNotInventedByAutomaticPublication() async throws {
         let f = try fixture()
         await requireQueuedFailure { try await f.service.save(result(coordinate: nil)) }

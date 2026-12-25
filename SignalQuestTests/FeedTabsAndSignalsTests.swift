@@ -627,6 +627,23 @@ final class FeedRoamingSpeedtestTests: XCTestCase {
         XCTAssertEqual(item.signal?.isRoaming, true)
         XCTAssertEqual(item.signal?.observedPlmn, "26202")
         XCTAssertEqual(item.signal?.simPlmn, "20801")
+        XCTAssertEqual(item.signal?.displayOperator, "Vodafone Germany")
+        XCTAssertEqual(item.signal?.roamingNote, String(localized: "SIM \("Orange F")"))
+    }
+
+    /// iPhone à l'étranger (backend #2292) : aucun réseau servi, la carte nomme la SIM au lieu de rester vide.
+    func testUnknownVisitedNetworkShowsTheSimAsRoaming() throws {
+        let signal = try JSONDecoder.signalQuest.decode(SocialSignalSummary.self, from: Data("""
+        {"type":"speedtest","technology":"5G NSA","operator":null,"servingOperator":null,
+         "simOperator":"Free Mobile","isRoaming":true,"detectedTechs":[]}
+        """.utf8))
+        XCTAssertEqual(signal.displayOperator, "Free Mobile")
+        XCTAssertEqual(signal.roamingNote, String(localized: "itinérance"))
+        let home = try JSONDecoder.signalQuest.decode(SocialSignalSummary.self, from: Data("""
+        {"type":"speedtest","operator":null,"simOperator":"Free Mobile","isRoaming":false,"detectedTechs":[]}
+        """.utf8))
+        XCTAssertNil(home.displayOperator, "sans itinérance, la SIM ne passe pas pour le réseau")
+        XCTAssertNil(home.roamingNote)
     }
 }
 

@@ -83,7 +83,7 @@ struct SpeedtestHistoryRow: View {
         var parts = [result.networkDisplayName]
         if result.runOrigin == "drive_test" { parts.insert(String(localized: "Drive Test"), at: 0) }
         if let op = result.displayOperatorName?.trimmingCharacters(in: .whitespacesAndNewlines), !op.isEmpty {
-            parts.append(op)
+            parts.append(result.withRoaming(op))
         }
         if let city = result.city?.trimmingCharacters(in: .whitespacesAndNewlines), !city.isEmpty {
             parts.append(city)

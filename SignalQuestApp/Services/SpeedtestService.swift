@@ -3201,6 +3201,17 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
     }
 
     private let historyMutations = SpeedtestMutationQueue()
+    /// Le serveur a reconnu un test fait à l'étranger : l'historique de l'iPhone le dit aussi.
+    private func markRoaming(_ id: UUID, ownerScopeId: String) async throws {
+        try await historyMutations.perform { [self] in
+            let key = "history-\(LocalAccountScope.storageNamespace(for: ownerScopeId))"
+            guard var values = try await historyCache.read([SpeedtestRunResult].self, for: key),
+                  let index = values.firstIndex(where: { $0.id == id }) else { return }
+            values[index].roamsWithoutNetwork = true
+            try await historyCache.write(values, for: key)
+        }
+    }
+
     private func appendHistory(_ result: SpeedtestRunResult) async throws {
         try await historyMutations.perform { [self] in try await appendOwnedHistory(result) }
     }
@@ -3347,6 +3358,7 @@ final class SpeedtestService: SpeedtestServicing, @unchecked Sendable {
                 ownerScopeId: ownerScopeId
             )
         }
+        if response.roamsWithoutNetwork { try? await markRoaming(pending.result.id, ownerScopeId: ownerScopeId) }
         if let serverId = response.resolvedID {
             // Mémorisé pour TOUS : sans cet id, un test de l'historique ne peut
             // plus être ciblé (publication a posteriori). Il n'était conservé

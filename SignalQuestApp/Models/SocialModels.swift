@@ -517,6 +517,18 @@ struct SocialSignalSummary: Codable, Equatable {
     /// Tracé d'une session (au plus 64 points, dans l'ordre du trajet) ; vide sinon.
     let mapPoints: [SocialMapPoint]
 
+    /// iPhone à l'étranger : le réseau visité est inconnu, seule la SIM a un nom (choix d'Alexandre du 25/12).
+    var roamsWithoutNetwork: Bool {
+        isRoaming == true && (servingOperator ?? `operator`) == nil && simOperator?.isEmpty == false
+    }
+    /// L'opérateur à écrire : le réseau, sinon la SIM d'un tel test.
+    var displayOperator: String? { servingOperator ?? `operator` ?? (roamsWithoutNetwork ? simOperator : nil) }
+    /// La SIM d'origine, montrée seulement quand elle voyage ; « itinérance » quand son nom est déjà écrit.
+    var roamingNote: String? {
+        guard isRoaming == true, let simOperator else { return nil }
+        return roamsWithoutNetwork ? String(localized: "itinérance") : String(localized: "SIM \(simOperator)")
+    }
+
     enum CodingKeys: String, CodingKey {
         case detailsHidden, detailsHiddenReason, mapPoints, testPublicOnMap
         case type, technology, rsrp, rsrq, sinr, band, cellId, pci, city, capturedAt, downloadMbps, uploadMbps, pingMs, jitterMs, maxDownloadMbps, distanceMeters, durationSeconds, detectedTechs, averageSignalDbm, minSignalDbm, maxSignalDbm, pointsCount, siteLabel, siteName, identifierType, identifierValue, identifierSource, validationCount, ratingStars, ratingTrend, frequency, earfcn, arfcn, sectors, deviceModel, serverName, latitude, longitude, servingOperator, simOperator, isRoaming, observedPlmn, simPlmn

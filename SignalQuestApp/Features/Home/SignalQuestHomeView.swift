@@ -1306,7 +1306,7 @@ struct SignalQuestHomeView: View {
         let local = testHistory.first.map {
             DisplayedMeasurement(date: $0.createdAt, downloadMbps: $0.downloadAverageMbps,
                                  uploadMbps: $0.uploadAverageMbps, latencyMs: $0.primaryPingMs, technology: measurementTech($0),
-                                 operatorName: $0.displayOperatorName)
+                                 operatorName: $0.displayOperatorName.map($0.withRoaming))
         }
         let account = accountLatest.flatMap { test -> DisplayedMeasurement? in
             guard let download = test.downloadAverageMbps else { return nil }

@@ -9,7 +9,7 @@ struct FeedSpeedReceipt: View {
     private let peak: Double?
     private let carrier: String?
     private let technology: String?
-    private let roamingSIM: String?
+    private let roamingNote: String?
     private let points: Int?
     private let composing: Bool
     private let opensDetail: Bool
@@ -26,9 +26,9 @@ struct FeedSpeedReceipt: View {
         upload = signal.uploadMbps
         latency = signal.pingMs
         peak = signal.maxDownloadMbps
-        carrier = signal.servingOperator ?? signal.operator
+        carrier = signal.displayOperator
         technology = signal.technology
-        roamingSIM = signal.isRoaming == true ? signal.simOperator : nil
+        roamingNote = signal.roamingNote
         self.testID = testID
         self.points = points
         self.opensDetail = opensDetail
@@ -40,9 +40,11 @@ struct FeedSpeedReceipt: View {
         upload = test.uploadSpeed
         latency = test.ping
         peak = nil
-        carrier = SpeedtestAccountHistory.operatorLabel(display: test.operatorDisplay, raw: test.mobileOperator)
+        let roams = test.operatorDisplay?.roamsWithoutNetwork == true
+        carrier = roams ? test.operatorDisplay?.brand
+            : SpeedtestAccountHistory.operatorLabel(display: test.operatorDisplay, raw: test.mobileOperator)
         technology = test.networkType
-        roamingSIM = nil
+        roamingNote = roams ? String(localized: "itinérance") : nil
         testID = test.id
         points = nil
         opensDetail = false
@@ -165,7 +167,7 @@ struct FeedSpeedReceipt: View {
             }
             let line = FeedNetworkLine(operator: carrier.map(SQBrand.operatorDisplayLabel),
                                        technology: technology,
-                                       detail: roamingSIM.map { String(localized: "SIM \($0)") },
+                                       detail: roamingNote,
                                        neutral: true)
             if line.isEmpty {
                 Label("Test de débit", systemImage: "speedometer")

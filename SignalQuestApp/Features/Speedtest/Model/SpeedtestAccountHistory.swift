@@ -170,6 +170,7 @@ extension SpeedtestAccountHistory {
         )
         // IOS-037 : ce que la fiche servie sait en plus (test Android compris).
         result.uploadServerName = detail.uploadServerName
+        result.roamsWithoutNetwork = detail.operatorDisplay?.roamsWithoutNetwork == true ? true : nil
         result.networkChangedDuringTest = (detail.transportChangedDuringTest == true || detail.radioTechChangedDuringTest == true)
             ? true : nil
         result.servedBufferbloatGrade = detail.bufferbloatGrade
@@ -210,6 +211,7 @@ extension SpeedtestAccountHistory {
         guard let brand = display.brand?.trimmingCharacters(in: .whitespacesAndNewlines), !brand.isEmpty else {
             return network
         }
+        if display.roamsWithoutNetwork { return SpeedtestServedOperatorDisplay.roamingLabel(brand) }
         return network.map { String(localized: "\(brand) · réseau \($0)") } ?? brand
     }
 

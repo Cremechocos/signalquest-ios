@@ -114486,6 +114486,38 @@
         }
       }
     },
+    "%@ · itinérance" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · roaming"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · itinérance"
+          }
+        }
+      }
+    },
+    "itinérance" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "roaming"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "itinérance"
+          }
+        }
+      }
+    },
     "%@ · réseau %@" : {
       "localizations" : {
         "en" : {

@@ -133,9 +133,9 @@ struct SpeedtestCardView: View {
         }
 
         let network = FeedNetworkLine(
-            operator: signal?.servingOperator ?? signal?.operator,
+            operator: signal?.displayOperator,
             technology: signal?.technology,
-            detail: roamingDetail
+            detail: signal?.roamingNote
         )
         let open = FeedOpenCapsule(title: String(localized: "Voir le test"), onOpenPost: onTap)
         // Une rangée, puis une pile en très grand texte. `AnyLayout` garde les mêmes éléments d'une
@@ -204,7 +204,7 @@ struct SpeedtestCardView: View {
                         .font(SQType.subhead(.bold))
                         .foregroundStyle(SQColor.ink2)
                 }
-                FeedNetworkLine(operator: signal?.servingOperator ?? signal?.operator, technology: signal?.technology)
+                FeedNetworkLine(operator: signal?.displayOperator, technology: signal?.technology)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
@@ -235,11 +235,5 @@ struct SpeedtestCardView: View {
     private var measuredDownload: Double? {
         guard let download = signal?.downloadMbps, download > 0 else { return nil }
         return download
-    }
-
-    /// SIM d'origine, montrée seulement quand elle voyage.
-    private var roamingDetail: String? {
-        guard signal?.isRoaming == true, let sim = signal?.simOperator else { return nil }
-        return String(localized: "SIM \(sim)")
     }
 }

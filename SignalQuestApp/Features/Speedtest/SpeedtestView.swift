@@ -204,7 +204,8 @@ struct SpeedtestView: View {
                 ?? detectedOperator?.label
                 ?? detectedOperator?.brandWithoutNetwork
             // Nom complet, comme sur l'image de partage (demande du 25/12).
-            return SQBrand.operatorName(name) ?? name
+            let label = SQBrand.operatorName(name) ?? name
+            return label.map { result?.withRoaming($0) ?? $0 }
         case .wired, .other:
             return nil
         }
@@ -1924,6 +1925,8 @@ struct SpeedtestView: View {
         history = await services.speedtest.history()
         await refreshPendingSaves()
         try ensureActiveRunSession(sessionID)
+        // Test fait à l'étranger : le serveur vient de le dire, le résultat et son image aussi.
+        if history.first(where: { $0.id == measured.id })?.roamsWithoutNetwork == true { result?.roamsWithoutNetwork = true }
         phase = .finished
         if failedSaveID != measured.id {
             receiveRanking(for: measured.id)

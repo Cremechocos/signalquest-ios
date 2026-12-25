@@ -366,6 +366,37 @@ final class AccountSpeedtestDetailTests: XCTestCase {
         XCTAssertEqual(AccountSpeedtestRow(test: listed).subtitleLine, "4G · \(brand)")
     }
 
+    /// iPhone à l'étranger (choix d'Alexandre du 25/12) : l'opérateur de la SIM et la mention
+    /// « itinérance », partout où le nom s'affiche. Avec un réseau connu (Android), rien ne change.
+    func testRoamingWithoutANetworkNamesTheSIMAndSaysRoaming() throws {
+        let label = String(localized: "\("Free Mobile") · itinérance")
+        let served = #""operatorDisplay":{"brand":"Free Mobile","brandSource":"sim-roaming","network":null,"networkKey":null}"#
+        let reread = SpeedtestAccountHistory.runResult(from: try detail(
+            #"{"id":"tr","timestamp":"2026-12-25T10:00:00.000Z","averageSpeed":1156,"uploadSpeed":103,"ping":109,"connectionType":"5G NSA","networkType":"CELLULAR","marketCode":"TR","# + served + "}"))
+        XCTAssertNil(reread.networkOperatorName, "aucun réseau attribué")
+        XCTAssertEqual(SpeedtestDetailContent.operatorLabel(for: reread), label)
+        XCTAssertEqual(SpeedtestDetailContent.networkLine(for: reread), String(localized: "\("Free Mobile 5G NSA") · itinérance"))
+        XCTAssertEqual(SpeedtestHistoryRow(result: reread).subtitleLine, "5G NSA · \(label)")
+        let line = try XCTUnwrap(SQShareCardBuilder.networkLine(for: reread))
+        XCTAssertEqual([line.name, line.detail], [label, "5G NSA"])
+        XCTAssertNotNil(line.barColor, "la couleur de Free")
+
+        // Le même test, encore dans l'historique de l'iPhone sous son nom court.
+        var local = SpeedtestRunResult(label: "local", downloadMbps: 80, downloadAverageMbps: 80, downloadMaxMbps: 90,
+                                       durationSeconds: 10, connectionType: .cellular, cellularTechnology: .fiveGNSA, networkOperatorName: "Free")
+        XCTAssertEqual(SpeedtestDetailContent.operatorLabel(for: local), "Free Mobile")
+        local.roamsWithoutNetwork = true
+        XCTAssertEqual(SpeedtestDetailContent.operatorLabel(for: local), label)
+        XCTAssertEqual(SpeedtestDetailContent.networkLine(for: local), String(localized: "\("Free Mobile 5G NSA") · itinérance"))
+
+        let listed = try JSONDecoder.signalQuest.decode(SocialShareableSpeedtest.self, from: Data(
+            (#"{"id":"y","averageSpeed":50,"networkType":"5G NSA","mobileOperator":null,"# + served + "}").utf8))
+        XCTAssertTrue(AccountSpeedtestRow(test: listed).subtitleLine.hasSuffix(label), AccountSpeedtestRow(test: listed).subtitleLine)
+        XCTAssertEqual(SpeedtestAccountHistory.operatorLabel(
+            display: .init(brand: "Free", network: "Orange", networkKey: "ORANGE", brandSource: "sim-roaming"), raw: nil),
+                       String(localized: "\("Free") · réseau \("Orange")"))
+    }
+
     /// AIRMOB-1 (servi le 20/11) : un MVNO multi-réseaux reconnu à son AS s'affiche par sa
     /// marque seule, sans réseau ni couleur, et cette marque ne part jamais à l'envoi.
     func testAirmobBrandIsShownWithoutANetworkAndNeverSent() throws {

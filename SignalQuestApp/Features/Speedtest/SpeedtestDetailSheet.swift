@@ -211,6 +211,10 @@ struct SpeedtestDetailContent: View {
     private var operatorLabel: String? { Self.operatorLabel(for: result) }
 
     nonisolated static func operatorLabel(for result: SpeedtestRunResult) -> String? {
+        operatorName(for: result).map(result.withRoaming)
+    }
+
+    private nonisolated static func operatorName(for result: SpeedtestRunResult) -> String? {
         if let provider = result.accessOperatorName { return provider }
         guard let raw = result.displayOperatorName?.trimmedNonEmptyDetail else { return nil }
         return result.connectionType == .cellular ? SQBrand.operatorName(raw) ?? raw : raw
@@ -223,7 +227,7 @@ struct SpeedtestDetailContent: View {
         // Sur une box, la ligne porte déjà le nom complet du fournisseur.
         guard result.connectionType == .cellular else { return result.networkShareDisplayName }
         return networkLine(result.networkShareDisplayName, served: result.networkOperatorName?.trimmedNonEmptyDetail,
-                           label: operatorLabel(for: result))
+                           label: operatorName(for: result))
     }
 
     /// Le nom du réseau, en tête de ligne, prend le nom du sur-titre ; seule sa PREMIÈRE

@@ -220,7 +220,7 @@ enum SQShareCardBuilder {
             // repli se lirait « Free » (#6B7280). Hors palette, son nom seul.
             let colors = SQBrand.operatorColors(name)
             let isKnown = colors.name != SQBrand.defaultOperator.name
-            return .init(name: name, detail: link, barColor: isKnown ? UIColor(colors.solid) : nil)
+            return .init(name: result.withRoaming(name), detail: link, barColor: isKnown ? UIColor(colors.solid) : nil)
         }
         return link.map { .init(name: $0, detail: nil, barColor: nil) }
     }
