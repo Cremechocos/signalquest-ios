@@ -22,6 +22,36 @@ enum SocialPresenceStatus: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// Présence servie avec un ami, un membre de conversation ou une position : trois réponses, une règle.
+protocol ServedPresence {
+    var status: String? { get }
+    var lastSeenAt: Date? { get }
+    var isOnline: Bool? { get }
+}
+
+extension SocialPresence: ServedPresence {}
+extension FriendPresence: ServedPresence {}
+
+extension ServedPresence {
+    /// Ce qu'on montre de quelqu'un, même règle qu'Android (25/12) : rien hors ligne ou invisible, sinon son
+    /// statut. « Absent » et « Ne pas déranger » restent réglés après le départ : le serveur ne les efface
+    /// pas, donc ils ne valent qu'avec une visite de moins de deux minutes.
+    func shownStatus(now: Date = Date()) -> SocialPresenceStatus? {
+        let served = status.flatMap { SocialPresenceStatus(rawValue: $0.lowercased()) }
+        switch served {
+        case .offline, .invisible: return nil
+        case .away, .dnd: return isOnline == true || wasSeenRecently(now: now) ? served : nil
+        case .online, nil: return isOnline == true ? .online : nil
+        }
+    }
+
+    func wasSeenRecently(now: Date = Date()) -> Bool {
+        guard let lastSeenAt else { return false }
+        let age = now.timeIntervalSince(lastSeenAt)
+        return age > -60 && age < 120
+    }
+}
+
 /// Mode de partage de la position en direct avec les amis. Réglage **local**
 /// (comme Android `social_live_mode`), jamais transmis au backend : il pilote
 /// seulement QUAND l'app publie, pas ce que le serveur re-sert.

@@ -281,12 +281,7 @@ struct FriendLiveSheet: View {
     // MARK: Présence
 
     private var presenceColor: Color {
-        switch friend.presenceStatus {
-        case .online: return SQColor.success
-        case .away: return SQColor.warning
-        case .dnd: return SQColor.danger
-        case .offline, .invisible: return SQColor.labelTertiary
-        }
+        friend.presenceStatus.dotColor
     }
 }
 

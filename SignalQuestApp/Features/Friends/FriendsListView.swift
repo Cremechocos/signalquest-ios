@@ -215,7 +215,7 @@ struct FriendsListView: View {
                             }
                             .buttonStyle(SQPressButtonStyle())
                             .accessibilityHint(SQElision.apply(String(localized: "Ouvre le profil de \(friend.displayName)"), name: friend.displayName))
-                            .accessibilityValue(friend.presence?.isOnline == true ? Text("En ligne") : Text(verbatim: ""))
+                            .accessibilityValue(Text(verbatim: friend.presence?.shownStatus()?.label ?? ""))
                             writeButton(friend)
                         }
                     }
@@ -506,11 +506,12 @@ struct FriendsListView: View {
     }
 
     private func friendRow(_ friend: Friend) -> some View {
-        HStack(spacing: 12) {
+        let presence = friend.presence?.shownStatus()
+        return HStack(spacing: 12) {
             ZStack(alignment: .bottomTrailing) {
                 SQAvatar(url: friend.avatarUrl, name: friend.displayName)
-                if friend.presence?.isOnline == true {
-                    Circle().fill(SQColor.success).frame(width: 14, height: 14)
+                if let presence {
+                    Circle().fill(presence.dotColor).frame(width: 14, height: 14)
                         .overlay(Circle().stroke(SQColor.surface, lineWidth: 2))
                         .offset(x: 2, y: 2)
                 }
@@ -522,7 +523,10 @@ struct FriendsListView: View {
                     .foregroundStyle(SQColor.label)
                 if let custom = friend.presence?.customStatus {
                     Text(custom).font(SQType.caption).foregroundStyle(SQColor.labelSecondary)
-                } else if let last = friend.presence?.lastSeenAt, friend.presence?.isOnline != true {
+                } else if let presence, presence != .online {
+                    // La couleur seule ne suffit pas à dire « Absent ».
+                    Text(verbatim: presence.label).font(SQType.caption).foregroundStyle(presence.inkColor)
+                } else if let last = friend.presence?.lastSeenAt, presence == nil {
                     Text(last, format: .relative(presentation: .named))
                         .font(SQFont.body(12, relativeTo: .caption2))
                         .foregroundStyle(SQColor.labelSecondary)

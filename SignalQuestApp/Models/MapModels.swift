@@ -122,6 +122,8 @@ extension SocialFriendLive {
     var presenceStatus: SocialPresenceStatus {
         if let raw = presence?.status?.lowercased(),
            let status = SocialPresenceStatus(rawValue: raw) {
+            // « Absent » de la veille : sans visite ni position récente, il ne dit plus rien.
+            if status == .away || status == .dnd, presence?.wasSeenRecently() != true, hasStaleLocation() { return .offline }
             return status
         }
         return presence?.isOnline == true ? .online : .offline

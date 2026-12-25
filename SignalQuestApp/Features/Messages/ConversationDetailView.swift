@@ -1532,9 +1532,9 @@ struct ConversationDetailView: View {
             HStack(spacing: SQSpace.sm2) {
                 ConversationAvatar(conversation: conversation, currentUserId: currentUserId, size: 38)
                     .overlay(alignment: .bottomTrailing) {
-                        if otherIsOnline {
+                        if let otherPresence {
                             Circle()
-                                .fill(SQColor.brandGreen)
+                                .fill(otherPresence.dotColor)
                                 .frame(width: 12, height: 12)
                                 .overlay { Circle().stroke(SQColor.bg, lineWidth: 2.5) }
                                 .offset(x: 2, y: 2)
@@ -1557,11 +1557,11 @@ struct ConversationDetailView: View {
                             size: 12
                         )
                     }
-                    if otherIsOnline || conversation.isGroup || otherLastSeenLabel != nil {
-                        if otherIsOnline {
-                            Text("en ligne")
+                    if otherPresence != nil || conversation.isGroup || otherLastSeenLabel != nil {
+                        if let otherPresence {
+                            Text(verbatim: otherPresence.label.lowercased())
                                 .font(SQType.micro)
-                                .foregroundStyle(SQColor.successInk)
+                                .foregroundStyle(otherPresence.inkColor)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
                                 .accessibilityIdentifier("conversation.status")
@@ -1711,12 +1711,14 @@ struct ConversationDetailView: View {
         return conversation.participants.first { $0.userId != currentUserId }?.user.avatarUrl
     }
 
-    /// Présence : l'autre participant (1:1) est en ligne. `conversation` est figée
-    /// à l'ouverture ; une fois la présence en direct connue, elle prend le relais.
-    private var otherIsOnline: Bool {
-        guard !conversation.isGroup else { return false }
-        if viewersKnown { return otherIsViewing }
-        return conversation.participants.contains { $0.userId != currentUserId && $0.presence?.isOnline == true }
+    /// Présence de l'autre participant (1:1). `conversation` est figée à l'ouverture ; une fois la
+    /// présence en direct connue, elle prend le relais, au statut que l'autre a réglé.
+    private var otherPresence: SocialPresenceStatus? {
+        guard !conversation.isGroup else { return nil }
+        guard viewersKnown else { return conversation.otherPresence(excluding: currentUserId) }
+        guard otherIsViewing else { return nil }
+        let served = conversation.participants.first { $0.userId != currentUserId }?.presence?.status
+        return [.away, .dnd].first { $0.rawValue == served?.lowercased() } ?? .online
     }
 
     /// « vu à 14:32 », « vu hier à 14:32 » ou « vu le 12 oct. » (1:1). Le serveur

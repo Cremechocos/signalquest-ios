@@ -1,6 +1,28 @@
 import SwiftUI
 import UIKit
 
+extension SocialPresenceStatus {
+    /// Pastille de présence : les mêmes couleurs partout, et sur Android.
+    var dotColor: Color {
+        switch self {
+        case .online: return SQColor.success
+        case .away: return SQColor.warning
+        case .dnd: return SQColor.danger
+        case .offline, .invisible: return SQColor.labelTertiary
+        }
+    }
+
+    /// Le même statut écrit.
+    var inkColor: Color {
+        switch self {
+        case .online: return SQColor.successInk
+        case .away: return SQColor.warningInk
+        case .dnd: return SQColor.dangerInk
+        case .offline, .invisible: return SQColor.labelSecondary
+        }
+    }
+}
+
 /// La coche affichée à côté d'un nom : officiel, vérifié, abonné…
 ///
 /// Le catalogue fait autorité côté serveur (`packages/core/social/badges.ts`) ;

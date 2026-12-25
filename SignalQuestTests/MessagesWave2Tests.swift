@@ -51,6 +51,26 @@ final class MessagesWave2Tests: XCTestCase {
         XCTAssertEqual(conversation.displayTitle(excluding: nil), "Alexandre Test")
     }
 
+    /// Règle commune avec Android (25/12) : la couleur suit le statut, et un statut réglé la veille ne vaut rien.
+    func testPresenceFollowsTheStatusAndForgetsAnOldOne() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func shown(_ status: String?, online: Bool?, seen seconds: TimeInterval? = nil) -> SocialPresenceStatus? {
+            SocialPresence(status: status, customStatus: nil, lastSeenAt: seconds.map { now.addingTimeInterval(-$0) }, isOnline: online)
+                .shownStatus(now: now)
+        }
+        XCTAssertEqual(shown("online", online: true), .online)
+        XCTAssertEqual(shown("away", online: true), .away)
+        XCTAssertEqual(shown("DND", online: true), .dnd)
+        XCTAssertEqual(shown(nil, online: true), .online)
+        XCTAssertNil(shown("online", online: false))
+        XCTAssertNil(shown("offline", online: true, seen: 5), "parti à l'instant : le serveur le dit encore en ligne")
+        XCTAssertNil(shown("invisible", online: true))
+        // Liste d'amis : `isOnline` n'y est vrai que pour « en ligne ».
+        XCTAssertEqual(shown("away", online: false, seen: 60), .away)
+        XCTAssertNil(shown("away", online: false, seen: 121))
+        XCTAssertNil(shown("dnd", online: false), "dernière connexion non partagée")
+    }
+
     // MARK: MSB-24 : la pastille « en ligne » ne compte pas le compte courant
 
     func testTheOnlineDotIgnoresOneselfAndADirectConversationIsRecognised() {
@@ -69,12 +89,12 @@ final class MessagesWave2Tests: XCTestCase {
             )
         }
         let me = member("me", online: true)
-        XCTAssertFalse(conversation([me, member("a", online: false)]).hasOtherParticipantOnline(excluding: "me"))
-        XCTAssertFalse(conversation([me], peer: "a").hasOtherParticipantOnline(excluding: "me"), "Ancien membre")
-        XCTAssertTrue(conversation([me, member("a", online: true)]).hasOtherParticipantOnline(excluding: "me"))
-        XCTAssertTrue(conversation([me, member("a", online: nil), member("b", online: true)], group: true)
-            .hasOtherParticipantOnline(excluding: "me"))
-        XCTAssertFalse(conversation([me]).hasOtherParticipantOnline(excluding: nil), "Compte inconnu : rien d'affirmé")
+        XCTAssertNil(conversation([me, member("a", online: false)]).otherPresence(excluding: "me"))
+        XCTAssertNil(conversation([me], peer: "a").otherPresence(excluding: "me"), "Ancien membre")
+        XCTAssertEqual(conversation([me, member("a", online: true)]).otherPresence(excluding: "me"), .online)
+        XCTAssertEqual(conversation([me, member("a", online: nil), member("b", online: true)], group: true)
+            .otherPresence(excluding: "me"), .online)
+        XCTAssertNil(conversation([me]).otherPresence(excluding: nil), "Compte inconnu : rien d'affirmé")
 
         XCTAssertTrue(conversation([me, member("a", online: nil)]).isDirect(with: "a"))
         XCTAssertTrue(conversation([me], peer: "a").isDirect(with: "a"))

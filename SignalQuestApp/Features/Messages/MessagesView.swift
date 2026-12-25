@@ -2249,13 +2249,13 @@ struct MessagesView: View {
             ConversationAvatar(conversation: conversation, currentUserId: currentUserId, size: 44)
                 .accessibilityHidden(true)
                 .overlay(alignment: .bottomTrailing) {
-                    if isOnline(conversation) {
+                    if let presence = conversation.otherPresence(excluding: currentUserId) {
                         Circle()
-                            .fill(SQColor.brandGreen)
+                            .fill(presence.dotColor)
                             .frame(width: 13, height: 13)
                             .overlay { Circle().stroke(SQColor.bg, lineWidth: 2.5) }
                             .offset(x: 2, y: 2)
-                            .accessibilityLabel("En ligne")
+                            .accessibilityLabel(presence.label)
                     }
                 }
             VStack(alignment: .leading, spacing: 3) {
@@ -2457,11 +2457,6 @@ struct MessagesView: View {
             if read { await model.markRead(conversation) } else { await model.markUnread(conversation) }
             await services.refreshInboxBadge(force: true)
         }
-    }
-
-    /// Pastille de présence : au moins un autre participant est en ligne.
-    private func isOnline(_ conversation: MessageConversation) -> Bool {
-        conversation.hasOtherParticipantOnline(excluding: currentUserId)
     }
 
     /// Conversation non lue (MSG-UX-02) : dernier message reçu d'un autre, postérieur

@@ -434,11 +434,12 @@ struct MessageConversation: Decodable, Identifiable, Equatable {
         return (other ?? (currentUserId == nil ? participants.first : nil))?.user.avatarUrl
     }
 
-    /// Un autre membre est en ligne. Le serveur liste aussi le compte courant :
-    /// sans l'écarter, tout le monde paraissait en ligne dès qu'on l'était soi-même.
-    func hasOtherParticipantOnline(excluding currentUserId: String?) -> Bool {
-        guard let currentUserId else { return false }
-        return participants.contains { $0.userId != currentUserId && $0.presence?.isOnline == true }
+    /// La présence des autres membres ; en groupe, la plus disponible. Le serveur liste aussi le compte
+    /// courant : sans l'écarter, tout le monde paraissait en ligne dès qu'on l'était soi-même.
+    func otherPresence(excluding currentUserId: String?, now: Date = Date()) -> SocialPresenceStatus? {
+        guard let currentUserId else { return nil }
+        let shown = participants.filter { $0.userId != currentUserId }.compactMap { $0.presence?.shownStatus(now: now) }
+        return [.online, .away, .dnd].first(where: shown.contains)
     }
 
     /// Le tête-à-tête avec ce membre.
