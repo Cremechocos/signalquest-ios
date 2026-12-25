@@ -79,6 +79,57 @@ final class MapProgressivePublicationTests: XCTestCase {
         XCTAssertTrue(model.hasCurrentResponse)
     }
 
+    /// Retour d'Alexandre du 25/12 : une tuile d'antennes en retard ne retient plus les autres.
+    /// Le lot complet reste seul juge, et un envoi en retard ne l'écrase jamais.
+    func testAntennaTilesAlreadyReceivedShowBeforeTheSlowestAndNeverOverwriteTheBatch() async throws {
+        let (model, service) = makeModel()
+        let fast = try antennaTile("fast"), slow = try antennaTile("slow", x: 2, lng: 2.38)
+        let started = await holdLayers(service, operatorName: "SFR")
+        await service.antennaProgress.report([fast], of: [fast.tile, slow.tile])
+        let shown = expectation(description: "The received tile shows while the other is pending")
+        let observation = observePublication(model, antennaID: "fast", expectation: shown)
+        defer { observation.cancel() }
+        let loading = Task { await model.load(bounds: bounds, zoom: 14, filters: [.antenna]) }
+        await fulfillment(of: started + [shown], timeout: 2)
+        XCTAssertTrue(model.isLoading)
+        XCTAssertFalse(model.hasCurrentResponse)
+
+        await service.antennas.release("SFR", result: .success([fast, slow]))
+        await service.operatorOutages.release("SFR", result: .success([]))
+        await service.communityOutages.release("SFR", result: .success([]))
+        await loading.value
+        XCTAssertEqual(model.antennas.map(\.id), ["fast", "slow"])
+
+        let version = model.dataVersion
+        let recorded = await service.antennaProgress.last
+        let late = try XCTUnwrap(recorded)
+        late(MapTileProgress(received: [try antennaTile("stale")], requested: [fast.tile, slow.tile]))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(model.antennas.map(\.id), ["fast", "slow"])
+        XCTAssertEqual(model.dataVersion, version)
+    }
+
+    /// Les antennes partent d'abord ; les pannes, plus lourdes pour le serveur, attendent leur délai,
+    /// et un nouveau geste pendant cette attente ne les demande pas du tout.
+    func testSecondaryLayersWaitAndAreNeverRequestedWhenTheGestureIsReplaced() async throws {
+        let (model, service) = makeModel()
+        let requested = expectation(description: "Antenna tiles requested")
+        await service.antennas.hold("SFR", started: requested)
+        let loading = Task {
+            await model.load(bounds: bounds, zoom: 14, filters: [.antenna], secondaryDelay: .seconds(30))
+        }
+        await fulfillment(of: [requested], timeout: 2)
+        let early = await service.communityOutages.requestCount
+        XCTAssertEqual(early, 0)
+
+        loading.cancel()
+        await service.antennas.release("SFR", result: .success([]))
+        await loading.value
+        let outages = await service.operatorOutages.requestCount
+        let reports = await service.communityOutages.requestCount
+        XCTAssertEqual([outages, reports], [0, 0])
+    }
+
     func testReservationAfterFirstPublicationRejectsOldSecondaryResponses() async throws {
         try await assertReservationRejectsOldResponses(replaceAccount: false)
     }
@@ -220,9 +271,9 @@ final class MapProgressivePublicationTests: XCTestCase {
         return (model, service)
     }
 
-    private func antennaTile(_ id: String) throws -> AndroidAntennaTileResponse {
+    private func antennaTile(_ id: String, x: Int = 1, lng: Double = 2.355) throws -> AndroidAntennaTileResponse {
         try JSONDecoder.signalQuest.decode(AndroidAntennaTileResponse.self, from: Data("""
-        {"tile":{"z":14,"x":1,"y":1},"clusters":[],"markers":[{"id":"\(id)","lat":48.855,"lng":2.355,"operators":["SFR"],"technologies":["4G"]}]}
+        {"tile":{"z":14,"x":\(x),"y":1},"clusters":[],"markers":[{"id":"\(id)","lat":48.855,"lng":\(lng),"operators":["SFR"],"technologies":["4G"]}]}
         """.utf8))
     }
 
@@ -266,7 +317,25 @@ private actor ProgressiveResponseGate<Value: Sendable> {
     }
 }
 
+/// Tuiles d'antennes signalées en route au prochain lot, et le dernier suivi reçu.
+private actor AntennaProgressGate {
+    typealias Report = @Sendable (MapTileProgress<AndroidAntennaTileResponse>) -> Void
+    private var partial: MapTileProgress<AndroidAntennaTileResponse>?
+    private(set) var last: Report?
+
+    func report(_ received: [AndroidAntennaTileResponse], of requested: [AndroidMapTile]) {
+        partial = MapTileProgress(received: received, requested: requested)
+    }
+
+    func start(_ onProgress: @escaping Report) {
+        last = onProgress
+        if let partial { onProgress(partial) }
+        partial = nil
+    }
+}
+
 private final class ProgressiveMapService: MapSnapshotServicing, CommunityOutageServicing, Sendable {
+    let antennaProgress = AntennaProgressGate()
     let credentials: CredentialStore
     var sessionIdentifier: UUID { credentials.snapshot().sessionID }
     let antennas = ProgressiveResponseGate<[AndroidAntennaTileResponse]>()
@@ -290,6 +359,10 @@ private final class ProgressiveMapService: MapSnapshotServicing, CommunityOutage
     func publicPhotos(bounds: MapBounds, zoom: Double, market: String, operatorName: String, friendsOnly: Bool) async throws -> [MapPublicPhoto] { [] }
     func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>) async throws -> [AndroidAntennaTileResponse] {
         try await antennas.response(operatorName, default: [])
+    }
+    func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>, community: AntennaTileCommunity, onProgress: @escaping @Sendable (MapTileProgress<AndroidAntennaTileResponse>) -> Void) async throws -> [AndroidAntennaTileResponse] {
+        await antennaProgress.start(onProgress)
+        return try await antennas.response(operatorName, default: [])
     }
     func speedtestTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, days: Int, bands: Set<Int>, maxAge: TimeInterval?) async throws -> [AndroidSpeedtestTileResponse] { [] }
     func coverageTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, days: Int, bands: Set<Int>, maxAge: TimeInterval?) async throws -> [AndroidCoverageTileResponse] { [] }

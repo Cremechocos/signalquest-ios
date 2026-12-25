@@ -46,6 +46,22 @@ struct MapTileProgress<Value: MapTilePayload>: Sendable {
     }
 }
 
+extension AndroidAntennaTileResponse {
+    /// La même tuile, sans les points que des tuiles reçues, plus fines, ont déjà redonnés.
+    func dropping(areasOf received: [AndroidMapTile]) -> Self {
+        let finer = received.filter { $0 != tile && $0.z > tile.z && $0.overlaps(tile) }
+        guard !finer.isEmpty else { return self }
+        func isKept(_ latitude: Double, _ longitude: Double) -> Bool {
+            !finer.contains { $0.contains(latitude: latitude, longitude: longitude) }
+        }
+        return Self(tile: tile, market: market,
+                    clusters: clusters.filter { isKept($0.lat, $0.lng) },
+                    markers: markers.filter { isKept($0.lat, $0.lng) },
+                    community: community,
+                    customSites: customSites.filter { isKept($0.lat, $0.lng) })
+    }
+}
+
 extension AndroidMapTile {
     /// Deux tuiles se recouvrent quand l'une contient l'autre (ou si c'est la même).
     func overlaps(_ other: AndroidMapTile) -> Bool {

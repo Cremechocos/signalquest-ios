@@ -24,6 +24,8 @@ protocol MapSnapshotServicing: Sendable {
     func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>) async throws -> [AndroidAntennaTileResponse]
     /// COMMUNITY-TILES : les mêmes tuiles, sites ajoutés par les membres compris sur demande.
     func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>, community: AntennaTileCommunity) async throws -> [AndroidAntennaTileResponse]
+    /// Même lot, avec les tuiles déjà reçues signalées en route.
+    func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>, community: AntennaTileCommunity, onProgress: @escaping @Sendable (MapTileProgress<AndroidAntennaTileResponse>) -> Void) async throws -> [AndroidAntennaTileResponse]
     func speedtestTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, days: Int, bands: Set<Int>, maxAge: TimeInterval?) async throws -> [AndroidSpeedtestTileResponse]
     func coverageTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, days: Int, bands: Set<Int>, maxAge: TimeInterval?) async throws -> [AndroidCoverageTileResponse]
     func coverageTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, days: Int, bands: Set<Int>, maxAge: TimeInterval?, focus: AntennaCoverageFocus?) async throws -> [AndroidCoverageTileResponse]
@@ -46,6 +48,11 @@ extension MapSnapshotServicing {
     /// son calque de sites ajoutés, faute de `community.included`.
     func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>, community: AntennaTileCommunity) async throws -> [AndroidAntennaTileResponse] {
         try await antennaTiles(bounds: bounds, zoom: zoom, market: market, operatorName: operatorName, withAzimuth: withAzimuth, bands: bands)
+    }
+
+    /// Sans suivi des tuiles (doublures de test) : le lot arrive d'un bloc.
+    func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>, community: AntennaTileCommunity, onProgress: @escaping @Sendable (MapTileProgress<AndroidAntennaTileResponse>) -> Void) async throws -> [AndroidAntennaTileResponse] {
+        try await antennaTiles(bounds: bounds, zoom: zoom, market: market, operatorName: operatorName, withAzimuth: withAzimuth, bands: bands, community: community)
     }
 
     /// Sans suivi des tuiles (doublures de test) : le lot arrive d'un bloc.
@@ -398,10 +405,22 @@ final class MapSnapshotService: MapSnapshotServicing {
     }
 
     func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>, community: AntennaTileCommunity) async throws -> [AndroidAntennaTileResponse] {
+        try await antennaTiles(bounds: bounds, zoom: zoom, market: market, operatorName: operatorName,
+                               withAzimuth: withAzimuth, bands: bands, community: community, progress: nil)
+    }
+
+    func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>, community: AntennaTileCommunity, onProgress: @escaping @Sendable (MapTileProgress<AndroidAntennaTileResponse>) -> Void) async throws -> [AndroidAntennaTileResponse] {
+        try await antennaTiles(bounds: bounds, zoom: zoom, market: market, operatorName: operatorName,
+                               withAzimuth: withAzimuth, bands: bands, community: community, progress: onProgress)
+    }
+
+    private func antennaTiles(bounds: MapBounds, zoom: Double, market: String, operatorName: String, withAzimuth: Bool, bands: Set<Int>, community: AntennaTileCommunity, progress: (@Sendable (MapTileProgress<AndroidAntennaTileResponse>) -> Void)?) async throws -> [AndroidAntennaTileResponse] {
         let bandKey = Self.bandCacheKey(bands)
         return try await fetchTiles(
             bounds: bounds,
             zoom: zoom,
+            onProgress: progress,
+            progressInterval: Self.antennaProgressInterval,
             cacheKey: { tile in
                 // `antennas-v2` : la tuile porte désormais hasEnb/hasGnb et les
                 // composants d'adresse. Cette version de clé distingue les
@@ -646,6 +665,7 @@ final class MapSnapshotService: MapSnapshotServicing {
         maxTiles: Int = 24,
         maxAge: TimeInterval? = nil,
         onProgress: (@Sendable (MapTileProgress<T>) -> Void)? = nil,
+        progressInterval: Duration = MapSnapshotService.progressInterval,
         tileMaxAge: (@Sendable (AndroidMapTile) -> TimeInterval?)? = nil,
         cacheKey: @escaping @Sendable (AndroidMapTile) -> String,
         endpoint: @escaping @Sendable (AndroidMapTile) -> APIEndpoint,
@@ -654,7 +674,7 @@ final class MapSnapshotService: MapSnapshotServicing {
         let tiles = try MapTilePlanner.plan(bounds: bounds, zoom: zoom,
                                              detailBoost: detailBoost, tileBudget: maxTiles).tiles
         let owner = api.credentials.snapshot()
-        return try await Self.collectTiles(tiles, api: api, owner: owner, onProgress: onProgress) { [api, tileCache] tile in
+        return try await Self.collectTiles(tiles, api: api, owner: owner, onProgress: onProgress, progressInterval: progressInterval) { [api, tileCache] tile in
             let data = try await tileCache.data(for: cacheKey(tile), maxAge: tileMaxAge.map { $0(tile) } ?? maxAge, validate: {
                 let value = try MapTileAdmission.decode(T.self, from: $0, expectedTile: tile)
                 try validate(value)
@@ -671,6 +691,9 @@ final class MapSnapshotService: MapSnapshotServicing {
     /// Délai avant de montrer les tuiles déjà reçues d'un lot, puis entre deux envois (C13).
     /// Un lot servi plus vite reste publié d'un seul coup, comme avant.
     static let progressInterval: Duration = .milliseconds(400)
+    /// Les antennes sont légères et attendues : premier envoi plus tôt, pour qu'une tuile en
+    /// retard ne retienne pas les autres (retour d'Alexandre du 25/12).
+    static let antennaProgressInterval: Duration = .milliseconds(150)
 
     /// Réveil du suivi d'un lot : une tâche du groupe, d'index négatif, jamais une tuile.
     private struct ProgressWake: Error {}
@@ -678,6 +701,7 @@ final class MapSnapshotService: MapSnapshotServicing {
     static func collectTiles<T: MapTilePayload>(
         _ tiles: [AndroidMapTile], api: APIClient, owner: CredentialStore.Snapshot,
         onProgress: (@Sendable (MapTileProgress<T>) -> Void)? = nil,
+        progressInterval: Duration = MapSnapshotService.progressInterval,
         fetch: @escaping @Sendable (AndroidMapTile) async throws -> T
     ) async throws -> [T] {
         try Task.checkCancellation()
@@ -711,7 +735,7 @@ final class MapSnapshotService: MapSnapshotServicing {
             if onProgress != nil, !tiles.isEmpty {
                 wakePending = true
                 group.addTask {
-                    try? await Task.sleep(for: MapSnapshotService.progressInterval)
+                    try? await Task.sleep(for: progressInterval)
                     return (-1, .failure(ProgressWake()))
                 }
             }
@@ -725,14 +749,14 @@ final class MapSnapshotService: MapSnapshotServicing {
                 }
                 guard let onProgress, unpublished else { continue }
                 let elapsed = clock.now - lastProgress
-                if elapsed >= MapSnapshotService.progressInterval {
+                if elapsed >= progressInterval {
                     unpublished = false
                     lastProgress = clock.now
                     let received = results.sorted { $0.0 < $1.0 }.compactMap { try? $0.1.get() }
                     onProgress(MapTileProgress(received: received, requested: tiles))
                 } else if !wakePending {
                     wakePending = true
-                    let delay = MapSnapshotService.progressInterval - elapsed
+                    let delay = progressInterval - elapsed
                     group.addTask {
                         try? await Task.sleep(for: delay)
                         return (-1, .failure(ProgressWake()))

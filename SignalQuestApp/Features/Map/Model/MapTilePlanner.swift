@@ -156,7 +156,7 @@ enum MapTilePlanner {
         }
     }
 
-    private static func mercatorY(latitude: Double, scale: Double) -> Double {
+    fileprivate static func mercatorY(latitude: Double, scale: Double) -> Double {
         (1 - asinh(tan(latitude * .pi / 180)) / .pi) / 2 * scale
     }
 }
@@ -170,5 +170,15 @@ extension MapTilePlanningError: LocalizedError {
         default:
             return String(localized: "Vue cartographique indisponible. Déplace la carte pour réessayer.")
         }
+    }
+}
+
+extension AndroidMapTile {
+    /// Ce point tombe-t-il dans la tuile (découpage Web Mercator, comme le plan) ?
+    func contains(latitude: Double, longitude: Double) -> Bool {
+        let scale = Double(1 << z)
+        let column = Int(floor((longitude + 180) / 360 * scale))
+        let row = Int(floor(MapTilePlanner.mercatorY(latitude: latitude, scale: scale)))
+        return column == x && row == y
     }
 }

@@ -274,6 +274,8 @@ final class MapExplorerViewModel: ObservableObject {
     /// Chargement dont la couverture peut encore se montrer tuile par tuile (C13) ; remis à
     /// nil quand son lot complet arrive, pour qu'un envoi en retard ne l'écrase jamais.
     private var coverageProgressLoad: UUID?
+    /// Même garde pour les antennes.
+    private var antennaProgressLoad: UUID?
 
     private func loadContext(filters: Set<MapDisplayItem.Kind>, lightweight: Bool) -> LoadContext {
         LoadContext(
@@ -331,6 +333,33 @@ final class MapExplorerViewModel: ObservableObject {
         guard merged != coverageTiles else { return }
         coverageTiles = merged
         bumpData(.coverage)
+    }
+
+    /// Antennes déjà reçues d'un lot, montrées sans attendre la dernière tuile. Le lot complet, à
+    /// son arrivée, reste seul juge (tuiles en échec, messages).
+    private func applyAntennaProgress(_ progress: MapTileProgress<AndroidAntennaTileResponse>, load: UUID) {
+        guard antennaProgressLoad == load, let context = activeLoad?.context,
+              isCurrentLoad(load, context: context), context.filters.contains(.antenna) else { return }
+        let merged = progress.merged(over: retainedAntennaTiles)
+        guard merged != retainedAntennaTiles else { return }
+        retainedAntennaTiles = merged
+        // Au zoom avant, la grande tuile d'avant reste tant qu'une petite manque : ses points déjà
+        // redonnés par une tuile reçue s'effacent, sinon une antenne se verrait deux fois.
+        showAntennas(from: merged.map { $0.dropping(areasOf: progress.received.map(\.tile)) })
+        bumpData()
+    }
+
+    private func showAntennas(from tiles: [AndroidAntennaTileResponse]) {
+        antennaClusters = tiles.flatMap(\.clusters)
+        antennas = Self.antennas(from: tiles).filter(\.hasValidCoordinate)
+        mergedCustomSites = tiles.flatMap(\.customSites)
+        communityTileKeys = Set(tiles.filter(\.includesCommunitySites).map { Self.tileKey($0.tile) })
+    }
+
+    /// Laisse partir les antennes d'abord ; une annulation pendant l'attente ne demande rien.
+    nonisolated private static func waitForSecondaryLayers(_ delay: Duration) async throws {
+        guard delay > .zero else { return }
+        try await Task.sleep(for: delay)
     }
 
     private func isCurrentLoad(_ id: UUID, context: LoadContext) -> Bool {
@@ -1060,7 +1089,7 @@ final class MapExplorerViewModel: ObservableObject {
         await load(bounds: bounds, zoom: zoom, filters: filters, lightweight: lightweight, requestID: requestID, refresh: refresh)
     }
 
-    func load(bounds: MapBounds, zoom: Double, filters: Set<MapDisplayItem.Kind>, lightweight: Bool = true, requestID: UUID? = nil, refresh: Bool = false) async {
+    func load(bounds: MapBounds, zoom: Double, filters: Set<MapDisplayItem.Kind>, lightweight: Bool = true, requestID: UUID? = nil, refresh: Bool = false, secondaryDelay: Duration = .zero) async {
         // A cancelled caller with an existing reservation still owns its
         // spinner until a newer request takes over.
         guard requestID != nil || !Task.isCancelled else { return }
@@ -1224,12 +1253,19 @@ final class MapExplorerViewModel: ObservableObject {
         let coverageProgress: @Sendable (MapTileProgress<AndroidCoverageTileResponse>) -> Void = { [weak self] partial in
             Task { @MainActor [weak self] in self?.applyCoverageProgress(partial, load: id) }
         }
+        antennaProgressLoad = wantsAntenna && !usesAdvancedAntennaFilters ? id : nil
+        let antennaProgress: @Sendable (MapTileProgress<AndroidAntennaTileResponse>) -> Void = { [weak self] partial in
+            Task { @MainActor [weak self] in self?.applyAntennaProgress(partial, load: id) }
+        }
 
         await withTaskGroup(of: LayerResult.self) { group in
             group.addTask {
                 let result: (snapshot: SocialMapSnapshot?, error: String?) = await {
                     guard wantsSocialSnapshot else { return (.empty, nil) }
-                    do { return (try await svc.snapshot(bounds: bounds, zoom: zoom, lightweight: snapshotLightweight), nil) }
+                    do {
+                        try await Self.waitForSecondaryLayers(secondaryDelay)
+                        return (try await svc.snapshot(bounds: bounds, zoom: zoom, lightweight: snapshotLightweight), nil)
+                    }
                     catch { return (nil, error.isCancellation ? nil : error.userFacingMessage) }
                 }()
                 return .snapshot(result)
@@ -1242,7 +1278,7 @@ final class MapExplorerViewModel: ObservableObject {
                     if !usesAdvancedAntennaFilters {
                         let result = await MapTileLayerResult.load {
                             try await svc.antennaTiles(bounds: bounds, zoom: zoom, market: market, operatorName: antennaOperators, withAzimuth: true,
-                                                       bands: bands, community: communityInAntennaTiles)
+                                                       bands: bands, community: communityInAntennaTiles, onProgress: antennaProgress)
                         }
                         if result.tiles != nil { return (result, nil, result.errorMessage) }
                         guard result.errorMessage != nil else { return (nil, nil, nil) }
@@ -1276,7 +1312,8 @@ final class MapExplorerViewModel: ObservableObject {
             }
             group.addTask {
                 let result = await MapTileLayerResult.load(enabled: wantsSpeedtest) {
-                    try await svc.speedtestTiles(bounds: bounds, zoom: zoom, market: market, operatorName: op, days: stDays, bands: bands, maxAge: refresh ? 0 : nil)
+                    try await Self.waitForSecondaryLayers(secondaryDelay)
+                    return try await svc.speedtestTiles(bounds: bounds, zoom: zoom, market: market, operatorName: op, days: stDays, bands: bands, maxAge: refresh ? 0 : nil)
                 }
                 return .speedtest(result)
             }
@@ -1287,6 +1324,7 @@ final class MapExplorerViewModel: ObservableObject {
                 let result: (value: MapFeedResult<PlannedSiteLive>?, error: String?) = await {
                     guard wantsPlanned else { return (MapFeedResult(sites: []), nil) }
                     do {
+                        try await Self.waitForSecondaryLayers(secondaryDelay)
                         let sites = try await svc.plannedSitesLayer(market: market, operatorName: op, territory: territory, bands: bands)
                         return (sites.filter { bounds.contains(lat: $0.lat, lon: $0.lon) }, nil)
                     } catch { return (nil, error.isCancellation ? nil : error.userFacingMessage) }
@@ -1297,6 +1335,7 @@ final class MapExplorerViewModel: ObservableObject {
                 let result: (value: MapFeedResult<OutageSiteLive>?, error: String?) = await {
                     guard wantsOutage else { return (MapFeedResult(sites: []), nil) }
                     do {
+                        try await Self.waitForSecondaryLayers(secondaryDelay)
                         let sites = try await svc.outageSitesLayer(market: market, operatorName: op, territory: territory, bands: bands)
                         return (sites.filter { bounds.contains(lat: $0.lat, lon: $0.lon) }, nil)
                     } catch { return (nil, error.isCancellation ? nil : error.userFacingMessage) }
@@ -1307,6 +1346,7 @@ final class MapExplorerViewModel: ObservableObject {
                 let result: (value: [CommunityOutage]?, error: String?, atLimit: Bool) = await {
                     guard wantsCommunityOutages else { return ([], nil, false) }
                     do {
+                        try await Self.waitForSecondaryLayers(secondaryDelay)
                         var parts: [[CommunityOutage]] = []
                         for segment in querySegments {
                             parts.append(try await outagesSvc.outages(in: segment, marketCode: market, operatorKey: op))
@@ -1320,7 +1360,8 @@ final class MapExplorerViewModel: ObservableObject {
                 let result: (value: (tiles: MapTileLayerResult<AndroidCoverageTileResponse>, heat: [CoverageHeatPoint])?, error: String?) = await {
                     guard wantsCoverage else { return ((MapTileLayerResult(tiles: []), []), nil) }
                     let result = await MapTileLayerResult.load {
-                        try await svc.coverageTiles(bounds: bounds, zoom: zoom, market: market, operatorName: op, days: covDays, bands: bands, maxAge: refresh ? 0 : nil, focus: focus, onProgress: coverageProgress)
+                        try await Self.waitForSecondaryLayers(secondaryDelay)
+                        return try await svc.coverageTiles(bounds: bounds, zoom: zoom, market: market, operatorName: op, days: covDays, bands: bands, maxAge: refresh ? 0 : nil, focus: focus, onProgress: coverageProgress)
                     }
                     if result.tiles != nil {
                         return ((result, []), result.errorMessage)
@@ -1345,7 +1386,10 @@ final class MapExplorerViewModel: ObservableObject {
                     // Couche communautaire : on veut TOUTES les photos des membres, quel que
                     // soit le filtre opérateur des antennes → opérateur forcé à "ALL". Seul le
                     // choix « amis seulement » restreint l'ensemble.
-                    do { return (try await svc.publicPhotos(bounds: bounds, zoom: zoom, market: market, operatorName: "ALL", friendsOnly: photosFriendsOnly), nil) }
+                    do {
+                        try await Self.waitForSecondaryLayers(secondaryDelay)
+                        return (try await svc.publicPhotos(bounds: bounds, zoom: zoom, market: market, operatorName: "ALL", friendsOnly: photosFriendsOnly), nil)
+                    }
                     catch { return (nil, error.isCancellation ? nil : error.userFacingMessage) }
                 }()
                 return .photos(result)
@@ -1388,14 +1432,12 @@ final class MapExplorerViewModel: ObservableObject {
                     #endif
                 case .antenna(let result):
                     antenna = result
+                    antennaProgressLoad = nil
                     if wantsAntenna {
                         if let value = result.tiles, let tiles = value.retaining(retainedAntennaTiles) {
                             tileLoadIssues[.antenna] = value.issue(retaining: retainedAntennaTiles)
                             retainedAntennaTiles = tiles
-                            antennaClusters = tiles.flatMap(\.clusters)
-                            antennas = Self.antennas(from: tiles).filter(\.hasValidCoordinate)
-                            mergedCustomSites = tiles.flatMap(\.customSites)
-                            communityTileKeys = Set(tiles.filter(\.includesCommunitySites).map { Self.tileKey($0.tile) })
+                            showAntennas(from: tiles)
                             didPublish = true
                         } else if let list = result.list {
                             retainedAntennaTiles = []
@@ -6530,6 +6572,11 @@ struct MapExplorerView: View {
         } else { scheduleCurrentViewport() }
     }
 
+    /// Fin de geste avant la demande des antennes, légères pour le serveur (retour d'Alexandre du
+    /// 25/12 : points lents à venir), et avant celle des autres calques, plus lourds, comme avant.
+    private static let antennaSettleDelay: Duration = .milliseconds(200)
+    private static let secondarySettleDelay: Duration = .milliseconds(450)
+
     private func scheduleCurrentViewport() {
         guard let viewport = viewportGate.admitted else { return }
         MapRegionStore.save(lastRegion)
@@ -6537,9 +6584,10 @@ struct MapExplorerView: View {
         let requestedFilters = filters
         let requestID = model.prepareLoad(filters: requestedFilters)
         fetchTask = Task {
-            try? await Task.sleep(nanoseconds: 450_000_000)
+            try? await Task.sleep(for: Self.antennaSettleDelay)
             await model.load(bounds: viewport.bounds, zoom: viewport.zoom, filters: requestedFilters,
-                             lightweight: true, requestID: requestID)
+                             lightweight: true, requestID: requestID,
+                             secondaryDelay: Self.secondarySettleDelay - Self.antennaSettleDelay)
         }
     }
 

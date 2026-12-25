@@ -90,6 +90,32 @@ final class MapPartialTilesTests: XCTestCase {
         XCTAssertEqual(all.merged(over: [try Self.gridTile(parent)]).map(\.tile), children)
     }
 
+    /// Au zoom avant, la grande tuile gardée ne redonne pas les points d'une petite tuile reçue :
+    /// une antenne ne se voit jamais deux fois. Les autres points restent.
+    func testAKeptAntennaTileDropsThePointsAlreadyGivenByFinerTiles() throws {
+        let parent = AndroidMapTile(z: 10, x: 518, y: 352)
+        let children = [AndroidMapTile(z: 11, x: 1036, y: 704), AndroidMapTile(z: 11, x: 1037, y: 704)]
+        // 2,20° E tombe dans la première petite tuile, 2,40° E dans la seconde.
+        let west = (lat: 48.90, lng: 2.20), east = (lat: 48.90, lng: 2.40)
+        XCTAssertTrue(parent.contains(latitude: west.lat, longitude: west.lng) && parent.contains(latitude: east.lat, longitude: east.lng))
+        XCTAssertTrue(children[0].contains(latitude: west.lat, longitude: west.lng))
+        XCTAssertFalse(children[0].contains(latitude: east.lat, longitude: east.lng))
+        XCTAssertTrue(children[1].contains(latitude: east.lat, longitude: east.lng))
+
+        let kept = try JSONDecoder.signalQuest.decode(AndroidAntennaTileResponse.self, from: Data("""
+        {"tile":{"z":10,"x":518,"y":352},"clusters":[{"id":"c","lat":48.90,"lng":2.21,"count":4}],
+         "markers":[{"id":"west","lat":48.90,"lng":2.20,"operators":["SFR"],"technologies":["4G"]},
+                    {"id":"east","lat":48.90,"lng":2.40,"operators":["SFR"],"technologies":["4G"]}]}
+        """.utf8))
+        let trimmed = kept.dropping(areasOf: [children[0]])
+        XCTAssertEqual(trimmed.tile, parent)
+        XCTAssertEqual(trimmed.markers.map(\.id), ["east"])
+        XCTAssertTrue(trimmed.clusters.isEmpty)
+        // Sa propre tuile, une plus grande ou une voisine ne retirent rien.
+        let unrelated = [parent, AndroidMapTile(z: 9, x: 259, y: 176), AndroidMapTile(z: 11, x: 1040, y: 704)]
+        XCTAssertEqual(kept.dropping(areasOf: unrelated), kept)
+    }
+
     nonisolated private static func gridTile(_ tile: AndroidMapTile) throws -> AndroidCoverageTileResponse {
         try JSONDecoder.signalQuest.decode(AndroidCoverageTileResponse.self, from: Data("""
         {"tile":{"z":\(tile.z),"x":\(tile.x),"y":\(tile.y)},"clusters":[],"points":[],"stats":{"sampleCount":0}}
