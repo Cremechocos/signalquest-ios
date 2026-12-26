@@ -1,14 +1,14 @@
 {
   "schemaVersion": 3,
   "contract": {
-    "registryVersion": "market-v3-2026-08-15-ob1346-a62-parser2-names4-c385cce4f80a-55f0ef788981",
+    "registryVersion": "market-v3-2026-08-15-ob1346-a62-parser2-names4-c385cce4f80a-201e6780521c",
     "minimumCompatibleSchemaVersion": 3,
     "positionDate": "2026-08-15",
     "plmnRegistryVersion": "2026-08-15-ob1346-a62-parser2-names4",
     "plmnContentSha256": "a5da20a3549a7f2906629d542ebdccf4ffd07b58978a8e4ff678da5b12cd4376",
     "plmnResolutionVersion": 1,
     "plmnResolutionSha256": "c385cce4f80ac6734c5ef7d4a6ec31cf404b1c2a80fd36fb387c07138ea0d6b7",
-    "marketContentSha256": "55f0ef78898101080da78f8ed7375b17e99dad7f698fefc3f9eafa760f992759"
+    "marketContentSha256": "201e6780521c9c252176778aa27ae1c17119058f3c2defff7522c1eae323cae6"
   },
   "registeredPlmnMarkets": {
     "20200": "GR",
@@ -3043,7 +3043,7 @@
           "aliases": [
             "Free Caraibe"
           ],
-          "color": "#111827",
+          "color": "#6B7280",
           "networkGroupKey": "FREE_CARAIBES"
         },
         {
@@ -3062,7 +3062,7 @@
           ],
           "kind": "MNO",
           "aliases": [],
-          "color": "#D71920",
+          "color": "#B91C1C",
           "networkGroupKey": "DIGICEL"
         },
         {
@@ -3081,7 +3081,7 @@
           "aliases": [
             "Only"
           ],
-          "color": "#0099A8",
+          "color": "#8B5CF6",
           "networkGroupKey": "OUTREMER_TELECOM"
         },
         {
@@ -3100,7 +3100,7 @@
           ],
           "kind": "MNO",
           "aliases": [],
-          "color": "#E11D48",
+          "color": "#0EA5E9",
           "networkGroupKey": "SRR"
         },
         {
@@ -3124,7 +3124,7 @@
           ],
           "kind": "MNO",
           "aliases": [],
-          "color": "#0EA5E9",
+          "color": "#22C55E",
           "networkGroupKey": "TELCO_OI"
         },
         {
@@ -3141,7 +3141,7 @@
           ],
           "kind": "MNO",
           "aliases": [],
-          "color": "#10B981",
+          "color": "#F59E0B",
           "networkGroupKey": "ZEOP"
         },
         {
@@ -3160,7 +3160,7 @@
           "aliases": [
             "Maore"
           ],
-          "color": "#F97316",
+          "color": "#0891B2",
           "networkGroupKey": "MAORE_MOBILE"
         }
       ],
