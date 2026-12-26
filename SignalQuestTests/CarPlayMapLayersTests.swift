@@ -10,6 +10,20 @@ import XCTest
 final class CarPlayMapLayersTests: XCTestCase {
     private let grenoble = CLLocation(latitude: 45.19, longitude: 5.72)
 
+    /// « 4G » ou « LTE » suit le pays gardé par l'appareil : la France ici, quoi qu'un autre test ait laissé.
+    private var savedMarket: Any?
+
+    override func setUp() {
+        super.setUp()
+        savedMarket = UserDefaults.standard.object(forKey: MapMarketStore.marketKey)
+        UserDefaults.standard.set("FR", forKey: MapMarketStore.marketKey)
+    }
+
+    override func tearDown() {
+        UserDefaults.standard.set(savedMarket, forKey: MapMarketStore.marketKey)
+        super.tearDown()
+    }
+
     func testCacheRequiresSameMarketOperatorTimeAndArea() {
         typealias Selection = CarPlayCoordinator.MapSelection
         let cached = Selection(market: "FR", operatorKey: "Orange")
