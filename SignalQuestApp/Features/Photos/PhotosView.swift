@@ -298,12 +298,13 @@ final class PhotosViewModel: ObservableObject {
                     contentType: "image/jpeg",
                     size: nil, width: nil, height: nil
                 )
+                let policy = await ConversationSecretPolicyCache.resolved(conversationId: conversation.id, service: messagesService)
                 _ = try await messagesService.sendAttachments(
                     [attachment],
                     caption: photo.displayCaption,
                     in: conversation,
                     replyToId: nil,
-                    ttlSeconds: 0
+                    ttlSeconds: policy?.backgroundSendTTLSeconds ?? 0
                 )
             }
             Haptics.success()

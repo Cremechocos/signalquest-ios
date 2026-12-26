@@ -111,7 +111,7 @@ enum E2EEAutoPostShare {
     /// Envoie la carte par la file durable des pièces chiffrées. Sans image lisible,
     /// la carte part sans elle. `false` si l'envoi n'a pas abouti.
     static func send(
-        _ item: UnifiedSocialFeedItem, to conversation: MessageConversation, messaging: E2EEV2MessagingRuntime
+        _ item: UnifiedSocialFeedItem, to conversation: MessageConversation, ttlSeconds: Int, messaging: E2EEV2MessagingRuntime
     ) async -> Bool {
         guard let card = card(item), let scope = LocalAccountScope.sessionSnapshot()?.ownerScopeId,
               let (client, ownerScopeId) = messaging.blobClient(), ownerScopeId == scope else { return false }
@@ -122,7 +122,7 @@ enum E2EEAutoPostShare {
             sources = [source]
         }
         guard let record = try? await E2EEAutoMediaOutbox.shared.stage(
-            sources, card: card, caption: nil, replyToRef: nil, ttlSeconds: 0, conversationId: conversation.id,
+            sources, card: card, caption: nil, replyToRef: nil, ttlSeconds: ttlSeconds, conversationId: conversation.id,
             isGroup: conversation.isGroup, participantIds: conversation.participants.map(\.userId), ownerScopeId: scope
         ) else { return false }
         let outcome = await E2EEAutoMediaOutbox.shared.process(

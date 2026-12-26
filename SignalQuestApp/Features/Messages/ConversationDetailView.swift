@@ -257,6 +257,21 @@ struct ConversationDetailView: View {
         return chosen > 0 ? chosen : ConversationSecretPolicy.defaultEphemeralSeconds
     }
     private var ephemeralTTL: Int { ephemeralEnabled ? ephemeralSeconds : 0 }
+
+    /// Citation et durée d'un envoi, prises au moment du geste. Une vidéo se prépare plusieurs secondes :
+    /// lues à la fin, elles suivaient un réglage changé entre-temps, et un message éphémère restait.
+    private struct SendIntent {
+        var replyToId: String?
+        let ttlSeconds: Int
+    }
+
+    private var sendIntent: SendIntent { SendIntent(replyToId: replyTarget?.id, ttlSeconds: ephemeralTTL) }
+
+    /// La citation partie quitte le champ, pas celle choisie depuis.
+    private func clearReply(sentWith intent: SendIntent) {
+        if replyTarget?.id == intent.replyToId { replyTarget = nil }
+    }
+
     @State private var isSharingLocation = false
     @State private var showLiveShare = false
     @State private var showNewPoll = false
@@ -5216,8 +5231,9 @@ struct ConversationDetailView: View {
     /// contenu dans son outbox protégée, donc un échec ou kill processus reste reprenable.
     private func sendVoiceNote(url: URL, duration: TimeInterval) async {
         defer { try? FileManager.default.removeItem(at: url) }
+        let intent = sendIntent
         if usesV2 {
-            await sendE2EEVoice(url)
+            await sendE2EEVoice(url, intent: intent)
             return
         }
         // Même limite que les images : le chiffrement des pièces jointes
@@ -5232,34 +5248,37 @@ struct ConversationDetailView: View {
         await queueAttachment(
             PendingAttachmentSend(
                 data: data, filename: url.lastPathComponent, mimeType: "audio/m4a", kind: "AUDIO",
-                caption: "", width: nil, height: nil, replyToId: replyTarget?.id, ttlSeconds: ephemeralTTL
+                caption: "", width: nil, height: nil, replyToId: intent.replyToId, ttlSeconds: intent.ttlSeconds
             )
         )
-        replyTarget = nil
+        clearReply(sentWith: intent)
     }
 
     /// Plusieurs photos choisies d'un coup : envoyées l'une après l'autre, la légende sur la première.
     private func sendPhotos(_ items: [PhotosPickerItem], caption: String) async {
+        var intent = sendIntent
         // Chiffré : un seul message avec toutes les pièces (20 au plus, §7.7).
         if usesV2 {
-            await sendE2EEPicked(items, caption: caption)
+            await sendE2EEPicked(items, caption: caption, intent: intent)
             return
         }
         for (index, item) in items.enumerated() {
-            await sendAttachment(item: item, caption: index == 0 ? caption : "")
+            await sendAttachment(item: item, caption: index == 0 ? caption : "", intent: intent)
+            // La citation part avec la première photo envoyée.
+            if replyTarget?.id != intent.replyToId { intent.replyToId = nil }
         }
     }
 
-    private func sendAttachment(item: PhotosPickerItem, caption rawCaption: String) async {
+    private func sendAttachment(item: PhotosPickerItem, caption rawCaption: String, intent: SendIntent) async {
         do {
             // Conversation encore v1 : elle passe d'abord au nouveau chiffrement (E2EE-AUTO §7.2).
             guard !isE2EE || usesV2 else { throw E2EEError.autoEncryptionRequired }
             if usesV2 {
-                await sendE2EEPicked([item], caption: rawCaption)
+                await sendE2EEPicked([item], caption: rawCaption, intent: intent)
                 return
             }
             if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-                await sendVideo(item: item, caption: rawCaption)
+                await sendVideo(item: item, caption: rawCaption, intent: intent)
                 return
             }
             guard let raw = try await item.loadTransferable(type: Data.self) else {
@@ -5268,7 +5287,7 @@ struct ConversationDetailView: View {
                 Haptics.error()
                 return
             }
-            await sendPhoto(rawData: raw, caption: rawCaption)
+            await sendPhoto(rawData: raw, caption: rawCaption, intent: intent)
         } catch {
             showActionError(error.userFacingMessage)
             Haptics.error()
@@ -5277,7 +5296,7 @@ struct ConversationDetailView: View {
 
     /// Vidéo de la photothèque : copiée dans un fichier temporaire (jamais chargée entière en
     /// mémoire avant d'en connaître la taille), puis envoyée comme fichier.
-    private func sendVideo(item: PhotosPickerItem, caption rawCaption: String) async {
+    private func sendVideo(item: PhotosPickerItem, caption rawCaption: String, intent: SendIntent) async {
         guard let movie = try? await item.loadTransferable(type: PickedMovie.self) else {
             showActionError(String(localized: "Vidéo indisponible. Réessaie avec du réseau."))
             Haptics.error()
@@ -5301,12 +5320,12 @@ struct ConversationDetailView: View {
                 data: data, filename: "video.\(ext)",
                 mimeType: UTType(filenameExtension: ext)?.preferredMIMEType ?? "video/quicktime", kind: "FILE",
                 caption: rawCaption.trimmingCharacters(in: .whitespacesAndNewlines), width: nil, height: nil,
-                replyToId: replyTarget?.id, ttlSeconds: ephemeralTTL
+                replyToId: intent.replyToId, ttlSeconds: intent.ttlSeconds
             )
         )
         draftAutosaver?.discard()
         clearComposer()
-        replyTarget = nil
+        clearReply(sentWith: intent)
     }
 
     /// Document choisi dans Fichiers : part tel quel, en pièce jointe « fichier » (téléchargement
@@ -5316,6 +5335,7 @@ struct ConversationDetailView: View {
             showFilesUnavailable()
             return
         }
+        let intent = sendIntent
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         if usesV2 {
@@ -5330,7 +5350,7 @@ struct ConversationDetailView: View {
             }
             let name = url.lastPathComponent
             let source = await Task.detached(priority: .userInitiated) { E2EEAutoMediaPreparation.file(raw, fileName: name) }.value
-            await sendE2EEMedia([source], caption: rawCaption)
+            await sendE2EEMedia([source], caption: rawCaption, intent: intent)
             return
         }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
@@ -5348,12 +5368,12 @@ struct ConversationDetailView: View {
                 data: data, filename: url.lastPathComponent,
                 mimeType: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream",
                 kind: "FILE", caption: rawCaption.trimmingCharacters(in: .whitespacesAndNewlines),
-                width: nil, height: nil, replyToId: replyTarget?.id, ttlSeconds: ephemeralTTL
+                width: nil, height: nil, replyToId: intent.replyToId, ttlSeconds: intent.ttlSeconds
             )
         )
         draftAutosaver?.discard()
         clearComposer()
-        replyTarget = nil
+        clearReply(sentWith: intent)
     }
 
     /// Fichier sans lieu de prise de vue : GPS et noms de lieu d'une image, atomes de lieu
@@ -5373,12 +5393,13 @@ struct ConversationDetailView: View {
     /// le texte tapé est la légende de la première (comme pour plusieurs photos).
     private func sendStaged(caption: String) async {
         let items = stagedAttachments
+        var intent = sendIntent
         stagedAttachments = []
         if usesV2 {
             let sources = await Task.detached(priority: .userInitiated) {
                 items.map { E2EEAutoMediaPreparation.file($0.data, fileName: $0.filename) }
             }.value
-            await sendE2EEMedia(sources, caption: caption)
+            await sendE2EEMedia(sources, caption: caption, intent: intent)
             return
         }
         guard !isE2EE else {
@@ -5393,12 +5414,13 @@ struct ConversationDetailView: View {
                 PendingAttachmentSend(
                     data: item.data, filename: item.filename, mimeType: item.mimeType, kind: item.kind,
                     caption: index == 0 ? caption : "", width: item.width, height: item.height,
-                    replyToId: replyTarget?.id, ttlSeconds: ephemeralTTL
+                    replyToId: intent.replyToId, ttlSeconds: intent.ttlSeconds
                 )
             )
             draftAutosaver?.discard()
             clearComposer()
-            replyTarget = nil
+            clearReply(sentWith: intent)
+            intent.replyToId = nil
         }
     }
 
@@ -5545,17 +5567,17 @@ struct ConversationDetailView: View {
             Haptics.error()
             return
         }
-        await sendPhoto(rawData: data, caption: caption)
+        await sendPhoto(rawData: data, caption: caption, intent: sendIntent)
     }
 
-    private func sendPhoto(rawData raw: Data, caption rawCaption: String) async {
+    private func sendPhoto(rawData raw: Data, caption rawCaption: String, intent: SendIntent) async {
         if usesV2 {
             guard let source = await Task.detached(priority: .userInitiated, operation: { E2EEAutoMediaPreparation.photo(raw) }).value else {
                 showActionError(String(localized: "Image illisible."))
                 Haptics.error()
                 return
             }
-            await sendE2EEMedia([source], caption: rawCaption)
+            await sendE2EEMedia([source], caption: rawCaption, intent: intent)
             return
         }
         // Décodage/redimensionnement/encodage hors du main thread pour ne pas
@@ -5572,13 +5594,13 @@ struct ConversationDetailView: View {
             PendingAttachmentSend(
                 data: prepared.data, filename: prepared.filename, mimeType: prepared.mimeType, kind: "IMAGE",
                 caption: caption, width: prepared.width, height: prepared.height,
-                replyToId: replyTarget?.id, ttlSeconds: ephemeralTTL
+                replyToId: intent.replyToId, ttlSeconds: intent.ttlSeconds
             )
         )
         // La légende envoyée ne doit pas revenir comme brouillon.
         draftAutosaver?.discard()
         clearComposer()
-        replyTarget = nil
+        clearReply(sentWith: intent)
     }
 
     // MARK: Pièces jointes chiffrées (E2EE-AUTO §7.4, §7.7)
@@ -5590,7 +5612,7 @@ struct ConversationDetailView: View {
     }
 
     /// Photos et vidéos de la photothèque, en un seul message chiffré.
-    private func sendE2EEPicked(_ items: [PhotosPickerItem], caption: String) async {
+    private func sendE2EEPicked(_ items: [PhotosPickerItem], caption: String, intent: SendIntent) async {
         var sources: [E2EEAutoMediaSource] = []
         for item in items.prefix(E2EEAutoContentR17.maxBlobs / 2) {
             if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
@@ -5621,12 +5643,12 @@ struct ConversationDetailView: View {
                 sources.append(source)
             }
         }
-        await sendE2EEMedia(sources, caption: caption)
+        await sendE2EEMedia(sources, caption: caption, intent: intent)
     }
 
     /// Vocal chiffré : la bulle part tout de suite, la transcription de l'émetteur (sur
     /// l'appareil seulement) est jointe avant l'envoi s'il y en a une.
-    private func sendE2EEVoice(_ url: URL) async {
+    private func sendE2EEVoice(_ url: URL, intent: SendIntent) async {
         guard let prepared = await Task.detached(priority: .userInitiated, operation: { E2EEAutoVoice.source(at: url) }).value,
               let scope = LocalAccountScope.sessionSnapshot()?.ownerScopeId else {
             showActionError(String(localized: "Ce message vocal n’a pas pu être préparé."))
@@ -5638,7 +5660,7 @@ struct ConversationDetailView: View {
         try? prepared.source.data.write(to: copy, options: .completeFileProtection)
         defer { try? FileManager.default.removeItem(at: copy) }
         await sendE2EEMedia(
-            [prepared.source], caption: "",
+            [prepared.source], caption: "", intent: intent,
             voice: .init(waveformB64: prepared.waveformB64, transcriptionLanguage: nil, transcriptionText: nil)
         ) { record in
             if let transcription = await E2EEAutoVoiceTranscriber.transcribe(copy, askPermission: true) {
@@ -5649,7 +5671,7 @@ struct ConversationDetailView: View {
 
     /// Garde l'envoi dans la file durable, pose sa bulle, puis chiffre et envoie.
     private func sendE2EEMedia(
-        _ sources: [E2EEAutoMediaSource], caption rawCaption: String,
+        _ sources: [E2EEAutoMediaSource], caption rawCaption: String, intent: SendIntent,
         voice: E2EEAutoMediaOutbox.Voice? = nil, beforeSend: ((E2EEAutoMediaOutbox.Record) async -> Void)? = nil
     ) async {
         guard !sources.isEmpty, let scope = LocalAccountScope.sessionSnapshot()?.ownerScopeId else { return }
@@ -5657,7 +5679,7 @@ struct ConversationDetailView: View {
         let record: E2EEAutoMediaOutbox.Record
         do {
             record = try await E2EEAutoMediaOutbox.shared.stage(
-                sources, voice: voice, caption: caption.isEmpty ? nil : caption, replyToRef: replyTarget?.id, ttlSeconds: ephemeralTTL,
+                sources, voice: voice, caption: caption.isEmpty ? nil : caption, replyToRef: intent.replyToId, ttlSeconds: intent.ttlSeconds,
                 conversationId: conversation.id, isGroup: conversation.isGroup,
                 participantIds: conversation.participants.map(\.userId), ownerScopeId: scope
             )
@@ -5672,7 +5694,7 @@ struct ConversationDetailView: View {
         messages = Self.normalized(messages + [await optimisticMediaMessage(localId: localId, record: record, ownerScopeId: scope)])
         draftAutosaver?.discard()
         clearComposer()
-        replyTarget = nil
+        clearReply(sentWith: intent)
         Haptics.light()
         await beforeSend?(record)
         await performE2EEMediaSend(localId: localId)
@@ -6273,6 +6295,7 @@ struct ConversationDetailView: View {
             return
         }
         let expectedSessionID = services.api.credentials.snapshot().sessionID
+        let ttlSeconds = ephemeralTTL
         guard let location = await services.location.currentLocation(maxAge: 30) else {
             showActionError(String(localized: "Position indisponible — autorise la localisation dans les réglages."))
             Haptics.error()
@@ -6295,7 +6318,7 @@ struct ConversationDetailView: View {
                 observedAt: location.timestamp,
                 in: conversation,
                 expectedSessionID: expectedSessionID,
-                ttlSeconds: ephemeralTTL,
+                ttlSeconds: ttlSeconds,
                 validateBeforeSend: { [locationService = services.location] in
                     try Task.checkCancellation()
                     let usable = await locationService.isUsable(location, maxAge: 30)
@@ -8034,6 +8057,9 @@ private struct ForwardMessageSheet: View {
         guard sendingId == nil else { return }
         sendingId = target.id
         sendError = nil
+        // Une conversation éphémère garde sa durée, comme pour une photo partagée.
+        let policy = await ConversationSecretPolicyCache.resolved(conversationId: target.id, service: service)
+        let ttlSeconds = policy?.backgroundSendTTLSeconds ?? 0
         do {
             switch routes[target.id] ?? .plain {
             case .plain, .legacyEncrypted:
@@ -8042,11 +8068,11 @@ private struct ForwardMessageSheet: View {
                 let clientRequestId = UUID().uuidString
                 do {
                     _ = try await service.sendText(
-                        text, in: target, replyToId: nil, idempotencyKey: clientRequestId, ttlSeconds: 0
+                        text, in: target, replyToId: nil, idempotencyKey: clientRequestId, ttlSeconds: ttlSeconds
                     )
                 } catch where error.isAutoEncryptionRequired {
                     guard let result = await services.resendAfterAutoEncryption(
-                        text, conversationId: target.id, ttlSeconds: 0, clientRequestId: clientRequestId
+                        text, conversationId: target.id, ttlSeconds: ttlSeconds, clientRequestId: clientRequestId
                     ) else { throw E2EEError.autoEncryptionRequired }
                     if let failure = EncryptedConversationSurfaces.v2SendFailureMessage(result) {
                         throw ForwardFailure(message: failure)
@@ -8054,7 +8080,7 @@ private struct ForwardMessageSheet: View {
                 }
             case .v2:
                 let result = await services.e2eeV2Messaging.send(
-                    .init(body: media.map { .r17($0) } ?? .text(text), replyToRef: nil, mentions: [], ttlSeconds: 0),
+                    .init(body: media.map { .r17($0) } ?? .text(text), replyToRef: nil, mentions: [], ttlSeconds: ttlSeconds),
                     clientRequestId: UUID().uuidString, conversationId: target.id, isGroup: target.isGroup,
                     participantIds: target.participants.map(\.userId)
                 )

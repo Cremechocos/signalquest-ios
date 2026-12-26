@@ -2908,7 +2908,10 @@ struct PostShareSheet: View {
         errorMessage = nil
         if encrypted {
             // Pas d'annulation proposée : elle passerait par une suppression chiffrée, faite depuis la conversation.
-            if await E2EEAutoPostShare.send(post, to: conversation, messaging: services.e2eeV2Messaging) {
+            let policy = await ConversationSecretPolicyCache.resolved(conversationId: conversation.id, service: services.messages)
+            if await E2EEAutoPostShare.send(
+                post, to: conversation, ttlSeconds: policy?.backgroundSendTTLSeconds ?? 0, messaging: services.e2eeV2Messaging
+            ) {
                 Haptics.success()
                 dismiss()
             } else {
