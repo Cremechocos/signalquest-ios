@@ -344,8 +344,10 @@ final class MapExplorerViewModel: ObservableObject {
         guard merged != retainedAntennaTiles else { return }
         retainedAntennaTiles = merged
         // Au zoom avant, la grande tuile d'avant reste tant qu'une petite manque : ses points déjà
-        // redonnés par une tuile reçue s'effacent, sinon une antenne se verrait deux fois.
-        showAntennas(from: merged.map { $0.dropping(areasOf: progress.received.map(\.tile)) })
+        // redonnés par une tuile plus fine, de ce lot ou d'un lot interrompu, s'effacent, sinon une
+        // antenne se verrait deux fois.
+        let shown = merged.map(\.tile)
+        showAntennas(from: merged.map { $0.dropping(areasOf: shown) })
         bumpData()
     }
 

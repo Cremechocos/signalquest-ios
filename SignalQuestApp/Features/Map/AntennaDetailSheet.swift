@@ -2052,7 +2052,7 @@ struct AntennaDetailSheet: View {
             antennaHeightMeters: details.core?.siteInfo.radiatingHeightMeters,
             tint: operatorColor,
             isDistributedSystem: isDistributedSystem,
-            listsBands: details.core?.frequencyBlocks == nil
+            listsBands: details.core?.frequencyBlocks?.bandRows.isEmpty ?? true
         )
     }
 
@@ -3017,7 +3017,12 @@ private struct AntennaPinnedBar<Actions: View>: View {
         .padding(.top, SQSpace.lg)
         .padding(.bottom, SQSpace.sm)
         .background {
-            if showsFill { SQColor.bg }
+            if showsFill {
+                SQColor.bg
+            } else if state.titleIsUnderBar {
+                // Le contenu effacé sous la barre ne se touche pas.
+                Color.clear.contentShape(Rectangle()).onTapGesture {}.accessibilityHidden(true)
+            }
         }
         .overlay(alignment: .bottom) {
             if showsFill {

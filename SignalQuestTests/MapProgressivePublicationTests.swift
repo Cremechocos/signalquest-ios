@@ -109,6 +109,39 @@ final class MapProgressivePublicationTests: XCTestCase {
         XCTAssertEqual(model.dataVersion, version)
     }
 
+    /// Un lot interrompu laisse une petite tuile à côté de la grande qu'elle remplace : au lot suivant,
+    /// la grande ne redonne pas ses points tant que la petite n'est pas revenue.
+    func testAnInterruptedZoomNeverShowsTheSameAreaTwice() async throws {
+        let (model, service) = makeModel()
+        func tile(z: Int, x: Int, y: Int, cluster: String, lng: Double) throws -> AndroidAntennaTileResponse {
+            try JSONDecoder.signalQuest.decode(AndroidAntennaTileResponse.self, from: Data("""
+            {"tile":{"z":\(z),"x":\(x),"y":\(y)},"clusters":[{"id":"\(cluster)","lat":48.90,"lng":\(lng),"count":3}],"markers":[]}
+            """.utf8))
+        }
+        // 2,20° E est dans la petite tuile de gauche, 2,40° E dans celle de droite.
+        let parent = try tile(z: 10, x: 518, y: 352, cluster: "parent", lng: 2.20)
+        let left = try tile(z: 11, x: 1036, y: 704, cluster: "left", lng: 2.20)
+        let right = try tile(z: 11, x: 1037, y: 704, cluster: "right", lng: 2.40)
+        await service.antennas.release("SFR", result: .success([parent]))
+        await model.load(bounds: bounds, zoom: 10, filters: [.antenna])
+        XCTAssertEqual(model.antennaClusters.map(\.id), ["parent"])
+
+        for (received, expected) in [(left, ["left"]), (right, ["left", "right"])] {
+            let requested = expectation(description: "Antenna tiles requested")
+            await service.antennas.hold("SFR", started: requested)
+            await service.antennaProgress.report([received], of: [left.tile, right.tile])
+            let loading = Task { await model.load(bounds: bounds, zoom: 11, filters: [.antenna]) }
+            await fulfillment(of: [requested], timeout: 2)
+            for _ in 0..<200 where Set(model.antennaClusters.map(\.id)) != Set(expected) {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTAssertEqual(Set(model.antennaClusters.map(\.id)), Set(expected))
+            loading.cancel()
+            await service.antennas.release("SFR", result: .success([]))
+            await loading.value
+        }
+    }
+
     /// Les antennes partent d'abord ; les pannes, plus lourdes pour le serveur, attendent leur délai,
     /// et un nouveau geste pendant cette attente ne les demande pas du tout.
     func testSecondaryLayersWaitAndAreNeverRequestedWhenTheGestureIsReplaced() async throws {

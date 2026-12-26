@@ -51,7 +51,8 @@ struct AntennaSectorGridView: View {
     private var uniformBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             if listsBands {
-                technologyRow
+                // La hauteur est déjà dans le titre de la section.
+                technologyRow(height: nil)
                 bandRow
             }
             let layout = typeSize.isAccessibilitySize
@@ -79,7 +80,7 @@ struct AntennaSectorGridView: View {
 
     private var detailedBody: some View {
         VStack(alignment: .leading, spacing: 12) {
-            technologyRow
+            technologyRow(height: antennaHeightMeters)
             if columns.count > 1 {
                 grid
             } else {
@@ -132,7 +133,7 @@ struct AntennaSectorGridView: View {
         }
     }
 
-    private var technologyRow: some View {
+    private func technologyRow(height: Double?) -> some View {
         FlowLayout(spacing: 5) {
             ForEach(technologies, id: \.self) { tech in
                 Text(vocabulary.label(tech))
@@ -142,8 +143,8 @@ struct AntennaSectorGridView: View {
                     .padding(.vertical, 3)
                     .background(SQBrand.techColor(tech), in: Capsule(style: .continuous))
             }
-            if let antennaHeightMeters {
-                Text("\(Int(antennaHeightMeters.rounded())) m")
+            if let height {
+                Text("\(Int(height.rounded())) m")
                     .font(SQFont.body(12, .semibold))
                     .foregroundStyle(SQColor.labelSecondary)
                     .padding(.horizontal, 8)
