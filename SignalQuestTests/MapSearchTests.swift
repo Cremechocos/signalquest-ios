@@ -75,6 +75,19 @@ final class MapSearchTests: XCTestCase {
         XCTAssertTrue(merged.allSatisfy { if case .antenna = $0 { return true } else { return false } })
     }
 
+    /// « Saint-Denis » depuis Lyon : la ville passait sous sept antennes (26/12).
+    func testAPlaceWithTheExactNameLeads() {
+        let town = MapSearchResult.place(PlaceResult(id: "t", name: "Saint-Étienne", subtitle: nil, latitude: 45.4, longitude: 4.4))
+        let results = [town, .antenna(antenna(0))]
+        for query in ["Saint-Étienne", " saint etienne ", "SAINT-ETIENNE"] {
+            XCTAssertTrue(MapExplorerViewModel.namesAPlace(results, query: query), query)
+        }
+        for query in ["Saint", "Saint-Étienne gare", "", "42000"] {
+            XCTAssertFalse(MapExplorerViewModel.namesAPlace(results, query: query), query)
+        }
+        XCTAssertFalse(MapExplorerViewModel.namesAPlace([.antenna(antenna(0))], query: "a0"), "Un site n'est pas un lieu")
+    }
+
     /// « LM110-01 » (11/11) : Apple devinait une adresse en Côte-d'Or pour un code de site.
     func testExactSiteCodeHidesPlaces() {
         let site = AntennaSite(

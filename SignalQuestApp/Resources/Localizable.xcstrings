@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "Cette personne ne reçoit pas d’appels en ce moment." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This person isn’t receiving calls right now."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette personne ne reçoit pas d’appels en ce moment."
+          }
+        }
+      }
+    },
     "Vérification du chiffrement…" : {
       "localizations" : {
         "en" : {

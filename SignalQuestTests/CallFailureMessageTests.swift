@@ -39,6 +39,8 @@ final class CallFailureMessageTests: XCTestCase {
 
     func testCancellationStaysSilent() {
         XCTAssertNil(CallManager.failureMessage(for: CancellationError()))
+        let refused = APIError.http(status: 409, code: "CALL_BLOCKED_DND", message: "", requestId: nil, retryAfter: nil)
+        XCTAssertNotEqual(CallManager.failureMessage(for: refused), refused.userFacingMessage, "Pas le « Conflit » générique")
     }
 
     func testOfflineUsesTheSharedNetworkMessage() {

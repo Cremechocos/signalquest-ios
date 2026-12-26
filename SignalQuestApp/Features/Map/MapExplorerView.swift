@@ -188,7 +188,12 @@ final class MapExplorerViewModel: ObservableObject {
     /// Filtres de sites (IOS-037) : appliqués aux antennes chargées, sans requête.
     @Published var siteFilters = MapSiteFiltersStore.load()
     @Published var searchQuery: String = ""
-    @Published var searchResults: [MapSearchResult] = []
+    @Published var searchResults: [MapSearchResult] = [] {
+        didSet { searchLeadsWithPlaces = Self.namesAPlace(searchResults, query: searchQuery) }
+    }
+    /// Un lieu porte exactement le nom tapé : il passe avant les sites (choix d'Alexandre du 26/12).
+    /// Suit les résultats, pas la frappe : la liste ne se retourne pas entre deux lettres.
+    private(set) var searchLeadsWithPlaces = false
     /// Recherche en cours (spinner de la barre) — distinct du chargement des tuiles.
     @Published var isSearching = false
     /// Dernière recherche en échec (réseau/géocodage) → message distinct de « aucun résultat ».
@@ -1813,6 +1818,20 @@ final class MapExplorerViewModel: ObservableObject {
         let shownPlaces = namesASite ? [] : places
         return Array((shownPlaces.prefix(4).map { MapSearchResult.place($0) }
             + antennas.map { MapSearchResult.antenna($0) }).prefix(8))
+    }
+
+    /// « saint denis » nomme « Saint-Denis » : ni casse, ni accents, ni tirets, ni apostrophes.
+    nonisolated static func namesAPlace(_ results: [MapSearchResult], query: String) -> Bool {
+        func words(_ text: String) -> [Substring] {
+            text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
+                .split { !$0.isLetter && !$0.isNumber }
+        }
+        let typed = words(query)
+        guard !typed.isEmpty else { return false }
+        return results.contains { result in
+            if case .place(let place) = result { return words(place.name) == typed }
+            return false
+        }
     }
 
     /// Géocodage ville / adresse / POI via MapKit (moteur carte unique). Biaisé vers
@@ -4382,7 +4401,8 @@ struct MapExplorerView: View {
         }
     }
 
-    /// Résultats dans une seule carte : les sites, puis les lieux.
+    /// Résultats dans une seule carte : les sites, puis les lieux ; l'inverse quand un lieu porte
+    /// exactement le nom tapé.
     private var searchSuggestions: some View {
         let sites = model.searchResults.filter { if case .antenna = $0 { return true } else { return false } }
         let places = model.searchResults.filter { if case .place = $0 { return true } else { return false } }
@@ -4390,13 +4410,16 @@ struct MapExplorerView: View {
             if model.searchResults.isEmpty {
                 searchStatusRow
             } else {
+                let leadsWithPlaces = model.searchLeadsWithPlaces
+                if leadsWithPlaces { searchSection("Lieux", count: nil, results: places) { selectSearchResult($0) } }
+                if leadsWithPlaces, !sites.isEmpty {
+                    Divider().overlay(SQColor.separator).padding(.vertical, SQSpace.xs)
+                }
                 if !sites.isEmpty {
                     searchSection("Sites", count: sites.count, results: sites) { selectSearchResult($0) }
                 }
-                if !sites.isEmpty, !places.isEmpty {
-                    Divider().overlay(SQColor.separator).padding(.vertical, SQSpace.xs)
-                }
-                if !places.isEmpty {
+                if !leadsWithPlaces, !places.isEmpty {
+                    if !sites.isEmpty { Divider().overlay(SQColor.separator).padding(.vertical, SQSpace.xs) }
                     searchSection("Lieux", count: nil, results: places) { selectSearchResult($0) }
                 }
                 if model.searchSitesUnavailable { searchSitesRetryRow }

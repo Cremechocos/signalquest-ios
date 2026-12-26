@@ -1037,6 +1037,10 @@ final class CallManager: NSObject, ObservableObject {
                 return String(localized: "Connexion à l’appel impossible. Vérifie ta connexion et réessaie.")
             }
         }
+        // « Ne pas déranger », ou appels coupés par le membre : on lisait « l'élément a déjà été modifié ailleurs ».
+        if case .http(409, "CALL_BLOCKED_DND", _, _, _)? = error as? APIError {
+            return String(localized: "Cette personne ne reçoit pas d’appels en ce moment.")
+        }
         return error.userFacingMessage
     }
 
