@@ -1,4 +1,5 @@
 import AVFoundation
+import SwiftUI
 import XCTest
 @testable import SignalQuest
 
@@ -174,17 +175,31 @@ final class ConversationBubbleFixesTests: XCTestCase {
         XCTAssertNotNil(coordinator.errorMessage)
     }
 
+    // MARK: Citation
+
+    /// Une citation souple partageait la hauteur de la bulle avec le message, coupé par « … ».
+    func testAQuoteNeverTakesTheRoomOfTheMessage() {
+        let quote = BubbleQuote(mine: true) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: "Sofia").font(SQType.micro)
+                Text(verbatim: "Bien reçu").font(SQType.caption)
+            }
+        }
+        let host = UIHostingController(rootView: quote)
+        XCTAssertLessThan(host.sizeThatFits(in: CGSize(width: 240, height: 500)).height, 70)
+    }
+
     // MARK: Bas de la conversation (MSB-35)
 
     private func change(
         from old: (top: CGFloat, height: CGFloat), to new: (top: CGFloat, height: CGFloat),
-        visible: (CGFloat, CGFloat) = (400, 400), wasNear: Bool = true, isScrolling: Bool = false,
+        visible: (CGFloat, CGFloat) = (400, 400), wasNear: Bool = true, isAnchored: Bool = true, isScrolling: Bool = false,
         justResized: Bool = false
     ) -> ThreadPlace.Change? {
         ThreadPlace.change(
             from: ThreadPlace(top: old.top, visibleHeight: visible.0, height: old.height),
-            to: ThreadPlace(top: new.top, visibleHeight: visible.1, height: new.height), wasNear: wasNear, isScrolling: isScrolling,
-            justResized: justResized
+            to: ThreadPlace(top: new.top, visibleHeight: visible.1, height: new.height), wasNear: wasNear, isAnchored: isAnchored,
+            isScrolling: isScrolling, justResized: justResized
         )
     }
 
@@ -195,6 +210,17 @@ final class ConversationBubbleFixesTests: XCTestCase {
         XCTAssertEqual(
             change(from: (600, 1_057), to: (508, 1_057), justResized: true), .grew, "« écrit… » apparaît : iOS remonte la liste lui-même"
         )
+    }
+
+    func testABubbleGrowingByOneLineKeepsTheBottomInView() {
+        XCTAssertEqual(change(from: (600, 1_016), to: (600, 1_038)), .grew, "Un message modifié prend une ligne")
+        XCTAssertNil(change(from: (600, 1_000), to: (600, 1_016)), "La marge sous la dernière ligne n'est pas un écart")
+        XCTAssertEqual(change(from: (600, 1_000), to: (600, 1_000), visible: (400, 348)), .grew, "Le bandeau « Modifier » apparaît")
+        XCTAssertNil(change(from: (600, 1_000), to: (622, 1_022)), "iOS a déjà suivi")
+        XCTAssertNil(change(from: (600, 1_000), to: (600, 1_000), visible: (400, 460)), "Le clavier se ferme")
+        XCTAssertNil(change(from: (600, 1_000), to: (600, 1_022), isScrolling: true), "Le doigt garde la main")
+        XCTAssertNil(change(from: (540, 1_000), to: (540, 1_022), isAnchored: false), "Un peu plus haut, la lecture ne bouge pas")
+        XCTAssertEqual(change(from: (590, 1_000), to: (590, 1_000), visible: (400, 380)), .grew, "Le champ grandit encore")
     }
 
     func testOnlyAScrollLeavesTheBottom() {

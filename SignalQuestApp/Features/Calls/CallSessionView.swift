@@ -15,11 +15,16 @@ struct CallScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.openURL) private var openURL
+    @State private var lastCall: CallManager.ActiveCall?
 
     init(callManager: CallManager) {
         _callManager = ObservedObject(wrappedValue: callManager)
         _liveKit = ObservedObject(wrappedValue: callManager.liveKit)
     }
+
+    /// L'appel affiché. Raccroché, il garde son nom le temps que l'écran se ferme : on lisait « ? » et
+    /// « Appel non chiffré de bout en bout » pendant le glissement (26/12).
+    private var shownCall: CallManager.ActiveCall? { callManager.activeCall ?? lastCall }
 
     /// Très grand texte ou écran en paysage : le haut de l'écran défile, les
     /// commandes (raccrocher compris) restent épinglées en bas.
@@ -35,6 +40,7 @@ struct CallScreen: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onReceive(callManager.$activeCall) { if let call = $0 { lastCall = call } }
     }
 
     private var callStage: some View {
@@ -57,7 +63,7 @@ struct CallScreen: View {
     @ViewBuilder
     private var stageContent: some View {
         VStack(spacing: SQSpace.lg) {
-            if callManager.activeCall?.hasVideo == true {
+            if shownCall?.hasVideo == true {
                 callHeader
                 // Dans le défilement, la vidéo n'a plus de hauteur imposée : un minimum la garde visible.
                 videoStage
@@ -116,7 +122,8 @@ struct CallScreen: View {
                 .accessibilityIdentifier("call.minimize")
             }
             Spacer(minLength: SQSpace.sm)
-            encryptionNote
+            // L'appel fini, l'écran glisse encore : plus rien à dire du chiffrement.
+            if callManager.activeCall != nil { encryptionNote }
         }
         .sqClearsWindowCorner()
     }
@@ -247,7 +254,7 @@ struct CallScreen: View {
 
     private var callHeader: some View {
         VStack(spacing: SQSpace.sm) {
-            if let handle = callManager.activeCall?.handle, !handle.isEmpty {
+            if let handle = shownCall?.handle, !handle.isEmpty {
                 Text(handle)
                     .font(SQFont.display(26, .bold, relativeTo: .title))
                     .foregroundStyle(SQColor.label)
@@ -271,7 +278,7 @@ struct CallScreen: View {
     }
 
     private var centralAvatar: some View {
-        let handle = callManager.activeCall?.handle
+        let handle = shownCall?.handle
         return SQAvatar(url: nil, name: (handle?.isEmpty == false ? handle! : "?"), size: 104)
     }
 
@@ -375,7 +382,7 @@ struct CallScreen: View {
                 Text("Reconnexion…")
             } else if let joinedAt = liveKit.remoteJoinedAt {
                 Text("En appel") + Text(verbatim: " · ") + Text(joinedAt, style: .timer).monospacedDigit()
-            } else if callManager.activeCall?.isOutgoing == true {
+            } else if shownCall?.isOutgoing == true {
                 Text("Sonnerie…")
             } else {
                 Text("Connexion…")
@@ -404,7 +411,7 @@ struct CallScreen: View {
                 .tint(SQColor.label)
                 .accessibilityHidden(true)
         } else {
-            Image(systemName: (callManager.activeCall?.hasVideo ?? false) ? "video.fill" : "phone.fill")
+            Image(systemName: (shownCall?.hasVideo ?? false) ? "video.fill" : "phone.fill")
                 .foregroundStyle(SQColor.ink2)
                 .accessibilityHidden(true)
         }
@@ -427,7 +434,7 @@ struct CallScreen: View {
                     .accessibilityLabel(liveKit.isSpeakerOn ? "Désactiver le haut-parleur" : "Activer le haut-parleur")
                 }
 
-                if callManager.activeCall?.hasVideo == true {
+                if shownCall?.hasVideo == true {
                     captioned("Caméra") {
                         controlButton(systemImage: liveKit.isCameraOn ? "video.fill" : "video.slash.fill", tint: liveKit.isCameraOn ? SQColor.success : SQColor.label) {
                             liveKit.toggleCamera()
@@ -456,7 +463,7 @@ struct CallScreen: View {
             }
 
             // Vidéo seulement : changer de caméra et l'image dans l'image.
-            if callManager.activeCall?.hasVideo == true {
+            if shownCall?.hasVideo == true {
                 HStack(alignment: .top, spacing: 0) {
                     captioned("Changer de caméra") {
                         controlButton(systemImage: "arrow.triangle.2.circlepath.camera", tint: SQColor.label) {

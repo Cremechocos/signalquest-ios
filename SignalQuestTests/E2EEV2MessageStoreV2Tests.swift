@@ -102,6 +102,24 @@ final class E2EEV2MessageStoreV2Tests: XCTestCase {
         XCTAssertEqual(made, 2, "Plus rien n'expire : l'aperçu reste en mémoire")
     }
 
+    /// Pour le serveur, une modification ou une suppression est un message non lu ; une réaction, non.
+    func testEditsAndDeletionsMoveTheLastSequenceButReactionsDoNot() throws {
+        let store = makeStore()
+        let original = try message(1, from: bruno, .text("Salut"))
+        func apply(_ received: E2EEV2ReceivedMessageV2, cursor: Int64) throws -> [String: Int64] {
+            try store.apply([received], equivocal: [], cursor: cursor, conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs)
+            return try store.snapshot(conversationId: conversationId, ownerScopeId: owner, nowMs: nowMs).lastSequences
+        }
+        XCTAssertEqual(try apply(original, cursor: 1), [bruno: 1])
+        XCTAssertEqual(try apply(message(2, from: carol, .text("Bien reçu")), cursor: 2), [bruno: 1, carol: 2])
+        XCTAssertEqual(try apply(message(3, from: bruno, .reaction(targetRef: original.messageRef, emoji: "\u{2764}\u{FE0F}", action: .add)), cursor: 3),
+                       [bruno: 1, carol: 2])
+        XCTAssertEqual(try apply(message(4, from: bruno, .edit(targetRef: original.messageRef, text: "Salut !")), cursor: 4),
+                       [bruno: 4, carol: 2])
+        XCTAssertEqual(try apply(message(5, from: bruno, .delete(targetRef: original.messageRef)), cursor: 5),
+                       [bruno: 5, carol: 2])
+    }
+
     func testOnlyTheAuthorEditsOrDeletesInAnyArrivalOrder() throws {
         let store = makeStore()
         let original = try message(1, from: bruno, .text("Rendez-vous à 8 h"))

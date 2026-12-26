@@ -88,13 +88,15 @@ final class E2EEV2ThreadPresentationTests: XCTestCase {
         let mine = stored("ref_me_00000000000000000000000000000002", sequence: 2, sender: carla.id, text: "Coucou", serverTimeMs: 1_790_000_010_000)
         let deleted = stored("ref_gone_0000000000000000000000000000003", sequence: 3, sender: bruno.id, text: nil,
                              serverTimeMs: 1_790_000_020_000, editedAtMs: 1_790_000_030_000, deleted: true)
-        let result = E2EEV2MessagesV2(snapshot: .init(cursor: 3, messages: [incoming, mine, deleted], equivocalRefs: []),
+        let result = E2EEV2MessagesV2(snapshot: .init(cursor: 4, messages: [incoming, mine, deleted], equivocalRefs: [],
+                                                      lastSequences: [bruno.id: 3, carla.id: 4]),
                                       unsupported: [], missingByDevice: [:], waitingForEpoch: false)
 
         let thread = E2EEV2ThreadPresenter.present(
             result, conversationId: conversationId, members: [:], deviceOwners: [:], ownUserId: carla.id
         )
         XCTAssertEqual(thread.lastIncomingEnvelopeId, incoming.envelopeId)
+        XCTAssertEqual(thread.lastIncomingSequence, 3, "La suppression reçue compte, pas mon propre message")
         XCTAssertNil(E2EEV2ThreadPresenter.present(result, conversationId: conversationId, members: [:], deviceOwners: [:]).lastIncomingEnvelopeId)
 
         // Un import arrivé après ne déplace pas l'accusé « distribué » (E2EE-AUTO §8).

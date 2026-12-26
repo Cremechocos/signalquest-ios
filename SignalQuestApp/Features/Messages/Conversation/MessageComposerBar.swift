@@ -26,6 +26,8 @@ struct MessageComposerBar: View {
     var encryptedMedia = false
     let seedText: String
     let seedToken: Int
+    /// Change quand le parent demande le clavier (« Répondre », « Modifier »).
+    var focusToken = 0
     @Binding var ephemeralEnabled: Bool
     /// Durée des messages éphémères de la conversation, annoncée dans le menu « + ».
     var ephemeralSeconds = ConversationSecretPolicy.defaultEphemeralSeconds
@@ -352,6 +354,7 @@ struct MessageComposerBar: View {
             seededValue = seedText
             text = seedText
         }
+        .onChangeCompat(of: focusToken) { _, _ in if canSend { fieldFocused = true } }
         .onChangeCompat(of: pickerItems) { _, items in
             guard !items.isEmpty else { return }
             onPickPhotos(items, text)

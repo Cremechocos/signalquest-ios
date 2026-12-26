@@ -80,6 +80,9 @@ struct E2EEV2ThreadPresentation: Equatable {
     /// Enveloppe du dernier message d'un autre membre : de quoi accuser « distribué »
     /// depuis le fil (U05), sans toucher à `MessageItem` dont l'identifiant est le `messageRef`.
     var lastIncomingEnvelopeId: String? = nil
+    /// Séquence du dernier envoi d'un autre membre, modification et suppression comprises : ce que le
+    /// serveur garde « non lu » tant que le fil ne l'a pas dit lu.
+    var lastIncomingSequence: Int64? = nil
     /// Identifiants de requête des messages déjà acceptés : une bulle locale « non envoyé »
     /// qui y figure est déjà partie (B02).
     var clientRequestIds: Set<String> = []
@@ -302,6 +305,7 @@ enum E2EEV2ThreadPresenter {
         return E2EEV2ThreadPresentation(
             messages: messages, notices: notices,
             lastIncomingEnvelopeId: lastIncoming,
+            lastIncomingSequence: ownUserId.flatMap { own in result.snapshot.lastSequences.filter { $0.key != own }.values.max() },
             clientRequestIds: Set(result.snapshot.messages.map(\.clientRequestId)),
             hasOlder: shown.count < result.snapshot.messages.count,
             imports: imports,

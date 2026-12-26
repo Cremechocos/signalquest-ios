@@ -72,9 +72,13 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
         var trimmedThroughSequence: Int64? = nil
         /// Prochaine échéance d'un éphémère du fichier, affiché ou non. Nil : aucun.
         var nextExpiryMs: Int64? = nil
+        /// Dernière séquence de chaque membre, éditions et suppressions comprises : pour le serveur, elles
+        /// comptent comme un message non lu. Ni réaction, ni vote, ni import, comme chez lui.
+        var lastSequences: [String: Int64] = [:]
     }
 
     static let importKind = "HISTORY_IMPORT"
+    private static let silentKinds: Set<String> = [importKind, "REACTION", "POLL_VOTE", "POLL_CLOSE"]
     /// Natures affichées dans le fil (révision 17 comprise) ; les autres modifient un message.
     static let displayedKinds: Set<String> = ["TEXT", "MEDIA", "AUDIO", "POLL", "CARD"]
 
@@ -171,7 +175,11 @@ final class E2EEV2MessageStoreV2: @unchecked Sendable {
             reactions: Self.reactions(file, shown: Set(visible.filter { !$0.deleted }.map(\.messageRef))),
             pollEvents: Self.pollEvents(file, polls: Set(visible.filter { !$0.deleted && $0.kind == "POLL" }.map(\.messageRef))),
             trimmedThroughSequence: file.trimmedThroughSequence,
-            nextExpiryMs: file.messages.values.compactMap(\.expiresAtMs).filter { $0 > nowMs }.min()
+            nextExpiryMs: file.messages.values.compactMap(\.expiresAtMs).filter { $0 > nowMs }.min(),
+            lastSequences: file.messages.values.reduce(into: [:]) { last, message in
+                guard !Self.silentKinds.contains(message.kind) else { return }
+                last[message.senderUserId] = max(last[message.senderUserId] ?? 0, message.sequence)
+            }
         )
     }
 

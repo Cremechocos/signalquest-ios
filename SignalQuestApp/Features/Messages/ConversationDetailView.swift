@@ -92,6 +92,8 @@ struct ConversationDetailView: View {
     // après envoi) via ce couple seed/token, et REÇOIT le texte courant via closures.
     @State private var composerSeed = ""
     @State private var composerSeedToken = 0
+    /// « Répondre » et « Modifier » ouvrent le clavier, comme toucher le champ.
+    @State private var composerFocusToken = 0
     /// Texte du composeur porté par la feuille elle-même : lu seulement dans la
     /// closure d'une `.sheet(isPresented:)`, il arrivait vide à l'ouverture.
     @State private var scheduleSeed: ScheduleSeed?
@@ -234,6 +236,7 @@ struct ConversationDetailView: View {
     @State private var unreadDividerComputed = false
     /// Enveloppe du dernier message reçu en v2 : de quoi accuser « distribué » depuis le fil (U05).
     @State private var v2LastIncomingEnvelopeId: String?
+    @State private var v2LastIncomingSequence: Int64?
     @State private var showSearch = false
     /// IOS-021 : profil de l'autre personne, depuis l'en-tête ou le menu ⋯ (conversation à deux).
     @State private var showPeerProfile = false
@@ -1795,6 +1798,7 @@ struct ConversationDetailView: View {
                 encryptedMedia: usesV2,
                 seedText: composerSeed,
                 seedToken: composerSeedToken,
+                focusToken: composerFocusToken,
                 ephemeralEnabled: $ephemeralEnabled,
                 ephemeralSeconds: ephemeralSeconds,
                 onTyping: { newValue in
@@ -1898,6 +1902,7 @@ struct ConversationDetailView: View {
         replyTarget = nil
         editTarget = last
         seedComposer(text)
+        composerFocusToken &+= 1
     }
 
     /// Les notes vocales du fil, dans l'ordre, pour enchaîner la suivante (M15).
@@ -2224,12 +2229,7 @@ struct ConversationDetailView: View {
                     Button {
                         jumpToQuoted(quoted)
                     } label: {
-                        HStack(spacing: SQSpace.xs2) {
-                            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                // 0,6 donnait 2,82:1 : sous le seuil de 3:1 que
-                                // WCAG 1.4.11 impose aux objets graphiques.
-                                .fill(mine ? SQColor.onInk.opacity(0.7) : SQColor.brandRed)
-                                .frame(width: 3)
+                        BubbleQuote(mine: mine) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(quoted.sender?.displayName ?? String(localized: "Message"))
                                     .font(SQType.micro)
@@ -2238,13 +2238,6 @@ struct ConversationDetailView: View {
                                     .lineLimit(2)
                             }
                         }
-                        // Encre dite ici : un bouton ne reprend pas celle de la bulle, et la citation
-                        // s'écrivait sombre sur la bulle sombre (vu à l'essai croisé du 26/12).
-                        .foregroundStyle(mine ? SQColor.onInk : SQColor.label)
-                        .opacity(0.75)
-                        .padding(SQSpace.xs2)
-                        .background((mine ? SQColor.onInk.opacity(0.14) : SQColor.surfaceMuted.opacity(0.6)), in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
-                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 } else if let replyToId = message.replyToId, message.deletedAt == nil {
@@ -2254,19 +2247,10 @@ struct ConversationDetailView: View {
                         Haptics.selection()
                         handleSearchSelection(replyToId)
                     } label: {
-                        HStack(spacing: SQSpace.xs2) {
-                            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                .fill(mine ? SQColor.onInk.opacity(0.7) : SQColor.brandRed)
-                                .frame(width: 3)
+                        BubbleQuote(mine: mine, minHeight: 44) {
                             Text("Message d’origine")
                                 .font(SQType.micro)
                         }
-                        .foregroundStyle(mine ? SQColor.onInk : SQColor.label)
-                        .opacity(0.75)
-                        .padding(SQSpace.xs2)
-                        .frame(minHeight: 44)
-                        .background((mine ? SQColor.onInk.opacity(0.14) : SQColor.surfaceMuted.opacity(0.6)), in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
-                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Charge le message d’origine")
@@ -2825,6 +2809,7 @@ struct ConversationDetailView: View {
                     replyTarget = nil
                     editTarget = message
                     seedComposer(displayedContent(for: message))
+                    composerFocusToken &+= 1
                 })
             }
             if withinWindow {
@@ -2905,6 +2890,7 @@ struct ConversationDetailView: View {
             restoreComposerAfterEdit()
         }
         replyTarget = message
+        composerFocusToken &+= 1
     }
 
     @ViewBuilder
@@ -3874,6 +3860,7 @@ struct ConversationDetailView: View {
             if v2LegacyCaptions != presentation.legacyCaptions { v2LegacyCaptions = presentation.legacyCaptions }
             v2ImportedV1Ids = presentation.importedV1Ids
             v2LastIncomingEnvelopeId = presentation.lastIncomingEnvelopeId
+            v2LastIncomingSequence = presentation.lastIncomingSequence
             computeUnreadDividerIfNeeded()
             Task { await acknowledgeDelivery() }
             errorMessage = nil
@@ -6062,6 +6049,7 @@ struct ConversationDetailView: View {
         let lastServerId = messages.last { !$0.id.hasPrefix("local-") }?.id
         readGate.lastMarkReadAt = Date()
         readGate.lastMarkedMessageId = lastServerId
+        readGate.lastMarkedSequence = v2LastIncomingSequence
         do {
             if usesV2 {
                 // Lot serveur A7 : lecture jusqu'au dernier message, v1 et v2.
@@ -6074,7 +6062,12 @@ struct ConversationDetailView: View {
             // Échec (réseau, 429, 5xx) : le message n'est pas lu, le prochain relevé ou
             // le retour au premier plan renvoie le « lu » au lieu de croire que c'est fait.
             // Un refus définitif (conversation supprimée, retirée) ne se rejoue pas.
-            if error.isPermanentRequestFailure { readGate.owesRead = false } else { readGate.lastMarkedMessageId = nil }
+            if error.isPermanentRequestFailure {
+                readGate.owesRead = false
+            } else {
+                readGate.lastMarkedMessageId = nil
+                readGate.lastMarkedSequence = nil
+            }
             return
         }
         readGate.owesRead = false
@@ -6085,11 +6078,12 @@ struct ConversationDetailView: View {
     /// Après un relevé (flux, relevé périodique, retour au premier plan) : un message reçu
     /// pendant que la conversation est à l'écran doit être marqué lu, une seule fois.
     private func markReadIfLastIncoming() async {
-        guard isOnScreen, scenePhase == .active,
-              let last = messages.last(where: { !$0.id.hasPrefix("local-") }),
-              last.senderId != currentUserId,
-              last.id != readGate.lastMarkedMessageId,
-              readGate.bottom.allowsReading(isNearBottom: isNearBottom) else { return }
+        guard isOnScreen, scenePhase == .active else { return }
+        let last = messages.last { !$0.id.hasPrefix("local-") }
+        let isNew = last.map { $0.senderId != currentUserId && $0.id != readGate.lastMarkedMessageId } == true
+        // Une modification ou une suppression n'ajoute aucune bulle, mais le serveur la compte non lue.
+        let isChange = v2LastIncomingSequence.map { $0 > readGate.lastMarkedSequence ?? 0 } == true
+        guard isNew || isChange, readGate.bottom.allowsReading(isNearBottom: isNearBottom) else { return }
         await markRead()
     }
 
@@ -7334,6 +7328,8 @@ private final class OwnReadGate {
     var lastMarkReadAt: Date = .distantPast
     /// Dernier message déjà marqué lu, pour ne pas le renvoyer à chaque relevé.
     var lastMarkedMessageId: String?
+    /// Même repère en conversation v2, où une modification ou une suppression compte aussi.
+    var lastMarkedSequence: Int64?
     /// Une lecture demandée n'est pas partie (réseau coupé, fil masqué, demande en aperçu) : elle
     /// part à la prochaine occasion. Lire une page ne le fait plus à sa place (MSB-20).
     var owesRead = false
@@ -8170,6 +8166,35 @@ struct DatedNoticePlacement {
     }
 }
 
+/// Citation en tête de bulle : une barre, l'auteur et le début du message cité.
+struct BubbleQuote<Content: View>: View {
+    let mine: Bool
+    var minHeight: CGFloat?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: SQSpace.xs2) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                // 0,6 donnait 2,82:1 : sous le seuil de 3:1 que
+                // WCAG 1.4.11 impose aux objets graphiques.
+                .fill(mine ? SQColor.onInk.opacity(0.7) : SQColor.brandRed)
+                .frame(width: 3)
+            content
+        }
+        // Encre dite ici : un bouton ne reprend pas celle de la bulle, et la citation
+        // s'écrivait sombre sur la bulle sombre (vu à l'essai croisé du 26/12).
+        .foregroundStyle(mine ? SQColor.onInk : SQColor.label)
+        .opacity(0.75)
+        // La barre prend toute la hauteur offerte : laissée libre, la citation la partageait avec le
+        // message, qui finissait par « … » dès trois lignes (26/12).
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(SQSpace.xs2)
+        .frame(minHeight: minHeight)
+        .background((mine ? SQColor.onInk.opacity(0.14) : SQColor.surfaceMuted.opacity(0.6)), in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
+        .contentShape(Rectangle())
+    }
+}
+
 /// Où en est le défilement du fil, et ce qui vient de le faire bouger.
 struct ThreadPlace: Equatable {
     var top: CGFloat
@@ -8177,18 +8202,28 @@ struct ThreadPlace: Equatable {
     var height: CGFloat
 
     var isNearBottom: Bool { top + visibleHeight >= height - 120 }
+    /// Au repos, il reste sous la dernière ligne la marge du fil (16 points).
+    var isAtBottom: Bool { top + visibleHeight >= height - 20 }
     var fits: Bool { height <= visibleHeight }
 
     enum Change { case reached, left, overflowed, grew }
 
     /// Seul un défilement fait quitter le bas : le doigt, ou un saut vers un autre message. Un fil qui
     /// s'allonge sous le lecteur, non : pris pour tel, le message arrivé restait sous l'écran (25/12).
+    /// `isAnchored` : le lecteur a laissé le fil tout en bas. Le champ grandit par étapes : comparer à la
+    /// mesure d'avant ne suivait que la première.
     /// `justResized` : la hauteur vient de changer. iOS replace alors la liste lui-même, parfois plus haut
     /// que le bas (« écrit… » qui apparaît) : ce n'est pas le lecteur non plus.
     static func change(
-        from old: ThreadPlace, to new: ThreadPlace, wasNear: Bool, isScrolling: Bool, justResized: Bool
+        from old: ThreadPlace, to new: ThreadPlace, wasNear: Bool, isAnchored: Bool, isScrolling: Bool, justResized: Bool
     ) -> Change? {
-        if new.isNearBottom { return wasNear ? nil : .reached }
+        if new.isNearBottom {
+            guard wasNear else { return .reached }
+            // Une bulle modifiée qui prend une ligne, un bandeau ou un champ qui grandit laissent « près du
+            // bas » : sans suivre, « Lu » passait à moitié sous le champ (26/12).
+            let slipped = !new.isAtBottom && (new.height > old.height || new.visibleHeight < old.visibleHeight)
+            return slipped && isAnchored && !isScrolling ? .grew : nil
+        }
         // Le fil tenait dans l'écran et vient de le dépasser : complété par ses anciens messages, il
         // restait tout en haut (24/12).
         if old.fits { return .overflowed }
@@ -8207,6 +8242,8 @@ final class ThreadMotion {
     var isTouched = false
     /// Saut demandé vers un message, le temps de son animation.
     var jumpsUntil = Date.distantPast
+    /// Le lecteur a laissé le fil tout en bas ; seul un défilement l'en détache.
+    var isAnchored = true
     private var resizedAt = Date.distantPast
 
     var isScrolling: Bool { isTouched || Date() < jumpsUntil }
@@ -8241,12 +8278,16 @@ private struct NearBottomWatcher: ViewModifier {
                 )
             } action: { old, new in
                 if old.height != new.height || old.visibleHeight != new.visibleHeight { motion.resized() }
+                if new.isAtBottom { motion.isAnchored = true } else if motion.isScrolling { motion.isAnchored = false }
                 let change = ThreadPlace.change(
-                    from: old, to: new, wasNear: isNear, isScrolling: motion.isScrolling, justResized: motion.justResized
+                    from: old, to: new, wasNear: isNear, isAnchored: motion.isAnchored, isScrolling: motion.isScrolling,
+                    justResized: motion.justResized
                 )
                 switch change {
                 case .reached?: onChange(true)
-                case .left?: onChange(false)
+                case .left?:
+                    motion.isAnchored = false
+                    onChange(false)
                 case .overflowed?: onOverflow()
                 case .grew?: onGrowth()
                 case nil: break
