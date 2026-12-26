@@ -124,9 +124,11 @@ final class MapProgressivePublicationTests: XCTestCase {
         let right = try tile(z: 11, x: 1037, y: 704, cluster: "right", lng: 2.40)
         await service.antennas.release("SFR", result: .success([parent]))
         await model.load(bounds: bounds, zoom: 10, filters: [.antenna])
-        XCTAssertEqual(model.antennaClusters.map(\.id), ["parent"])
+        // Le modèle préfixe chaque groupe par sa tuile.
+        let parentID = "10/518/352:parent", leftID = "11/1036/704:left", rightID = "11/1037/704:right"
+        XCTAssertEqual(model.antennaClusters.map(\.id), [parentID])
 
-        for (received, expected) in [(left, ["left"]), (right, ["left", "right"])] {
+        for (received, expected) in [(left, [leftID]), (right, [leftID, rightID])] {
             let requested = expectation(description: "Antenna tiles requested")
             await service.antennas.hold("SFR", started: requested)
             await service.antennaProgress.report([received], of: [left.tile, right.tile])
