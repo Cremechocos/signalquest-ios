@@ -21,6 +21,7 @@ struct SignalQuestHomeView: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.sqDockEdge) private var dockEdge
     let user: AuthUser?
 
     @Environment(\.horizontalSizeClass) private var horizontalSize
@@ -42,6 +43,7 @@ struct SignalQuestHomeView: View {
     @State private var layoutOwner = LocalAccountScope.currentOwnerScopeId
     @State private var showAreaPicker = false
     @State private var selectedPlace: PlaceResult?
+    @AppStorage(HomeAreaRadius.key) private var storedRadius = HomeAreaRadius.fallback
     @State private var deviceMarket: String?
     @State private var canadianNews: [HomeNetworkNews]?
     @State private var areaGeneration = UUID()
@@ -51,7 +53,7 @@ struct SignalQuestHomeView: View {
 
     @State private var testHistory: [SpeedtestRunResult] = []
     @State private var networkStatus: NetworkPathStatus = .unknown
-    /// `nil` = pas encore chargées ; vide = rien d'assez récent à moins d'un kilomètre.
+    /// `nil` = pas encore chargées ; vide = rien d'assez récent dans le rayon choisi.
     @State private var nearbyMeasures: [AndroidSpeedtestMarker]?
     @State private var userLocation: CLLocation?
     /// Verdict de qualité réseau (opérateur identifié, données communautaires).
@@ -67,8 +69,8 @@ struct SignalQuestHomeView: View {
     /// position) : au lancement, `.task` et le passage à « active » demandaient deux fois pannes
     /// et sites prévus à la même milliseconde (IOS-058, iPhone du 24/11).
     @State private var nearbyRefreshInFlight = false
-    /// Pannes ouvertes à moins de 5 km, la plus proche d'abord. `nil` = pas encore chargées.
-    @State private var nearbyOutages: [CommunityOutage]?
+    /// Pannes ouvertes dans le rayon choisi, la plus proche d'abord. `nil` = pas encore chargées.
+    @State private var nearbyOutages: [HomeOutage]?
     @State private var showOutages = false
     @State private var showNearbyReports = false
     /// Échecs des modules de zone : sans eux, un fix de position manqué ou une requête en erreur
@@ -76,11 +78,13 @@ struct SignalQuestHomeView: View {
     @State private var locationFixFailed = false
     @State private var outagesFailed = false
     @State private var evolutionsFailed = false
-    /// Sites prévus ou en cours d'activation à moins de 5 km. `nil` = pas encore chargés.
+    /// Sites prévus ou en cours d'activation dans le rayon choisi. `nil` = pas encore chargés.
     @State private var evolutions: [PlannedSiteLive]?
     @State private var lastEvolutionsRefreshAt: Date = .distantPast
     @State private var lastSitesCenter: CLLocation?
     @State private var operatorStats: [OperatorMetricStat]?
+    /// Rayon réel de `operatorStats` : 1 km quand la route des membres n'a pas répondu.
+    @State private var operatorRadius: Int?
     @State private var marketEntry: MarketRegistryEntry?
     /// Dernier test du compte côté serveur : l'historique local est vide après une
     /// réinstallation ou sur un nouvel iPhone, et ne voit pas les tests faits sur
@@ -129,16 +133,16 @@ struct SignalQuestHomeView: View {
         }
     }
 
-    /// Rayon des mesures, du verdict et de la comparaison (1 km).
-    static let nearbyRadiusMeters = 1000
+    /// Rayon choisi avec la ville : tests, opérateurs, pannes et nouveautés.
+    private var areaRadius: Int { HomeAreaRadius.valid(storedRadius) }
+    private var areaRadiusMeters: Double { HomeAreaRadius.meters(areaRadius) }
+    /// Repli des derniers tests par les tuiles de la carte : trop nombreuses au-delà du kilomètre.
+    private static let tileRadiusMeters = 1000.0
     /// Posts demandés pour le module Communauté : les siens écartés, il en reste assez.
     private static let feedPreviewFetch = 6
     /// Demi-fenêtre englobant le cercle de 1 km (le filtrage distance affine ensuite).
     private static let nearbyHalfSpanLat = 0.011
     private static let nearbyHalfSpanLng = 0.016
-    /// Rayon des pannes et des évolutions : une coupure porte sur une CELLULE, et on peut être
-    /// servi par un pylône à plusieurs kilomètres.
-    static let wideRadiusMeters = 5000.0
 
     private struct QuickEdit {
         let id = UUID()
@@ -288,6 +292,10 @@ struct SignalQuestHomeView: View {
             testHistory = []
             Task { await refresh(forceFresh: true) }
         }
+        .onChangeCompat(of: storedRadius) { _, _ in
+            clearArea()
+            Task { await refreshNearby(forceFresh: true) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: HomeLayoutStore.didChange)) { _ in
             guard layoutOwner == LocalAccountScope.currentOwnerScopeId else { return }
             let saved = HomeLayoutStore.layout(ownerScopeId: layoutOwner)
@@ -358,7 +366,7 @@ struct SignalQuestHomeView: View {
                     metric: comparisonMetric,
                     latitude: location.coordinate.latitude,
                     longitude: location.coordinate.longitude,
-                    radiusMeters: Self.nearbyRadiusMeters,
+                    radiusMeters: Int(areaRadiusMeters),
                     // La carte de l'Accueil médiane tout l'historique : la feuille s'ouvre sur la même période.
                     period: .all,
                     isChosenPoint: selectedPlace != nil
@@ -398,6 +406,8 @@ struct SignalQuestHomeView: View {
         // dans un ZStack, et onScrollGeometryChange n'observe que la vue à
         // laquelle il est appliqué.
         .sqDockAutoMinimize()
+        .sqTabAction("Rechercher", systemImage: "magnifyingglass", identifier: "home.search", tab: .home,
+                     isShown: dockEdge != nil && user != nil) { router.openSearch() }
         .sqRefreshable { await refresh(forceFresh: true) }
     }
 
@@ -455,14 +465,15 @@ struct SignalQuestHomeView: View {
             titleIdentifier: "home.greeting",
             searchLabel: "Rechercher",
             searchIdentifier: "home.search",
-            onSearch: user == nil ? nil : { router.openSearch() },
+            // Barre sur le côté (iPhone Duo) : la recherche est dans la même bande (`SQSideAction`).
+            onSearch: user == nil || dockEdge != nil ? nil : { router.openSearch() },
             onNotifications: user == nil ? nil : { showNotifications = true },
             onCustomize: user == nil ? nil : { startEditing() },
             mode: user == nil ? nil : AnyView(
-                Button { showAreaPicker = true } label: { SQTabModeLabel(text: areaTitle) }
+                Button { showAreaPicker = true } label: { SQTabModeLabel(text: areaLabel) }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: areaTitle))
-                    .accessibilityHint("Choisir une ville")
+                    .accessibilityLabel(Text(verbatim: areaLabel))
+                    .accessibilityHint("Choisir une ville et un rayon")
                     .accessibilityIdentifier("home.area")
             )
         )
@@ -471,10 +482,19 @@ struct SignalQuestHomeView: View {
     // MARK: Modules
 
     private var areaTitle: String {
-        if let selectedPlace { return selectedPlace.name }
+        if let selectedPlace {
+            // « 69001 Lyon » : le code postal a servi à choisir, le titre garde la place du rayon.
+            let words = selectedPlace.name.split(separator: " ")
+            return words.count > 1 && words[0].allSatisfy(\.isNumber) ? words.dropFirst().joined(separator: " ") : selectedPlace.name
+        }
         if AppEnvironment.usesDemoData { return "Lyon" }
         if needsLocation { return String(localized: "Choisir une ville") }
         return String(localized: "Autour de moi")
+    }
+
+    /// « Grenoble · 20 km » ; sans zone à montrer, le rayon ne dit rien.
+    private var areaLabel: String {
+        needsLocation ? areaTitle : "\(areaTitle) · \(SQUnits.radius(kilometers: areaRadius))"
     }
 
     private func selectArea(_ place: PlaceResult?) {
@@ -516,7 +536,7 @@ struct SignalQuestHomeView: View {
     private func news(_ source: HomeLayout) -> [HomeNetworkNews] {
         HomeNetworkNews.items(market: marketEntry?.code, location: userLocation, planned: evolutions,
                               canadian: canadianNews, measures: nearbyMeasures, registry: marketEntry,
-                              excludingMeasureIDs: visibleMeasures(source))
+                              excludingMeasureIDs: visibleMeasures(source), radiusMeters: areaRadiusMeters)
     }
 
     /// Nouveautés et fil d'une même mise à jour de la page : calculés au premier besoin, une seule
@@ -714,6 +734,7 @@ struct SignalQuestHomeView: View {
                                             showDetails: details)
                 case .operators:
                     HomeOperators(size: entry.size, showDetails: details, stats: operatorStats, registry: marketEntry,
+                                  radiusKilometers: operatorRadius ?? areaRadius,
                                   failed: rankingFailed, onRetry: { Task { await refreshNearby(forceFresh: true) } },
                                   onCompare: {
                                       comparisonMetric = .download
@@ -753,7 +774,7 @@ struct SignalQuestHomeView: View {
         if let userLocation {
             HomeLocalMap(center: userLocation.coordinate, isManual: selectedPlace != nil,
                          size: size, layers: layers, outages: nearbyOutages ?? [],
-                         news: news(), measures: nearbyMeasures ?? [])
+                         news: news(), measures: nearbyMeasures ?? [], radiusMeters: areaRadiusMeters)
                 .accessibilityIdentifier("home.module.localMap")
         } else {
             // Sans carte propre : le module (ou la carte commune avec la panne) la fournit déjà.
@@ -1148,7 +1169,7 @@ struct SignalQuestHomeView: View {
     // MARK: Pannes près de toi
 
     private var quietOutages: some View {
-        Label("Aucune panne signalée dans un rayon de \(SQUnits.distanceCompact(meters: Self.wideRadiusMeters))", systemImage: "checkmark.circle.fill")
+        Label("Aucune panne signalée dans un rayon de \(SQUnits.radius(kilometers: areaRadius))", systemImage: "checkmark.circle.fill")
             .font(SQType.subhead(.semibold))
             .foregroundStyle(OutageTint.resolvedInk)
             .fixedSize(horizontal: false, vertical: true)
@@ -1161,7 +1182,7 @@ struct SignalQuestHomeView: View {
     private func outageContent(size: HomeModuleSize, showDetails: Bool) -> some View {
         if size == .large && nearbyOutages?.isEmpty != true {
             moduleHeader("Pannes à proximité", systemImage: "exclamationmark.triangle") {
-                Text(verbatim: SQUnits.distanceCompact(meters: Self.wideRadiusMeters))
+                Text(verbatim: SQUnits.radius(kilometers: areaRadius))
                     .font(SQType.caption).foregroundStyle(SQColor.ink2)
             }
         }
@@ -1176,15 +1197,15 @@ struct SignalQuestHomeView: View {
                     VStack(alignment: .leading, spacing: SQSpace.sm) {
                         Label("Pannes", systemImage: "exclamationmark.triangle").font(SQType.caption(.bold))
                         if let first = outages.first {
-                            Text(verbatim: operatorLabel(first.operatorKey) ?? first.operatorKey).font(SQType.heading)
-                            Text(first.severity == .degraded ? "service dégradé" : "aucun service")
+                            if let name = operatorName(of: first) { Text(verbatim: name).font(SQType.heading) }
+                            Text(verbatim: first.what)
                                 .font(SQType.caption(.semibold))
                                 .foregroundStyle(OutageTint.inkOf(first.severity))
-                            if showDetails, let distance = distanceText(to: first.latitude, first.longitude) {
+                            if showDetails, let distance = distanceText(to: first.coordinate?.latitude, first.coordinate?.longitude) {
                                 Text(verbatim: distance).font(SQType.caption).foregroundStyle(SQColor.ink2)
                             }
                         } else {
-                            Text("Aucune panne signalée dans un rayon de \(SQUnits.distanceCompact(meters: Self.wideRadiusMeters))").font(SQType.callout)
+                            Text("Aucune panne signalée dans un rayon de \(SQUnits.radius(kilometers: areaRadius))").font(SQType.callout)
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1229,26 +1250,24 @@ struct SignalQuestHomeView: View {
         }
     }
 
+    private func operatorName(of outage: HomeOutage) -> String? {
+        outage.operatorKey.flatMap { operatorLabel($0) ?? $0 }
+    }
+
     /// Plein si la panne est confirmée, évidé tant qu'elle n'est que signalée ; rouge sans
     /// service, ambre en service dégradé.
-    private func outageRow(_ outage: CommunityOutage, showChevron: Bool = true, showDetails: Bool = true) -> some View {
-        let confirmed = outage.state == .confirmed
+    private func outageRow(_ outage: HomeOutage, showChevron: Bool = true, showDetails: Bool = true) -> some View {
+        let confirmed = outage.isConfirmed
         let tint = OutageTint.of(outage.severity)
-        let what = outage.severity == .degraded
-            ? String(localized: "service dégradé")
-            : String(localized: "aucun service")
-        let title = [operatorLabel(outage.operatorKey), what].compactMap { $0 }.joined(separator: " · ")
-        let state = confirmed
-            ? String(localized: "confirmée")
-            : SignalFormatters.date(outage.startedAt, includingTime: true, relative: true)
-                .map { String(localized: "signalée \($0)") } ?? String(localized: "signalée")
-        let place = showDetails && showChevron ? (outage.address ?? outage.siteName) : nil
-        let subtitle = [place, showDetails ? distanceText(to: outage.latitude, outage.longitude) : nil, state]
+        let title = [operatorName(of: outage), outage.what].compactMap { $0 }.joined(separator: " · ")
+        let place = showDetails && showChevron ? outage.place : nil
+        let distance = showDetails ? distanceText(to: outage.coordinate?.latitude, outage.coordinate?.longitude) : nil
+        let subtitle = [place, distance, outage.status]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return Button {
             Haptics.selection()
             showNearbyReports = false
-            router.route(toCommunityOutage: outage)
+            outage.open(in: router)
         } label: {
             HStack(spacing: SQSpace.md) {
                 ZStack {
@@ -2070,15 +2089,15 @@ struct SignalQuestHomeView: View {
         async let recentTask: [AndroidSpeedtestMarker]? = needs.measures
             ? await recentNearbySpeedtests(latitude: lat, longitude: lng, market: market?.code,
                                           generation: generation, session: session) : nil
-        async let rankingTask: [OperatorMetricStat]? = needs.ranking
-            ? try? await services.nearbyQuality.loadOperatorRanking(metric: .download, latitude: lat, longitude: lng, maxAge: maxAge)
-            : nil
-        async let outagesTask: [CommunityOutage]? = needs.outages
-            ? await nearbyOutageList(around: location, market: market?.code) : nil
+        async let rankingTask: (stats: [OperatorMetricStat], kilometers: Int)? = needs.ranking
+            ? await operatorRanking(latitude: lat, longitude: lng, market: market?.code, maxAge: maxAge) : nil
+        async let outagesTask: [HomeOutage]? = needs.outages
+            ? await nearbyOutageList(around: location, market: market) : nil
         async let evolutionsTask: [PlannedSiteLive]? = needs.planned && reloadSites
             ? await nearbyEvolutions(around: location, market: market?.code) : nil
         async let canadianTask: [HomeNetworkNews]? = needs.canadian && reloadSites
-            ? try? await HomeNetworkNews.canada(around: location, service: services.anfr, api: services.api) : nil
+            ? try? await HomeNetworkNews.canada(around: location, radiusMeters: areaRadiusMeters,
+                                                      service: services.anfr, api: services.api) : nil
 
         let outages = await outagesTask
         guard areaGeneration == generation, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return }
@@ -2103,7 +2122,8 @@ struct SignalQuestHomeView: View {
         let (quality, ranking) = await (qualityTask, rankingTask)
         guard areaGeneration == generation, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return }
         networkQuality = quality
-        operatorStats = ranking
+        operatorStats = ranking?.stats
+        operatorRadius = ranking?.kilometers
         rankingFailed = needs.ranking && ranking == nil
         lastNearbyRefreshAt = Date()
     }
@@ -2117,7 +2137,7 @@ struct SignalQuestHomeView: View {
             level: .good, signalBand: .good, speedBand: .excellent, medianRsrpDbm: -85, medianDownloadMbps: 120,
             operatorLabel: "Orange", operatorKey: "ORANGE", operatorSource: .ipAsn, sampleCount: 42, radiusMeters: 1000,
             signalSampleCount: 30, speedSampleCount: 12)
-        nearbyOutages = HomeDemoData.outages
+        nearbyOutages = HomeDemoData.outages.map(HomeOutage.reported)
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["SQ_HOME_LAYOUT_QA_ELEVEN"] == "1" { nearbyOutages = [] }
         #endif
@@ -2141,37 +2161,43 @@ struct SignalQuestHomeView: View {
         ]
     }
 
-    /// Fenêtre englobant le cercle de `wideRadiusMeters` autour de la position.
-    private static func wideBounds(around location: CLLocation) -> MapBounds {
+    /// Fenêtre englobant le cercle de `radiusMeters` autour de la position.
+    private static func bounds(around location: CLLocation, radiusMeters: Double) -> MapBounds {
         let latitude = location.coordinate.latitude
         let longitude = location.coordinate.longitude
-        let halfSpanLat = wideRadiusMeters / 111_000
+        let halfSpanLat = radiusMeters / 111_000
         let halfSpanLng = halfSpanLat / max(cos(latitude * .pi / 180), 0.01)
         return MapBounds(north: latitude + halfSpanLat, south: latitude - halfSpanLat,
                          east: longitude + halfSpanLng, west: longitude - halfSpanLng)
     }
 
-    /// Les pannes ouvertes à moins de 5 km, tous opérateurs confondus, la plus proche d'abord.
-    /// `nil` en cas d’échec, pour ne pas afficher un ancien résultat vide comme un bilan actuel.
-    private func nearbyOutageList(around location: CLLocation, market: String?) async -> [CommunityOutage]? {
+    /// Les pannes du rayon choisi, tous opérateurs confondus : signalées par les membres et déclarées
+    /// par les opérateurs, comme sur la carte. `nil` en cas d’échec, pour ne pas lire une liste vide
+    /// comme un bilan.
+    private func nearbyOutageList(around location: CLLocation, market: MarketRegistryEntry?) async -> [HomeOutage]? {
         guard let market else { return [] }
-        guard let outages = try? await services.communityOutages.outages(
-            in: Self.wideBounds(around: location), marketCode: market, operatorKey: "ALL"
-        ) else { return nil }
-        return outages
-            .filter(\.state.isVisible)
-            .map { ($0, location.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude))) }
-            .filter { $0.1 <= Self.wideRadiusMeters }
-            .sorted { $0.1 < $1.1 }
-            .map(\.0)
+        let radius = areaRadiusMeters
+        async let reported = try? await services.communityOutages.outages(
+            in: Self.bounds(around: location, radiusMeters: radius), marketCode: market.code, operatorKey: "ALL"
+        )
+        async let declared = declaredOutages(in: market)
+        return HomeOutage.nearby(reported: await reported, declared: await declared, market: market.code,
+                                 around: location, radiusMeters: radius)
     }
 
-    /// Sites prévus, déclarés ou en cours d'activation à moins de 5 km, le plus proche d'abord.
+    /// Liste du marché entier, gardée en mémoire par le service et partagée avec la carte.
+    private func declaredOutages(in market: MarketRegistryEntry) async -> MapFeedResult<OutageSiteLive>? {
+        guard market.capabilities.incidents else { return MapFeedResult(sites: []) }
+        return try? await services.map.outageSitesLayer(market: market.code, operatorName: "ALL", territory: nil, bands: [])
+    }
+
+    /// Sites prévus, déclarés ou en cours d'activation dans le rayon choisi, le plus proche d'abord.
     /// Les sites déjà actifs n'ont rien de neuf à annoncer.
     private func nearbyEvolutions(around location: CLLocation, market: String?) async -> [PlannedSiteLive]? {
         guard let market else { return [] }
+        let radius = areaRadiusMeters
         guard let result = try? await services.map.plannedSitesLayer(
-            market: market, operatorName: "ALL", near: Self.evolutionBounds(around: location.coordinate)
+            market: market, operatorName: "ALL", near: Self.evolutionBounds(around: location.coordinate, radiusMeters: radius)
         ) else { return nil }
         let sites = result.sites
             .filter { $0.activation?.status != .active }
@@ -2179,19 +2205,19 @@ struct SignalQuestHomeView: View {
                 guard let lat = site.lat, let lon = site.lon else { return nil }
                 return (site, location.distance(from: CLLocation(latitude: lat, longitude: lon)))
             }
-            .filter { $0.1 <= Self.wideRadiusMeters }
+            .filter { $0.1 <= radius }
             .sorted { $0.1 < $1.1 }
             .map(\.0)
         return sites.isEmpty && !result.availability.isComplete ? nil : sites
     }
 
-    /// Cadre demandé pour les évolutions : le cercle de 5 km plus 1 km de marge, autour d'un centre
+    /// Cadre demandé pour les évolutions : le cercle du rayon plus 1 km de marge, autour d'un centre
     /// arrondi au centième de degré (environ 1 km), pour que deux positions voisines demandent la
     /// même adresse et retrouvent le cache de 5 min (audit du 21/11, E3).
-    static func evolutionBounds(around coordinate: CLLocationCoordinate2D) -> MapBounds {
+    static func evolutionBounds(around coordinate: CLLocationCoordinate2D, radiusMeters: Double) -> MapBounds {
         let lat = (coordinate.latitude * 100).rounded() / 100
         let lng = (coordinate.longitude * 100).rounded() / 100
-        let halfSpan = wideRadiusMeters + 1_000
+        let halfSpan = radiusMeters + 1_000
         let dLat = halfSpan / 111_320
         let dLng = halfSpan / (111_320 * max(0.1, cos(lat * .pi / 180)))
         func fourDecimals(_ value: Double) -> Double { (value * 10_000).rounded() / 10_000 }
@@ -2199,13 +2225,35 @@ struct SignalQuestHomeView: View {
                          east: fourDecimals(min(180, lng + dLng)), west: fourDecimals(max(-180, lng - dLng)))
     }
 
-    /// Les 3 speedtests communautaires les PLUS RÉCENTS à ≤ 1 km, via l'endpoint dédié ;
-    /// repli sur les plus proches des tuiles si l'endpoint n'a rien renvoyé.
+    /// Même source et même période que la comparaison ouverte depuis ce module, donc mêmes médianes.
+    /// Route réservée aux membres, ou en panne : l'ancien classement des tuiles, à 1 km, avec ce rayon.
+    private func operatorRanking(latitude: Double, longitude: Double, market: String?,
+                                 maxAge: TimeInterval) async -> (stats: [OperatorMetricStat], kilometers: Int)? {
+        guard let market = ANFRZoneMarket.apiCode(forMarket: market) else { return ([], areaRadius) }
+        do {
+            return (try await services.anfr.zoneMetrics(
+                latitude: latitude, longitude: longitude, radius: ANFRZoneRadius(kilometers: areaRadius),
+                market: market, metric: .download, period: .all
+            ).homeRanking, areaRadius)
+        } catch {
+            switch ZoneMetricsModel.failure(for: error) {
+            case nil: return nil
+            case .outOfMarket: return ([], areaRadius)
+            case .routeMissing, .failed:
+                guard let stats = try? await services.nearbyQuality.loadOperatorRanking(
+                    metric: .download, latitude: latitude, longitude: longitude, maxAge: maxAge) else { return nil }
+                return (stats, Int(Self.tileRadiusMeters / 1000))
+            }
+        }
+    }
+
+    /// Les 3 speedtests communautaires les PLUS RÉCENTS dans le rayon choisi, via l'endpoint dédié ;
+    /// repli sur les plus proches des tuiles, à 1 km, si l'endpoint n'a rien renvoyé.
     private func recentNearbySpeedtests(latitude: Double, longitude: Double, market: String?,
                                        generation: UUID, session: LocalAccountSession?) async -> [AndroidSpeedtestMarker]? {
         guard let market, generation == areaGeneration, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return nil }
         let recent = try? await services.feed.nearbyRecentSpeedtests(
-            latitude: latitude, longitude: longitude, radiusMeters: Self.nearbyRadiusMeters, limit: 3
+            latitude: latitude, longitude: longitude, radiusMeters: Int(areaRadiusMeters), limit: 3
         )
         if let recent, !recent.isEmpty { return Array(recent.prefix(3)) }
         guard generation == areaGeneration, session == LocalAccountScope.sessionSnapshot(), !Task.isCancelled else { return nil }
@@ -2222,7 +2270,7 @@ struct SignalQuestHomeView: View {
             // Tuiles publiques (#982) : heure toujours tronquée à l'heure.
             .map { var marker = $0; marker.hourPrecision = true; return marker }
             .map { ($0, center.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lng))) }
-            .filter { $0.1 <= Double(Self.nearbyRadiusMeters) }
+            .filter { $0.1 <= Self.tileRadiusMeters }
             .sorted { $0.1 < $1.1 }
             .prefix(3)
             .map(\.0)

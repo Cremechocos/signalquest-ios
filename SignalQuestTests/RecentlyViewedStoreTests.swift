@@ -501,7 +501,7 @@ final class HomeEvolutionsBoundsTests: XCTestCase {
     @MainActor
     func testEvolutionsAskForABoxCoveringFiveKilometresAtAStableAddress() {
         let roanne = CLLocationCoordinate2D(latitude: 46.0368, longitude: 4.0726)
-        let box = SignalQuestHomeView.evolutionBounds(around: roanne)
+        let box = SignalQuestHomeView.evolutionBounds(around: roanne, radiusMeters: 5_000)
         let metresPerDegree = 111_320.0, cosLat = cos(roanne.latitude * .pi / 180)
         XCTAssertGreaterThanOrEqual((box.north - roanne.latitude) * metresPerDegree, 5_000)
         XCTAssertGreaterThanOrEqual((roanne.latitude - box.south) * metresPerDegree, 5_000)
@@ -509,7 +509,7 @@ final class HomeEvolutionsBoundsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual((roanne.longitude - box.west) * metresPerDegree * cosLat, 5_000)
         XCTAssertLessThan((box.north - box.south) * metresPerDegree, 14_000, "un cadre, pas le marché")
         // 300 m plus loin, dans le même centième de degré : même cadre, donc même cache.
-        XCTAssertEqual(SignalQuestHomeView.evolutionBounds(around: CLLocationCoordinate2D(latitude: 46.0395, longitude: 4.0741)), box)
+        XCTAssertEqual(SignalQuestHomeView.evolutionBounds(around: CLLocationCoordinate2D(latitude: 46.0395, longitude: 4.0741), radiusMeters: 5_000), box)
         XCTAssertEqual(box.north, (box.north * 10_000).rounded() / 10_000)
     }
 

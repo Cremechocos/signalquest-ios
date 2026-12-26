@@ -1635,6 +1635,23 @@
         }
       }
     },
+    "Choisir une ville et un rayon" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir une ville et un rayon"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a city and a radius"
+          }
+        }
+      }
+    },
     "Choisis une ville ou utilise ta position pour consulter les données locales." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -101608,6 +101625,40 @@
         }
       }
     },
+    "déclarée par l’opérateur" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "déclarée par l’opérateur"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "declared by the operator"
+          }
+        }
+      }
+    },
+    "maintenance programmée" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "maintenance programmée"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "planned maintenance"
+          }
+        }
+      }
+    },
     "aucun service" : {
       "localizations" : {
         "en" : {
@@ -133371,13 +133422,19 @@
         }
       }
     },
-    "Les signalements ouverts à moins de %@." : {
+    "Les pannes signalées par les membres ou déclarées par les opérateurs, à moins de %@." : {
       "extractionState" : "manual",
       "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les pannes signalées par les membres ou déclarées par les opérateurs, à moins de %@."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open reports within %@."
+            "value" : "Outages reported by members or declared by operators, within %@."
           }
         }
       }

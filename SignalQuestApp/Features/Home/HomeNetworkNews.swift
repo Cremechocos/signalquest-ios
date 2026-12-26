@@ -62,7 +62,7 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
     static func items(market: String?, location: CLLocation?, planned: [PlannedSiteLive]?,
                       canadian: [Self]?, measures: [AndroidSpeedtestMarker]?,
                       registry: MarketRegistryEntry? = nil, excludingMeasureIDs: Set<String> = [],
-                      now: Date = Date()) -> [Self] {
+                      radiusMeters: Double, now: Date = Date()) -> [Self] {
         guard let location, let market else { return [] }
         var sites: [Self] = []
         if market == "CA" {
@@ -71,7 +71,7 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
                 guard item.source == .ised else { return nil }
                 var refreshed = item
                 refreshed.distance = location.distance(from: CLLocation(latitude: item.latitude, longitude: item.longitude))
-                return refreshed.distance <= 5_000 ? refreshed : nil
+                return refreshed.distance <= radiusMeters ? refreshed : nil
             }.sorted { $0.distance < $1.distance }
         } else if market == "FR" || market == "DROM" {
             let plannedByUpdate = (planned ?? []).sorted {
@@ -81,7 +81,7 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
                 guard site.activation?.status != .active, let lat = site.lat, let lon = site.lon,
                       CLLocationCoordinate2DIsValid(.init(latitude: lat, longitude: lon)) else { return nil }
                 let distance = location.distance(from: CLLocation(latitude: lat, longitude: lon))
-                guard distance <= 5_000 else { return nil }
+                guard distance <= radiusMeters else { return nil }
                 let name = site.operator.map {
                     registry?.operatorEntry(forKey: $0)?.label ?? ANFROperator.from(raw: $0)?.label ?? $0
                 }
@@ -118,7 +118,7 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
                       test.downloadMbps.isFinite, test.downloadMbps >= 0,
                       CLLocationCoordinate2DIsValid(.init(latitude: test.lat, longitude: test.lng)) else { return nil }
                 let distance = location.distance(from: CLLocation(latitude: test.lat, longitude: test.lng))
-                guard distance <= 1_000 else { return nil }
+                guard distance <= radiusMeters else { return nil }
                 let tech = TechAccent.shortLabel(for: test.tech).map { vocabulary.label($0) }
                 let speed = SQUnits.throughput(mbps: test.downloadMbps)
                 let when = test.hourPrecision ? SignalFormatters.approximateDate(date) : SignalFormatters.date(date, relative: true)
@@ -140,13 +140,13 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
     }
 
     /// La carte nationale du Canada demande un mois entier. Sur l’accueil, borner la
-    /// même route au rectangle arrondi, puis au cercle de 5 km sur l'appareil.
+    /// même route au rectangle arrondi, puis au cercle du rayon choisi sur l'appareil.
     @MainActor
-    static func canada(around location: CLLocation, service: ANFRServicing, api: APIClientProtocol) async throws -> [Self] {
+    static func canada(around location: CLLocation, radiusMeters: Double, service: ANFRServicing, api: APIClientProtocol) async throws -> [Self] {
         guard SQFeatures.isedChangesMapEnabled else { return [] }
         let session = LocalAccountScope.sessionSnapshot()
         let dates = try await service.archiveDates(market: .ca)
-        guard var endpoint = try canadianEndpoint(dates: dates, location: location) else { return [] }
+        guard var endpoint = try canadianEndpoint(dates: dates, location: location, radiusMeters: radiusMeters) else { return [] }
         try Task.checkCancellation()
         // La deuxième requête contient une zone. Ne jamais la rejouer avec un autre compte.
         endpoint.validateBeforeSend = {
@@ -155,16 +155,16 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
         let diff = try await api.request(endpoint, as: ANFRMapDiff.self)
         guard diff.from == endpoint.query.first(where: { $0.name == "from" })?.value,
               diff.to == dates.current else { throw APIError.decoding("map-diff") }
-        return try canadianItems(diff, around: location)
+        return try canadianItems(diff, around: location, radiusMeters: radiusMeters)
     }
 
     @MainActor
-    static func canadianEndpoint(dates: ANFRArchiveDates, location: CLLocation) throws -> APIEndpoint? {
+    static func canadianEndpoint(dates: ANFRArchiveDates, location: CLLocation, radiusMeters: Double) throws -> APIEndpoint? {
         guard ANFRMapMarket.ca.accepts(served: dates.market),
               let current = dates.current, ANFRMapPolicy.isISODate(current),
               CLLocationCoordinate2DIsValid(location.coordinate) else { throw APIError.decoding("archives") }
         guard let prior = dates.dates.filter({ $0 < current && ANFRMapPolicy.isISODate($0) }).max() else { return nil }
-        let box = SignalQuestHomeView.evolutionBounds(around: location.coordinate)
+        let box = SignalQuestHomeView.evolutionBounds(around: location.coordinate, radiusMeters: radiusMeters)
         let bbox = [box.west, box.south, box.east, box.north].map { String($0) }.joined(separator: ",")
         return APIEndpoint(path: "/api/anfr/map-diff", query: [
             URLQueryItem(name: "market", value: "CA"),
@@ -174,12 +174,12 @@ struct HomeNetworkNews: Identifiable, Equatable, Sendable {
         ])
     }
 
-    static func canadianItems(_ diff: ANFRMapDiff, around location: CLLocation) throws -> [Self] {
+    static func canadianItems(_ diff: ANFRMapDiff, around location: CLLocation, radiusMeters: Double) throws -> [Self] {
         guard ANFRMapMarket.ca.accepts(served: diff.market) else { throw APIError.decoding("map-diff") }
         let date = ANFRText.date(diff.to, month: .abbreviated)
         let local = diff.sites.map { site in
             (site, location.distance(from: CLLocation(latitude: site.latitude, longitude: site.longitude)))
-        }.filter { $0.1 <= 5_000 }.sorted { $0.1 < $1.1 }
+        }.filter { $0.1 <= radiusMeters }.sorted { $0.1 < $1.1 }
         return local.compactMap { site, distance in
             guard let change = site.summary?.ised?.items.first(where: { ANFRMapMarket.ca.modTypes.contains($0.type) }) else {
                 return nil

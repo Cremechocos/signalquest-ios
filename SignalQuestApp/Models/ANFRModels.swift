@@ -1591,7 +1591,7 @@ struct ANFRZoneRadius: Hashable, Identifiable, Sendable {
     static let km100 = ANFRZoneRadius(kilometers: 100)
     /// Raccourcis proposés à côté du curseur.
     static let presets: [ANFRZoneRadius] = [.km20, .km50, .km100]
-    static let `default`: ANFRZoneRadius = .km50
+    static let `default`: ANFRZoneRadius = .km20
     /// Toutes les marches : 1…20, puis 25…100.
     static let steps: [Int] = Array(1...20) + Array(stride(from: 25, through: 100, by: 5))
 

@@ -9,11 +9,13 @@ struct HomeLocalMap: View {
     let isManual: Bool
     let size: HomeModuleSize
     let layers: Set<HomeMapLayer>
-    let outages: [CommunityOutage]
+    let outages: [HomeOutage]
     let news: [HomeNetworkNews]
     let measures: [AndroidSpeedtestMarker]
     /// Antennes autour de la position (Accueil sans compte), posées en points ; vide pour un membre.
     var antennas: [HomeMapAntenna] = []
+    /// Rayon des repères : le plan s'ouvre jusqu'au plus lointain, jamais au-delà.
+    var radiusMeters: Double = 5_000
 
     @EnvironmentObject private var router: AppRouter
     @Environment(\.colorScheme) private var colorScheme
@@ -80,17 +82,15 @@ struct HomeLocalMap: View {
         func valid(_ lat: Double, _ lon: Double) -> Bool {
             (lat != 0 || lon != 0) && CLLocationCoordinate2DIsValid(.init(latitude: lat, longitude: lon))
         }
-        if layers.contains(.outages), let outage = outages.first(where: {
-            $0.state.isVisible && valid($0.latitude, $0.longitude)
-        }) {
-            let state = outage.state == .confirmed ? String(localized: "Panne confirmée") : String(localized: "Panne signalée")
-            let label = [state, Self.spokenOperator(outage.operatorKey), outage.siteName].compactMap { $0 }.joined(separator: " · ")
+        if layers.contains(.outages), let outage = outages.first, let coordinate = outage.coordinate {
+            let state = outage.isConfirmed ? String(localized: "Panne confirmée") : String(localized: "Panne signalée")
+            let label = [state, outage.operatorKey.map(Self.spokenOperator), outage.place].compactMap { $0 }.joined(separator: " · ")
             result.append(Pin(id: "outage-\(outage.id)",
-                              coordinate: .init(latitude: outage.latitude, longitude: outage.longitude),
+                              coordinate: coordinate,
                               symbol: "exclamationmark.triangle.fill", color: OutageTint.of(outage.severity), ink: .white,
                               label: label) {
                 Haptics.selection()
-                router.route(toCommunityOutage: outage)
+                outage.open(in: router)
             })
         }
         if layers.contains(.news), let item = news.first(where: { !$0.isMeasure && valid($0.latitude, $0.longitude) }) {
@@ -129,7 +129,7 @@ struct HomeLocalMap: View {
             let frame = Frame(latitude: center.latitude, longitude: center.longitude,
                               dimensions: CGSize(width: proxy.size.width.rounded(), height: proxy.size.height.rounded()),
                               scale: displayScale, dark: colorScheme == .dark,
-                              diameter: max(750, min(farthest, 5_000) * (size == .large ? 2.85 : 3.6)))
+                              diameter: max(750, min(farthest, radiusMeters) * (size == .large ? 2.85 : 3.6)))
             ZStack {
                 SQColor.surfaceMuted
                 if let result = rendered ?? Self.handoff?.result, result.key.samePlace(as: frame),

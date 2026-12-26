@@ -1207,7 +1207,7 @@ final class ANFRZoneCompareTests: XCTestCase {
             XCTAssertEqual(query, ["lat": expected?.0 ?? "", "lon": expected?.1 ?? "", "radiusKm": String(tier.kilometers), "market": "FR"])
         }
         XCTAssertEqual(ANFRZoneRadius.presets.map(\.kilometers), [20, 50, 100])
-        XCTAssertEqual(ANFRZoneRadius.default, .km50)
+        XCTAssertEqual(ANFRZoneRadius.default, .km20)
         // Échelle du serveur : au km jusqu'à 20, puis par pas de 5.
         XCTAssertEqual([0, 1, 7, 20, 21, 23, 24, 37, 38, 99, 140].map { ANFRZoneRadius(kilometers: $0).kilometers },
                        [1, 1, 7, 20, 20, 25, 25, 35, 40, 100, 100])
@@ -1341,7 +1341,7 @@ final class ANFRZoneCompareTests: XCTestCase {
         await model.load()
         guard case .loaded(let zone) = model.phase else { return XCTFail("attendu : chargé, reçu \(model.phase)") }
         XCTAssertEqual(zone.totalActive, 10)
-        XCTAssertEqual(service.calls, [.init(latitude: 45.7640, longitude: 4.8357, radius: 50, market: "FR", bands: false)])
+        XCTAssertEqual(service.calls, [.init(latitude: 45.7640, longitude: 4.8357, radius: 20, market: "FR", bands: false)])
         XCTAssertEqual(model.marketEntry?.code, "FR")
 
         await model.load()
@@ -1349,8 +1349,8 @@ final class ANFRZoneCompareTests: XCTestCase {
 
         model.radius = .km100
         await model.load()
-        XCTAssertEqual(service.calls.map(\.radius), [50, 100])
-        model.radius = .km50
+        XCTAssertEqual(service.calls.map(\.radius), [20, 100])
+        model.radius = .km20
         await model.load()
         XCTAssertEqual(service.calls.count, 2, "Le rayon déjà vu se relit en mémoire")
 

@@ -413,6 +413,7 @@ struct HomeOperators: View {
     let showDetails: Bool
     let stats: [OperatorMetricStat]?
     let registry: MarketRegistryEntry?
+    let radiusKilometers: Int
     let failed: Bool
     let onRetry: () -> Void
     let onCompare: () -> Void
@@ -470,7 +471,7 @@ struct HomeOperators: View {
                 .foregroundStyle(SQColor.label)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .sqHeader()
-            Text(verbatim: SQUnits.distanceCompact(meters: Double(SignalQuestHomeView.nearbyRadiusMeters)))
+            Text(verbatim: SQUnits.radius(kilometers: radiusKilometers))
                 .font(SQType.caption(.semibold))
                 .foregroundStyle(SQColor.ink2)
                 .padding(.horizontal, SQSpace.sm2).padding(.vertical, SQSpace.xs)
@@ -541,7 +542,7 @@ struct HomeOperators: View {
                 (Text(verbatim: SQUnits.throughputValue(mbps: Double(stat.value)))
                     .font(SQType.callout(.bold)).foregroundColor(SQColor.label)
                  + Text(verbatim: " " + SQUnits.throughputUnit(mbps: Double(stat.value)) + " · "
-                        + SQUnits.distanceCompact(meters: Double(SignalQuestHomeView.nearbyRadiusMeters)))
+                        + SQUnits.radius(kilometers: radiusKilometers))
                     .font(SQType.caption).foregroundColor(SQColor.labelSecondary))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
