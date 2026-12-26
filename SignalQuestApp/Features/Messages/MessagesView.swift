@@ -1166,7 +1166,11 @@ struct MessagesView: View {
             openNewConversationIfRequested()
             openRequestsIfRequested()
             await model.decryptPreviews(e2ee: e2ee, v2: services.e2eeV2Messaging)
+            await openScheduledMessageIfAsked()
             await openRoutedConversationIfNeeded()
+        }
+        .onChangeCompat(of: router.pendingScheduledMessageId) { _, _ in
+            Task { await openScheduledMessageIfAsked() }
         }
         // Message v2 reçu app ouverte : la liste (non-lus, ordre) se met à jour.
         .onReceive(NotificationCenter.default.publisher(for: PushNotificationService.e2eeV2EnvelopeReceived)) { _ in
@@ -1558,7 +1562,19 @@ struct MessagesView: View {
         } else if router.pendingCall?.conversationId == id {
             // Conversation introuvable : le rappel demandé ne part jamais plus tard.
             router.pendingCall = nil
+        } else if router.openScheduledMessagesIn == id {
+            router.openScheduledMessagesIn = nil
         }
+    }
+
+    /// Alerte d'un message programmé qui n'est pas parti : sa conversation, puis sa page. Retiré entre-temps
+    /// ou sans réseau, la liste des conversations reste à l'écran.
+    private func openScheduledMessageIfAsked() async {
+        guard let id = router.pendingScheduledMessageId else { return }
+        router.pendingScheduledMessageId = nil
+        guard let conversationId = try? await service.scheduledMessageConversationId(scheduledId: id) else { return }
+        router.openScheduledMessagesIn = conversationId
+        router.route(toConversation: conversationId)
     }
 
     private func openFriendRequestsIfAsked() {

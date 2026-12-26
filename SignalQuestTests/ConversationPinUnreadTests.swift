@@ -154,6 +154,29 @@ final class ConversationPinUnreadTests: XCTestCase {
         XCTAssertEqual(calls.withLock { $0 }, 2, "rien n'est gardé une fois la lecture finie")
     }
 
+    /// La conversation d'un message programmé, que son alerte ne nomme pas ; retiré entre-temps : 404.
+    func testAScheduledMessageNamesItsConversation() async throws {
+        MockURLProtocol.requestHandler = { request in
+            let found = request.url?.path == "/api/messages/scheduled/sched-1"
+            let response = HTTPURLResponse(url: request.url!, statusCode: found ? 200 : 404, httpVersion: nil,
+                                           headerFields: ["Content-Type": "application/json"])!
+            return (response, Data((found ? #"{"conversationId":"conv-7"}"# : #"{"code":"SCHEDULED_NOT_FOUND"}"#).utf8))
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let credentials = CredentialStore(tokenStore: InMemoryTokenStore())
+        try credentials.setAccessToken("scheduled-access-token")
+        let service = MessagesService(api: APIClient(config: .test, credentials: credentials, session: URLSession(configuration: configuration)))
+        let conversationId = try await service.scheduledMessageConversationId(scheduledId: "sched-1")
+        XCTAssertEqual(conversationId, "conv-7")
+        do {
+            _ = try await service.scheduledMessageConversationId(scheduledId: "sched-2")
+            XCTFail("attendu : 404")
+        } catch APIError.http(let status, _, _, _, _) {
+            XCTAssertEqual(status, 404)
+        }
+    }
+
     /// Nom et membres changés dans le fil ouvert : eux seuls remplacent la liste, et ils lui cèdent
     /// dès qu'elle change (24/12).
     func testAGroupChangeOnlyCoversTheListItWasMadeOn() throws {

@@ -137,6 +137,11 @@ final class AppRouter: ObservableObject {
     @Published var openConversationId: String?
     /// Message sur lequel s'ouvre `openConversationId` (messages enregistrés).
     @Published var openMessageId: String?
+    /// Message programmé qui n'est pas parti, visé par une alerte. Elle ne nomme pas la conversation :
+    /// Messages la demande au serveur.
+    @Published var pendingScheduledMessageId: String?
+    /// Conversation dont « Messages programmés » s'ouvre, une fois le fil chargé et déverrouillé.
+    @Published var openScheduledMessagesIn: String?
     /// Ouvre la liste de l'onglet Messages, même sans conversation ciblée.
     @Published var openMessagesInbox = false
     /// « Ton espace » (profil, relevés, réglages), le tiroir de l'avatar. Les routes qui
@@ -303,7 +308,7 @@ final class AppRouter: ObservableObject {
             || openProfileScreen != nil || openModerationDecisionId != nil || openANFRMap || openANFRStats != nil
             || pendingMapFocus != nil || pendingLiveFriendId != nil || pendingMapSession != nil || pendingDriveTest || pendingSpeedtestStart
             || pendingSpeedtestStartInApp
-            || pendingShare != nil || pendingSharedPost != nil
+            || pendingShare != nil || pendingSharedPost != nil || pendingScheduledMessageId != nil
     }
 
     @discardableResult
@@ -394,7 +399,8 @@ final class AppRouter: ObservableObject {
         month: String? = nil,
         decisionId: String? = nil,
         outagePosition: Coordinates? = nil,
-        messageId: String? = nil
+        messageId: String? = nil,
+        scheduledId: String? = nil
     ) {
         switch rawType?.lowercased() {
         // Bilan mensuel prêt (contrat Abonnements v1.20 §3) : le Bilan du mois porté.
@@ -408,6 +414,9 @@ final class AppRouter: ObservableObject {
         // Mention ou réaction, et rappel : la conversation, au message visé quand il est connu.
         case "message_reaction", "message_mention", "message_reminder":
             route(toConversation: conversationId, messageId: messageId)
+        // Message programmé chiffré, à reprendre ou perdu : la page des programmés de sa conversation.
+        case "scheduled_message_attention":
+            route(toScheduledMessage: scheduledId)
         // Demande de message (DM-REQ-1) : l'écran des demandes. La charge ne porte pas de
         // `conversationId` et, s'il y en avait un, il ne doit pas ouvrir le fil : répondre vaudrait acceptation.
         case "message_request":
@@ -593,6 +602,13 @@ final class AppRouter: ObservableObject {
     func route(toConversation id: String?, messageId: String?) {
         if id != nil { openMessageId = messageId }
         route(toConversation: id)
+    }
+
+    /// Sans identifiant exploitable (il part dans une adresse), la liste des conversations.
+    func route(toScheduledMessage id: String?) {
+        route(toConversation: nil)
+        guard let id, id.range(of: "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil else { return }
+        pendingScheduledMessageId = id
     }
 
     func route(toCallBack conversationId: String, video: Bool) {

@@ -1090,6 +1090,8 @@ extension PushNotificationService: UNUserNotificationCenterDelegate {
         let userId = Self.string(info, "userId", "user_id", "actorId", "actor_id")
         // Mention, réaction ou rappel : le message visé (MSG-6), et celui des actions rapides.
         let messageId = Self.string(info, "messageId", "message_id")
+        // Message programmé qui n'est pas parti : lui seul est dans la charge, pas sa conversation.
+        let scheduledId = Self.string(info, "scheduledId")
         // Une alerte d'antenne près d'un lieu porte le code du site sous `antennaId`.
         let siteId = Self.string(info, "siteId", "site_id", "antennaId")
         let reportId = Self.string(info, "reportId", "report_id")
@@ -1168,7 +1170,8 @@ extension PushNotificationService: UNUserNotificationCenterDelegate {
                     month: month,
                     decisionId: decisionId,
                     outagePosition: outagePosition,
-                    messageId: messageId
+                    messageId: messageId,
+                    scheduledId: scheduledId
                 )
                 AppServicesHolder.services.syncIconBadge()
             }

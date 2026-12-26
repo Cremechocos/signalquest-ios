@@ -145,6 +145,8 @@ protocol MessagesServicing: Sendable {
     func scheduledMessages(conversationId: String) async throws -> [ScheduledMessage]
     func createScheduledMessage(sendAt: Date, text: String, in conversation: MessageConversation, replyToId: String?) async throws -> ScheduledMessage
     func deleteScheduledMessage(conversationId: String, scheduledId: String) async throws
+    /// La conversation d'un de ses messages programmés ; 404 s'il n'existe plus.
+    func scheduledMessageConversationId(scheduledId: String) async throws -> String
     /// Change l'heure et/ou le texte d'un envoi programmé (`PATCH`). En conversation
     /// chiffrée, le serveur n'accepte que l'heure.
     func updateScheduledMessage(conversationId: String, scheduledId: String, sendAt: Date?, content: String?) async throws -> ScheduledMessage
@@ -195,6 +197,9 @@ extension MessagesServicing {
         return ThreadPage(parent: parent, replies: replies, hasMore: hasMore, nextCursor: cursor)
     }
 
+    func scheduledMessageConversationId(scheduledId: String) async throws -> String {
+        throw APIError.decoding("Scheduled message unavailable")
+    }
     func activeLiveShareSessions() async throws -> [LiveShareSession] { [] }
     func retryPendingTextMessages() async -> [MessageTextOutboxRecord] { [] }
     func pendingOutgoingCount() async -> Int { 0 }
@@ -1738,6 +1743,11 @@ final class MessagesService: MessagesServicing {
             body: ScheduledRequest(sendAt: sendAtISO, content: text, replyToId: replyToId)
         )
         return response.scheduledMessage
+    }
+
+    func scheduledMessageConversationId(scheduledId: String) async throws -> String {
+        struct Response: Decodable { let conversationId: String }
+        return try await api.request(APIEndpoint(path: "/api/messages/scheduled/\(scheduledId)"), as: Response.self).conversationId
     }
 
     func deleteScheduledMessage(conversationId: String, scheduledId: String) async throws {

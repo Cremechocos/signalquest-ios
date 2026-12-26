@@ -302,6 +302,23 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertNil(plain.openMessageId, "Un nouveau message ouvre le fil à sa place habituelle")
     }
 
+    /// L'alerte d'un message programmé qui n'est pas parti ne porte que son identifiant : Messages
+    /// demande ensuite sa conversation. Un identifiant qui n'en est pas un ne part dans aucune adresse.
+    func testScheduledMessageAttentionAsksForItsConversation() {
+        let router = AppRouter()
+        router.handle(type: "scheduled_message_attention", conversationId: nil, postId: nil, scheduledId: "cm9sched01")
+        XCTAssertEqual(router.selectedTab, .messages)
+        XCTAssertEqual(router.pendingScheduledMessageId, "cm9sched01")
+        XCTAssertNil(router.openConversationId)
+        XCTAssertTrue(router.hasPendingContentRoute)
+        for invalid in [nil, "", "../users/me", "a b"] as [String?] {
+            let bare = AppRouter()
+            bare.handle(type: "scheduled_message_attention", conversationId: nil, postId: nil, scheduledId: invalid)
+            XCTAssertEqual(bare.selectedTab, .messages)
+            XCTAssertNil(bare.pendingScheduledMessageId)
+        }
+    }
+
     /// La demande de suivi se traite dans la conversation, où se trouve le bouton Accepter.
     func testLiveShareRequestKeepsOpeningItsConversation() {
         let router = AppRouter()

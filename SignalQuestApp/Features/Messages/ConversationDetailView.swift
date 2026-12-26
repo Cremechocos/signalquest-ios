@@ -1338,6 +1338,12 @@ struct ConversationDetailView: View {
             try? await Task.sleep(for: .milliseconds(350))
             handleSearchSelection(target)
         }
+        // Alerte d'un message programmé qui n'est pas parti : jamais par-dessus le voile de Face ID.
+        .task(id: opensScheduledMessages) {
+            guard opensScheduledMessages else { return }
+            router.openScheduledMessagesIn = nil
+            showScheduled = true
+        }
         // Historique d'appels une fois le premier chargement répondu.
         .task(id: hasLoadedOnce) {
             guard hasLoadedOnce else { return }
@@ -4586,6 +4592,12 @@ struct ConversationDetailView: View {
     /// Réglage jamais lu sur cet appareil : le fil reste masqué le temps de le lire.
     private var policyIsUnresolved: Bool {
         secretPolicy == nil && !policyFetchGaveUp && !AppEnvironment.usesDemoData
+    }
+
+    /// Pas avant que la route vers la conversation soit consommée : elle referme les pages du fil déjà ouvert.
+    private var opensScheduledMessages: Bool {
+        router.openScheduledMessagesIn == conversation.id && router.openConversationId == nil
+            && hasLoadedOnce && !holdsProtection
     }
 
     /// Le fil ne doit être ni lu ni marqué comme lu.
