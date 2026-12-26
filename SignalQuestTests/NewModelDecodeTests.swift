@@ -728,6 +728,12 @@ final class SessionPostBlockDecodeTests: XCTestCase {
         XCTAssertNil(SessionPostText.speedtests(pending.speedtests))
         XCTAssertNil(SessionPostText.annotations(pending.annotations))
         XCTAssertEqual(SessionPostText.metrics(pending)[1].value, "10 min", "minutes en floor, comme la page Trajet")
+        XCTAssertEqual(SessionPostText.metrics(pending).count, 3)
+        // Trajet d'un iPhone : aucun relevé radio, la case ne s'affiche pas.
+        let phone = try JSONDecoder.signalQuest.decode(SocialSessionPostBlock.self, from: Data(#"""
+        {"id":"ios-drive-1","source":"drive_test","distanceMeters":6000,"durationSeconds":659,"logicalPoints":0}
+        """#.utf8))
+        XCTAssertEqual(SessionPostText.metrics(phone).map(\.label), [String(localized: "Distance"), String(localized: "Durée")])
 
         // Une analyse servie hors `ready` n'est pas lue.
         let live = try XCTUnwrap(item(session: """

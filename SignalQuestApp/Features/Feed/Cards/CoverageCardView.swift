@@ -374,7 +374,8 @@ enum SessionPostText {
         }
     }
 
-    /// Distance (km à une décimale), durée (minutes entières, comme la page Trajet), relevés.
+    /// Distance (km à une décimale), durée (minutes entières, comme la page Trajet), relevés. Un trajet
+    /// iPhone n'a aucun relevé radio : pas de « Relevés 0 », comme sur le site (choix d'Alexandre du 26/12).
     static func metrics(_ block: SocialSessionPostBlock) -> [FeedMetricGrid.Metric] {
         var metrics: [FeedMetricGrid.Metric] = []
         if let meters = block.distanceMeters {
@@ -384,7 +385,7 @@ enum SessionPostText {
         if let seconds = block.durationSeconds {
             metrics.append(.init(label: String(localized: "Durée"), value: SignalFormatters.duration(Double(seconds))))
         }
-        if let points = block.logicalPoints {
+        if let points = block.logicalPoints, points > 0 {
             metrics.append(.init(label: String(localized: "Relevés"), value: points.formatted()))
         }
         return metrics
