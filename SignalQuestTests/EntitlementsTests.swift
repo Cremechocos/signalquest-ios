@@ -1110,6 +1110,8 @@ final class AccountDeletionSubscriptionTests: XCTestCase {
 /// Refuse la première suppression non acquittée par un 409, comme le serveur
 /// quand un abonnement payé est en cours.
 private final class DeletionRecordingUserService: UserServicing, @unchecked Sendable {
+    func receivesCalls() async throws -> Bool? { nil }
+    func setReceivesCalls(_ enabled: Bool) async throws -> Bool { enabled }
     enum Unused: Error { case notImplemented }
     private(set) var acknowledgements: [Bool] = []
     /// Refus servi une fois l'avertissement acquitté (503 de résiliation, §6).

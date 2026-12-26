@@ -11,6 +11,8 @@ final class NotificationSettingsModel: ObservableObject {
     /// Préférences lues au moins une fois. Avant, les interrupteurs restent
     /// grisés : un réglage inconnu s'affichait « non ».
     @Published private(set) var prefsLoaded = false
+    /// « Recevoir des appels », pour tout le compte. `nil` : pas encore lu, la ligne reste absente.
+    @Published private(set) var receivesCalls: Bool?
     @Published var errorMessage: String?
 
     private let userService: UserServicing
@@ -25,6 +27,7 @@ final class NotificationSettingsModel: ObservableObject {
         // interrupteurs grisés dans les captures.
         if AppEnvironment.usesDemoData {
             prefs = .demo
+            receivesCalls = true
             prefsLoaded = true
             return
         }
@@ -35,6 +38,29 @@ final class NotificationSettingsModel: ObservableObject {
         } catch {
             if error.isCancellation { return }
             errorMessage = error.userFacingMessage
+        }
+        // Sa propre route : muette, elle ne grise pas les autres réglages.
+        if let value = try? await userService.receivesCalls() { receivesCalls = value }
+    }
+
+    func setReceivesCalls(_ value: Bool) {
+        let previous = receivesCalls
+        receivesCalls = value
+        errorMessage = nil
+        guard !AppEnvironment.usesDemoData else { return }
+        let prior = writes
+        writes = Task { [weak self, userService] in
+            await prior?.value
+            do {
+                let saved = try await userService.setReceivesCalls(value)
+                if let self, self.receivesCalls == value { self.receivesCalls = saved }
+            } catch {
+                guard let self, !error.isCancellation else { return }
+                // Un geste plus récent garde la main.
+                if self.receivesCalls == value { self.receivesCalls = previous }
+                self.errorMessage = error.userFacingMessage
+                Haptics.error()
+            }
         }
     }
 
@@ -180,7 +206,17 @@ struct NotificationSettingsView: View {
                 E2EEV2NotificationPreviewNotice(showReminder: true) { e2eeNotificationPrivacy = $0 }
                 preferenceToggle("Messages dans la cloche", systemImage: "app.badge", \.notifyMessagesInApp,
                                  subtitle: String(localized: "Chaque message reçu ajoute une ligne dans tes notifications."))
-                preferenceToggle("Appels : ne pas déranger", systemImage: "phone", \.callsDoNotDisturb)
+                if SQFeatures.callsEnabled, let receivesCalls = model.receivesCalls {
+                    Toggle(isOn: Binding(get: { receivesCalls }, set: { model.setReceivesCalls($0) })) {
+                        SQSettingsRowLabel(String(localized: "Recevoir des appels"), systemImage: "phone.arrow.down.left",
+                                           subtitle: String(localized: "Pour tous tes appareils"))
+                    }
+                    .accessibilityIdentifier("notifications.receivesCalls")
+                }
+                // Appels coupés : rien à mettre en pause.
+                if model.receivesCalls != false {
+                    preferenceToggle("Appels : ne pas déranger", systemImage: "phone", \.callsDoNotDisturb)
+                }
             } header: {
                 Text("Messages et appels").sqKicker()
                     .accessibilityIdentifier("notifications.header.messages")

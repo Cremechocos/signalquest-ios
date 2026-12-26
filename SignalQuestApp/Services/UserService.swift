@@ -211,6 +211,10 @@ protocol UserServicing: Sendable {
     func stats() async throws -> UserStats
     func notificationPreferences() async throws -> NotificationPreferences
     func updateNotificationPreferences(_ prefs: NotificationPreferences) async throws -> NotificationPreferences
+    /// Les autres peuvent-ils appeler ce compte ? `nil` si le serveur ne le dit pas.
+    func receivesCalls() async throws -> Bool?
+    /// Choix du membre, pour tous ses appareils : jamais envoyé sans son geste.
+    func setReceivesCalls(_ enabled: Bool) async throws -> Bool
     func heartbeat() async throws
     func accountDeletionPreview() async throws -> AccountDeletionPreview
     func requestAccountDeletionEmailCode() async throws -> AccountDeletionEmailChallenge
@@ -349,6 +353,19 @@ final class UserService: UserServicing {
 
     func updateNotificationPreferences(_ prefs: NotificationPreferences) async throws -> NotificationPreferences {
         try await api.requestJSON("/api/user/notification-preferences", method: .patch, body: prefs)
+    }
+
+    private struct CallsSetting: Codable { let callsEnabled: Bool? }
+
+    func receivesCalls() async throws -> Bool? {
+        try await api.request(APIEndpoint(path: "/api/user/preferences"), as: CallsSetting.self).callsEnabled
+    }
+
+    func setReceivesCalls(_ enabled: Bool) async throws -> Bool {
+        let saved: CallsSetting = try await api.requestJSON(
+            "/api/user/calls-enabled", method: .post, body: CallsSetting(callsEnabled: enabled)
+        )
+        return saved.callsEnabled ?? enabled
     }
 
     func heartbeat() async throws {

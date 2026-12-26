@@ -9,6 +9,21 @@ private final class PrefsUserService: UserServicing, @unchecked Sendable {
     var failNextPatch = false
     /// Reproduit le PATCH serveur qui oubliait `notifySocialPush` dans sa réponse.
     var omitSocialInResponse = false
+    var callsSetting: Bool? = true
+    var callsWrites: [Bool] = []
+    var failNextCallsWrite = false
+
+    func receivesCalls() async throws -> Bool? { callsSetting }
+
+    func setReceivesCalls(_ enabled: Bool) async throws -> Bool {
+        callsWrites.append(enabled)
+        if failNextCallsWrite {
+            failNextCallsWrite = false
+            throw APIError.http(status: 500, code: nil, message: "", requestId: nil, retryAfter: nil)
+        }
+        callsSetting = enabled
+        return enabled
+    }
 
     func notificationPreferences() async throws -> NotificationPreferences { stored }
 
@@ -55,6 +70,28 @@ final class NotificationSettingsAutosaveTests: XCTestCase {
         await model.load()
         XCTAssertTrue(model.prefsLoaded)
         XCTAssertEqual(model.prefs.notifyMessagesPush, true)
+    }
+
+    /// Lire le réglage n'envoie rien : le serveur prendrait un envoi pour un choix du membre.
+    func testReceivingCallsIsOnlyWrittenByTheMember() async {
+        let service = PrefsUserService()
+        let model = makeModel(service)
+        XCTAssertNil(model.receivesCalls)
+        await model.load()
+        XCTAssertEqual(model.receivesCalls, true)
+        XCTAssertEqual(service.callsWrites, [])
+
+        model.setReceivesCalls(false)
+        await model.waitForPendingWrites()
+        XCTAssertEqual(service.callsWrites, [false])
+        XCTAssertEqual(model.receivesCalls, false)
+
+        service.failNextCallsWrite = true
+        model.setReceivesCalls(true)
+        await model.waitForPendingWrites()
+        XCTAssertEqual(model.receivesCalls, false, "Un échec ramène le réglage")
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertTrue(service.patches.isEmpty)
     }
 
     /// Un geste = un PATCH qui ne contient que ce réglage.

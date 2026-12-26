@@ -2,6 +2,8 @@ import XCTest
 @testable import SignalQuest
 
 private final class ExportUserService: UserServicing, @unchecked Sendable {
+    func receivesCalls() async throws -> Bool? { nil }
+    func setReceivesCalls(_ enabled: Bool) async throws -> Bool { enabled }
     enum Unused: Error { case notImplemented }
     let fetch: @Sendable () async throws -> Data
 

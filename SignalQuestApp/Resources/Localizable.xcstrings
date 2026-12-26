@@ -1,6 +1,50 @@
 {
   "sourceLanguage" : "fr",
   "strings" : {
+    "Recevoir des appels" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receive calls"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recevoir des appels"
+          }
+        }
+      }
+    },
+    "Pour tous tes appareils" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For all your devices"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour tous tes appareils"
+          }
+        }
+      }
+    },
+    "SQFormal|Pour tous tes appareils" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour tous vos appareils"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
     "Cette personne ne reçoit pas d’appels en ce moment." : {
       "localizations" : {
         "en" : {
