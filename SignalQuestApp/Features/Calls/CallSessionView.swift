@@ -125,12 +125,10 @@ struct CallScreen: View {
     /// chiffré de bout en bout, même dans une conversation chiffrée (E2E-02) ;
     /// le pied de page parlait du transport « LiveKit » (SOC-13).
     private var encryptionNote: some View {
-        let title: LocalizedStringKey = liveKit.isE2EEVerified
-            ? "Appel chiffré de bout en bout"
-            : "Appel non chiffré de bout en bout"
+        let state = CallEncryptionState(requiresE2EE: callManager.activeCall?.requiresE2EE, isVerified: liveKit.isE2EEVerified)
         // En pastille en haut à droite : l'état se lit sans masquer les commandes.
         return HStack(spacing: SQSpace.xs) {
-            Label(title, systemImage: liveKit.isE2EEVerified ? "lock.fill" : "lock.open")
+            Label(state.title, systemImage: state.symbol)
                 .font(SQType.caption.weight(.semibold))
                 .foregroundStyle(SQColor.label)
                 .lineLimit(2)
@@ -652,3 +650,30 @@ private struct PictureInPictureSourceView: UIViewRepresentable {
     }
 }
 #endif
+
+/// Ce que l'écran d'appel dit du chiffrement. Un appel qui doit être chiffré ne passe jamais pour
+/// « non chiffré » pendant qu'il se prépare (vu à l'essai croisé du 26/12) : sans vérification, il
+/// est coupé, il ne continue pas en clair.
+enum CallEncryptionState: Equatable {
+    case verified, checking, none
+
+    init(requiresE2EE: Bool?, isVerified: Bool) {
+        self = isVerified ? .verified : requiresE2EE == true ? .checking : .none
+    }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .verified: return "Appel chiffré de bout en bout"
+        case .checking: return "Vérification du chiffrement…"
+        case .none: return "Appel non chiffré de bout en bout"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .verified: return "lock.fill"
+        case .checking: return "lock"
+        case .none: return "lock.open"
+        }
+    }
+}

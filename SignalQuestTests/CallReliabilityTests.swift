@@ -160,6 +160,14 @@ final class CallReliabilityTests: XCTestCase {
         XCTAssertNotEqual(first, CallLifecyclePolicy.callKitUUID(callId: "call-456"))
     }
 
+    /// Pendant sa préparation, un appel qui doit être chiffré ne se dit pas « non chiffré ».
+    func testAnEncryptedCallIsNeverShownAsUnencryptedWhileItStarts() {
+        XCTAssertEqual(CallEncryptionState(requiresE2EE: true, isVerified: false), .checking)
+        XCTAssertEqual(CallEncryptionState(requiresE2EE: true, isVerified: true), .verified)
+        XCTAssertEqual(CallEncryptionState(requiresE2EE: false, isVerified: false), CallEncryptionState.none)
+        XCTAssertEqual(CallEncryptionState(requiresE2EE: nil, isVerified: false), CallEncryptionState.none)
+    }
+
     func testCallsAreLimitedToTwoThroughEightParticipants() {
         XCTAssertFalse(CallLifecyclePolicy.canStartCall(participantCount: 1))
         XCTAssertTrue(CallLifecyclePolicy.canStartCall(participantCount: 2))

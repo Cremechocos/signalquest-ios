@@ -2238,6 +2238,9 @@ struct ConversationDetailView: View {
                                     .lineLimit(2)
                             }
                         }
+                        // Encre dite ici : un bouton ne reprend pas celle de la bulle, et la citation
+                        // s'écrivait sombre sur la bulle sombre (vu à l'essai croisé du 26/12).
+                        .foregroundStyle(mine ? SQColor.onInk : SQColor.label)
                         .opacity(0.75)
                         .padding(SQSpace.xs2)
                         .background((mine ? SQColor.onInk.opacity(0.14) : SQColor.surfaceMuted.opacity(0.6)), in: RoundedRectangle(cornerRadius: SQRadius.sm, style: .continuous))
@@ -2258,6 +2261,7 @@ struct ConversationDetailView: View {
                             Text("Message d’origine")
                                 .font(SQType.micro)
                         }
+                        .foregroundStyle(mine ? SQColor.onInk : SQColor.label)
                         .opacity(0.75)
                         .padding(SQSpace.xs2)
                         .frame(minHeight: 44)
