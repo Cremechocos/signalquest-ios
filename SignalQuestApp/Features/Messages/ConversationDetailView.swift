@@ -1703,7 +1703,7 @@ struct ConversationDetailView: View {
         .padding(.vertical, SQSpace.sm)
         .sqClearsWindowCorner()
         .background {
-            SQColor.bg
+            SQPageBarFill()
                 .overlay(alignment: .bottom) { Rectangle().fill(SQColor.separator).frame(height: 1) }
                 .ignoresSafeArea(edges: .top)
         }
@@ -1850,7 +1850,7 @@ struct ConversationDetailView: View {
             .onChangeCompat(of: stagedAttachments) { _, items in continuity?.stagedAttachments = items }
         }
         .background {
-            SQColor.bg
+            SQPageBarFill()
                 .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
                 .ignoresSafeArea(edges: .bottom)
         }

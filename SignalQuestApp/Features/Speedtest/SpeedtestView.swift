@@ -51,6 +51,7 @@ struct SpeedtestView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.sqDockEdge) private var dockEdge
     @Environment(\.horizontalSizeClass) private var horizontalSize
     @Environment(\.sqIsWideAndShort) private var isShort
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -296,6 +297,8 @@ struct SpeedtestView: View {
         // Retirée dès qu'une page est ouverte : sur le Drive Test lui-même, elle le proposait encore.
         .modifier(SQDriveAction(model: services.driveTest, visible: mode == .driveTest && page == nil,
                                 open: { page = .driveTest }))
+        .sqTabAction("Rechercher", systemImage: "magnifyingglass", identifier: "speedtest.search", tab: .speed,
+                     isShown: searchesFromSide && page == nil) { router.openSearch() }
         .sqPresent(item: $detailResult) { localDetail($0) }
         .sqPresent(item: $selectedAccountTest) { accountDetail($0) }
         .sqPresent(isPresented: $showHistory, onDismiss: {
@@ -866,6 +869,9 @@ struct SpeedtestView: View {
 
     // MARK: - En-tête
 
+    /// Barre sur le côté (iPhone Duo) : la recherche y est aussi, sauf en Drive Test, qui y met son départ.
+    private var searchesFromSide: Bool { dockEdge != nil && mode != .driveTest && !guestMode && user != nil }
+
     /// L'en-tête commun des onglets (refonte de la navigation du 16/12) : avatar, « Tester »,
     /// cloche. Le partage passe sur la carte du résultat, l'historique a sa feuille, le
     /// Drive Test devient un mode et la rafale vit dans les réglages : plus de menu ⋯.
@@ -875,7 +881,7 @@ struct SpeedtestView: View {
             titleIdentifier: "speedtest.title",
             searchLabel: "Rechercher",
             searchIdentifier: "speedtest.search",
-            onSearch: guestMode || user == nil ? nil : { router.openSearch() },
+            onSearch: guestMode || user == nil || searchesFromSide ? nil : { router.openSearch() },
             onNotifications: guestMode || user == nil ? nil : { page = .notifications },
             mode: AnyView(SpeedtestModeButton(mode: $mode, experience: services.experienceSession,
                                               speedtestRunning: isRunning))

@@ -326,10 +326,12 @@ private struct SQTabActionRegistrar: ViewModifier {
 private struct SQActionClearance: ViewModifier {
     @ObservedObject var registry: SQTabActionRegistry
     let active: Bool
+    @Environment(\.sqDockEdge) private var edge
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: active ? registry.height + SQSpace.sm : 0)
+            // Barre sur le côté : l'action y est aussi (`SQSideAction`).
+            Color.clear.frame(height: active && edge == nil ? registry.height + SQSpace.sm : 0)
         }
     }
 }

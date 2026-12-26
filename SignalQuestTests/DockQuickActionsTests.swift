@@ -105,6 +105,10 @@ final class DockQuickActionsTests: XCTestCase {
         XCTAssertEqual(SQDockQuickMenu.leading(anchorX: 10, containerWidth: 400), SQSpace.lg)
         XCTAssertEqual(SQDockQuickMenu.leading(anchorX: 395, containerWidth: 400), 400 - SQSpace.lg - width)
         XCTAssertEqual(SQDockQuickMenu.leading(anchorX: 200, containerWidth: 400), 200 - width / 2)
+        // Barre verticale : le bas de la carte suit l'icône, sans descendre sous la page.
+        let slot = SQDock.sideContentLength / 5
+        XCTAssertEqual(SQDockQuickMenu.bottom(anchorY: 400, containerMaxY: 640), 640 - 400 - slot / 2)
+        XCTAssertEqual(SQDockQuickMenu.bottom(anchorY: 630, containerMaxY: 640), SQSpace.sm)
     }
 
     func testTestTabLongPressStartsInAppWithoutTheExternalConfirmation() {

@@ -205,7 +205,7 @@ struct ThreadView: View {
         .padding(.horizontal, SQSpace.md)
         .padding(.vertical, SQSpace.sm)
         .background {
-            SQColor.bg
+            SQPageBarFill()
                 .overlay(alignment: .top) { Rectangle().fill(SQColor.separator).frame(height: 1) }
                 .ignoresSafeArea(edges: .bottom)
         }

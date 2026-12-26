@@ -109,6 +109,19 @@ struct SQPageSurface: View {
     static var gradientColors: [Color] { [SQColor.surface, SQColor.bg, SQColor.fill] }
 }
 
+/// Fond d'une barre posée à côté d'un défilement, jamais par-dessus (en-tête et champ d'une
+/// conversation) : le papier en Halo ; en Liquid Glass, rien, le dégradé de la page continue. Un papier
+/// uni y dessinait une marche au bord de la bande de l'heure, sur l'iPhone Duo.
+struct SQPageBarFill: View {
+    @Environment(\.sqAppearance) private var appearance
+    @Environment(\.sqPresentation) private var context
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        appearance.usesPageGradient(in: context, scheme: scheme) ? Color.clear : SQColor.bg
+    }
+}
+
 /// Haut du fond de page sous un en-tête épinglé au-dessus d'un défilement : la tranche du même
 /// dégradé que la page, calé sur toute la hauteur de celle-ci. Un papier uni y dessinait une bande
 /// d'une autre teinte en Liquid Glass (en-tête de Communauté, retour d'Alexandre du 20/12). À poser
@@ -147,21 +160,13 @@ struct SQGlassGroup: ViewModifier {
     }
 }
 
-/// Fond de « ton espace ». Sur iPhone, le tiroir pousse la page et n'a que la fenêtre derrière lui :
-/// un verre y donnait un panneau blanc (noir en sombre) étranger aux pages, d'où le papier. Sur iPad,
-/// le panneau latéral flotte sur la page : là, le verre a quelque chose à montrer.
+/// Fond de « ton espace » : celui d'une page, papier en Halo, dégradé discret en Liquid Glass (un
+/// papier uni paraissait plus sombre qu'elle en thème sombre). Jamais de verre, même pour le panneau
+/// latéral (iPad, iPhone Duo déplié) : le fond uni de sa pile de navigation le cachait sous une bande
+/// grise, et sans lui une carte noire de la page rendait la liste difficile à lire (essais du 26/12).
 struct SQDrawerSurface: View {
-    var floatsOverPage = false
-    @Environment(\.sqUsesLiquidGlass) private var usesGlass
-
     var body: some View {
-        if #available(iOS 26.0, *), usesGlass, floatsOverPage {
-            Color.clear.glassEffect(.regular, in: Rectangle())
-        } else {
-            // Le fond d'une page : le papier en Halo, le même dégradé discret que les pages en verre
-            // (un papier uni paraissait plus sombre qu'elles en thème sombre).
-            SQPageSurface().environment(\.sqPresentation, .page)
-        }
+        SQPageSurface().environment(\.sqPresentation, .page)
     }
 }
 

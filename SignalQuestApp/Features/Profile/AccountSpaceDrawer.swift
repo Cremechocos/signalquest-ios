@@ -104,11 +104,10 @@ struct AccountSpaceDrawer<Page: View, Drawer: View>: View {
                     .environment(\.sqAccountSpaceExpanded, $isExpanded)
                     .frame(width: shown)
                     .frame(maxHeight: .infinity)
-                    .background { SQDrawerSurface(floatsOverPage: sidePanel).ignoresSafeArea() }
-                    // Sur iPhone, le contenu du tiroir est une page (son papier, ou le dégradé du verre) : rendu
-                    // transparent, il laissait voir le fond système de sa pile, blanc ou noir (vérification du
-                    // 17/12). Transparent seulement dans le panneau de verre de l'iPad.
-                    .environment(\.sqPresentation, isExpanded || !sidePanel ? .page : .drawer)
+                    .background { SQDrawerSurface().ignoresSafeArea() }
+                    // Le contenu du tiroir est une page (son papier, ou le dégradé du verre) : rendu transparent,
+                    // il laissait voir le fond système de sa pile, blanc ou noir (vérification du 17/12).
+                    .environment(\.sqPresentation, .page)
                     // Pendant un glissé, le tiroir et la page suivent le doigt.
                     .modifier(SQDrawerFollow(part: .drawer, swipe: swipe, geometry: follow))
                     .transition(.move(edge: .leading))

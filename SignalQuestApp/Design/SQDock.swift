@@ -12,6 +12,8 @@ import SwiftUI
 /// l'indicateur home ; les onglets restent au-dessus. La barre a la même forme sur les cinq
 /// onglets (barre A du 22/12) : l'action de Communauté est un rond flottant au-dessus
 /// (`SQCommunityComposeButton`), jamais un raccourcissement de la barre.
+/// iPhone Duo : iOS range ses barres à la verticale, dans la bande de l'heure. Le dock fait pareil
+/// (`sqDockEdge`, choix d'Alexandre du 26/12), mêmes gestes, et la page garde toute sa hauteur.
 struct SQDock: View {
     @Binding var selection: AppRouter.AppTab
     /// Conversations non lues sur l’onglet Messages.
@@ -33,6 +35,7 @@ struct SQDock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Réglage Liquid Glass (lot 4) : la rangée flotte dans une capsule de verre, sans fond papier.
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqDockEdge) private var edge
     @Namespace private var pillSpace
     /// Onglet sous le doigt pendant un glissé ; nil hors glissé.
     @State private var scrubbedTab: AppRouter.AppTab?
@@ -59,15 +62,15 @@ struct SQDock: View {
         isInUse ? clearance + fadeHeight + SQSpace.sm : spacing
     }
 
-    /// Voile du Liquid Glass : plein quand il y en a un, absent sur la carte et pendant un glissé.
-    /// Jamais translucide : le texte de la page ne doit pas se lire à travers la barre.
-    static func glassVeilOpacity(fades: Bool) -> Double { fades ? 1 : 0 }
+    /// Espace gardé en Liquid Glass entre la fin d'une page et la capsule.
+    static let glassGap: CGFloat = 44
 
-    /// Hauteur du fondu du voile : celle du dock déployé, réduite d'un tiers quand la barre est
-    /// repliée (`progress` de 0 à 1), pour que le voile accompagne la capsule rétrécie.
-    static func glassVeilFade(progress: CGFloat) -> CGFloat {
-        SQDockScrim.glassFadeHeight * (1 - SQDockScrim.foldedShrink * min(max(progress, 0), 1))
-    }
+    /// Barre verticale (iPhone Duo) : la place et la taille de la barre d'onglets d'iOS 27.1 au même
+    /// endroit, mesurées le 26/12. 24 pt du bord et du bas de l'écran, centrée sous l'heure.
+    static let sideMargin: CGFloat = SQSpace.xxl
+    static let sideLength: CGFloat = 262
+    /// Longueur que se partagent ses cinq icônes.
+    static let sideContentLength: CGFloat = sideLength - 2 * SQSpace.xs
 
     /// Hauteur de la rangée d'icônes.
     static let rowHeight: CGFloat = 52
@@ -87,8 +90,10 @@ struct SQDock: View {
     /// Place que gardent les écrans d'un onglet sous leur contenu (`sqDockNavigationReserve`) : le
     /// dock, son fondu, pour que le dernier élément d'une page reste entier au bout du défilement,
     /// et sa remontée éventuelle.
-    static func reservedHeight(usesGlass: Bool, screenBottomInset: CGFloat?) -> CGFloat {
-        clearance + (usesGlass ? SQDockScrim.glassFadeHeight : SQDockScrim.fadeHeight)
+    static func reservedHeight(usesGlass: Bool, screenBottomInset: CGFloat?, edge: HorizontalEdge? = nil) -> CGFloat {
+        // Barre sur le côté : rien ne se pose sous la page.
+        guard edge == nil else { return SQSpace.xl }
+        return clearance + (usesGlass ? glassGap : SQDockScrim.fadeHeight)
             + bottomLift(usesGlass: usesGlass, screenBottomInset: screenBottomInset)
     }
 
@@ -138,9 +143,43 @@ struct SQDock: View {
 
     var body: some View {
         let _ = SQRenderProbe.hit("dock")
+        if let edge {
+            sideBar(edge)
+        } else {
+            bottomBar
+        }
+    }
+
+    /// La barre rangée par iOS sur un côté de l'écran, sous l'heure. Elle ne prend rien à la page :
+    /// ni voile, ni repli au défilement.
+    private func sideBar(_ edge: HorizontalEdge) -> some View {
+        // En Halo, la pastille de l'onglet actif est plus large que la capsule de verre ; même centre.
+        let width = usesGlass ? SQGlassDockLayout.diameter : 60
+        let margin = Self.sideMargin - (width - SQGlassDockLayout.diameter) / 2
+        return row(glass: nil)
+            .frame(width: width)
+            .background(frameReader.frame(height: Self.sideContentLength))
+            .background {
+                // Halo, sur la Carte : la carte va jusqu'au bord, les icônes gardent un fond à elles.
+                if !usesGlass && selection == .map && !scroll.isScrubbing {
+                    Capsule().fill(SQColor.surface)
+                        .frame(width: SQGlassDockLayout.diameter + SQSpace.sm2)
+                        .sqShadowSoft()
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Navigation principale")
+            .accessibilityIdentifier("main.navigation")
+            .padding(edge == .leading ? .leading : .trailing, margin)
+            .padding(.bottom, Self.sideMargin)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .leading ? .bottomLeading : .bottomTrailing)
+            .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
+    }
+
+    private var bottomBar: some View {
         let progress = glassProgress
         let fades = selection != .map && !scroll.isScrubbing
-        Group {
+        return Group {
             if usesGlass {
                 GeometryReader { proxy in
                     let layout = SQGlassDockLayout(containerWidth: proxy.size.width, progress: progress)
@@ -169,13 +208,11 @@ struct SQDock: View {
         // Sur la carte, pas de fondu : il recouvrirait la mention légale « Plans »,
         // qu'Apple impose lisible juste au-dessus du dock.
         // Page effacée (glissé, carte d'actions) : pas de fondu, il estompait le bas de la carte.
-        // En Liquid Glass, un voile de la couleur du fond de page : il efface le contenu juste avant la
-        // capsule et reste plein dessous jusqu'au bord de l'écran, la capsule garde son verre (choix
-        // d'Alexandre du 23/12, le texte se lisait à travers la barre). Il suit la barre repliée.
-        // Sur la carte et pendant un glissé, rien.
-        .background(SQDockScrim(fades: fades, glass: usesGlass, glassFade: Self.glassVeilFade(progress: progress))
-            .padding(.top, fades ? -(usesGlass ? Self.glassVeilFade(progress: progress) : SQDockScrim.fadeHeight) : 0)
-            .opacity(usesGlass ? Self.glassVeilOpacity(fades: fades) : 1))
+        // En Liquid Glass, la page passe sous la capsule et s'éteint doucement vers le bord, comme sous
+        // la barre d'iOS 27 (choix d'Alexandre du 26/12 ; le voile plein du 23/12 dessinait une bande unie).
+        .background(SQDockScrim(fades: fades, soft: usesGlass)
+            .padding(.top, fades && !usesGlass ? -SQDockScrim.fadeHeight : 0)
+            .opacity(usesGlass && !fades ? 0 : 1))
         // Halo descend avec le contenu. Le verre se rétracte vers la gauche à hauteur constante.
         .offset(y: usesGlass ? 0 : scroll.offset)
         .opacity(usesGlass ? 1 : 1 - scroll.progress * 0.4)
@@ -190,13 +227,15 @@ struct SQDock: View {
         let folding = (glass?.progress ?? 0) > 0
         let opacity = glass?.inactiveOpacity ?? 1
         // Au repos et pendant les actions rapides, les cinq icônes restent seules.
-        let lens = glass.flatMap { layout -> SQDockLens? in
+        let length = edge == nil ? glass?.expandedContentWidth : usesGlass ? Self.sideContentLength : nil
+        let lens = length.flatMap { length -> SQDockLens? in
             guard scrubbedTab != nil, !folding, scroll.menu == nil else { return nil }
-            return SQDockLens(contentWidth: layout.expandedContentWidth, count: items.count,
+            return SQDockLens(contentWidth: length, count: items.count,
                        index: items.firstIndex(where: { $0.tab == highlighted }) ?? 0,
                        contact: lensContact, reduceMotion: reduceMotion)
         }
-        return HStack(spacing: 0) {
+        let stack = edge == nil ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        return stack {
             ForEach(Array(items.enumerated()), id: \.element.tab) { index, item in
                 let active = item.tab == selection
                 dockItem(item, index: index, lens: lens, folding: folding, badgeOpacity: opacity)
@@ -207,12 +246,13 @@ struct SQDock: View {
             }
         }
         .frame(width: glass?.expandedContentWidth,
-               height: glass == nil ? Self.rowHeight : SQGlassDockLayout.diameter)
-        .background(alignment: .leading) {
+               height: edge != nil ? Self.sideContentLength : glass == nil ? Self.rowHeight : SQGlassDockLayout.diameter)
+        .background(alignment: edge == nil ? .leading : .top) {
             if let lens {
+                let shift = CGPoint(x: lens.center - lens.width / 2, y: lens.lift)
                 SQGlassDockSelection(active: lens.active)
-                    .frame(width: lens.width, height: lens.height)
-                    .offset(x: lens.center - lens.width / 2, y: lens.lift)
+                    .frame(width: edge == nil ? lens.width : lens.height, height: edge == nil ? lens.height : lens.width)
+                    .offset(offset(along: shift.x, across: shift.y))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     // Même durée de vie que le masque noir. En sombre, un fondu
@@ -224,7 +264,8 @@ struct SQDock: View {
         // distance au doigt. La sélection ponctuelle garde son animation.
         .animation(SQMotion.resolve(usesGlass ? SQMotion.fast : SQMotion.snappy, reduceMotion),
                    value: usesGlass && lensContact != nil ? nil : highlighted)
-        .frame(width: glass?.width)
+        .frame(width: edge == nil ? glass?.width : SQGlassDockLayout.diameter,
+               height: edge == nil ? nil : Self.sideLength)
         .modifier(SQGlassRowCapsule())
         .overlay(alignment: .topLeading) { scrubLabel }
         .contentShape(Rectangle())
@@ -263,6 +304,22 @@ struct SQDock: View {
         }
     }
 
+    /// Un décalage le long de la barre, et en travers (vers la page), quel que soit son sens.
+    private func offset(along: CGFloat, across: CGFloat) -> CGSize {
+        switch edge {
+        case nil: return CGSize(width: along, height: across)
+        case .leading?: return CGSize(width: -across, height: along)
+        case .trailing?: return CGSize(width: across, height: along)
+        }
+    }
+
+    /// La place d'un point de l'écran le long de la barre.
+    private func position(of point: CGPoint) -> CGFloat {
+        edge == nil ? point.x - rowFrame.minX : point.y - rowFrame.minY
+    }
+
+    private var rowLength: CGFloat { edge == nil ? rowFrame.width : rowFrame.height }
+
     @ViewBuilder
     private func dockItem(_ item: Item, index: Int, lens: SQDockLens?,
                           folding: Bool, badgeOpacity: Double) -> some View {
@@ -289,14 +346,14 @@ struct SQDock: View {
         }
         // Même un « 99+ » plus large que l’image ne décale pas Messages dans le cercle.
         .frame(width: usesGlass ? 30 : nil, alignment: .trailing)
-        .frame(maxWidth: .infinity, minHeight: 44)
+        .frame(maxWidth: .infinity, minHeight: 44, maxHeight: edge == nil ? nil : .infinity)
         .foregroundStyle(isHighlighted ? SQColor.label : SQColor.dockInactive)
         .background {
             // Le verre a une seule lentille mobile pour la rangée entière.
             if isHighlighted && !usesGlass {
                 Capsule()
                     .fill(SQColor.chip)
-                    .frame(width: 60, height: 44)
+                    .frame(width: edge == nil ? 60 : 52, height: 44)
                     .matchedGeometryEffect(id: "dock.pill", in: pillSpace)
             }
         }
@@ -326,26 +383,27 @@ struct SQDock: View {
     /// après le zoom ; le noir suit le verre, sans bascule au milieu d’un onglet.
     private func lensSymbol(_ item: Item, index: Int, lens: SQDockLens) -> some View {
         let scale = lens.scale(at: index)
-        let lift = lens.lift * lens.proximity(at: index)
-        let pull = lens.attraction(at: index)
-        let edge = SQDockLensMask(lens: lens, index: index)
+        let shift = offset(along: lens.attraction(at: index), across: lens.lift * lens.proximity(at: index))
+        let slot = edge == nil ? CGSize(width: lens.slot, height: SQGlassDockLayout.diameter)
+            : CGSize(width: SQGlassDockLayout.diameter, height: lens.slot)
+        let mask = SQDockLensMask(lens: lens, index: index, edge: edge)
         return ZStack {
             Image(systemName: item.icon)
                 .symbolVariant(.none)
                 .font(.system(size: 21, weight: .regular))
                 .foregroundStyle(SQColor.dockInactive)
                 .scaleEffect(scale)
-                .offset(x: pull, y: lift)
-                .frame(width: lens.slot, height: SQGlassDockLayout.diameter)
-                .clipShape(edge.inverse, style: FillStyle(eoFill: true))
+                .offset(shift)
+                .frame(width: slot.width, height: slot.height)
+                .clipShape(mask.inverse, style: FillStyle(eoFill: true))
             Image(systemName: item.icon)
                 .symbolVariant(.fill)
                 .font(.system(size: 21, weight: .semibold))
                 .foregroundStyle(.black)
                 .scaleEffect(scale)
-                .offset(x: pull, y: lift)
-                .frame(width: lens.slot, height: SQGlassDockLayout.diameter)
-                .clipShape(edge)
+                .offset(shift)
+                .frame(width: slot.width, height: slot.height)
+                .clipShape(mask)
         }
         .frame(width: 30, height: 30)
         .transaction { $0.animation = nil }
@@ -364,18 +422,26 @@ struct SQDock: View {
         selection = tab
     }
 
-    /// L'onglet sous un point de l'écran, si le point est à hauteur de la barre (ou juste au-dessus).
+    /// L'onglet sous un point de l'écran, si le point est à hauteur de la barre (ou juste au-dessus,
+    /// du côté de la page quand la barre est verticale).
     private func tab(atScreen point: CGPoint, slack: CGFloat = 28) -> AppRouter.AppTab? {
-        guard rowFrame.width > 0, point.y >= rowFrame.minY - slack else { return nil }
-        return Self.itemIndex(at: point.x - rowFrame.minX, width: rowFrame.width, count: Self.items.count)
+        let isOnBar: Bool
+        switch edge {
+        case nil: isOnBar = point.y >= rowFrame.minY - slack
+        case .leading?: isOnBar = point.x <= rowFrame.maxX + slack
+        case .trailing?: isOnBar = point.x >= rowFrame.minX - slack
+        }
+        guard rowLength > 0, isOnBar else { return nil }
+        return Self.itemIndex(at: position(of: point), width: rowLength, count: Self.items.count)
             .map { Self.items[$0].tab }
     }
 
-    /// Centre horizontal d'une icône, en coordonnées de l'écran : la carte s'y ancre.
-    private func anchorX(of tab: AppRouter.AppTab) -> CGFloat {
+    /// Centre d'une icône, en coordonnées de l'écran : la carte s'y ancre.
+    private func anchor(of tab: AppRouter.AppTab) -> CGPoint {
         let index = Self.items.firstIndex { $0.tab == tab } ?? 0
-        let slot = rowFrame.width / CGFloat(Self.items.count)
-        return rowFrame.minX + slot * (CGFloat(index) + 0.5)
+        let along = rowLength / CGFloat(Self.items.count) * (CGFloat(index) + 0.5)
+        return edge == nil ? CGPoint(x: rowFrame.minX + along, y: rowFrame.midY)
+            : CGPoint(x: rowFrame.midX, y: rowFrame.minY + along)
     }
 
     /// Ouvre (ou déplace) la carte sur un onglet. Une ouverture exige des actions ; pendant un
@@ -392,7 +458,8 @@ struct SQDock: View {
             }
         }
         withAnimation(SQMotion.resolve(SQMotion.snappy, reduceMotion)) {
-            scroll.showMenu(SQDockScroll.Menu(tab: tab, content: content, anchorX: anchorX(of: tab)))
+            let anchor = anchor(of: tab)
+            scroll.showMenu(SQDockScroll.Menu(tab: tab, content: content, anchorX: anchor.x, anchorY: anchor.y))
             scroll.setScrubbing(true, icon: item.icon, tab: tab)
         }
         return true
@@ -403,7 +470,7 @@ struct SQDock: View {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .updating($accessibleDragActive) { _, state, _ in state = true }
             .onChanged { scrub(at: $0.location) }
-            .onEnded { finishScrub(at: $0.location.x - rowFrame.minX) }
+            .onEnded { finishScrub(at: position(of: $0.location)) }
     }
 
     private func handleTouch(_ event: SQDockTouchLayer.Event) {
@@ -434,7 +501,7 @@ struct SQDock: View {
             resolveHold(duration)
             switch touch {
             case .waiting(let tab): select(tab)
-            case .scrubbing: finishScrub(at: point.x - rowFrame.minX)
+            case .scrubbing: finishScrub(at: position(of: point))
             case .menu:
                 trackMenu(at: point, moved: true)
                 releaseOnMenu()
@@ -465,10 +532,10 @@ struct SQDock: View {
 
     /// Glissé simple, sans carte : la pastille suit le doigt et la page s'efface.
     private func scrub(at point: CGPoint) {
-        guard let index = Self.itemIndex(at: point.x - rowFrame.minX, width: rowFrame.width, count: Self.items.count) else { return }
+        guard let index = Self.itemIndex(at: position(of: point), width: rowLength, count: Self.items.count) else { return }
         let item = Self.items[index]
         if usesGlass && !reduceMotion {
-            lensContact = min(rowFrame.width, max(0, point.x - rowFrame.minX))
+            lensContact = min(rowLength, max(0, position(of: point)))
         }
         guard scrubbedTab != item.tab else { return }
         if scrubbedTab != nil || item.tab != selection { Haptics.selection() }
@@ -519,7 +586,7 @@ struct SQDock: View {
     /// sa page apparaît en fondu sous le voile qui se retire.
     private func finishScrub(at x: CGFloat?) {
         guard let hovered = scrubbedTab else { return }
-        let released = x.flatMap { Self.itemIndex(at: $0, width: rowFrame.width, count: Self.items.count) }.map { Self.items[$0].tab }
+        let released = x.flatMap { Self.itemIndex(at: $0, width: rowLength, count: Self.items.count) }.map { Self.items[$0].tab }
         // Clore le geste avant de changer de pile. Un changement de TabView
         // peut interrompre les transitions SwiftUI en cours sur la page quittée.
         lensContact = nil
@@ -533,13 +600,10 @@ struct SQDock: View {
     private var scrubLabel: some View {
         if let tab = scrubbedTab,
            let index = Self.items.firstIndex(where: { $0.tab == tab }),
-           rowFrame.width > 0 {
-            let slot = rowFrame.width / CGFloat(Self.items.count)
-            // Centre borné : l'étiquette du premier et du dernier onglet ne sort pas de l'écran.
+           rowLength > 0 {
+            let slot = rowLength / CGFloat(Self.items.count)
             let point = lensContact ?? (slot * (CGFloat(index) + 0.5))
-            let margin: CGFloat = usesGlass ? 66 : 48
-            let x = min(max(point, margin), max(margin, rowFrame.width - margin))
-            Text(Self.items[index].label)
+            let label = Text(Self.items[index].label)
                 .font(SQFont.body(15, .semibold))
                 .foregroundStyle(SQColor.onInk)
                 .lineLimit(1)
@@ -547,9 +611,21 @@ struct SQDock: View {
                 .padding(.horizontal, SQSpace.md2)
                 .padding(.vertical, SQSpace.sm)
                 .background(Capsule().fill(SQColor.label))
-                .position(x: x, y: usesGlass ? -34 : -24)
-                .transition(.opacity)
-                .accessibilityHidden(true)
+            Group {
+                if let edge {
+                    // À côté du doigt, vers la page : son bord touche la barre, quelle que soit sa longueur.
+                    Color.clear.frame(width: 0, height: 0)
+                        .overlay(alignment: edge == .leading ? .leading : .trailing) { label }
+                        .position(x: edge == .leading ? SQGlassDockLayout.diameter + SQSpace.xl : -SQSpace.xl,
+                                  y: point + (usesGlass ? SQSpace.xs : 0))
+                } else {
+                    // Centre borné : l'étiquette du premier et du dernier onglet ne sort pas de l'écran.
+                    let margin: CGFloat = usesGlass ? 66 : 48
+                    label.position(x: min(max(point, margin), max(margin, rowLength - margin)), y: usesGlass ? -34 : -24)
+                }
+            }
+            .transition(.opacity)
+            .accessibilityHidden(true)
         }
     }
 
@@ -608,14 +684,22 @@ struct SQDockLens: Equatable {
 struct SQDockLensMask: Shape {
     let lens: SQDockLens
     let index: Int
+    /// Côté de la barre verticale ; nil quand elle est en bas.
+    var edge: HorizontalEdge?
     var inverted = false
 
-    var inverse: Self { Self(lens: lens, index: index, inverted: true) }
+    var inverse: Self { Self(lens: lens, index: index, edge: edge, inverted: true) }
 
     func path(in rect: CGRect) -> Path {
-        let frame = CGRect(x: rect.minX + lens.center - CGFloat(index) * lens.slot - lens.width / 2,
-                           y: rect.midY + lens.lift - lens.height / 2,
+        let start = lens.center - CGFloat(index) * lens.slot - lens.width / 2
+        let frame: CGRect
+        if let edge {
+            frame = CGRect(x: rect.midX + (edge == .leading ? -lens.lift : lens.lift) - lens.height / 2,
+                           y: rect.minY + start, width: lens.height, height: lens.width)
+        } else {
+            frame = CGRect(x: rect.minX + start, y: rect.midY + lens.lift - lens.height / 2,
                            width: lens.width, height: lens.height)
+        }
         var shape = Path()
         if inverted { shape.addRect(rect) }
         shape.addPath(Capsule().path(in: frame))
@@ -676,6 +760,7 @@ final class SQDockScroll: ObservableObject {
         let content: SQDockQuickActions
         /// Centre de l'icône, en coordonnées de l'écran.
         let anchorX: CGFloat
+        var anchorY: CGFloat = 0
     }
 
     /// Carte ouverte ; nil sinon. La page reste effacée tant qu'elle l'est.
@@ -755,6 +840,7 @@ struct SQDockScrubVeil: View {
     @Environment(\.horizontalSizeClass) private var horizontalSize
     @Environment(\.verticalSizeClass) private var verticalSize
     @Environment(\.sqFitsTwoColumns) private var fitsTwoColumns
+    @Environment(\.sqDockEdge) private var edge
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Pilule d'action de chaque onglet qui en a une : montrée pour l'onglet survolé, à la
     /// place exacte de sa pilule, comme dans l'app Claude (lot 2 de la refonte, 16/12).
@@ -816,14 +902,25 @@ struct SQDockScrubVeil: View {
             // Dans la zone sûre : la pilule à la place exacte de celle de la page, ou la carte
             // des actions rapides au-dessus de l'icône pressée.
             GeometryReader { proxy in
-                let origin = proxy.frame(in: .global).minX
+                let frame = proxy.frame(in: .global)
                 ZStack(alignment: .bottomLeading) {
                     Color.clear
-                    if let menu = scroll.menu {
+                    if let menu = scroll.menu, let edge {
+                        if !menu.content.isEmpty {
+                            // Barre verticale : à côté de l'icône, du côté de la page, bas aligné sur elle.
+                            SQDockQuickMenu(scroll: scroll, menu: menu)
+                                .frame(width: SQDockQuickMenu.width(in: proxy.size.width))
+                                .padding(.horizontal, SQSpace.sm)
+                                .frame(maxWidth: .infinity, alignment: edge == .leading ? .leading : .trailing)
+                                .padding(.bottom, SQDockQuickMenu.bottom(anchorY: menu.anchorY, containerMaxY: frame.maxY))
+                                .id(menu.tab)
+                                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: edge == .leading ? .leading : .trailing)))
+                        }
+                    } else if let menu = scroll.menu {
                         if !menu.content.isEmpty {
                             SQDockQuickMenu(scroll: scroll, menu: menu)
                                 .frame(width: SQDockQuickMenu.width(in: proxy.size.width))
-                                .offset(x: SQDockQuickMenu.leading(anchorX: menu.anchorX - origin,
+                                .offset(x: SQDockQuickMenu.leading(anchorX: menu.anchorX - frame.minX,
                                                                    containerWidth: proxy.size.width))
                                 // Juste au-dessus des icônes, comme dans Claude : pas au-dessus du
                                 // fondu, où se pose la pilule (elle flottait trop haut, 16/12).
@@ -831,6 +928,9 @@ struct SQDockScrubVeil: View {
                                 .id(menu.tab)
                                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .bottom)))
                         }
+                    } else if edge != nil {
+                        // L'action de l'onglet survolé est dans la bande, avec la barre (`SQSideAction`).
+                        EmptyView()
                     } else if let tab = scroll.scrubTab, tab == .community, let action = registry.previews[tab] {
                         // Communauté : le rond carmin, à sa place au-dessus de la barre.
                         SQComposeFabLabel(systemImage: action.systemImage)
@@ -920,16 +1020,85 @@ struct SQCommunityComposeButton: View {
     }
 }
 
+/// Barre sur le côté (iPhone Duo) : l'action de l'onglet, dans la même bande, juste au-dessus de la
+/// barre (demande d'Alexandre du 26/12). Elle ne cache plus rien de la page. Collée à la barre, et pas
+/// en haut de la bande : une activité en direct y descend l'heure jusqu'à 236 pt plié, 192 pt déplié
+/// (mesuré le 26/12), la barre commençant à 391 et 383 pt.
+struct SQSideAction: View {
+    @ObservedObject var registry: SQTabActionRegistry
+    @ObservedObject var scroll: SQDockScroll
+    let tab: AppRouter.AppTab
+    let edge: HorizontalEdge
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let size: CGFloat = SQGlassDockLayout.diameter
+    /// Du bas de l'écran au bas du bouton.
+    static let bottom: CGFloat = SQDock.sideMargin + SQDock.sideLength + SQSpace.md
+
+    /// Pendant un glissé sur la barre, celle de l'onglet survolé, comme la pilule des autres iPhone.
+    private var shownTab: AppRouter.AppTab { scroll.isScrubbing ? scroll.scrubTab ?? tab : tab }
+
+    var body: some View {
+        Group {
+            if let action = registry.previews[shownTab], scroll.isScrubbing || registry.entries[tab] != nil {
+                Button {
+                    Haptics.light()
+                    registry.entries[tab]?.action()
+                } label: {
+                    label(action.systemImage)
+                }
+                .buttonStyle(SQPressButtonStyle())
+                .allowsHitTesting(!scroll.isScrubbing)
+                .accessibilityHidden(scroll.isScrubbing)
+                .accessibilityLabel(Text(action.title))
+                .accessibilityIdentifier(registry.entries[tab]?.identifier ?? "dock.side.action")
+                .accessibilityShowsLargeContentViewer { Label(action.title, systemImage: action.systemImage) }
+                .id(shownTab)
+                .transition(.opacity)
+            }
+        }
+        .animation(SQMotion.resolve(SQMotion.fast, reduceMotion), value: shownTab)
+        .padding(edge == .leading ? .leading : .trailing, SQDock.sideMargin)
+        .padding(.bottom, Self.bottom)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .leading ? .bottomLeading : .bottomTrailing)
+        .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
+    }
+
+    /// Créer ou démarrer : un aplat, comme la pilule et le rond de Communauté. Le reste (chercher, se
+    /// localiser) garde la surface des boutons de la page.
+    @ViewBuilder
+    private func label(_ systemImage: String) -> some View {
+        let symbol = Image(systemName: systemImage)
+            .font(.system(size: 20, weight: .semibold))
+            .frame(width: Self.size, height: Self.size)
+            .contentShape(Circle())
+        switch systemImage {
+        case "magnifyingglass", "location":
+            symbol.foregroundStyle(systemImage == "location" ? SQColor.brandRed : SQColor.label)
+                .sqGlassSurface(SQColor.surface, in: Circle(), interactive: true, softShadow: true)
+        case _ where shownTab == .community:
+            symbol.foregroundStyle(SQColor.onAccent)
+                .sqGlassFill(SQColor.brandRed, tint: SQColor.brandRed, in: Circle(), interactive: false)
+                .sqHaloShadowSoft()
+        default:
+            symbol.foregroundStyle(SQColor.onInk)
+                .sqGlassFill(SQColor.label, tint: SQColor.label, in: Circle())
+                .sqHaloShadowSoft()
+        }
+    }
+}
+
 /// Garde, sous la page de Communauté, la place du rond flottant : la dernière publication
 /// remonte au-dessus de lui au bout du défilement. Posé sur la racine, dans la pile.
 private struct SQComposeClearance: ViewModifier {
     @ObservedObject var registry: SQTabActionRegistry
     let active: Bool
+    @Environment(\.sqDockEdge) private var edge
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             Color.clear
-                .frame(height: active && registry.entries[.community] != nil ? SQCommunityComposeButton.size : 0)
+                .frame(height: active && edge == nil && registry.entries[.community] != nil ? SQCommunityComposeButton.size : 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -952,6 +1121,12 @@ struct SQDockQuickMenu: View {
 
     static func width(in containerWidth: CGFloat) -> CGFloat {
         min(290, containerWidth - 2 * SQSpace.lg)
+    }
+
+    /// Barre verticale : le bas de la carte s'aligne sur celui de l'icône, sans sortir de la page.
+    static func bottom(anchorY: CGFloat, containerMaxY: CGFloat) -> CGFloat {
+        let slot = SQDock.sideContentLength / CGFloat(SQDock.items.count)
+        return max(SQSpace.sm, containerMaxY - anchorY - slot / 2)
     }
 
     /// Bord gauche de la carte : centrée sur l'icône, gardée dans l'écran.
@@ -1222,11 +1397,7 @@ extension View {
     /// invités). Posée autour d'un `NavigationStack`, elle n'atteint pas son contenu (17/12) : une pile
     /// passe par `sqDockNavigationReserve`. `active = false` retire la réserve (dock masqué).
     func sqDockSafeArea(_ active: Bool = true) -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            if active {
-                Color.clear.frame(height: SQDock.clearance)
-            }
-        }
+        modifier(SQDockSafeArea(active: active))
     }
 
     /// Le dock suit le défilement (voir `SQDockAutoMinimize`).
@@ -1247,6 +1418,19 @@ extension View {
     }
 }
 
+private struct SQDockSafeArea: ViewModifier {
+    let active: Bool
+    @Environment(\.sqDockEdge) private var edge
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            if active && edge == nil {
+                Color.clear.frame(height: SQDock.clearance)
+            }
+        }
+    }
+}
+
 /// La place du dock, gardée par la pile de navigation de l'onglet. Un `safeAreaInset` posé AUTOUR
 /// d'un `NavigationStack` ou de la `TabView` n'atteint pas leur contenu (mesuré sous iOS 27 le
 /// 17/12 : la fin de l'Accueil restait sous la barre, « Modifier l'accueil » caché, sur toutes les
@@ -1255,12 +1439,13 @@ extension View {
 private struct SQDockNavigationReserve: ViewModifier {
     let active: Bool
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqDockEdge) private var edge
     @Environment(\.sqScreenBottomInset) private var screenBottomInset
 
     func body(content: Content) -> some View {
         // Avec la barre native d'iOS 26+ (`glassTabView`), la zone sûre la compte déjà.
         let reserve = active && SQDock.isInUse
-            ? SQDock.reservedHeight(usesGlass: usesGlass, screenBottomInset: screenBottomInset) : 0
+            ? SQDock.reservedHeight(usesGlass: usesGlass, screenBottomInset: screenBottomInset, edge: edge) : 0
         content.background(
             SQNavigationInset(edge: \.bottom, value: reserve)
                 .frame(width: 0, height: 0)
@@ -1484,38 +1669,25 @@ private struct SQNavigationInset: UIViewControllerRepresentable {
 private struct SQDockScrim: View {
     /// Hauteur du fondu, posé au-dessus du dock.
     static let fadeHeight: CGFloat = 28
-    /// Liquid Glass : le fondu commence plus haut, la capsule flotte sur une page qui s'estompe.
-    static let glassFadeHeight: CGFloat = 44
-    /// Part de ce fondu retirée quand la barre est repliée.
-    static let foldedShrink: CGFloat = 1.0 / 3
     var fades = true
-    var glass = false
-    /// Hauteur du fondu en Liquid Glass (réduite quand la barre est repliée).
-    var glassFade: CGFloat = SQDockScrim.glassFadeHeight
+    /// Liquid Glass : jamais plein. L'effet de bord d'iOS (`scrollEdgeEffect`) n'atteint pas une barre
+    /// posée hors de la page, même par `UIScrollEdgeElementContainerInteraction` (essayé le 26/12).
+    var soft = false
 
     var body: some View {
-        Group {
-            if glass {
-                // Le fondu sur la hauteur dont la page s'efface, puis le fond plein jusqu'au bord de l'écran.
-                VStack(spacing: 0) {
-                    if fades {
-                        LinearGradient(stops: [
-                            .init(color: SQColor.bg.opacity(0), location: 0),
-                            .init(color: SQColor.bg.opacity(0.96), location: 0.72),
-                            .init(color: SQColor.bg, location: 1)
-                        ], startPoint: .top, endPoint: .bottom)
-                            .frame(height: glassFade)
-                    }
-                    SQColor.bg
-                }
+        VStack(spacing: 0) {
+            if soft {
+                LinearGradient(stops: [
+                    .init(color: SQColor.bg.opacity(0), location: 0),
+                    .init(color: SQColor.bg.opacity(0.35), location: 0.45),
+                    .init(color: SQColor.bg.opacity(0.8), location: 1)
+                ], startPoint: .top, endPoint: .bottom)
             } else {
-                VStack(spacing: 0) {
-                    if fades {
-                        LinearGradient(colors: [SQColor.bg.opacity(0), SQColor.bg], startPoint: .top, endPoint: .bottom)
-                            .frame(height: Self.fadeHeight)
-                    }
-                    SQColor.bg
+                if fades {
+                    LinearGradient(colors: [SQColor.bg.opacity(0), SQColor.bg], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.fadeHeight)
                 }
+                SQColor.bg
             }
         }
         // iPhone Duo : l'heure prend une marge sur le côté ; sans `.horizontal`, la carte restait visible
@@ -1550,6 +1722,19 @@ struct SQDockQuickActions: Equatable {
 
     func item(id: String) -> Item? {
         (recents + actions).first { $0.id == id }
+    }
+}
+
+extension EnvironmentValues {
+    /// Côté où iOS range ses barres à la verticale : la bande de l'heure de l'iPhone Duo, plié ou
+    /// déplié. nil partout ailleurs, où le dock est en bas. Le système le dit lui-même : ne pas le
+    /// déduire d'un modèle d'appareil, d'une taille ou d'une marge.
+    var sqDockEdge: HorizontalEdge? {
+        #if DEBUG
+        if AppEnvironment.forcesBottomDock { return nil }
+        #endif
+        if #available(iOS 27.1, *) { return toolbarVerticalEdge }
+        return nil
     }
 }
 
@@ -1600,10 +1785,11 @@ extension EnvironmentValues {
 private struct SQDockBottomLift: ViewModifier {
     let active: Bool
     @Environment(\.sqUsesLiquidGlass) private var usesGlass
+    @Environment(\.sqDockEdge) private var edge
     @Environment(\.sqScreenBottomInset) private var screenBottomInset
 
     func body(content: Content) -> some View {
-        let lift = active ? SQDock.bottomLift(usesGlass: usesGlass, screenBottomInset: screenBottomInset) : 0
+        let lift = active && edge == nil ? SQDock.bottomLift(usesGlass: usesGlass, screenBottomInset: screenBottomInset) : 0
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             Color.clear
                 .frame(height: lift)

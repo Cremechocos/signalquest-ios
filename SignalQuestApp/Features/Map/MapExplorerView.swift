@@ -2077,6 +2077,8 @@ struct MapExplorerView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.sqHasDock) private var hasDock
+    @Environment(\.sqDockEdge) private var dockEdge
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var searchFieldFocused: Bool
 
@@ -2995,7 +2997,7 @@ struct MapExplorerView: View {
             // opérateur de 44 pt), qui la masquait en partie. Avec la barre native, cela
             // vaut les 64 pt d'avant sur iPhone ; sous le dock SignalQuest, la rangée
             // remonte de toute la hauteur du dock et la mention monte d'autant.
-            ornamentBottomInset: SQDock.floatingContentInset + 44 + SQSpace.xs,
+            ornamentBottomInset: SQDock.floatingContentInset(hasDock: hasDock) + 44 + SQSpace.xs,
             ornamentLeadingInset: sidePanelInset(in: CGFloat(viewportGate.latest?.widthPoints ?? 0)),
             center: $mapCenter,
             zoom: $mapZoom,
@@ -3364,7 +3366,7 @@ struct MapExplorerView: View {
     /// area → il faut réserver toute sa hauteur (`SQDock.clearance`). Sans cette
     /// distinction, les 98 pt du dock custom s'ajoutaient PAR-DESSUS l'inset natif →
     /// grand vide entre les boutons et la barre.
-    private var mapControlsBottomInset: CGFloat { SQDock.floatingContentInset }
+    private var mapControlsBottomInset: CGFloat { SQDock.floatingContentInset(hasDock: hasDock) }
 
     /// Une seule rangée compacte ; les réglages et explications s'ouvrent au toucher.
     /// Les grandes tailles de texte se replient sans réduire les cibles tactiles.
@@ -3420,6 +3422,8 @@ struct MapExplorerView: View {
         .onChangeCompat(of: mapMessageCandidates.map(\.id)) { _, _ in
             dismissedMapMessages = MapMessageQueue.prunedDismissals(dismissedMapMessages, present: mapMessageCandidates)
         }
+        .sqTabAction("Recentrer sur ma position", systemImage: "location", identifier: "map.locate",
+                     tab: .map, isShown: dockEdge != nil) { centerOnCurrentLocation() }
     }
 
     private var showsDeducedCountry: Bool {
@@ -3706,8 +3710,11 @@ struct MapExplorerView: View {
         HStack(alignment: .center, spacing: SQSpace.sm) {
             mapDockCapsule(showsScale: showsScale, compact: compact)
             Spacer(minLength: 0)
-            mapFab(icon: "location", tint: SQColor.brandRed, label: "Recentrer sur ma position") {
-                centerOnCurrentLocation()
+            // Barre sur le côté (iPhone Duo) : le bouton est dans la même bande (`SQSideAction`).
+            if dockEdge == nil {
+                mapFab(icon: "location", tint: SQColor.brandRed, label: "Recentrer sur ma position") {
+                    centerOnCurrentLocation()
+                }
             }
         }
     }
@@ -6434,7 +6441,7 @@ struct MapExplorerView: View {
                     .padding(.top, SQSpace.sm)
                     // Le panneau s'arrête au-dessus du dock, au niveau des contrôles de la carte :
                     // ses dernières lignes (signaler une panne, une erreur) passaient dessous.
-                    .padding(.bottom, SQDock.floatingContentInset)
+                    .padding(.bottom, SQDock.floatingContentInset(hasDock: hasDock))
             }
             .transition(.move(edge: .leading).combined(with: .opacity))
         }

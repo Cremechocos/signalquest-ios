@@ -383,6 +383,21 @@ final class SQDockLensTests: XCTestCase {
         }
     }
 
+    /// Barre verticale : la même lentille, tournée d'un quart de tour, qui se soulève vers la page.
+    func testLensMaskFollowsTheVerticalBar() {
+        let length = SQDock.sideContentLength
+        let lens = SQDockLens(contentWidth: length, count: 5, index: 2, contact: length / 2, reduceMotion: false)
+        let box = CGRect(x: 0, y: 0, width: 50, height: lens.slot)
+        for (edge, side) in [(HorizontalEdge.trailing, CGFloat(-1)), (.leading, 1)] {
+            let frame = SQDockLensMask(lens: lens, index: 2, edge: edge).path(in: box).boundingRect
+            XCTAssertEqual(frame.midY, box.midY, accuracy: 0.01)
+            XCTAssertEqual(frame.midX, box.midX - side * lens.lift, accuracy: 0.01)
+            XCTAssertEqual(frame.width, lens.height, accuracy: 0.01)
+            let next = SQDockLensMask(lens: lens, index: 3, edge: edge).path(in: box).boundingRect
+            XCTAssertEqual(next.midY, box.midY - lens.slot, accuracy: 0.01)
+        }
+    }
+
     func testReduceMotionKeepsFocusOnTheHoveredTabWithoutZoom() {
         let lens = SQDockLens(contentWidth: 350, count: 5, index: 3, contact: 217, reduceMotion: true)
         XCTAssertEqual(lens.center, 245)

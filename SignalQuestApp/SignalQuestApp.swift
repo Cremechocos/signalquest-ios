@@ -1282,6 +1282,7 @@ struct OfflineRetryView: View {
 struct MainTabView: View {
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.sqDockEdge) private var dockEdge
     @EnvironmentObject private var session: AuthSessionViewModel
     @EnvironmentObject private var appLock: AppLockController
     @Environment(\.scenePhase) private var scenePhase
@@ -1558,6 +1559,8 @@ struct MainTabView: View {
                     ])
 #endif
             }
+                // Barre sur le côté (iPhone Duo) : rien ne se pose au bas de la carte.
+                .environment(\.sqHasDock, dockEdge == nil)
                 .tag(AppRouter.AppTab.map)
 
             speedtestTab.toolbar(.hidden, for: .tabBar)
@@ -1587,14 +1590,16 @@ struct MainTabView: View {
                     quickActions: { dockQuickActions(for: $0) }
                 )
                 .padding(.bottom, SQDock.bottomGap)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(.move(edge: dockEdge.map { $0 == .leading ? .leading : .trailing } ?? .bottom).combined(with: .opacity))
             }
         }
         // L'action de l'onglet, au-dessus de la barre ET de son fondu : la pilule, ou en Communauté
         // le rond carmin flottant (barre A du 22/12).
         .overlay(alignment: .bottomLeading) {
             if !router.isDockHidden {
-                if router.selectedTab == .community {
+                if let dockEdge {
+                    SQSideAction(registry: router.tabActions, scroll: router.dockScroll, tab: router.selectedTab, edge: dockEdge)
+                } else if router.selectedTab == .community {
                     SQCommunityComposeButton(registry: router.tabActions, scroll: router.dockScroll)
                 } else {
                     SQTabActionHost(registry: router.tabActions, scroll: router.dockScroll, tab: router.selectedTab)

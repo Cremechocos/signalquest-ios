@@ -57,18 +57,6 @@ final class Wave8GuestHomeTests: XCTestCase {
         XCTAssertLessThanOrEqual(pole.north, 85)
     }
 
-    func testGlassVeilIsOpaqueAndFollowsTheBar() {
-        XCTAssertEqual(SQDock.glassVeilOpacity(fades: true), 1, "Le texte de la page ne se lit plus à travers la barre")
-        XCTAssertEqual(SQDock.glassVeilOpacity(fades: false), 0, "Rien sur la Carte ni pendant un glissé")
-        let open = SQDock.glassVeilFade(progress: 0)
-        XCTAssertEqual(open, SQDock.reservedHeight(usesGlass: true, screenBottomInset: 34) - SQDock.clearance,
-                       "Le voile déployé est le fondu que la page se réserve")
-        XCTAssertLessThan(SQDock.glassVeilFade(progress: 1), open)
-        XCTAssertGreaterThan(SQDock.glassVeilFade(progress: 1), 0)
-        XCTAssertEqual(SQDock.glassVeilFade(progress: 7), SQDock.glassVeilFade(progress: 1))
-        XCTAssertEqual(SQDock.glassVeilFade(progress: -1), open)
-    }
-
     func testComposeButtonFollowsTheReadingColumnOnIPad() {
         XCTAssertEqual(SQCommunityComposeButton.maxWidth(regular: true), 700)
         XCTAssertEqual(SQCommunityComposeButton.trailing(regular: true), SQSpace.lg,

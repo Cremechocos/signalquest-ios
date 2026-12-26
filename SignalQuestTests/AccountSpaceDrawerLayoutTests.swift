@@ -75,6 +75,20 @@ final class AccountSpaceDrawerLayoutTests: XCTestCase {
                        "la capsule de verre remontée garde sa place")
     }
 
+    /// iPhone Duo : la barre passe dans la bande de l'heure, la page récupère le bas de l'écran.
+    func testSideBarGivesTheBottomBackToThePage() {
+        for edge in [HorizontalEdge.leading, .trailing] {
+            for glass in [true, false] {
+                XCTAssertLessThan(SQDock.reservedHeight(usesGlass: glass, screenBottomInset: 34, edge: edge), SQSpace.xxl)
+            }
+        }
+        // Une activité en direct descend l'heure jusqu'à 236 pt (plié, 678 de haut) et 192 pt (déplié, 669).
+        let top = SQSideAction.bottom + SQSideAction.size
+        XCTAssertGreaterThan(678 - top, 236 + 44, "place pour une seconde activité")
+        XCTAssertGreaterThan(669 - top, 192 + 44)
+        XCTAssertGreaterThanOrEqual(SQDock.sideContentLength / CGFloat(SQDock.items.count), 44, "cibles tactiles")
+    }
+
     /// Ouvert, la page passe sous un voile de la couleur du papier qui suit le doigt, comme dans Claude,
     /// fort (17/12 : le premier voile, à 20-25 % de noir, ne se voyait pas).
     func testPageVeilFollowsTheFinger() {

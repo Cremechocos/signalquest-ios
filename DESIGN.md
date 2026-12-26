@@ -112,6 +112,8 @@ Le noir intense garde un fond noir en mode sombre. Le mode terrain, le contraste
 
 Les actions occupent au moins 44 pt dans chaque direction. Le titre et le mode disposent de leur propre espace sur les écrans étroits. Pour les très grands textes, empiler les valeurs, déporter les actions et préserver la lecture des mots entiers. Réserver la hauteur des commandes fixes avant de dimensionner les contenus.
 
+En Liquid Glass, la page passe sous la barre du bas et s’éteint doucement vers le bord : jamais de fond uni derrière la capsule. Sur iPhone Duo, iOS range ses barres à la verticale sous l’heure (`sqDockEdge`) : la barre fait de même dans les deux styles, l’action de l’onglet se pose juste au-dessus d’elle (`SQSideAction`) et rien d’autre n’occupe la bande, car une activité en direct y fait descendre l’heure. Vérifier plié, à moitié ouvert et déplié.
+
 Les surfaces cartographiques restent bord à bord. Les commandes et légendes doivent laisser visibles les mentions légales. Maintenir les alertes et la commande d’arrêt accessibles durant un trajet.
 
 Sur iPad, limiter la largeur des paragraphes, exploiter la grille de l’accueil et la double colonne de Messages. Une conversation en colonne doit rester refermable au toucher et au clavier. Vérifier la rotation et le redimensionnement avec un brouillon en cours.

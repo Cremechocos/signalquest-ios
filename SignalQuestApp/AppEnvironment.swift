@@ -337,6 +337,8 @@ enum AppEnvironment {
     static var opensANFRMap: Bool { hasArgument("--qa-anfr-map") }
     static var opensANFRStats: Bool { hasArgument("--qa-anfr-stats") }
     static var usesLegacyDock: Bool { hasArgument("--qa-legacy-dock") }
+    /// Garde la barre en bas sur l'iPhone Duo : voir le dock des autres iPhone sans changer d'appareil.
+    static var forcesBottomDock: Bool { hasArgument("--qa-bottom-dock") }
     static var delaysLoadForQA: Bool { hasArgument("--qa-slow-load") }
     static var resetsMapOnLaunch: Bool { hasArgument("--reset-map") }
     /// Ouvre uniquement le chemin d'appel E2EE v2 local. Le gate réseau vérifie
