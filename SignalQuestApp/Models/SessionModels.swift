@@ -507,6 +507,42 @@ struct SessionMeasurement: Equatable {
     }
 }
 
+/// Une page des tests d'un Drive Test (DT-TESTS-1, `GET /api/coverage/sessions/speedtests`) : 20 par page,
+/// du plus ancien au plus récent. Une valeur non mesurée est servie `null`, jamais 0.
+struct DriveTestSpeedtestPage: Decodable, Equatable, Sendable {
+    struct Item: Decodable, Identifiable, Equatable, Sendable {
+        let id: String
+        let measuredAt: Date
+        let downloadMbps: Double?
+        let uploadMbps: Double?
+        let pingMs: Double?
+        /// Ce lecteur peut ouvrir la fiche du test.
+        let canOpen: Bool
+    }
+
+    let total: Int
+    let page: Int
+    let pageSize: Int
+    let pageCount: Int
+    let items: [Item]
+
+    /// Rang du premier et du dernier test montrés ; nil pour une page vide.
+    var range: ClosedRange<Int>? {
+        guard !items.isEmpty else { return nil }
+        let first = (max(page, 1) - 1) * pageSize + 1
+        return first...(first + items.count - 1)
+    }
+
+    /// Cinq cases au plus : la première page, la dernière et ce qui entoure la page montrée.
+    /// `nil` marque les pages sautées.
+    static func slots(page: Int, pageCount: Int) -> [Int?] {
+        guard pageCount > 5 else { return pageCount > 0 ? Array(1...pageCount) : [] }
+        if page <= 3 { return [1, 2, 3, nil, pageCount] }
+        if page >= pageCount - 2 { return [1, nil, pageCount - 2, pageCount - 1, pageCount] }
+        return [1, nil, page, nil, pageCount]
+    }
+}
+
 /// Speedtest rattaché à une session Drive Test — renvoyé par le backend SOUS
 /// `session.speedtests` (même niveau que `session.points`). Décodage tolérant.
 struct SessionSpeedtest: Decodable, Identifiable, Equatable {

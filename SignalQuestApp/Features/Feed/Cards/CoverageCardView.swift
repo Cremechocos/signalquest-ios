@@ -140,8 +140,8 @@ struct CoverageCardView: View {
         let link: FeedActivity.Link? = item.allowsFeedLocation && !block.id.isEmpty
             ? .session(id: block.id, title: nil) : nil
         if !path.isEmpty || !SessionPostText.metrics(block).isEmpty || !block.series.isEmpty
-            || (block.speedtests?.count ?? 0) > 0 || !block.annotations.isEmpty {
-            FeedResultPanel(link: link, hasMap: !path.isEmpty, onTap: onTap) {
+            || (block.speedtests?.shownCount ?? 0) > 0 || !block.annotations.isEmpty {
+            FeedResultPanel(link: link, hasMap: !path.isEmpty, footer: testsLink(block), onTap: onTap) {
                 if !path.isEmpty { route(path) }
                 // Une ligne se touche seulement quand la carte peut montrer ses points.
                 SessionPostSummary(block: block, shownSeries: path.isEmpty ? nil : shownSeries,
@@ -149,11 +149,19 @@ struct CoverageCardView: View {
             }
         } else {
             // Le serveur peut livrer uniquement le type du trajet.
-            FeedResultPanel(link: link, onTap: onTap) {
+            FeedResultPanel(link: link, footer: testsLink(block), onTap: onTap) {
                 Label("Détails de la publication", systemImage: "doc.text")
                     .font(SQType.callout(.semibold))
             }
         }
+    }
+
+    private func testsLink(_ block: SocialSessionPostBlock) -> AnyView? {
+        guard let total = block.speedtests?.total, total > 0 else { return nil }
+        return AnyView(DriveTestSpeedtestsLink(total: total) {
+            DriveTestSpeedtestList.requestedPostId = item.id
+            onTap()
+        })
     }
 
     @ViewBuilder private var legacyContent: some View {
@@ -420,8 +428,8 @@ enum SessionPostText {
 
     /// « 2 speedtests · médiane ↓ 855 Mb/s · ↑ 92 Mb/s » ; rien sans speedtest.
     static func speedtests(_ speedtests: SocialSessionPostBlock.Speedtests?) -> String? {
-        guard let speedtests, speedtests.count > 0 else { return nil }
-        var parts = [String(localized: "\(speedtests.count) speedtests")]
+        guard let speedtests, speedtests.shownCount > 0 else { return nil }
+        var parts = [String(localized: "\(speedtests.shownCount) speedtests")]
         let rates = [
             speedtests.downloadMedianMbps.map { "↓ \(SignalFormatters.speed($0))" },
             speedtests.uploadMedianMbps.map { "↑ \(SignalFormatters.speed($0))" },
@@ -1002,5 +1010,312 @@ struct SessionPostSummary: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// « Voir les 15 tests », au bas de la carte d'un Drive Test : la publication s'ouvre sur sa liste.
+private struct DriveTestSpeedtestsLink: View {
+    let total: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: SQSpace.sm) {
+                Text("Voir les \(total) tests")
+                    .font(SQType.callout(.semibold))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(SQColor.accentInk)
+            .padding(.vertical, SQSpace.sm)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .accessibilityIdentifier("feed.driveTest.tests")
+    }
+}
+
+/// Tous les tests d'un Drive Test que ce lecteur peut voir, en pages numérotées de 20
+/// (DT-TESTS-1, maquette validée par Alexandre le 27/12).
+struct DriveTestSpeedtestList: View {
+    let sessionId: String
+    /// Une page vient de s'afficher ; vrai pour la première. La fiche se place alors en tête de liste.
+    var onPageShown: (_ isFirst: Bool) -> Void = { _ in }
+
+    /// Publication ouverte par « Voir les N tests » : sa fiche se place sur la liste, une fois.
+    @MainActor static var requestedPostId: String?
+
+    @EnvironmentObject private var services: AppServices
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var page: DriveTestSpeedtestPage?
+    @State private var isLoading = false
+    @State private var failure: Failure?
+    @State private var opened: OpenedTest?
+
+    private struct OpenedTest: Identifiable { let id: String }
+
+    private struct Failure {
+        let page: Int
+        let message: String
+        /// Trajet retiré ou devenu privé : réessayer n'y change rien.
+        let isFinal: Bool
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SQSpace.md) {
+            header
+            if let page, !page.items.isEmpty { rows(page) }
+            if let failure {
+                notice(failure)
+            } else if let page, page.items.isEmpty {
+                Text("Aucun test à afficher pour ce trajet.")
+                    .font(SQType.callout)
+                    .foregroundStyle(SQColor.labelSecondary)
+            } else if page == nil {
+                SQSpinner().frame(maxWidth: .infinity, minHeight: 88)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("signal.detail.tests")
+        .task(id: sessionId) {
+            await load(1)
+            onPageShown(true)
+        }
+        .sqPresent(item: $opened) { test in
+            AccountSpeedtestDetailSheet(testId: test.id, load: { [speedtest = services.speedtest] in
+                try await speedtest.details(id: $0)
+            })
+        }
+    }
+
+    private var header: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: SQSpace.sm))
+        return layout {
+            Text("Les tests")
+                .font(SQType.heading)
+                .foregroundStyle(SQColor.label)
+                .sqHeader()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let page, let range = page.range {
+                Text("\(range.lowerBound) à \(range.upperBound) sur \(page.total)")
+                    .font(SQType.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(SQColor.labelSecondary)
+                    .accessibilityIdentifier("signal.detail.tests.range")
+            }
+        }
+    }
+
+    private func rows(_ page: DriveTestSpeedtestPage) -> some View {
+        VStack(spacing: 0) {
+            ForEach(page.items) { item in
+                if item.id != page.items.first?.id { Divider().overlay(SQColor.separator) }
+                if item.canOpen {
+                    Button { opened = OpenedTest(id: item.id) } label: { DriveTestSpeedtestRow(item: item) }
+                        .buttonStyle(SQPressButtonStyle())
+                } else {
+                    DriveTestSpeedtestRow(item: item)
+                }
+            }
+            if page.pageCount > 1 {
+                Divider().overlay(SQColor.separator)
+                pager(page)
+            }
+        }
+        .padding(.horizontal, SQSpace.lg)
+        .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        .opacity(isLoading ? 0.5 : 1)
+        .disabled(isLoading)
+    }
+
+    /// Les numéros quand ils tiennent, sinon « Page 2 sur 3 » entre les deux flèches.
+    private func pager(_ page: DriveTestSpeedtestPage) -> some View {
+        HStack(spacing: SQSpace.xs) {
+            step("chevron.left", label: "Page précédente", to: page.page - 1, of: page)
+            if typeSize.isAccessibilitySize {
+                position(page)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    numbers(page)
+                    position(page)
+                }
+            }
+            step("chevron.right", label: "Page suivante", to: page.page + 1, of: page)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, SQSpace.sm)
+    }
+
+    private func numbers(_ page: DriveTestSpeedtestPage) -> some View {
+        HStack(spacing: SQSpace.xs) {
+            ForEach(Array(DriveTestSpeedtestPage.slots(page: page.page, pageCount: page.pageCount).enumerated()), id: \.offset) { _, slot in
+                if let slot {
+                    let isCurrent = slot == page.page
+                    Button { show(slot) } label: {
+                        Text(verbatim: slot.formatted())
+                            .font(SQType.callout(.semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .foregroundStyle(isCurrent ? SQColor.onInk : SQColor.label)
+                            .padding(.horizontal, SQSpace.xs)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .background { if isCurrent { Capsule(style: .continuous).fill(SQColor.label) } }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SQPressButtonStyle())
+                    .disabled(isCurrent)
+                    .accessibilityLabel(Text("Page \(slot)"))
+                    .accessibilityAddTraits(isCurrent ? .isSelected : [])
+                } else {
+                    Text(verbatim: "…")
+                        .font(SQType.callout)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .frame(minWidth: 20, minHeight: 44)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func position(_ page: DriveTestSpeedtestPage) -> some View {
+        Text("Page \(page.page) sur \(page.pageCount)")
+            .font(SQType.callout(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(SQColor.label)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 44)
+    }
+
+    private func step(_ symbol: String, label: LocalizedStringKey, to target: Int, of page: DriveTestSpeedtestPage) -> some View {
+        let isEnabled = (1...page.pageCount).contains(target)
+        return Button { show(target) } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(SQColor.accentInk)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(SQPressButtonStyle())
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityLabel(label)
+    }
+
+    private func notice(_ failure: Failure) -> some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm) {
+            SQInlineError(message: failure.message)
+            if !failure.isFinal {
+                Button("Réessayer") { Task { await load(failure.page) } }
+                    .font(SQType.callout(.semibold))
+                    .foregroundStyle(SQColor.accentInk)
+                    .frame(minHeight: 44)
+                    .disabled(isLoading)
+            }
+        }
+    }
+
+    private func show(_ number: Int) {
+        Task {
+            await load(number)
+            if failure == nil { onPageShown(false) }
+        }
+    }
+
+    /// La page montrée reste à l'écran tant que la suivante n'est pas arrivée.
+    private func load(_ number: Int) async {
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            var next = try await services.sessions.sessionSpeedtestPage(id: sessionId, page: number)
+            // Des tests ont disparu entre-temps : la dernière page qui existe encore.
+            if next.items.isEmpty, next.pageCount > 0, next.pageCount < number {
+                next = try await services.sessions.sessionSpeedtestPage(id: sessionId, page: next.pageCount)
+            }
+            page = next
+            failure = nil
+        } catch APIError.http(404, _, _, _, _) {
+            page = nil
+            failure = Failure(page: number, message: String(localized: "Ce trajet n’est plus disponible."), isFinal: true)
+        } catch {
+            guard !error.isCancellation else { return }
+            failure = Failure(page: number, message: error.userFacingMessage, isFinal: false)
+        }
+    }
+}
+
+/// Un test du trajet : heure, palier de débit, réception, puis envoi et latence s'ils ont été mesurés.
+private struct DriveTestSpeedtestRow: View {
+    let item: DriveTestSpeedtestPage.Item
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private static var widestTime: String {
+        let late = Calendar.current.date(bySettingHour: 22, minute: 0, second: 0, of: Date()) ?? Date()
+        return late.formatted(date: .omitted, time: .shortened)
+    }
+
+    private var rest: String {
+        [item.uploadMbps.map { "↑ \(SignalFormatters.speed($0))" }, item.pingMs.map(SQUnits.milliseconds)]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SQSpace.xs))
+            : AnyLayout(HStackLayout(spacing: SQSpace.md))
+        HStack(spacing: SQSpace.sm) {
+            layout {
+                HStack(spacing: SQSpace.md) {
+                    // Même largeur pour « 9:59 PM » et « 10:00 PM » : les débits restent alignés.
+                    ZStack(alignment: .leading) {
+                        Text(verbatim: Self.widestTime).hidden()
+                        Text(item.measuredAt.formatted(date: .omitted, time: .shortened))
+                    }
+                    .font(SQType.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(SQColor.labelSecondary)
+                    Circle()
+                        .fill(item.downloadMbps.map { SQQualityScale.Throughput(mbps: $0).color } ?? SQColor.labelTertiary)
+                        .frame(width: 10, height: 10)
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: SignalFormatters.speed(item.downloadMbps))
+                        .font(SQType.callout(.semibold))
+                        .foregroundStyle(SQColor.label)
+                    if !rest.isEmpty {
+                        Text(verbatim: rest)
+                            .font(SQType.caption)
+                            .foregroundStyle(SQColor.labelSecondary)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if item.canOpen {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(SQColor.labelTertiary)
+                    .accessibilityHidden(true)
+            } else {
+                Text("Détail privé")
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
+            }
+        }
+        .monospacedDigit()
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, SQSpace.sm)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }

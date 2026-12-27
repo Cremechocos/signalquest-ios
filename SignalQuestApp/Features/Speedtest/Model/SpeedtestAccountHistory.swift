@@ -105,7 +105,10 @@ extension SpeedtestAccountHistory {
     /// ni adresse, ni position, ni modèle d'appareil (revue q34, constat 2).
     static func runResult(from detail: SpeedtestDetail, includesPrivateDetails: Bool = true) -> SpeedtestRunResult {
         let download = detail.averageSpeed ?? detail.downloadAvg ?? detail.downloadSpeed ?? 0
-        let upload = detail.uploadAvg ?? detail.uploadSpeed
+        // Le serveur garde 0 pour un envoi ou une latence jamais mesurés (tests d'un Drive Test) :
+        // la fiche affichait « 0 ms » et en déduisait des usages. La gigue, elle, peut valoir 0.
+        func measured(_ value: Double?) -> Double? { value.flatMap { $0 > 0 ? $0 : nil } }
+        let upload = measured(detail.uploadAvg) ?? measured(detail.uploadSpeed)
         // CONN-KIND v2 (A6) : la génération corrigée par le serveur d'abord, puis la technologie
         // brute (`connectionType`, voir `servedTechnology`) d'une réponse plus ancienne.
         let technology = Self.technology(of: detail)
@@ -125,9 +128,9 @@ extension SpeedtestAccountHistory {
             uploadMaxMbps: detail.uploadMax ?? detail.uploadPeakMbps ?? upload,
             uploadP90Mbps: detail.uploadP90,
             uploadP95Mbps: detail.uploadP95,
-            pingMs: detail.pingAvg ?? detail.ping,
-            pingMedianMs: detail.pingMedian,
-            pingMinMs: detail.pingMin,
+            pingMs: measured(detail.pingAvg) ?? measured(detail.ping),
+            pingMedianMs: measured(detail.pingMedian),
+            pingMinMs: measured(detail.pingMin),
             pingMaxMs: detail.pingMax,
             jitterMs: detail.jitter,
             pingDlMs: detail.pingDl,

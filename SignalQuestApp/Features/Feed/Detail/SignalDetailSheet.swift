@@ -36,6 +36,7 @@ struct SignalDetailSheet: View {
     var onReact: ((String) -> Void)? = nil
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var detent = PresentationDetent.large
     /// Série touchée d'un trajet à plusieurs SIM ; nil : la première (choix du 21/12).
     @State private var chosenSeries: String?
@@ -77,7 +78,7 @@ struct SignalDetailSheet: View {
     private var place: String? { mayShowLocation ? item.cardPlace : nil }
     private var experience: FeedExperience? { FeedExperience(item: item) }
 
-    var body: some View {
+    private func page(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SQSpace.lg) {
                 CardHeader(
@@ -180,6 +181,18 @@ struct SignalDetailSheet: View {
                 // Hors d'une carte, la barre est un élément à part : son nom
                 // précède les compteurs et les actions qu'elle porte.
                 .accessibilityLabel("Actions")
+                if let block = item.session, let total = block.speedtests?.total, total > 0 {
+                    DriveTestSpeedtestList(sessionId: block.id) { isFirst in
+                        // « Voir les N tests » : la fiche s'ouvre sur la liste, pas en haut. Une autre page
+                        // se lit depuis son premier test.
+                        if isFirst {
+                            guard DriveTestSpeedtestList.requestedPostId == item.id else { return }
+                            DriveTestSpeedtestList.requestedPostId = nil
+                        }
+                        withAnimation(SQMotion.resolve(SQMotion.fast, reduceMotion)) { proxy.scrollTo("signal.detail.tests", anchor: .top) }
+                    }
+                    .id("signal.detail.tests")
+                }
                 commentsPreview
             }
             .padding(.horizontal, SQSpace.lg)
@@ -187,13 +200,21 @@ struct SignalDetailSheet: View {
             .padding(.bottom, SQSpace.xxl)
             .sqReadableWidth()
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+    }
+
+    var body: some View {
+        // Barre empilée, pas posée sur le défilement : en Liquid Glass, la feuille n'a pas de fond à elle
+        // et le contenu se lisait à travers le titre.
+        VStack(spacing: 0) {
             topBar
                 .padding(.horizontal, SQSpace.lg)
                 .padding(.top, SQSpace.md)
                 .padding(.bottom, SQSpace.xs)
                 .sqReadableWidth()
                 .background { SQPageSurface().ignoresSafeArea(edges: [.top, .horizontal]) }
+            ScrollViewReader { proxy in
+                page(proxy)
+            }
         }
         .environment(\.networkVocabulary,
                      NetworkVocabulary(marketCode: item.metadataString("marketCode"), mcc: item.signal?.observedPlmn))

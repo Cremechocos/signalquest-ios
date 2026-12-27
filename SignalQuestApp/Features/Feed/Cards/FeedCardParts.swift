@@ -572,16 +572,24 @@ struct FeedResultPanel<Content: View>: View {
     var tint: Color? = nil
     var link: FeedActivity.Link? = nil
     var hasMap = false
+    /// Action à part au bas du panneau, sous un trait (« Voir les 15 tests ») : jamais dans le bouton du panneau.
+    var footer: AnyView? = nil
     let onTap: () -> Void
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         if immersive {
-            HStack(spacing: 0) {
-                publication
-                if !hasMap, let link, let openLink {
-                    shortcut(link, open: openLink)
-                        .padding(.trailing, SQSpace.sm)
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    publication
+                    if !hasMap, let link, let openLink {
+                        shortcut(link, open: openLink)
+                            .padding(.trailing, SQSpace.sm)
+                    }
+                }
+                if let footer {
+                    Divider().overlay(SQColor.separator).padding(.horizontal, SQSpace.lg)
+                    footer.padding(.horizontal, SQSpace.lg)
                 }
             }
             .background {
@@ -599,6 +607,7 @@ struct FeedResultPanel<Content: View>: View {
             }
         } else {
             publication
+            footer
         }
     }
 

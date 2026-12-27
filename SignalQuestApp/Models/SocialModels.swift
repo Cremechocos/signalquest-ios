@@ -997,9 +997,15 @@ struct SocialSessionPostBlock: Decodable, Equatable {
     }
 
     struct Speedtests: Decodable, Equatable {
+        /// Tests au débit valide.
         let count: Int
         let downloadMedianMbps: Double?
         let uploadMedianMbps: Double?
+        /// Tests de la liste du trajet pour ce lecteur (DT-TESTS-1) ; nil : serveur plus ancien.
+        var total: Int? = nil
+
+        /// Nombre écrit sur la carte : celui de la liste, dès qu'il est servi.
+        var shownCount: Int { total ?? count }
     }
 
     struct Annotation: Decodable, Equatable {

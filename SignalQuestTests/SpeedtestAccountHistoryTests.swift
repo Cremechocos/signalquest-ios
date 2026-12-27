@@ -194,6 +194,21 @@ final class AccountSpeedtestDetailTests: XCTestCase {
         try JSONDecoder.signalQuest.decode(SpeedtestDetail.self, from: Data(json.utf8))
     }
 
+    /// Un test de Drive Test sans envoi ni latence : le serveur rend 0, la fiche n'en fait ni
+    /// « 0 ms » ni « Jeu en ligne : Oui » (essai du 27/12).
+    func testZeroUploadAndLatencyMeanNotMeasured() throws {
+        let result = SpeedtestAccountHistory.runResult(from: try detail(
+            #"{"id":"x","averageSpeed":134,"uploadSpeed":0,"uploadAvg":0,"ping":0,"pingMedian":0,"jitter":0}"#))
+        XCTAssertEqual(result.downloadMbps, 134)
+        XCTAssertNil(result.uploadMbps)
+        XCTAssertNil(result.pingMs)
+        XCTAssertNil(result.pingMedianMs)
+        XCTAssertEqual(result.jitterMs, 0)
+        let measured = SpeedtestAccountHistory.runResult(from: try detail(#"{"id":"y","uploadSpeed":12,"pingAvg":0,"ping":18}"#))
+        XCTAssertEqual(measured.uploadMbps, 12)
+        XCTAssertEqual(measured.pingMs, 18)
+    }
+
     func testFallbackAndZeroJitterSurviveHistoryWhenProvided() throws {
         let test = try detail(#"{"id":"x","engineFallbackReason":"dl_incomplete","requestedServerId":"a","downloadServerId":"b","jitter":0,"jitterDl":0}"#)
         let result = SpeedtestAccountHistory.runResult(from: test)

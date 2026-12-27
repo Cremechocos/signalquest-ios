@@ -414,6 +414,8 @@ protocol SessionsServicing: Sendable {
     /// Speedtests d'une session (`fields=summary`, sans points), masqués par le serveur :
     /// le tracé (`maxPoints`) est servi en vignette, sans eux.
     func sessionSpeedtests(id: String) async throws -> [SessionSpeedtest]
+    /// Une page des tests d'un Drive Test, ceux que ce lecteur a le droit de voir. La première page est 1.
+    func sessionSpeedtestPage(id: String, page: Int) async throws -> DriveTestSpeedtestPage
     /// Analyse figée d'un trajet (DRIVE-ANALYSIS-1), mêmes droits que le détail.
     func sessionAnalysis(id: String) async throws -> SessionAnalysis?
     /// Efface un trajet du compte : ses points, sa publication dans le fil et son lien de
@@ -447,6 +449,10 @@ extension SessionsServicing {
 
     func sessionSpeedtests(id: String) async throws -> [SessionSpeedtest] {
         try await sessionDetail(id: id).speedtests
+    }
+
+    func sessionSpeedtestPage(id: String, page: Int) async throws -> DriveTestSpeedtestPage {
+        throw APIError.transport("sessionSpeedtestPage")
     }
 
     func sessionAnalysis(id: String) async throws -> SessionAnalysis? { nil }
@@ -532,6 +538,22 @@ final class SessionsService: SessionsServicing, @unchecked Sendable {
             ),
             as: CoverageSessionDetail.self
         ).speedtests
+    }
+
+    func sessionSpeedtestPage(id: String, page: Int) async throws -> DriveTestSpeedtestPage {
+        #if DEBUG
+        if AppEnvironment.usesDemoData { return .demo(page: page) }
+        #endif
+        return try await api.request(
+            APIEndpoint(
+                path: "/api/coverage/sessions/speedtests",
+                query: [
+                    URLQueryItem(name: "sessionId", value: id),
+                    URLQueryItem(name: "page", value: String(page))
+                ]
+            ),
+            as: DriveTestSpeedtestPage.self
+        )
     }
 
     func sessionAnalysis(id: String) async throws -> SessionAnalysis? {

@@ -382,9 +382,25 @@ enum FeedHaloFixtures {
                          "headlineCode": .string("WITH_HOLES"), "holes": .number(2), "pct5g": .number(18),
                          "coveragePct": .number(82), "goodSignalPct": .number(36)])
             ])]),
-            "speedtests": .object(["count": .number(2), "downloadMedianMbps": .number(284), "uploadMedianMbps": .number(32)]),
+            "speedtests": .object(["count": .number(42), "downloadMedianMbps": .number(284), "uploadMedianMbps": .number(32),
+                                   "total": .number(42)]),
             "annotations": .array([.object(["type": .string("tunnel"), "count": .number(1)])])
         ])
+    }
+}
+
+extension DriveTestSpeedtestPage {
+    /// 42 tests de démonstration, dont un au détail privé et un sans latence.
+    static func demo(page: Int, total: Int = 42) -> DriveTestSpeedtestPage {
+        let start = Date(timeIntervalSince1970: 1_798_377_300)
+        let all = (0..<total).map { index in
+            let down = [244.0, 298, 312, 1_040, 281, 36, 96, 274, 7.4, 262][index % 10]
+            return Item(id: index == 0 ? "demo-a" : "demo-ride-\(index)", measuredAt: start.addingTimeInterval(Double(index) * 34),
+                        downloadMbps: down, uploadMbps: down / 6, pingMs: index == 4 ? nil : Double(16 + index % 9), canOpen: index != 6)
+        }
+        let first = (max(page, 1) - 1) * 20
+        return DriveTestSpeedtestPage(total: total, page: page, pageSize: 20, pageCount: (total + 19) / 20,
+                                      items: Array(all.dropFirst(first).prefix(20)))
     }
 }
 #endif

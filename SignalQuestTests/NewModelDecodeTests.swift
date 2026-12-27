@@ -677,6 +677,53 @@ final class SessionPostBlockDecodeTests: XCTestCase {
         return try JSONDecoder.signalQuest.decode(UnifiedSocialFeedItem.self, from: Data(json.utf8))
     }
 
+    /// La carte et le bouton lisent `total`, le nombre de la liste pour ce lecteur (DT-TESTS-1) ; un
+    /// serveur plus ancien ne le sert pas : le texte garde `count`, sans bouton.
+    func testDriveTestCountsTheTestsOfItsList() throws {
+        func speedtests(_ json: String) throws -> SocialSessionPostBlock.Speedtests? {
+            try item(session: #"{"id":"s1","source":"drive_test","analysisStatus":"ready","speedtests":\#(json)}"#).session?.speedtests
+        }
+        let listed = try XCTUnwrap(speedtests(#"{"count":13,"downloadMedianMbps":182,"uploadMedianMbps":38,"total":15}"#))
+        XCTAssertEqual(listed.total, 15)
+        XCTAssertTrue(try XCTUnwrap(SessionPostText.speedtests(listed)).hasPrefix("15 speedtests"))
+        let older = try XCTUnwrap(speedtests(#"{"count":13,"downloadMedianMbps":182,"uploadMedianMbps":38}"#))
+        XCTAssertNil(older.total)
+        XCTAssertTrue(try XCTUnwrap(SessionPostText.speedtests(older)).hasPrefix("13 speedtests"))
+        XCTAssertTrue(ClientProtocolContract.capabilities.contains("drive_test_speedtests_v1"))
+    }
+
+    /// Exemple du contrat : une valeur non mesurée reste absente, la page connaît sa place.
+    func testDriveTestSpeedtestPageReadsTheContract() throws {
+        let page = try JSONDecoder.signalQuest.decode(DriveTestSpeedtestPage.self, from: Data(#"""
+        {"sessionId":"s1","total":42,"page":3,"pageSize":20,"pageCount":3,"items":[
+          {"id":"a","measuredAt":"2026-12-27T13:28:05.000Z","downloadMbps":244.1,"uploadMbps":41.3,"pingMs":16,
+           "technology":"5G","operator":"Orange","connectionKind":"CELLULAR_5G_NSA","canOpen":true},
+          {"id":"b","measuredAt":"2026-12-27T13:29:05.000Z","downloadMbps":96,"uploadMbps":null,"pingMs":null,
+           "technology":null,"operator":null,"connectionKind":"WIFI","canOpen":false}]}
+        """#.utf8))
+        XCTAssertEqual(page.range, 41...42)
+        XCTAssertEqual(page.items.map(\.canOpen), [true, false])
+        XCTAssertNil(page.items[1].uploadMbps)
+        XCTAssertNil(page.items[1].pingMs)
+        XCTAssertNil(DriveTestSpeedtestPage(total: 0, page: 1, pageSize: 20, pageCount: 0, items: []).range)
+    }
+
+    /// Cinq cases au plus, la première et la dernière page toujours à portée.
+    func testDriveTestPagerKeepsFiveSlots() {
+        XCTAssertEqual(DriveTestSpeedtestPage.slots(page: 1, pageCount: 0), [])
+        XCTAssertEqual(DriveTestSpeedtestPage.slots(page: 2, pageCount: 3), [1, 2, 3])
+        XCTAssertEqual(DriveTestSpeedtestPage.slots(page: 1, pageCount: 6), [1, 2, 3, nil, 6])
+        XCTAssertEqual(DriveTestSpeedtestPage.slots(page: 4, pageCount: 6), [1, nil, 4, 5, 6])
+        XCTAssertEqual(DriveTestSpeedtestPage.slots(page: 25, pageCount: 50), [1, nil, 25, nil, 50])
+        for count in 6...12 {
+            for page in 1...count {
+                let slots = DriveTestSpeedtestPage.slots(page: page, pageCount: count)
+                XCTAssertEqual(slots.count, 5)
+                XCTAssertTrue(slots.contains(page), "\(page) sur \(count)")
+            }
+        }
+    }
+
     func testReadyBlockReadsTheFrozenAnalysis() throws {
         let block = try XCTUnwrap(item(session: """
         {"id":"s1","source":"drive_test","startedAt":"2026-11-12T08:00:00.000Z","endedAt":"2026-11-12T09:00:00.000Z",

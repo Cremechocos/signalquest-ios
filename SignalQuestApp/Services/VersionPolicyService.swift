@@ -46,10 +46,14 @@ enum ClientProtocolContract {
     /// et aux reçus de création et d'envoi pour qui la déclare. Elle ne se déclare qu'avec l'écran
     /// des demandes, la barre de décision et les reçus v2 qui lisent ce champ.
     static let messageRequestsCapability = "message_requests_v1"
+    /// Tests d'un Drive Test rangés sous sa carte (DT-TESTS-1) : le serveur les retire du fil de qui la déclare.
+    /// Elle ne se déclare qu'avec la liste ouverte depuis la carte (`DriveTestSpeedtestList`).
+    static let driveTestSpeedtestsCapability = "drive_test_speedtests_v1"
     static let capabilities: Set<String> = [
         // Suppression de compte avec un abonnement payé en cours : l'app montre
         // l'avertissement elle-même et lit le 409 ACTIVE_PAID_SUBSCRIPTION (D4).
         "billing_subscription_aware_v1",
+        driveTestSpeedtestsCapability,
         "exact_schedules_v2",
         // Lot anonyme des ports iPerf3 essayés, envoyé après chaque test (IPERF-2).
         "iperf_attempts_v1",
