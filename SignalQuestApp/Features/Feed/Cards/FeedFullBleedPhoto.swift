@@ -420,7 +420,8 @@ struct FeedAlbumMedia: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
         }
-        .background(Color.black)
+        // Sans `[]`, ce noir gagnait la colonne de l'heure de l'iPhone Duo, sous les icônes de la barre.
+        .background(Color.black, ignoresSafeAreaEdges: [])
         .accessibilitySortPriority(1)
     }
 
