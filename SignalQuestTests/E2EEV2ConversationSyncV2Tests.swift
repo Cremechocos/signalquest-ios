@@ -291,6 +291,78 @@ final class E2EEV2ConversationSyncV2Tests: XCTestCase {
         XCTAssertEqual(try fixture.states.currentEpoch(conversationId: conversationId, ownerNamespace: namespace)?.epochNumber, 3)
     }
 
+    /// 28/12 : revenu après plus de 30 jours, l'iPhone change de clé d'accord à l'ouverture, avant
+    /// d'avoir relu les époques envoyées à l'ancienne. Elles s'ouvrent quand même, puis la nouvelle,
+    /// après une ou deux rotations ; une empreinte que le journal ne connaît pas reste refusée.
+    func testEpochsSentBeforeThisDeviceRotatedItsKeyStillOpen() async throws {
+        let fixture = try E2EEV2AccountFixture(); defer { fixture.close() }
+        let creator = remote(alice, device: "device_alice_ios_01J7ABCD2345")
+        let original = fixture.deviceSet(adding: [creator.device])
+        let served = try serve(fixture, creator: creator, devices: original)
+        MockURLProtocol.requestHandler = Self.server(served)
+        let first = await sync(fixture, devices: original)
+        XCTAssertEqual(first, .received(epochNumber: 1))
+
+        let namespace = fixture.session.ownerNamespace
+        let own = try XCTUnwrap(original.device(userId: fixture.user, deviceId: fixture.descriptor.deviceId))
+        var held = [E2EEAutoLog.IdentityKey(keyVersion: 1, identityKeyB64: own.identityKeyB64, sinceMs: 1_000)]
+        /// L'annuaire tiré du journal, qui connaît les clés `known` ; la dernière est l'actuelle.
+        func directory(_ known: [E2EEAutoLog.IdentityKey]) -> E2EEV2CertifiedDeviceSet {
+            let current = known[known.count - 1]
+            let device = E2EEV2CertifiedDevice(
+                userId: own.userId, deviceId: own.deviceId, keyVersion: current.keyVersion, platform: own.platform,
+                identityKeyB64: current.identityKeyB64, signingKeyB64: own.signingKeyB64,
+                fingerprint: E2EEAutoEpoch.fingerprint(identityKeyB64: current.identityKeyB64, signingKeyB64: own.signingKeyB64),
+                capabilities: own.capabilities
+            )
+            var set = E2EEV2CertifiedDeviceSet(devicesByUser: [fixture.user: [device], alice: [creator.device]], refusals: [:])
+            var account = E2EEAutoLog.AccountState(userId: fixture.user, accountSaltB64: Data(repeating: 7, count: 16).base64EncodedString())
+            account.devices[own.deviceId] = E2EEAutoLog.DeviceState(
+                deviceId: own.deviceId, platform: .ios, identityKeyB64: current.identityKeyB64, signingKeyB64: own.signingKeyB64,
+                keyVersion: current.keyVersion, status: .active, addedAtMs: 1_000, activatedAtMs: 1_000,
+                addEntryHash: E2EEAutoLog.digest("add-own-device"), identityKeys: known,
+                revokeReason: nil, revokeSeq: nil, revokedAtMs: nil
+            )
+            set.logAccounts[fixture.user] = account
+            return set
+        }
+        // L'époque 2 part à la clé 1, la 3 à la clé 2, la 4 (courante) à la clé 3.
+        var epochs: [Int: Data] = [:]
+        var nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+        for number in 2...4 {
+            if number > 2 {
+                nowMs += E2EEV2DeviceIdentityStore.agreementKeyLifetimeMs
+                let rotation = try XCTUnwrap(try fixture.identity.agreementKeyRotation(ownerNamespace: namespace, nowMs: nowMs))
+                try fixture.identity.activateAgreementKey(rotation, ownerNamespace: namespace, nowMs: nowMs)
+                held.append(.init(keyVersion: rotation.keyVersion, identityKeyB64: rotation.identityKeyB64, sinceMs: nowMs))
+            }
+            epochs[number] = try epoch(
+                number, key: Data(repeating: UInt8(number), count: 32), fixture, creator: creator, devices: directory(held),
+                chain: served.chain, recipientKeyB64: held[held.count - 1].identityKeyB64
+            )
+        }
+        let sent = epochs
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url?.path ?? ""
+            for number in [2, 3] where path.hasSuffix("/epochs/\(number)") {
+                return E2EEV2AccountFixture.response(request, try XCTUnwrap(sent[number]))
+            }
+            if path.hasSuffix("/epochs/current") { return E2EEV2AccountFixture.response(request, try XCTUnwrap(sent[4])) }
+            return try Self.server(served)(request)
+        }
+        // Une rotation rouvre la session du compte.
+        let session = try XCTUnwrap(LocalAccountScope.sessionSnapshot())
+        let unknown = await sync(fixture, devices: directory([held[2]]), session: session)
+        guard case .failure(let refusal) = unknown else { return XCTFail("Empreinte inconnue acceptée") }
+        XCTAssertEqual(refusal.message, "invalid-e2ee-current-epoch")
+        let caughtUp = await sync(fixture, devices: directory(held), session: session)
+        XCTAssertEqual(caughtUp, .received(epochNumber: 4))
+        for number in 2...4 {
+            XCTAssertEqual(try fixture.keys.loadEpoch(conversationId: conversationId, epochNumber: number, ownerNamespace: namespace)?.epochKey,
+                           Data(repeating: UInt8(number), count: 32), "Époque \(number)")
+        }
+    }
+
     /// Serveur A3 (#270) : une époque sautée relue après coup est « retired »,
     /// et l'enveloppe d'un appareil qui a déjà accusé réception revient `null`.
     func testRetiredEpochsAndAcknowledgedEnvelopesFromTheServer() async throws {
@@ -524,10 +596,12 @@ final class E2EEV2ConversationSyncV2Tests: XCTestCase {
                        [1, 2, 3])
     }
 
-    private func sync(_ fixture: E2EEV2AccountFixture, devices: E2EEV2CertifiedDeviceSet) async -> E2EEV2ConversationSyncResult {
+    private func sync(
+        _ fixture: E2EEV2AccountFixture, devices: E2EEV2CertifiedDeviceSet, session: LocalAccountSession? = nil
+    ) async -> E2EEV2ConversationSyncResult {
         await E2EEV2ConversationSyncV2(
             api: fixture.api, identityStore: fixture.identity, keyStore: fixture.keys, stateStore: fixture.states,
-            expectedSession: fixture.session
+            expectedSession: session ?? fixture.session
         ).sync(conversationId: conversationId, isGroup: false, devices: devices, expectedOwnerScopeId: fixture.session.ownerScopeId)
     }
 
@@ -589,7 +663,8 @@ final class E2EEV2ConversationSyncV2Tests: XCTestCase {
         _ fixture: E2EEV2AccountFixture,
         creator: Remote,
         devices: E2EEV2CertifiedDeviceSet,
-        chain: [E2EEV2SignedString]
+        chain: [E2EEV2SignedString],
+        recipientKeyB64: String? = nil
     ) throws -> Data {
         let createdAtMs: Int64 = 1_790_000_000_000 + Int64(number) * 1_000
         let commitment = try E2EEV2EpochCrypto.keyCommitment(epochKey)
@@ -608,7 +683,7 @@ final class E2EEV2ConversationSyncV2Tests: XCTestCase {
         )
         let envelope = try E2EEV2EpochCrypto.wrap(
             epochKey: epochKey,
-            recipientPublicKey: P256.KeyAgreement.PublicKey(x963Representation: try XCTUnwrap(Data(base64Encoded: fixture.descriptor.publicIdentityKeyB64))),
+            recipientPublicKey: P256.KeyAgreement.PublicKey(x963Representation: try XCTUnwrap(Data(base64Encoded: recipientKeyB64 ?? fixture.descriptor.publicIdentityKeyB64))),
             ephemeralPrivateKey: P256.KeyAgreement.PrivateKey(), nonce: Data((0..<12).map { UInt8($0) }), context: context
         )
         let signature = try E2EEV2LowS.sign(

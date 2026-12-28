@@ -266,11 +266,16 @@ enum E2EEV2EpochVerifierV2 {
                     firstAutoEpochNumber: served.accepted.e2eeAuto ? manifest.epochNumber : nil
                 ))
             }
-            // Notre ligne doit être exactement notre appareil certifié.
+            // Notre ligne doit être notre appareil certifié, sous sa clé d'accord actuelle ou une d'avant
+            // rotation (§2.6) : une époque envoyée avant garde l'empreinte d'alors. La refuser bloquait
+            // la conversation pour toujours (28/12). Le contrôle du §7.1 juge ensuite la date.
             guard let own = devices.device(userId: ownUserId, deviceId: ownDeviceId),
-                  ownLine == E2EEV2EpochManifest.Recipient(
-                      userId: own.userId, deviceId: own.deviceId, platform: own.platform, fingerprint: own.fingerprint
-                  ) else {
+                  ownLine.userId == own.userId, ownLine.platform == own.platform,
+                  ownLine.fingerprint == own.fingerprint
+                    || devices.logAccounts[ownUserId]?.devices[ownDeviceId]?.identityKeys.contains(where: {
+                        E2EEAutoEpoch.fingerprint(identityKeyB64: $0.identityKeyB64, signingKeyB64: own.signingKeyB64)
+                            == ownLine.fingerprint
+                    }) == true else {
                 return .invalid
             }
             let use: Use
