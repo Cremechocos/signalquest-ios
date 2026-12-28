@@ -3,6 +3,7 @@ import Foundation
 import AVFAudio
 import AVFoundation
 import Combine
+import Network
 import os
 #if os(iOS)
 import AVKit
@@ -141,11 +142,22 @@ final class LiveKitClient: ObservableObject {
     /// `State` hors de ce fichier (CallSessionView). L'UI superpose un indicateur
     /// « Reconnexion… » tant que ce drapeau est vrai ; il revient à false dès que la
     /// liaison est rétablie ou que l'appel se termine.
-    @Published private(set) var isReconnecting = false
+    @Published private(set) var isReconnecting = false {
+        didSet { if oldValue != isReconnecting { logger.info("Call reconnecting: \(self.isReconnecting, privacy: .public)") } }
+    }
     /// Arrivée du premier participant distant : la sonnerie s'arrête et le
     /// minuteur de l'appel démarre. Une room connectée où personne n'a encore
     /// décroché affichait « En appel » (SOC-13).
     @Published private(set) var remoteJoinedAt: Date?
+    /// Première preuve acceptée d'un appel chiffré : avant elle, personne n'est entendu ni compté (§10.6).
+    @Published private var firstProvenAt: Date?
+    /// Début de la conversation, d'où part la durée affichée.
+    var talkingSince: Date? {
+#if canImport(LiveKit)
+        if activeE2eeSession?.joinVerifier != nil { return firstProvenAt }
+#endif
+        return remoteJoinedAt
+    }
     @Published private(set) var isMicMuted = false
     @Published private(set) var isCameraOn = false
     @Published private(set) var canSwitchCamera = false
@@ -159,7 +171,18 @@ final class LiveKitClient: ObservableObject {
     @Published private(set) var isPictureInPictureActive = false
     @Published private(set) var canStartPictureInPicture = false
     /// True only after every expected LiveKit track cryptor reports `.ok`.
-    @Published private(set) var isE2EEVerified = false
+    @Published private(set) var isE2EEVerified = false {
+        didSet { if oldValue != isE2EEVerified { logger.info("Call lock verified: \(self.isE2EEVerified, privacy: .public)") } }
+    }
+    /// Cadenas à montrer : jamais pendant une coupure, même si une preuve arrive entre-temps.
+    var showsVerifiedLock: Bool { isE2EEVerified && !isReconnecting && !isEveryoneLost && !isAwaitingUnproven }
+    /// Une personne partie avant d'avoir prouvé son appareil est attendue (§10.6).
+    @Published private(set) var isAwaitingUnproven = false
+    /// Personnes dont LiveKit dit la liaison perdue, bien avant de les retirer de la salle. Affichage seulement.
+    @Published private(set) var lostUserIds: Set<String> = []
+    @Published private(set) var isEveryoneLost = false
+    /// Retirées de la salle alors que leur liaison était déjà perdue : l'écran continue de les attendre.
+    private(set) var lostBeforeLeaving: Set<String> = []
     /// Compteur de preuves négatives : incrémenté uniquement lorsque LiveKit
     /// signale qu'un paquet data chiffré n'a pas pu être déchiffré.
     @Published private(set) var e2eeDataDecryptionFailureCount = 0
@@ -192,6 +215,10 @@ final class LiveKitClient: ObservableObject {
     /// A verified E2EE call encountered a terminal cryptor/revocation failure.
     /// CallManager closes CallKit and queues the participant leave fail-closed.
     var onE2EETrustLost: (@MainActor (E2EEV2CallTrustLoss) -> Void)?
+    /// Appel chiffré : la salle est perdue, l'app doit la quitter et rejoindre le même appel (§10.6).
+    var onRejoinNeeded: (@MainActor () -> Void)?
+    /// Départ de la salle d'une personne, prouvée ou non : raccrochage ou coupure, le serveur tranche (§10.6).
+    var onParticipantLeft: (@MainActor (_ userId: String) -> Void)?
     /// Point d'extension minimal pour les données d'appel (réactions, radio QA).
     /// Le SDK a déjà déchiffré `data` avant cet appel ; les paquets non-GCM sont
     /// refusés lorsque la session exige E2EE v2.
@@ -215,6 +242,8 @@ final class LiveKitClient: ObservableObject {
     /// inactive (décroché depuis l'écran verrouillé, app réveillée en arrière-plan),
     /// il ne capte ni ne joue rien, des deux côtés de l'appel.
     private var callKitAudioActive = false
+    /// Micro en cours de publication, encore coupé : le moteur audio attend qu'elle soit faite (`publishEncrypted`).
+    private var isPublishingMutedMicrophone = false
     /// Le micro n'a pas pu démarrer à la jonction (autorisation pas encore
     /// demandée, app réveillée en arrière-plan) : il est relancé au premier plan.
     private var microphoneStartFailed = false
@@ -243,7 +272,27 @@ final class LiveKitClient: ObservableObject {
     private var localJoinedAtMs: Int64 = 0
     private var callHasVideo = false
     private var userSpeakerOverride: Bool?
+    /// Temps et essais d'une reprise (§10.6) ; le chronomètre part au premier signe de coupure.
+    private(set) var rejoinBudget = E2EEV2CallRejoinBudget()
+    /// Vrai de la sortie de l'ancienne salle à la jonction de la nouvelle : `state` reste `.connected`,
+    /// l'appel est en cours pour l'écran et pour CallKit.
+    private(set) var isRejoining = false
+    private var rejoinAttemptFailed = false
+    private var quickReconnectTask: Task<Void, Never>?
+    /// Le SDK n'écoute pas iOS : sans réseau, il ne remarque le silence qu'au bout de 7 secondes environ.
+    private var networkMonitor: NWPathMonitor?
+    private var networkLossTask: Task<Void, Never>?
+    private var isNetworkLost = false
+    private var isSDKReconnecting = false
+    /// Réglages voulus par la personne, même changés pendant la coupure.
+    private var wantsMicrophone = true
+    /// Micro coupé par le membre : lui seul le rouvre.
+    private(set) var isMutedByMember = false
+    private var wantsCamera = false
+    private var mediaSetup = MediaSetupMode.standard
     private var emptyRoomTask: Task<Void, Never>?
+    /// Fin de la sonnerie, ou de l'attente d'une salle vide : une reprise ne la repousse pas.
+    private var emptyRoomDeadline: ContinuousClock.Instant?
     private var mediaCancellables = Set<AnyCancellable>()
     private var allowsLocalQADataBootstrap = false
 #if os(iOS) && canImport(LiveKit)
@@ -251,10 +300,14 @@ final class LiveKitClient: ObservableObject {
 #endif
 #if canImport(LiveKit)
     private var room: Room?
+    /// Salle d'un essai de reprise en cours, à arrêter vraiment avant l'essai suivant.
+    private var pendingRoom: Room?
     #if DEBUG && canImport(LiveKit)
     private var debugFeeders: [Task<Void, Never>] = []
     /// Banc local : suspend l'envoi de la vidéo synthétique.
     var debugVideoPaused = false
+    /// Banc local : départ de la salle qui traîne, une fois le média coupé.
+    var debugLeaveHold: Duration?
     #endif
     private var localMedia: LocalMedia?
     private var roomObserver: RoomConnectionObserver?
@@ -263,7 +316,8 @@ final class LiveKitClient: ObservableObject {
     private var judgements: [String: Task<Void, Never>] = [:]
     /// Appel chiffré : sources en cours de bascule. Une seconde bascule est
     /// ignorée au lieu de publier une seconde piste.
-    private var encryptedSourcesInFlight = Set<Track.Source>()
+    /// Par connexion : une bascule restée dans la salle quittée ne bloque pas celle de la nouvelle.
+    private var encryptedSourcesInFlight: [Track.Source: Int] = [:]
     #if DEBUG
     private var disabledAudioEngineForLocalQA = false
     enum DebugLocalTrackEvent: Equatable { case publishedMuted, cryptorOK, unmuted }
@@ -298,7 +352,7 @@ final class LiveKitClient: ObservableObject {
     private func applyCallKitEngineAvailability() {
         guard !managesAudioSession, !allowsLocalQADataBootstrap else { return }
         do {
-            try AudioManager.shared.setEngineAvailability(callKitAudioActive ? .default : .none)
+            try AudioManager.shared.setEngineAvailability(callKitAudioActive && !isPublishingMutedMicrophone ? .default : .none)
         } catch {
             logger.error("Audio engine availability not applied: \(error.localizedDescription, privacy: .public)")
         }
@@ -321,13 +375,23 @@ final class LiveKitClient: ObservableObject {
         isTearingDown = false
         didDisconnectDuringConnect = false
         didE2EEFailDuringConnect = false
-        isReconnecting = false
-        remoteJoinedAt = nil
+        rejoinAttemptFailed = false
+        isNetworkLost = false
+        isSDKReconnecting = false
+        isReconnecting = isRejoining
         isE2EEVerified = false
-        e2eeDataDecryptionFailureCount = 0
+        if !isRejoining {
+            remoteJoinedAt = nil
+            firstProvenAt = nil
+            emptyRoomDeadline = nil
+            e2eeDataDecryptionFailureCount = 0
+            rejoinBudget = E2EEV2CallRejoinBudget()
+            isMutedByMember = false
+            mediaSetup = mediaSetupMode
+        }
         emptyRoomTask?.cancel()
         emptyRoomTask = nil
-        state = .connecting
+        settle(.connecting)
         mediaErrorMessage = nil
 #if canImport(LiveKit)
         remoteVideos = []
@@ -340,7 +404,7 @@ final class LiveKitClient: ObservableObject {
                 try AudioManager.shared.setEngineAvailability(.none)
                 disabledAudioEngineForLocalQA = true
             } catch {
-                state = .failed(error.localizedDescription)
+                settle(.failed(error.localizedDescription))
                 return
             }
         }
@@ -348,13 +412,15 @@ final class LiveKitClient: ObservableObject {
 #endif
         mediaCancellables.removeAll()
         self.managesAudioSession = managesAudioSession
-        callHasVideo = video
-        userSpeakerOverride = nil
-        isSpeakerOn = CallAudioRoutePolicy.wantsSpeaker(
-            video: video,
-            userOverride: nil,
-            hasExternalRoute: hasExternalAudioRoute
-        )
+        if !isRejoining {
+            callHasVideo = video
+            userSpeakerOverride = nil
+            isSpeakerOn = CallAudioRoutePolicy.wantsSpeaker(
+                video: video,
+                userOverride: nil,
+                hasExternalRoute: hasExternalAudioRoute
+            )
+        }
         if !allowsLocalQADataBootstrap {
             #if canImport(LiveKit)
             AudioManager.shared.isSpeakerOutputPreferred = isSpeakerOn
@@ -366,7 +432,7 @@ final class LiveKitClient: ObservableObject {
             // category and mode used once CallKit activates the session. Without
             // this configuration an audio call can inherit a playback-only
             // category and publish no microphone on a real device.
-            if !allowsLocalQADataBootstrap {
+            if !allowsLocalQADataBootstrap, !isRejoining {
                 try session.setCategory(
                     .playAndRecord,
                     mode: .voiceChat,
@@ -390,6 +456,28 @@ final class LiveKitClient: ObservableObject {
             logger.info("Connecting to LiveKit (video=\(video, privacy: .public))")
 #if canImport(LiveKit)
             let observer = RoomConnectionObserver(
+                leavesOnFullReconnect: e2eeSession?.joinVerifier != nil,
+                onConnectionSeen: { [weak self] participantID, sid in
+                    // La preuve s'attache à l'identité et au `sid` : un retour rapide le change sans aucun événement.
+                    guard let joinVerifier = e2eeSession?.joinVerifier else { return }
+                    switch joinVerifier.connection(participantID, sid: sid, at: Date()) {
+                    case .first, .unchanged:
+                        return
+                    case .tooManyReturns:
+                        e2eeSession?.verification.failGlobally()
+                        Task { @MainActor in self?.handleE2EETrustLoss(.joinProof) }
+                    case .returned:
+                        e2eeSession?.verification.unprove(participantID)
+                        Task { @MainActor in
+                            self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false
+                            self?.refreshRemoteMedia()
+                            await self?.enforceRemoteTracks()
+                            self?.scheduleJoinProofDeadline()
+                            // Celui qui revient est reparti de zéro : notre preuve, inchangée, lui est renvoyée.
+                            self?.broadcastJoinProofOnSchedule()
+                        }
+                    }
+                },
                 onDisconnect: { [weak self] networkLost in
                     Task { @MainActor in
                         guard let self, !self.isTearingDown else { return }
@@ -398,11 +486,13 @@ final class LiveKitClient: ObservableObject {
                         // `.connected`, p.ex. aux await toggleMic/toggleCamera).
                         // La mémoriser pour que connect() termine proprement au lieu
                         // de forcer `.connected` sur une room morte.
-                        if self.state == .connecting {
+                        if self.state == .connecting || self.isRejoining {
                             self.didDisconnectDuringConnect = true
                             return
                         }
                         guard self.state == .connected else { return }
+                        // Appel chiffré : un réseau perdu se reprend, il ne met plus fin à l'appel (§10.6).
+                        if networkLost, self.requestRejoin() { return }
                         // Déconnexion de LA ROOM (fin distante / chute réseau). Le
                         // départ d'un participant d'un groupe ne termine pas l'appel.
                         self.isReconnecting = false
@@ -412,24 +502,23 @@ final class LiveKitClient: ObservableObject {
                 },
                 onReconnectingChanged: { [weak self] reconnecting in
                     Task { @MainActor in
-                        if reconnecting { self?.isE2EEVerified = false }
-                        self?.setReconnecting(reconnecting)
-                        guard !reconnecting else { return }
-                        // Une reconnexion rapide garde les chiffreurs du SDK, qui
-                        // ne réannoncent « OK » qu'après une erreur : leurs états
-                        // restent valables. Une complète met fin à l'appel chiffré.
-                        self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false
-                        self?.refreshRemoteMedia()
-                        // Des paquets ont pu se perdre : notre preuve repart.
-                        self?.broadcastJoinProofOnSchedule()
+                        // La salle neuve d'une reprise s'annonce « connectée » avant que l'essai ait réussi.
+                        guard let self, !self.isRejoining else { return }
+                        self.isSDKReconnecting = reconnecting
+                        self.reconnectingChanged(reconnecting)
                     }
                 },
                 onFullReconnectStarted: { [weak self] in
                     // Une reconnexion complète réarme le marqueur SIF et réintègre
-                    // les participants sans événement : un appel chiffré prend fin.
-                    guard e2eeSession != nil else { return }
-                    e2eeSession?.verification.failGlobally()
-                    Task { @MainActor in self?.handleE2EETrustLoss(.reconnected) }
+                    // les participants sans événement : un appel chiffré quitte la salle et la rejoint (§10.6).
+                    // Le SDK continue pendant ce temps : la clé est remplacée d'abord, rien n'est plus lisible.
+                    guard let e2eeSession else { return }
+                    e2eeSession.verification.failGlobally()
+                    e2eeSession.discardKey()
+                    Task { @MainActor in
+                        guard let self, !self.requestRejoin() else { return }
+                        self.handleE2EETrustLoss(.reconnected)
+                    }
                 },
                 onRemoteTrackPublished: { [weak self] _, encryptionType in
                     // Une piste annoncée en clair met fin à un appel chiffré dès sa
@@ -459,9 +548,14 @@ final class LiveKitClient: ObservableObject {
                     }
                 },
                 onParticipantRemoved: { [weak self] participantID in
+                    let userId = e2eeSession?.joinVerifier?.awaitedUserId(participantID)
                     e2eeSession?.joinVerifier?.remove(participantID)
                     e2eeSession?.verification.removeParticipant(participantID)
-                    Task { @MainActor in self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false }
+                    Task { @MainActor in
+                        self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false
+                        self?.refreshAwaitedUnproven()
+                        if let userId { self?.onParticipantLeft?(userId) }
+                    }
                 },
                 onCryptorExpected: { [weak self] participantID, trackID, encryptionType in
                     // Une piste publiée ou reçue en clair dans un appel chiffré
@@ -566,8 +660,16 @@ final class LiveKitClient: ObservableObject {
                                 }
                                 return
                             }
+                            // Preuve d'avant une coupure : ni acceptée, ni motif de fin.
+                            guard outcome != .stale else { return }
                             e2eeSession?.verification.markJoinProven(senderIdentity)
                             Task { @MainActor in
+                                if outcome == .proven {
+                                    self?.logger.info("Join proof accepted")
+                                    self?.rejoinBudget.finished()
+                                    self?.refreshAwaitedUnproven()
+                                    if self?.firstProvenAt == nil { self?.firstProvenAt = Date() }
+                                }
                                 self?.isE2EEVerified = e2eeSession?.verification.isVerified ?? false
                                 self?.refreshRemoteMedia()
                                 await self?.enforceRemoteTracks()
@@ -593,9 +695,12 @@ final class LiveKitClient: ObservableObject {
                 delegate: observer,
                 roomOptions: RoomOptions(
                     suspendLocalVideoTracksInBackground: CallBackgroundMediaPolicy.suspendLocalVideoTracks,
-                    encryptionOptions: e2eeSession?.encryptionOptions
+                    encryptionOptions: e2eeSession?.encryptionOptions,
+                    // Deux liaisons, comme avant la 2.21 : c'est ce mode que les essais d'appel chiffré ont couvert.
+                    singlePeerConnection: false
                 )
             )
+            pendingRoom = isRejoining ? liveRoom : nil
             // Appel prouvé : pas d'abonnement automatique, rien d'un participant
             // non prouvé n'est reçu (voir `enforceRemoteTracks`).
             try await liveRoom.connect(
@@ -611,14 +716,14 @@ final class LiveKitClient: ObservableObject {
             }
             if didE2EEFailDuringConnect {
                 await liveRoom.disconnect()
-                state = .failed(String(localized: "La vérification du chiffrement média a échoué."))
+                settle(.failed(String(localized: "La vérification du chiffrement média a échoué.")))
                 return
             }
             // Un raccrochage est survenu pendant le connect : fermer la room orpheline
             // au lieu de la marquer connectée (CALL-RTC-05).
             if myGeneration != connectGeneration {
                 await liveRoom.disconnect()
-                state = .ended
+                settle(.ended)
                 return
             }
             let media: LocalMedia?
@@ -627,7 +732,7 @@ final class LiveKitClient: ObservableObject {
                 let standardMedia = LocalMedia(room: liveRoom)
                 // Pas de nouvelle piste après un échec du chiffrement.
                 if let e2eeSession {
-                    if !didE2EEFailDuringConnect {
+                    if !didE2EEFailDuringConnect, !isRejoining || wantsMicrophone {
                         await setEncryptedLocalTrack(.microphone, enabled: true, in: liveRoom, session: e2eeSession, media: standardMedia)
                     }
                     if video, !didE2EEFailDuringConnect {
@@ -641,7 +746,9 @@ final class LiveKitClient: ObservableObject {
                         await standardMedia.toggleCamera()
                     }
                 }
-                microphoneStartFailed = !didE2EEFailDuringConnect && !standardMedia.isMicrophoneEnabled
+                // L'état du SDK, pas celui de `LocalMedia`, mis à jour un instant plus tard.
+                microphoneStartFailed = !didE2EEFailDuringConnect && !liveRoom.localParticipant.isMicrophoneEnabled()
+                    && (!isRejoining || wantsMicrophone)
                 media = standardMedia
             #if DEBUG
             case .localQADataOnly:
@@ -660,7 +767,7 @@ final class LiveKitClient: ObservableObject {
             // `state = .connected`, la fenêtre est donc close.)
             if didDisconnectDuringConnect || liveRoom.connectionState == .disconnected {
                 await liveRoom.disconnect()
-                state = .ended
+                settle(.ended)
                 return
             }
             self.room = liveRoom
@@ -679,7 +786,9 @@ final class LiveKitClient: ObservableObject {
                     e2eeSession?.verification.failGlobally()
                 }
             }
-            localJoinedAtMs = Int64(joinedAt.timeIntervalSince1970 * 1_000)
+            localJoinedAtMs = E2EEV2CallJoinVerifier.nextJoinedAtMs(
+                after: localJoinedAtMs, now: Int64(joinedAt.timeIntervalSince1970 * 1_000)
+            )
             if e2eeSession?.joinVerifier != nil { scheduleJoinProofDeadline() }
             isE2EEVerified = e2eeSession?.verification.isVerified ?? false
             // CALL-RTC-09 : isMicMuted / isCameraOn dérivent de l'état RÉEL du SDK
@@ -718,25 +827,294 @@ final class LiveKitClient: ObservableObject {
             refreshRemoteMedia()
             if didE2EEFailDuringConnect {
                 await liveRoom.disconnect()
-                state = .failed(String(localized: "La vérification du chiffrement média a échoué."))
+                settle(.failed(String(localized: "La vérification du chiffrement média a échoué.")))
                 return
             }
+            let resumed = isRejoining
+            if resumed {
+                isRejoining = false
+                isReconnecting = false
+                rejoinBudget.joinedAgain()
+            }
             state = .connected
+            watchNetwork()
             // Notre preuve de jonction part dès que l'appel est établi (§10.4).
             if e2eeSession?.joinVerifier != nil {
                 broadcastJoinProofOnSchedule()
+            }
+            if resumed { finishRejoinInEmptyRoom() }
+            // Micro ou caméra touchés pendant l'essai : seul le souhait était noté. Personne ne nous entend
+            // avant notre preuve, qui passe donc d'abord.
+            if resumed, let e2eeSession, let media {
+                Task { [wantsMicrophone, wantsCamera] in
+                    if media.isMicrophoneEnabled != wantsMicrophone {
+                        await setEncryptedLocalTrack(.microphone, enabled: wantsMicrophone, in: liveRoom, session: e2eeSession, media: media)
+                    }
+                    if media.isCameraEnabled != wantsCamera {
+                        await setEncryptedLocalTrack(.camera, enabled: wantsCamera, in: liveRoom, session: e2eeSession, media: media)
+                    }
+                }
             }
 #else
             throw LiveKitUnavailableError()
 #endif
         } catch {
+            isE2EEVerified = false
+            // Essai de reprise manqué : la clé et les heures prouvées servent au suivant.
+            guard !isRejoining else {
+                rejoinAttemptFailed = true
+                return
+            }
             activeE2eeSession?.verification.reset()
             activeE2eeSession?.joinVerifier?.reset()
             activeE2eeSession = nil
-            isE2EEVerified = false
             restoreLocalQAAudioEngineIfNeeded()
             state = .failed(error.localizedDescription)
         }
+    }
+
+    /// Pendant une reprise, `state` reste `.connected` : seul l'essai échoue.
+    private func settle(_ next: State) {
+        guard isRejoining else {
+            state = next
+            return
+        }
+        if next != .connecting { rejoinAttemptFailed = true }
+    }
+
+    // MARK: Reprise d'un appel chiffré (§10.6)
+
+    enum RejoinResult: Equatable { case joined, failed, untrusted }
+
+    /// Vrai si l'appel se reprend : la suite appartient à `onRejoinNeeded`.
+    private func requestRejoin() -> Bool {
+#if canImport(LiveKit)
+        guard activeE2eeSession?.joinVerifier != nil, state == .connected, !isTearingDown, let onRejoinNeeded else { return false }
+        guard !isRejoining else { return true }
+        rejoinBudget.lost(at: .now)
+        onRejoinNeeded()
+        return true
+#else
+        return false
+#endif
+    }
+
+    /// Liaison perdue ou retrouvée, d'après le SDK ou d'après iOS.
+    private func reconnectingChanged(_ reconnecting: Bool) {
+#if canImport(LiveKit)
+        if reconnecting { isE2EEVerified = false }
+        setReconnecting(reconnecting)
+        guard !reconnecting else { return boundQuickReconnect() }
+        networkLossTask?.cancel()
+        isNetworkLost = false
+        quickReconnectTask?.cancel()
+        quickReconnectTask = nil
+        rejoinBudget.restored()
+        // Une reconnexion rapide garde les chiffreurs du SDK, qui
+        // ne réannoncent « OK » qu'après une erreur : leurs états
+        // restent valables. Une complète met fin à l'appel chiffré.
+        isE2EEVerified = activeE2eeSession?.verification.isVerified ?? false
+        refreshRemoteMedia()
+        // Des paquets ont pu se perdre : notre preuve repart.
+        broadcastJoinProofOnSchedule()
+#endif
+    }
+
+    /// iOS annonce la perte ou le retour du réseau : premier signe de coupure (§10.6). Une seconde de patience avant de
+    /// le montrer, car un passage du Wi-Fi à la 4G peut couper un instant.
+    func networkChanged(isAvailable: Bool) {
+#if canImport(LiveKit)
+        guard state == .connected, !isRejoining, isNetworkLost == isAvailable else { return }
+        isNetworkLost = !isAvailable
+        networkLossTask?.cancel()
+        guard !isAvailable else {
+            // Si rien n'arrive malgré ce retour, le SDK le remarquera.
+            if !isSDKReconnecting { reconnectingChanged(false) }
+            return
+        }
+        if activeE2eeSession?.joinVerifier != nil { rejoinBudget.lost(at: .now) }
+        let generation = connectGeneration
+        networkLossTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(1), clock: .continuous) } catch { return }
+            guard let self, generation == self.connectGeneration, self.isNetworkLost, !self.isRejoining else { return }
+            self.reconnectingChanged(true)
+        }
+#endif
+    }
+
+    private func watchNetwork() {
+        guard networkMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard path.status != .requiresConnection else { return }
+            let isAvailable = path.status == .satisfied
+            Task { @MainActor in self?.networkChanged(isAvailable: isAvailable) }
+        }
+        monitor.start(queue: DispatchQueue(label: "fr.signalquest.call.network"))
+        networkMonitor = monitor
+    }
+
+    /// Le SDK peut enchaîner plus de 46 secondes de reconnexions rapides : l'app s'arrête à 10.
+    private func boundQuickReconnect() {
+#if canImport(LiveKit)
+        guard activeE2eeSession?.joinVerifier != nil, state == .connected, !isRejoining, onRejoinNeeded != nil else { return }
+        rejoinBudget.lost(at: .now)
+        guard quickReconnectTask == nil else { return }
+        let generation = connectGeneration
+        quickReconnectTask = Task { [weak self] in
+            do { try await Task.sleep(for: E2EEV2CallRejoinBudget.quickReconnect, clock: .continuous) } catch { return }
+            guard let self, generation == self.connectGeneration, self.isReconnecting else { return }
+            self.quickReconnectTask = nil
+            _ = self.requestRejoin()
+        }
+#endif
+    }
+
+    /// Personne n'entre dans la salle rejointe (l'appelant coupé pendant la sonnerie) : au bout de 10 secondes, le
+    /// chronomètre s'arrête, pas l'appel. Sinon une seconde coupure le trouverait dépassé.
+    private func finishRejoinInEmptyRoom() {
+#if canImport(LiveKit)
+        let generation = connectGeneration
+        Task { [weak self] in
+            repeat {
+                try? await Task.sleep(for: E2EEV2CallRejoinBudget.emptyRoom, clock: .continuous)
+                guard let self, generation == self.connectGeneration,
+                      self.activeE2eeSession?.joinVerifier?.hasSeenSomeone == false else { return }
+            } while self?.isReconnecting == true
+            self?.rejoinBudget.finished()
+        }
+#endif
+    }
+
+    /// Quitte la salle sans raccrocher : plus rien n'est joué, montré ni envoyé, et l'ancienne salle est vraiment
+    /// arrêtée au retour. Ses départs et ses échecs ne comptent plus.
+    func leaveForRejoin() async {
+#if canImport(LiveKit)
+        guard !isRejoining, let session = activeE2eeSession, session.joinVerifier != nil else { return }
+        wantsMicrophone = !isMicMuted && !isMutedByMember
+        isMicMuted = !wantsMicrophone
+        wantsCamera = isCameraOn
+        isRejoining = true
+        isReconnecting = true
+        isE2EEVerified = false
+        connectGeneration &+= 1
+        quickReconnectTask?.cancel()
+        quickReconnectTask = nil
+        emptyRoomTask?.cancel()
+        emptyRoomTask = nil
+        roomObserver?.silence()
+        roomObserver = nil
+        mediaCancellables.removeAll()
+        judgements.values.forEach { $0.cancel() }
+        judgements.removeAll()
+        let left = room
+        room = nil
+        localMedia = nil
+        localVideoTrack = nil
+        refreshRemoteMedia()
+        // La clé de l'ancienne salle est remplacée après le départ, ou au bout de 2 secondes s'il traîne.
+        let latest = Task {
+            do { try await Task.sleep(for: .seconds(2), clock: .continuous) } catch { return }
+            session.discardKey()
+        }
+        if let left {
+            await stopMedia(in: left)
+            #if DEBUG
+            if let debugLeaveHold { try? await Task.sleep(for: debugLeaveHold) }
+            #endif
+            await left.disconnect()
+        }
+        latest.cancel()
+        session.discardKey()
+#endif
+    }
+
+#if canImport(LiveKit)
+    /// Micro, caméra et lecture coupés sur cet appareil, sans attendre le réseau.
+    private func stopMedia(in room: Room) async {
+        for publication in room.localParticipant.trackPublications.values {
+            try? await (publication as? LocalTrackPublication)?.mute()
+        }
+        for publication in room.remoteParticipants.values.flatMap({ $0.trackPublications.values }) {
+            try? await publication.track?.stop()
+        }
+    }
+#endif
+
+    /// Un essai, une seule salle à la fois : annuler la tâche appelante abandonne la jonction en cours.
+    func rejoin(url: URL, token: String, room: String) async -> RejoinResult {
+#if canImport(LiveKit)
+        guard isRejoining, let session = activeE2eeSession?.rejoining() else { return .untrusted }
+        await connect(
+            url: url, token: token, room: room, video: wantsCamera,
+            managesAudioSession: managesAudioSession, e2eeSession: session, mediaSetupMode: mediaSetup
+        )
+        let pending = pendingRoom
+        pendingRoom = nil
+        // Raccroché pendant l'essai : `disconnect()` a déjà vidé la salle.
+        if !isRejoining, !rejoinAttemptFailed, self.room != nil { return .joined }
+        // Les autres nous ont vus entrer : cette salle compte, même si la liaison du son n'a pas abouti.
+        if roomObserver?.wasAdmitted == true { rejoinBudget.enteredInVain() }
+        roomObserver?.silence()
+        await pending?.disconnect()
+        return didE2EEFailDuringConnect ? .untrusted : .failed
+#else
+        return .untrusted
+#endif
+    }
+
+    /// Personnes prouvées avant la coupure et absentes de la salle rejointe : leur réseau a pu couper aussi.
+    func missingAfterRejoin() -> Set<String> {
+#if canImport(LiveKit)
+        (activeE2eeSession?.joinVerifier?.missingUserIds() ?? []).filter { !isInRoom(userId: $0) }
+#else
+        []
+#endif
+    }
+
+    func rejoinNetworkReturned() { rejoinBudget.networkReturned() }
+
+    func nextRejoinPause() -> Duration? { rejoinBudget.nextPause(at: .now) }
+
+    /// Temps d'attente d'une personne partie sans raccrocher (§10.6).
+    func patience(for userId: String) -> Duration {
+#if canImport(LiveKit)
+        let left = activeE2eeSession?.joinVerifier?.patience(for: userId, at: Date()) ?? .infinity
+        if left < 35 { return .seconds(left) }
+#endif
+        return E2EEV2CallDeparture.patience
+    }
+
+    /// Cette personne n'est plus attendue.
+    func stopAwaiting(_ userId: String) {
+#if canImport(LiveKit)
+        activeE2eeSession?.joinVerifier?.stopAwaiting(userId)
+        refreshAwaitedUnproven()
+#endif
+    }
+
+    private func refreshAwaitedUnproven() {
+#if canImport(LiveKit)
+        let awaits = activeE2eeSession?.joinVerifier?.awaitsAbsentUnproven ?? false
+        if isAwaitingUnproven != awaits { isAwaitingUnproven = awaits }
+#endif
+    }
+
+    /// Cette personne est-elle dans la salle, prouvée ou non ?
+    func isInRoom(userId: String) -> Bool {
+#if canImport(LiveKit)
+        room?.remoteParticipants.keys.contains { $0.stringValue.hasPrefix(userId + ".") } ?? false
+#else
+        false
+#endif
+    }
+
+    var remoteParticipantCount: Int {
+#if canImport(LiveKit)
+        room?.remoteParticipants.count ?? 0
+#else
+        0
+#endif
     }
 
     func disconnect() async {
@@ -745,6 +1123,12 @@ final class LiveKitClient: ObservableObject {
         // une fin distante (pas de double clôture).
         connectGeneration &+= 1
         isTearingDown = true
+        isRejoining = false
+        quickReconnectTask?.cancel()
+        quickReconnectTask = nil
+        networkMonitor?.cancel()
+        networkMonitor = nil
+        networkLossTask?.cancel()
         emptyRoomTask?.cancel()
         emptyRoomTask = nil
         #if DEBUG && canImport(LiveKit)
@@ -780,6 +1164,7 @@ final class LiveKitClient: ObservableObject {
         state = .ended
         isReconnecting = false
         remoteJoinedAt = nil
+        firstProvenAt = nil
         isMicMuted = false
         isCameraOn = false
         canSwitchCamera = false
@@ -838,6 +1223,7 @@ final class LiveKitClient: ObservableObject {
     /// aux pistes d'un participant qu'une fois sa preuve de jonction vérifiée ;
     /// sans abonnement, WebRTC ne joue rien d'un participant non prouvé.
     private func enforceRemoteTracks(in room: Room) async {
+        roomObserver?.noteConnections(in: room)
         guard let session = activeE2eeSession else { return }
         let publications = room.remoteParticipants.values.flatMap { participant in
             participant.trackPublications.values.compactMap { $0 as? RemoteTrackPublication }.map { (participant, $0) }
@@ -848,9 +1234,10 @@ final class LiveKitClient: ObservableObject {
             return
         }
         guard let joinVerifier = session.joinVerifier else { return }
-        for (participant, remote) in publications where !remote.isSubscribed {
-            guard let identity = participant.identity?.stringValue, joinVerifier.isProven(identity) else { continue }
-            try? await remote.set(subscribed: true)
+        for (participant, remote) in publications {
+            let proven = participant.identity.map { joinVerifier.isProven($0.stringValue) } ?? false
+            // Revenu sous une nouvelle connexion : plus rien de lui n'est joué avant sa nouvelle preuve.
+            if proven != remote.isSubscribed { try? await remote.set(subscribed: proven) }
         }
     }
 
@@ -868,8 +1255,10 @@ final class LiveKitClient: ObservableObject {
         session: E2EEV2LiveKitSession,
         media: LocalMedia?
     ) async {
-        guard encryptedSourcesInFlight.insert(source).inserted else { return }
-        defer { encryptedSourcesInFlight.remove(source) }
+        let generation = connectGeneration
+        guard encryptedSourcesInFlight[source] != generation else { return }
+        encryptedSourcesInFlight[source] = generation
+        defer { if encryptedSourcesInFlight[source] == generation { encryptedSourcesInFlight[source] = nil } }
         do {
             let existing = room.localParticipant.trackPublications.values
                 .first { $0.source == source } as? LocalTrackPublication
@@ -887,6 +1276,7 @@ final class LiveKitClient: ObservableObject {
                 try await publishEncrypted(track, in: room, session: session)
             }
         } catch {
+            guard generation == connectGeneration else { return }
             showDeviceError()
         }
     }
@@ -906,6 +1296,15 @@ final class LiveKitClient: ObservableObject {
         if let video = track as? LocalVideoTrack {
             publication = try await room.localParticipant.publish(videoTrack: video)
         } else if let audio = track as? LocalAudioTrack {
+            // Moteur audio disponible, le SDK attend un premier son avant de rendre la publication. Sur un vrai iPhone,
+            // une piste coupée ne lui en donne aucun : il retirait le micro au bout de 5 secondes (28/12). Moteur
+            // retenu, il n'attend pas ; rouvert aussitôt après, le silence de la piste suffit à la chiffrer.
+            isPublishingMutedMicrophone = true
+            applyCallKitEngineAvailability()
+            defer {
+                isPublishingMutedMicrophone = false
+                applyCallKitEngineAvailability()
+            }
             publication = try await room.localParticipant.publish(audioTrack: audio)
         } else {
             throw LiveKitError(.invalidState, message: "Piste locale inconnue")
@@ -920,7 +1319,10 @@ final class LiveKitClient: ObservableObject {
     /// « OK ». Sinon elle reste muette et l'appel prend fin.
     private func unmuteWhenEncrypting(_ publication: LocalTrackPublication, session: E2EEV2LiveKitSession) async throws {
         let deadline = ContinuousClock.now + Self.localCryptorTimeout
+        let generation = connectGeneration
         while true {
+            // Salle quittée pour une reprise : une piste publiée juste avant n'est pas un chiffrement raté.
+            guard generation == connectGeneration else { return }
             guard state == .connecting || state == .connected, !didE2EEFailDuringConnect else { return }
             let cryptorState = session.verification.state(of: publication.sid.stringValue)
             if E2EEV2CallLocalTrackPolicy.mayUnmute(encryptionType: publication.encryptionType, cryptorState: cryptorState) {
@@ -928,6 +1330,7 @@ final class LiveKitClient: ObservableObject {
             }
             let failed = cryptorState.map(E2EEV2CallCryptorPolicy.isTerminalFailure) ?? false
             guard publication.encryptionType == .gcm, !failed, ContinuousClock.now < deadline else {
+                logger.error("Local track never encrypted (audio active: \(self.callKitAudioActive, privacy: .public))")
                 session.verification.failGlobally()
                 handleE2EETrustLoss()
                 return
@@ -984,6 +1387,9 @@ final class LiveKitClient: ObservableObject {
         try AudioManager.shared.setEngineAvailability(.default)
         try await publishEncrypted(await LocalAudioTrack.createTrack(), in: room, session: session)
     }
+
+    /// Banc local : pistes de cet appareil dans la salle.
+    var debugLocalTracks: [Track] { room?.localParticipant.trackPublications.values.compactMap(\.track) ?? [] }
 
     /// Banc local : coupe ou remet le micro ou la caméra, par le même chemin que les boutons.
     func debugSetLocalTrack(_ source: Track.Source, enabled: Bool) async {
@@ -1103,6 +1509,8 @@ final class LiveKitClient: ObservableObject {
         switch state {
         case .connecting:
             didE2EEFailDuringConnect = true
+        case .connected where isRejoining:
+            didE2EEFailDuringConnect = true
         case .connected:
             #if DEBUG
             // The explicit loopback interop fixture must remain connected long
@@ -1150,6 +1558,7 @@ final class LiveKitClient: ObservableObject {
             )
             session.verification.markJoinProven(identity)
             isE2EEVerified = session.verification.isVerified
+            logger.info("Join proof sent")
 #if DEBUG
             Self.qaDataTrace?("preuve envoyée vers=\(destination == nil ? "tous" : "un participant")")
 #endif
@@ -1186,6 +1595,8 @@ final class LiveKitClient: ObservableObject {
         let generation = connectGeneration
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(E2EEV2CallJoinVerifier.deadline) + .milliseconds(250))
+            self?.enforceJoinProofDeadline(generation: generation)
+            try? await Task.sleep(for: .seconds(E2EEV2CallJoinVerifier.ceiling - E2EEV2CallJoinVerifier.deadline))
             self?.enforceJoinProofDeadline(generation: generation)
         }
     }
@@ -1276,6 +1687,7 @@ final class LiveKitClient: ObservableObject {
     }
 
     func setMuted(_ muted: Bool) {
+        isMutedByMember = muted
         // A user/CallKit mute choice supersedes automatic interruption recovery.
         micAutoMutedByInterruption = false
         guard muted != isMicMuted else { return }
@@ -1308,7 +1720,7 @@ final class LiveKitClient: ObservableObject {
     /// démarrer est relancé (l'autorisation peut alors être demandée). Un micro
     /// coupé par l'utilisateur ne l'est jamais.
     func retryMicrophoneIfNeeded() {
-        guard microphoneStartFailed, state == .connected else { return }
+        guard microphoneStartFailed, state == .connected, !isMutedByMember else { return }
         microphoneStartFailed = false
 #if canImport(LiveKit)
         guard let localMedia, !localMedia.isMicrophoneEnabled else { return }
@@ -1318,6 +1730,11 @@ final class LiveKitClient: ObservableObject {
     }
 
     func toggleMic() {
+        guard !isRejoining else {
+            wantsMicrophone.toggle()
+            isMicMuted = !wantsMicrophone
+            return
+        }
         // CALL-RTC-09 : pas de bascule optimiste — isMicMuted est mis à jour par
         // l'abonnement Combine sur l'état réel du track.
         Task {
@@ -1334,6 +1751,11 @@ final class LiveKitClient: ObservableObject {
     }
 
     func toggleCamera() {
+        guard !isRejoining else {
+            wantsCamera.toggle()
+            isCameraOn = wantsCamera
+            return
+        }
         Task {
 #if canImport(LiveKit)
             if let room, let session = activeE2eeSession, let localMedia {
@@ -1514,13 +1936,32 @@ final class LiveKitClient: ObservableObject {
         return userId.flatMap { participantName?($0) } ?? "Participant"
     }
 
+    private func showLost(_ identities: [String]) {
+        func userIds(_ identities: [String]) -> Set<String> {
+            Set(identities.compactMap { $0.split(separator: ".").first.map(String.init) })
+        }
+        let users = userIds(identities)
+        let present = userIds(room?.remoteParticipants.keys.map(\.stringValue) ?? [])
+        lostBeforeLeaving = lostBeforeLeaving.union(lostUserIds).subtracting(present)
+        // Liaison retrouvée : notre preuve s'est peut-être perdue pendant la coupure.
+        if !lostUserIds.subtracting(users).isDisjoint(with: present), activeE2eeSession?.joinVerifier?.awaitsProof == true {
+            broadcastJoinProofOnSchedule()
+        }
+        if lostUserIds != users { lostUserIds = users }
+        let everyone = !identities.isEmpty && identities.count == room?.remoteParticipants.count
+        if isEveryoneLost != everyone { isEveryoneLost = everyone }
+    }
+
     private func refreshRemoteMedia() {
         guard let room else {
             remoteVideos = []
             remoteAudios = []
+            showLost([])
             refreshPictureInPictureTrack()
             return
         }
+        roomObserver?.noteConnections(in: room)
+        showLost(room.remoteParticipants.values.filter { $0.connectionQuality == .lost }.map { $0.identity?.stringValue ?? "" })
         // Appel chiffré : une piste n'est montrée qu'une fois déchiffrée avec la
         // clé de l'appel (spec §10.4) ; avant, elle n'existe pas pour l'interface.
         let verification = activeE2eeSession?.verification
@@ -1583,6 +2024,7 @@ final class LiveKitClient: ObservableObject {
         if !room.remoteParticipants.isEmpty {
             emptyRoomTask?.cancel()
             emptyRoomTask = nil
+            emptyRoomDeadline = nil
             if remoteJoinedAt == nil { remoteJoinedAt = Date() }
             return
         }
@@ -1592,9 +2034,13 @@ final class LiveKitClient: ObservableObject {
         // évite de couper l'appelant après le départ du premier participant.
         // En 1:1, la suppression normale de la room termine immédiatement via
         // didDisconnect ; ces 45 s ne sont qu'un filet si le backend échoue.
-        let delay: Duration = .seconds(45)
+        // Appel chiffré déjà établi : `CallManager` décide au bout de 35 secondes, ou d'une minute de plus si
+        // quelqu'un sonne encore. Ce filet passe après lui.
+        let established = remoteJoinedAt != nil && activeE2eeSession?.joinVerifier != nil
+        let deadline = emptyRoomDeadline ?? .now + .seconds(established ? 110 : 45)
+        emptyRoomDeadline = deadline
         emptyRoomTask = Task { [weak self, weak room] in
-            do { try await Task.sleep(for: delay) } catch { return }
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
             guard let self, let room,
                   !self.isTearingDown,
                   self.state == .connected,
@@ -1623,7 +2069,8 @@ enum LiveKitDisconnectCause {
     static func isNetworkLoss(_ error: LiveKitError?) -> Bool {
         guard let error else { return false }
         switch error.type {
-        case .network, .timedOut, .serverPingTimedOut: return true
+        // `stateMismatch` : le serveur nous a déjà retirés pendant la coupure ; personne n'a raccroché.
+        case .network, .timedOut, .serverPingTimedOut, .stateMismatch: return true
         default: return false
         }
     }
@@ -1633,6 +2080,9 @@ enum LiveKitDisconnectCause {
 /// On ne retient QUE la déconnexion (raccrochage distant / chute réseau) et on
 /// notifie LiveKitClient via le closure (qui hop sur le MainActor). CALL-RTC-01.
 private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked Sendable {
+    /// Appel prouvé : la salle est quittée dès qu'une reconnexion complète commence, et plus rien d'elle ne compte.
+    private let leavesOnFullReconnect: Bool
+    private let onConnectionSeen: @Sendable (String, String) -> Void
     private let onDisconnect: @Sendable (Bool) -> Void
     private let onReconnectingChanged: @Sendable (Bool) -> Void
     private let onFullReconnectStarted: @Sendable () -> Void
@@ -1648,7 +2098,15 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
     private let onDataDecryptionFailure: @Sendable () -> Void
     private let onDataReceived: @Sendable (String?, Data, String, EncryptionType) -> Void
 
+    private let lock = NSLock()
+    private var silenced = false
+    private var admitted = false
+    /// Le serveur nous a-t-il mis dans la salle, même sans liaison établie ensuite ?
+    var wasAdmitted: Bool { lock.withLock { admitted } }
+
     init(
+        leavesOnFullReconnect: Bool,
+        onConnectionSeen: @escaping @Sendable (String, String) -> Void,
         onDisconnect: @escaping @Sendable (Bool) -> Void,
         onReconnectingChanged: @escaping @Sendable (Bool) -> Void,
         onFullReconnectStarted: @escaping @Sendable () -> Void,
@@ -1664,6 +2122,8 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
         onDataDecryptionFailure: @escaping @Sendable () -> Void,
         onDataReceived: @escaping @Sendable (String?, Data, String, EncryptionType) -> Void
     ) {
+        self.leavesOnFullReconnect = leavesOnFullReconnect
+        self.onConnectionSeen = onConnectionSeen
         self.onDisconnect = onDisconnect
         self.onReconnectingChanged = onReconnectingChanged
         self.onFullReconnectStarted = onFullReconnectStarted
@@ -1680,7 +2140,29 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
         self.onDataReceived = onDataReceived
         super.init()
     }
+    /// Ancienne salle quittée pour une reprise : ses départs et ses échecs ne comptent plus.
+    func silence() { lock.withLock { silenced = true } }
+
+    private var isListening: Bool { lock.withLock { !silenced } }
+
+    private func note(_ participant: RemoteParticipant) {
+        guard let identity = participant.identity?.stringValue, let sid = participant.sid?.stringValue else { return }
+        onConnectionSeen(identity, sid)
+    }
+
+    private func fullReconnectStarted() {
+        if leavesOnFullReconnect { silence() }
+        onFullReconnectStarted()
+    }
+
+    /// À chaque événement et à chaque piste : le SDK ne dit rien quand seule la connexion d'une personne change.
+    func noteConnections(in room: Room) {
+        guard isListening else { return }
+        room.remoteParticipants.values.forEach(note)
+    }
+
     func room(_ room: Room, didDisconnectWithError error: LiveKitError?) {
+        guard isListening else { return }
         onDisconnect(LiveKitDisconnectCause.isNetworkLoss(error))
     }
     // CALL-RTC-C : état de connexion de la room. `.reconnecting`/`.connected`
@@ -1688,6 +2170,7 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
     // didDisconnectWithError. `ConnectionState` est Sendable, on n'en dérive qu'un
     // Bool avant le hop MainActor côté LiveKitClient.
     func room(_ room: Room, didUpdateConnectionState connectionState: ConnectionState, from oldConnectionState: ConnectionState) {
+        guard isListening else { return }
         switch connectionState {
         case .reconnecting: onReconnectingChanged(true)
         case .connected: onReconnectingChanged(false)
@@ -1700,27 +2183,35 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
     // `didUpdateReconnectMode` l'annonce alors. La fin d'une reconnexion
     // complète sert de filet de sécurité.
     func room(_ room: Room, didStartReconnectWithMode reconnectMode: ReconnectMode) {
+        guard isListening else { return }
         onReconnectingChanged(true)
-        if reconnectMode == .full { onFullReconnectStarted() }
+        if reconnectMode == .full { fullReconnectStarted() }
     }
     func room(_ room: Room, didUpdateReconnectMode reconnectMode: ReconnectMode) {
-        if reconnectMode == .full { onFullReconnectStarted() }
+        guard isListening else { return }
+        if reconnectMode == .full { fullReconnectStarted() }
     }
     func room(_ room: Room, didCompleteReconnectWithMode reconnectMode: ReconnectMode) {
+        guard isListening else { return }
         onReconnectingChanged(false)
-        if reconnectMode == .full { onFullReconnectStarted() }
+        if reconnectMode == .full { fullReconnectStarted() }
     }
     func room(_ room: Room, participantDidConnect participant: RemoteParticipant) {
+        guard isListening else { return }
+        note(participant)
         if let identity = participant.identity?.stringValue { onParticipantExpected(identity) }
         else { onCryptorGlobalFailure() }
         onMediaChanged()
     }
     func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) {
+        guard isListening else { return }
         if let identity = participant.identity?.stringValue { onParticipantRemoved(identity) }
         else { onCryptorGlobalFailure() }
         onMediaChanged()
     }
     func room(_ room: Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) {
+        guard isListening else { return }
+        note(participant)
         guard let identity = participant.identity?.stringValue else {
             onCryptorGlobalFailure()
             return
@@ -1731,6 +2222,8 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
         onMediaChanged()
     }
     func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) {
+        guard isListening else { return }
+        note(participant)
         guard let identity = participant.identity?.stringValue else {
             onCryptorGlobalFailure()
             return
@@ -1739,10 +2232,13 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
         onMediaChanged()
     }
     func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) {
+        guard isListening else { return }
+        note(participant)
         onRemoteTrackPublished(participant.identity?.stringValue, publication.encryptionType)
         onMediaChanged()
     }
     func room(_ room: Room, participant: LocalParticipant, didPublishTrack publication: LocalTrackPublication) {
+        guard isListening else { return }
         guard let identity = participant.identity?.stringValue else {
             onCryptorGlobalFailure()
             return
@@ -1750,16 +2246,18 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
         onCryptorExpected(identity, publication.sid.stringValue, publication.encryptionType)
     }
     func room(_ room: Room, participant: LocalParticipant, didUnpublishTrack publication: LocalTrackPublication) {
-        guard let identity = participant.identity?.stringValue else {
-            onCryptorGlobalFailure()
-            return
-        }
+        guard isListening else { return }
+        // Salle fermée par le serveur : le SDK efface notre identité avant de retirer nos pistes. Une piste retirée
+        // n'envoie plus rien : c'est la fin de l'appel, pas une vérification échouée.
+        guard let identity = participant.identity?.stringValue else { return }
         onCryptorRemoved(identity, publication.sid.stringValue)
     }
     func room(_ room: Room, trackPublication: TrackPublication, didUpdateE2EEState state: E2EEState) {
+        guard isListening else { return }
         onCryptorState(trackPublication.sid.stringValue, state)
     }
     func room(_ room: Room, didFailToDecryptDataWithEror error: LiveKitError) {
+        guard isListening else { return }
         onDataDecryptionFailure()
         onCryptorGlobalFailure()
     }
@@ -1770,9 +2268,20 @@ private final class RoomConnectionObserver: NSObject, RoomDelegate, @unchecked S
         forTopic topic: String,
         encryptionType: EncryptionType
     ) {
+        guard isListening else { return }
+        // Émetteur pas toujours résolu : les connexions de toute la salle sont relues avant la preuve.
+        noteConnections(in: room)
         onDataReceived(participant?.identity?.stringValue, data, topic, encryptionType)
     }
+    func room(_ room: Room, participant: Participant, didUpdateState state: ParticipantState) {
+        if participant is LocalParticipant, state != .unknown, state != .disconnected { lock.withLock { admitted = true } }
+    }
+    func room(_ room: Room, participant: Participant, didUpdateConnectionQuality quality: ConnectionQuality) {
+        guard isListening, participant is RemoteParticipant else { return }
+        onMediaChanged()
+    }
     func room(_ room: Room, participant: Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool) {
+        guard isListening else { return }
         if participant is RemoteParticipant { onRemoteMuted(trackPublication.sid.stringValue, isMuted) }
         onMediaChanged()
     }
@@ -2041,6 +2550,13 @@ final class E2EEV2LiveKitVerification: @unchecked Sendable {
         removedTracks.formUnion(ownedTracks)
     }
 
+    /// Nouvelle connexion d'une personne : ses pistes attendent une nouvelle preuve.
+    func unprove(_ participantID: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        provenParticipants.remove(participantID)
+    }
+
     func expect(participantID: String, trackID: String) {
         lock.lock()
         defer { lock.unlock() }
@@ -2246,15 +2762,20 @@ struct E2EEV2LiveKitSession {
     /// Preuves de jonction (§10.4) ; nil pour le contrat d'appel v1 et le banc QA.
     let joinVerifier: E2EEV2CallJoinVerifier?
     fileprivate let verification: E2EEV2LiveKitVerification
+    /// Clé de trame, en mémoire et jusqu'à la fin de l'appel : verrouillé, l'iPhone ne peut souvent pas relire
+    /// celle de l'époque pour une reprise (§10.6).
+    private let passphrase: String?
 
     init(
         encryptionOptions: EncryptionOptions,
         keyProvider: BaseKeyProvider,
-        joinVerifier: E2EEV2CallJoinVerifier? = nil
+        joinVerifier: E2EEV2CallJoinVerifier? = nil,
+        passphrase: String? = nil
     ) {
         self.encryptionOptions = encryptionOptions
         self.keyProvider = keyProvider
         self.joinVerifier = joinVerifier
+        self.passphrase = passphrase
         verification = E2EEV2LiveKitVerification(requiresJoinProof: joinVerifier != nil)
     }
 
@@ -2309,13 +2830,34 @@ struct E2EEV2LiveKitSession {
     }
 
     private static func session(passphrase: String, join: E2EEV2CallJoinConfiguration?) -> E2EEV2LiveKitSession {
+        session(passphrase: passphrase, joinVerifier: join.map(E2EEV2CallJoinVerifier.init(configuration:)))
+    }
+
+    private static func session(passphrase: String, joinVerifier: E2EEV2CallJoinVerifier?) -> E2EEV2LiveKitSession {
         let keyProvider = BaseKeyProvider(options: keyProviderOptions)
         keyProvider.setKey(key: passphrase, index: 0)
         return E2EEV2LiveKitSession(
             encryptionOptions: EncryptionOptions(keyProvider: keyProvider, encryptionType: .gcm),
             keyProvider: keyProvider,
-            joinVerifier: join.map(E2EEV2CallJoinVerifier.init(configuration:))
+            joinVerifier: joinVerifier,
+            passphrase: passphrase
         )
+    }
+
+    /// Session d'une salle neuve pour le même appel : même clé de trame, chiffreurs et marqueur SIF neufs, plus
+    /// personne de prouvé. Seules les dernières heures de jonction restent.
+    func rejoining() -> E2EEV2LiveKitSession? {
+        guard let passphrase, let joinVerifier else { return nil }
+        joinVerifier.startRejoin()
+        return Self.session(passphrase: passphrase, joinVerifier: joinVerifier)
+    }
+
+    /// L'ancienne salle ne lit ni n'écrit plus rien, même si le SDK continue un instant.
+    func discardKey() {
+        keyProvider.setKey(key: SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).base64EncodedString() }, index: 0)
+#if DEBUG
+        LiveKitClient.qaDataTrace?("clé remplacée")
+#endif
     }
 
     /// Le SDK pose le marqueur SIF envoyé par le serveur à la jonction : une

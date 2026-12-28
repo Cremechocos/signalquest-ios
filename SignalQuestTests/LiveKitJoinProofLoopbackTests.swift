@@ -1,4 +1,5 @@
 #if canImport(LiveKit) && DEBUG
+import AVFAudio
 import CoreVideo
 import CryptoKit
 import LiveKit
@@ -67,6 +68,91 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
         XCTAssertEqual(brunoClient.state, .connected)
     }
 
+    /// Le vrai moteur audio, comme avec CallKit : indisponible jusqu'à l'activation de la session, qui arrive avant
+    /// la publication du micro, pendant, ou jamais. Le micro se chiffre et reste publié dans les deux premiers cas ;
+    /// sans activation, l'appel échoue au bout de 10 secondes (premiers appels réels, 28/12). Demande le micro du simulateur.
+    @MainActor
+    func testTheMicrophoneIsEncryptedOnceCallKitActivatesTheAudio() async throws {
+        let url = try loopbackURL()
+        guard AVAudioSession.sharedInstance().recordPermission == .granted else { throw XCTSkip("Micro du simulateur non autorisé") }
+        for activation in [0, 0.3, 2, nil] as [TimeInterval?] {
+            let call = try makeCall()
+            let alice = device("alice")
+            let session = try E2EEV2LiveKitSession.make(epochKey: call.epochKey, descriptor: call.descriptor, join: nil)
+            let client = LiveKitClient()
+            addTeardownBlock { await client.disconnect() }
+            client.prepareCallKitAudioSession()
+            if let activation {
+                func activate() throws {
+                    try AVAudioSession.sharedInstance().setActive(true)
+                    client.audioSessionDidActivate(.sharedInstance())
+                }
+                if activation == 0 { try activate() } else {
+                    Task { @MainActor in
+                        try await Task.sleep(for: .seconds(activation))
+                        try activate()
+                    }
+                }
+            }
+            let start = Date()
+            await client.connect(
+                url: url, token: try token(identity: alice.identity, room: call.roomName), room: call.roomName,
+                video: false, managesAudioSession: false, e2eeSession: session
+            )
+            let elapsed = Date().timeIntervalSince(start)
+            let label = activation.map { "activation à \($0) s" } ?? "jamais activé"
+            print("QA micro \(label) : état=\(client.state) en \(elapsed) s, coupé=\(client.isMicMuted), erreur=\(client.mediaErrorMessage ?? "aucune")")
+            if activation != nil {
+                XCTAssertEqual(client.state, .connected, label)
+                XCTAssertLessThan(elapsed, 8, label)
+                XCTAssertNil(client.mediaErrorMessage, label)
+                try await waitUntil("micro ouvert (\(label))", timeout: 3) { !client.isMicMuted }
+            } else {
+                XCTAssertNotEqual(client.state, .connected)
+                XCTAssertGreaterThan(elapsed, 9)
+            }
+            await client.disconnect()
+            client.audioSessionDidDeactivate(.sharedInstance())
+        }
+    }
+
+    /// Un micro coupé le reste au retour dans l'app et dans l'appel repris : seul le bouton le rouvre. Un micro ouvert,
+    /// lui, revient ouvert.
+    @MainActor
+    func testAMutedMicrophoneStaysMutedUntilTheMemberOpensIt() async throws {
+        let url = try loopbackURL()
+        guard AVAudioSession.sharedInstance().recordPermission == .granted else { throw XCTSkip("Micro du simulateur non autorisé") }
+        enum Meanwhile: CaseIterable { case nothing, memberUnmutes, neverMuted }
+        for meanwhile in Meanwhile.allCases {
+            let call = try makeCall()
+            let alice = device("alice"), bruno = device("bruno")
+            let (client, log) = try await join(url, call, as: alice, trusting: [alice, bruno], withRealMicrophone: true)
+            let (brunoClient, _) = try await join(url, call, as: bruno, trusting: [alice, bruno])
+            try await waitUntil("micro ouvert (\(meanwhile))") { !client.isMicMuted && client.isE2EEVerified }
+            if meanwhile != .neverMuted {
+                client.setMuted(true)
+                try await waitUntil("micro coupé (\(meanwhile))") { client.isMicMuted }
+            }
+            client.retryMicrophoneIfNeeded()
+            try await Task.sleep(for: .seconds(1))
+            print("QA retour dans l'app (\(meanwhile)) : coupé=\(client.isMicMuted)")
+            XCTAssertEqual(client.isMicMuted, meanwhile != .neverMuted, "Retour dans l'app (\(meanwhile))")
+            client.onRejoinNeeded = {}
+            await client.leaveForRejoin()
+            if meanwhile == .memberUnmutes { client.setMuted(false) }
+            let result = await client.rejoin(url: url, token: try token(identity: alice.identity, room: call.roomName), room: call.roomName)
+            XCTAssertEqual(result, .joined, "\(meanwhile)")
+            try await Task.sleep(for: .seconds(2))
+            print("QA appel repris (\(meanwhile)) : coupé=\(client.isMicMuted)")
+            XCTAssertEqual(client.isMicMuted, meanwhile == .nothing, "Appel repris (\(meanwhile))")
+            XCTAssertEqual(client.state, .connected, "\(meanwhile)")
+            XCTAssertEqual(log.losses, [], "\(meanwhile)")
+            await client.disconnect()
+            await brunoClient.disconnect()
+            client.audioSessionDidDeactivate(.sharedInstance())
+        }
+    }
+
     @MainActor
     func testUnknownDeviceEndsTheCallAtOnce() async throws {
         let url = try loopbackURL()
@@ -86,7 +172,7 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
     }
 
     @MainActor
-    func testParticipantWithoutProofEndsTheCallAfterTenSeconds() async throws {
+    func testParticipantWithoutProofEndsTheCallAfterThirtySeconds() async throws {
         let url = try loopbackURL()
         let call = try makeCall()
         let alice = device("alice")
@@ -95,10 +181,12 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
         // Même clé de trame, mais aucune preuve envoyée.
         _ = try await join(url, call, as: nil, identity: "lk_silent", trusting: [])
 
-        try await Task.sleep(for: .seconds(5))
-        XCTAssertTrue(aliceLog.losses.isEmpty, "Le délai de 10 secondes n'est pas écoulé")
+        try await Task.sleep(for: .seconds(27))
+        XCTAssertTrue(aliceLog.losses.isEmpty, "Le délai de 30 secondes n'est pas écoulé")
         XCTAssertFalse(aliceClient.isE2EEVerified, "Pas de cadenas sans preuve")
-        try await waitUntil("appel coupé faute de preuve", timeout: 9) { aliceLog.losses == [.joinProof] }
+        XCTAssertNotNil(aliceClient.remoteJoinedAt)
+        XCTAssertNil(aliceClient.talkingSince, "Personne n'est prouvé : la durée ne compte pas")
+        try await waitUntil("appel coupé faute de preuve", timeout: 7) { aliceLog.losses == [.joinProof] }
         XCTAssertEqual(aliceClient.state, .ended)
     }
 
@@ -190,7 +278,13 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
         try await waitUntil("publication du participant sans preuve vue", timeout: 8) {
             aliceClient.debugRemotePublishers().contains("lk_silent_video")
         }
-        XCTAssertNotEqual(aliceClient.debugRemoteSubscriptions()["lk_silent_video"], true, "Jamais abonnée sans preuve")
+        // Pendant tout le délai laissé pour prouver, rien de lui n'est reçu ni montré.
+        for _ in 0..<25 {
+            XCTAssertNotEqual(aliceClient.debugRemoteSubscriptions()["lk_silent_video"], true, "Jamais abonnée sans preuve")
+            XCTAssertFalse(aliceClient.remoteVideos.contains { $0.participantID == "lk_silent_video" })
+            XCTAssertFalse(aliceClient.showsVerifiedLock)
+            try await Task.sleep(for: .seconds(1))
+        }
         try await waitUntil("appel coupé faute de preuve", timeout: 12) { aliceLog.losses == [.joinProof] }
     }
 
@@ -216,6 +310,311 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
         XCTAssertEqual(aliceClient.state, .ended)
     }
 
+    // MARK: Reprise après une coupure (§10.6, CALL-REJOIN-1)
+
+    /// La salle d'Alice doit repartir de zéro : elle la quitte et rejoint le même appel. Chacun reprouve l'autre et la
+    /// vidéo de Bruno revient, sans fin d'appel.
+    @MainActor
+    func testAnEncryptedCallComesBackAfterAFullReconnect() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, brunoLog) = try await join(url, call, as: bruno, trusting: directory)
+        var results: [LiveKitClient.RejoinResult] = []
+        let fresh = try token(identity: alice.identity, room: call.roomName)
+        aliceClient.onRejoinNeeded = {
+            Task { @MainActor in
+                await aliceClient.leaveForRejoin()
+                results.append(await aliceClient.rejoin(url: url, token: fresh, room: call.roomName))
+            }
+        }
+        try await waitUntil("preuves échangées") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+        let joinedAt = try XCTUnwrap(aliceClient.talkingSince)
+        try await brunoClient.debugPublishSyntheticVideo(frame: try pixelBuffer())
+        try await waitUntil("vidéo chiffrée montrée", timeout: 15) {
+            aliceClient.remoteVideos.contains { $0.participantID == bruno.identity }
+        }
+
+        // À comparer à l'heure où le serveur voit entrer la nouvelle session : la clé est remplacée avant.
+        LiveKitClient.qaDataTrace = { line in
+            if line == "clé remplacée" { print("[QA clé] \(Int64(Date().timeIntervalSince1970 * 1_000)) \(line)") }
+        }
+        defer { LiveKitClient.qaDataTrace = nil }
+        print("[QA clé] \(Int64(Date().timeIntervalSince1970 * 1_000)) reconnexion complète demandée")
+        try await aliceClient.debugSimulate(.fullReconnect)
+        try await waitUntil("salle quittée", timeout: 5) { aliceClient.isRejoining || !results.isEmpty }
+        XCTAssertFalse(aliceClient.isE2EEVerified, "Cadenas retiré pendant la coupure")
+        XCTAssertEqual(aliceClient.state, .connected, "L'appel reste en cours")
+        try await waitUntil("reprise vérifiée des deux côtés", timeout: 15) {
+            results == [.joined] && aliceClient.isE2EEVerified && brunoClient.isE2EEVerified && !aliceClient.isReconnecting
+        }
+        try await waitUntil("vidéo de nouveau montrée", timeout: 15) {
+            aliceClient.remoteVideos.contains { $0.participantID == bruno.identity }
+        }
+        XCTAssertEqual(aliceLog.losses + brunoLog.losses, [], "Aucune fin d'appel")
+        XCTAssertEqual(aliceClient.talkingSince, joinedAt, "La durée de l'appel continue")
+        XCTAssertEqual(aliceClient.rejoinBudget.rejoined, 1)
+        XCTAssertNil(aliceClient.rejoinBudget.lostAt, "Reprise finie : la coupure suivante a son propre chronomètre")
+
+        try await Task.sleep(for: .seconds(11))
+        XCTAssertEqual(aliceLog.losses + brunoLog.losses, [], "Le délai de preuve ne coupe personne")
+        XCTAssertTrue(aliceClient.isE2EEVerified && brunoClient.isE2EEVerified)
+    }
+
+    /// Alice revient avant que le serveur ait vu sa coupure : Bruno ne reçoit ni départ ni arrivée, seul le `sid`
+    /// change. Elle est à prouver de nouveau, et sa nouvelle preuve suffit.
+    @MainActor
+    func testAFastReturnUnderTheSameIdentityIsProvenAgain() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let (first, _) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, brunoLog) = try await join(url, call, as: bruno, trusting: directory)
+        try await waitUntil("preuves échangées") { first.isE2EEVerified && brunoClient.isE2EEVerified }
+        var wasUnproven = false
+        let watch = brunoClient.$isE2EEVerified.sink { if !$0 { wasUnproven = true } }
+        defer { watch.cancel() }
+
+        let (second, secondLog) = try await join(url, call, as: alice, trusting: directory)
+        try await waitUntil("Alice reprouvée") { wasUnproven && second.isE2EEVerified && brunoClient.isE2EEVerified }
+        try await Task.sleep(for: .seconds(11))
+        XCTAssertEqual(brunoLog.losses + secondLog.losses, [], "Aucune fin d'appel")
+        XCTAssertTrue(second.isE2EEVerified && brunoClient.isE2EEVerified)
+    }
+
+    /// Quitter la salle avec des envois encore en route : l'autre les lit ou ne les reçoit pas, et l'appel continue.
+    @MainActor
+    func testMessagesStillOnTheirWayDoNotEndTheCall() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, brunoLog) = try await join(url, call, as: bruno, trusting: directory)
+        for round in 1...3 {
+            try await waitUntil("preuves échangées (\(round))") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+            for _ in 0..<40 {
+                Task { @MainActor in try? await aliceClient.publishData(Data("en route".utf8), topic: "sq.test.hello") }
+            }
+            await Task.yield()
+            await aliceClient.leaveForRejoin()
+            let back = await aliceClient.rejoin(url: url, token: try token(identity: alice.identity, room: call.roomName), room: call.roomName)
+            XCTAssertEqual(back, .joined, "Retour n° \(round)")
+            XCTAssertEqual(aliceLog.losses + brunoLog.losses, [], "Aucune fin d'appel (\(round))")
+            XCTAssertEqual(brunoClient.e2eeDataDecryptionFailureCount, 0, "Tout ce qui arrive est lisible (\(round))")
+        }
+        try await waitUntil("reprise vérifiée des deux côtés") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+    }
+
+    /// Un départ qui traîne : micro et lecture coupés aussitôt, clé de l'ancienne salle remplacée au bout de 2 secondes.
+    @MainActor
+    func testASlowDepartureIsSilentAtOnceAndDropsItsKey() async throws {
+        let url = try loopbackURL()
+        guard AVAudioSession.sharedInstance().recordPermission == .granted else { throw XCTSkip("Micro du simulateur non autorisé") }
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: [alice, bruno], withRealMicrophone: true)
+        let (brunoClient, brunoLog) = try await join(url, call, as: bruno, trusting: [alice, bruno])
+        try await brunoClient.debugPublishSyntheticVideo(frame: try pixelBuffer())
+        try await waitUntil("micro ouvert et vidéo montrée", timeout: 15) {
+            !aliceClient.isMicMuted && aliceClient.isE2EEVerified && !aliceClient.remoteVideos.isEmpty
+        }
+        let microphone = try XCTUnwrap(aliceClient.debugLocalTracks.first { $0.source == .microphone })
+        let received = try XCTUnwrap(aliceClient.remoteVideos.first?.track as? Track)
+        XCTAssertFalse(microphone.isMuted)
+        XCTAssertEqual(received.trackState, .started)
+
+        final class Moments: @unchecked Sendable { var replaced: [ContinuousClock.Instant] = [] }
+        let moments = Moments()
+        LiveKitClient.qaDataTrace = { if $0 == "clé remplacée" { moments.replaced.append(.now) } }
+        defer { LiveKitClient.qaDataTrace = nil }
+        aliceClient.debugLeaveHold = .seconds(5)
+        let start = ContinuousClock.now
+        let leaving = Task { @MainActor in await aliceClient.leaveForRejoin() }
+        try await waitUntil("micro et lecture coupés", timeout: 1) { microphone.isMuted && received.trackState == .stopped }
+        XCTAssertTrue(moments.replaced.isEmpty, "Les envois en route gardent la clé que l'autre connaît")
+        await leaving.value
+        let first = try XCTUnwrap(moments.replaced.first)
+        XCTAssertLessThan(start.duration(to: first), .seconds(4), "Clé remplacée sans attendre le départ")
+        aliceClient.debugLeaveHold = nil
+        let back = await aliceClient.rejoin(url: url, token: try token(identity: alice.identity, room: call.roomName), room: call.roomName)
+        XCTAssertEqual(back, .joined)
+        try await waitUntil("reprise vérifiée, micro rouvert", timeout: 15) {
+            aliceClient.isE2EEVerified && brunoClient.isE2EEVerified && !aliceClient.isMicMuted
+        }
+        XCTAssertEqual(aliceLog.losses + brunoLog.losses, [], "Aucune fin d'appel")
+    }
+
+    /// Une ancienne salle qui ne s'arrête jamais : l'appel prend fin à 30 secondes, au lieu de rester sur « Reconnexion… ».
+    @MainActor
+    func testADepartureThatNeverEndsStillEndsTheCallInTime() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let session = try JSONDecoder().decode(
+            CallSession.self, from: Data(#"{"callId":"\#(call.descriptor.callId)","status":"ACTIVE"}"#.utf8)
+        )
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let network = URLSession(configuration: configuration)
+        defer { network.invalidateAndCancel() }
+        let manager = CallManager(
+            callsService: CallReliabilityTests.ReachableCalls(session: session),
+            api: APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()), session: network)
+        )
+        let (client, _) = try await join(url, call, as: alice, trusting: [alice, bruno], with: manager.liveKit)
+        manager.debugAdopt(.init(
+            id: UUID(), callId: call.descriptor.callId, conversationId: call.descriptor.conversationId, handle: "Bruno",
+            hasVideo: false, isOutgoing: true, requiresE2EE: true,
+            e2eeDescriptor: .init(
+                signed: .init(canonical: "essai", signatureB64: ""), callerDeviceId: alice.deviceId, descriptor: call.descriptor
+            )
+        ))
+        client.debugLeaveHold = .seconds(120)
+        let start = ContinuousClock.now
+        try await client.debugSimulate(.fullReconnect)
+        try await waitUntil("salle à quitter", timeout: 5) { client.isRejoining }
+        try await waitUntil("appel terminé", timeout: 35) { manager.endNotice != nil }
+        XCTAssertGreaterThan(start.duration(to: .now), .seconds(27))
+        XCTAssertEqual(manager.endNotice?.title, String(localized: "Connexion perdue"))
+        try await waitUntil("plus aucun appel", timeout: 5) { manager.activeCall == nil }
+    }
+
+    /// Un essai manqué ne finit pas l'appel et ne compte pas dans les dix : le suivant repart avec la même clé.
+    @MainActor
+    func testAFailedAttemptIsFollowedByAnother() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, brunoLog) = try await join(url, call, as: bruno, trusting: directory)
+        try await waitUntil("preuves échangées") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+
+        await aliceClient.leaveForRejoin()
+        let refused = await aliceClient.rejoin(url: url, token: "jeton.refusé", room: call.roomName)
+        XCTAssertEqual(refused, .failed)
+        XCTAssertEqual(aliceClient.state, .connected)
+        XCTAssertTrue(aliceClient.isReconnecting)
+        XCTAssertEqual(aliceClient.rejoinBudget.rejoined, 0)
+        let accepted = await aliceClient.rejoin(url: url, token: try token(identity: alice.identity, room: call.roomName), room: call.roomName)
+        XCTAssertEqual(accepted, .joined)
+        try await waitUntil("reprise vérifiée des deux côtés") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+        XCTAssertEqual(aliceLog.losses + brunoLog.losses, [])
+
+        // Raccroché pendant la coupure : plus aucun essai n'aboutit. Bruno, lui, sait qui attendre.
+        var left: [String] = []
+        brunoClient.onParticipantLeft = { left.append($0) }
+        await aliceClient.leaveForRejoin()
+        try await waitUntil("départ annoncé") { left == [alice.userId] }
+        XCTAssertFalse(brunoClient.isInRoom(userId: alice.userId))
+        XCTAssertEqual(brunoClient.state, .connected, "Un départ ne termine plus l'appel")
+        await aliceClient.disconnect()
+        let late = await aliceClient.rejoin(url: url, token: try token(identity: alice.identity, room: call.roomName), room: call.roomName)
+        XCTAssertEqual(late, .untrusted)
+        XCTAssertEqual(aliceClient.state, .ended)
+    }
+
+    /// L'autre raccroche : le serveur ferme la salle où nous attendions encore. Le SDK retire notre micro après avoir
+    /// effacé notre identité ; c'est la fin de l'appel, pas une vérification échouée.
+    @MainActor
+    func testTheServerClosingTheRoomIsNotATrustLoss() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, _) = try await join(url, call, as: bruno, trusting: directory)
+        try await waitUntil("preuves échangées") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+        try await aliceClient.debugPublishSyntheticVideo(frame: try pixelBuffer())
+        try await waitUntil("vidéo chiffrée montrée", timeout: 15) {
+            brunoClient.remoteVideos.contains { $0.participantID == alice.identity }
+        }
+        var ends: [Bool] = []
+        aliceClient.onRemoteDisconnect = { ends.append($0) }
+        await brunoClient.disconnect()
+        try await Task.sleep(for: .seconds(1))
+
+        var components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        components.scheme = "http"
+        components.path = "/twirp/livekit.RoomService/DeleteRoom"
+        var request = URLRequest(url: try XCTUnwrap(components.url))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(try token(identity: "serveur", room: call.roomName, grants: ["roomCreate": true]))", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["room": call.roomName])
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+
+        try await waitUntil("appel terminé", timeout: 8) { aliceClient.state == .ended }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(aliceLog.losses, [], "Une salle fermée n'est pas une vérification échouée")
+        XCTAssertEqual(ends, [false], "Fin ordinaire, sans perte de réseau")
+    }
+
+    /// Seul dans la salle, micro coupé : aucune piste, presque aucun paquet. La liaison est saine et doit le rester.
+    @MainActor
+    func testAQuietButHealthyCallIsNotTakenForACut() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, _) = try await join(url, call, as: bruno, trusting: directory)
+        try await waitUntil("preuves échangées") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+        aliceClient.onRejoinNeeded = {}
+        var cuts = 0
+        let watch = aliceClient.$isReconnecting.sink { if $0 { cuts += 1 } }
+        defer { watch.cancel() }
+        await brunoClient.disconnect()
+        try await Task.sleep(for: .seconds(20))
+        XCTAssertEqual(cuts, 0, "Un silence n'est pas une coupure")
+        XCTAssertNil(aliceClient.rejoinBudget.lostAt)
+        XCTAssertEqual(aliceClient.state, .connected)
+        XCTAssertEqual(aliceLog.losses, [])
+    }
+
+    /// Tunnel : plus rien n'arrive, et aucune erreur ne le dit. L'app doit s'en rendre compte seule, vite, puis
+    /// retrouver l'appel. Le serveur local est figé (`…_LOOPBACK_PID`) : son et signalisation se taisent ensemble.
+    @MainActor
+    func testASilentCutIsNoticedWithinSeconds() async throws {
+        let url = try loopbackURL()
+        let environment = ProcessInfo.processInfo.environment
+        guard let server = (environment["SQ_LIVEKIT_LOOPBACK_PID"] ?? environment["TEST_RUNNER_SQ_LIVEKIT_LOOPBACK_PID"]).flatMap(Int32.init) else {
+            throw XCTSkip("Serveur LiveKit local à figer non fourni (SQ_LIVEKIT_LOOPBACK_PID)")
+        }
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: directory)
+        let (brunoClient, brunoLog) = try await join(url, call, as: bruno, trusting: directory)
+        try await waitUntil("preuves échangées") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+        try await brunoClient.debugPublishSyntheticVideo(frame: try pixelBuffer())
+        try await waitUntil("vidéo chiffrée montrée", timeout: 15) {
+            aliceClient.remoteVideos.contains { $0.participantID == bruno.identity }
+        }
+
+        aliceClient.onRejoinNeeded = {}
+        XCTAssertEqual(kill(server, SIGSTOP), 0)
+        defer { kill(server, SIGCONT) }
+        let start = ContinuousClock.now
+        try await waitUntil("silence remarqué", timeout: 20) { aliceClient.isReconnecting }
+        let noticed = start.duration(to: .now)
+        print("[QA silence] remarqué après \(noticed)")
+        XCTAssertLessThan(noticed, .seconds(8))
+        XCTAssertFalse(aliceClient.isE2EEVerified, "Cadenas retiré tant que rien n'arrive")
+        XCTAssertNotNil(aliceClient.rejoinBudget.lostAt, "Le chronomètre part à ce moment")
+
+        kill(server, SIGCONT)
+        let back = ContinuousClock.now
+        try await waitUntil("appel retrouvé", timeout: 20) { !aliceClient.isReconnecting && aliceClient.isE2EEVerified }
+        print("[QA silence] retrouvé après \(back.duration(to: .now))")
+        XCTAssertEqual(aliceLog.losses + brunoLog.losses, [])
+    }
+
     /// Une reconnexion rapide garde les chiffreurs du SDK : l'appel reste
     /// vérifié et la vidéo du participant prouvé reste montrée.
     @MainActor
@@ -231,6 +630,20 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
         try await waitUntil("vidéo chiffrée montrée", timeout: 15) {
             aliceClient.isE2EEVerified && aliceClient.remoteVideos.contains { $0.participantID == bruno.identity }
         }
+
+        // iOS annonce une coupure d'un instant : rien ne change à l'écran.
+        aliceClient.networkChanged(isAvailable: false)
+        XCTAssertNotNil(aliceClient.rejoinBudget.lostAt, "Le chronomètre part au premier signe")
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(aliceClient.showsVerifiedLock)
+        aliceClient.networkChanged(isAvailable: true)
+        XCTAssertNil(aliceClient.rejoinBudget.lostAt)
+        // Une vraie perte se dit, et tout revient avec le réseau.
+        aliceClient.networkChanged(isAvailable: false)
+        try await waitUntil("perte annoncée", timeout: 3) { aliceClient.isReconnecting }
+        XCTAssertFalse(aliceClient.showsVerifiedLock)
+        aliceClient.networkChanged(isAvailable: true)
+        XCTAssertTrue(aliceClient.showsVerifiedLock)
 
         try await aliceClient.debugSimulate(.quickReconnect)
         try await Task.sleep(for: .seconds(3))
@@ -505,7 +918,9 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
         _ call: Call,
         as device: Device?,
         identity explicitIdentity: String? = nil,
-        trusting directory: [Device]
+        trusting directory: [Device],
+        withRealMicrophone: Bool = false,
+        with client: LiveKitClient = LiveKitClient()
     ) async throws -> (LiveKitClient, Recorder) {
         let identity = explicitIdentity ?? device?.identity ?? "lk_\(UUID().uuidString.prefix(8))"
         let known = Dictionary(uniqueKeysWithValues: directory.map {
@@ -528,14 +943,18 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
             )
         }
         let session = try E2EEV2LiveKitSession.make(epochKey: call.epochKey, descriptor: call.descriptor, join: join)
-        let client = LiveKitClient()
         let log = Recorder()
         client.onE2EETrustLost = { log.losses.append($0) }
         client.onDataReceived = { sender, payload, topic in log.data.append((sender, payload, topic)) }
         addTeardownBlock { await client.disconnect() }
+        if withRealMicrophone {
+            client.prepareCallKitAudioSession()
+            try AVAudioSession.sharedInstance().setActive(true)
+            client.audioSessionDidActivate(.sharedInstance())
+        }
         await client.connect(
             url: url, token: try token(identity: identity, room: call.roomName), room: call.roomName,
-            video: false, managesAudioSession: false, e2eeSession: session, mediaSetupMode: .localQADataOnly
+            video: false, managesAudioSession: false, e2eeSession: session, mediaSetupMode: withRealMicrophone ? .standard : .localQADataOnly
         )
         XCTAssertEqual(client.state, .connected, "Connexion de \(identity)")
         return (client, log)
@@ -549,12 +968,13 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
     }
 
     /// Jeton du mode développement de livekit-server (HS256, `devkey`/`secret`).
-    private func token(identity: String, room: String) throws -> String {
+    private func token(identity: String, room: String, grants: [String: Bool] = [:]) throws -> String {
         let now = Int(Date().timeIntervalSince1970)
         let header = try JSONSerialization.data(withJSONObject: ["alg": "HS256", "typ": "JWT"], options: [.sortedKeys])
         let claims = try JSONSerialization.data(withJSONObject: [
             "iss": "devkey", "sub": identity, "name": identity, "nbf": now - 10, "exp": now + 600,
-            "video": ["room": room, "roomJoin": true, "canPublish": true, "canSubscribe": true, "canPublishData": true],
+            "video": (["room": room, "roomJoin": true, "canPublish": true, "canSubscribe": true, "canPublishData": true] as [String: Any])
+                .merging(grants) { $1 },
         ] as [String: Any], options: [.sortedKeys])
         let signingInput = "\(base64URL(header)).\(base64URL(claims))"
         let signature = HMAC<SHA256>.authenticationCode(

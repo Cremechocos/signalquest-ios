@@ -1,3 +1,5 @@
+import AVFAudio
+import LiveKit
 import XCTest
 @testable import SignalQuest
 
@@ -47,6 +49,19 @@ final class E2EEV2LocalCallQATests: XCTestCase {
         let token = try XCTUnwrap(cookie.components(separatedBy: ";").first?.components(separatedBy: "=").dropFirst().joined(separator: "="))
         let user = try XCTUnwrap((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["user"] as? [String: Any])
         return Account(email: email, userId: try XCTUnwrap(user["id"] as? String), token: token, run: run)
+    }
+
+    /// Inscription au journal automatique, comme l'app à la connexion (E2EE-AUTO §4.1). La clé du journal de
+    /// test demande `--qa-auto-log-vector-keys` et une app compilée vers la boucle locale.
+    private func enroll(_ account: Account, api: APIClient) async throws {
+        XCTAssertTrue(AppEnvironment.pinsAutoLogVectorKeysQA, "Clé du journal de test")
+        // Interrupteur que l'app lit dans `version-policy` : le chiffrement automatique est actif, comme en production.
+        E2EEV2ServerGate.autoActiveOverrideForTesting = true
+        addTeardownBlock { E2EEV2ServerGate.autoActiveOverrideForTesting = nil }
+        let store = E2EEV2DeviceIdentityStore(tokenStore: account.vault, allowsOwner: { _ in true }, identityChanged: { _ in })
+        let outcome = await E2EEAutoEnrollment.runLive(api: api, label: "iPhone", identityStore: store, markerStore: account.vault)
+        print("[QA appel croisé] inscription : \(outcome.map { "\($0)" } ?? "aucune")")
+        XCTAssertEqual(outcome?.deviceAccepted, true, "Appareil inscrit")
     }
 
     private func become(_ account: Account, base: URL, root: URL) throws -> Session {
@@ -198,6 +213,7 @@ final class E2EEV2LocalCallQATests: XCTestCase {
         let calleeUserId = try await login(email: calleeEmail, password: password, base: base, run: run).userId
 
         let session = try become(caller, base: base, root: root)
+        try await enroll(caller, api: session.api)
         guard await session.bind() else { return XCTFail("Session de l'appelant") }
         // Une conversation v2 existante (`…_CONVERSATION`), synchronisée, ou un groupe neuf.
         let conversationId: String
@@ -224,6 +240,7 @@ final class E2EEV2LocalCallQATests: XCTestCase {
             "conversationId": conversationId, "callId": initiated.id, "callerUserId": caller.userId,
             "callerDeviceId": descriptor.descriptor.callerDeviceId, "livekitIdentity": initiated.livekitIdentity ?? "",
             "calleeUserId": calleeUserId, "createdAtMs": descriptor.descriptor.createdAtMs,
+            "passage": environment("SQ_E2EE_V2_CROSS_CALL_PASSAGE") ?? "",
         ], options: [.sortedKeys]).write(to: handoffURL, options: .atomic)
 
         if environment("SQ_E2EE_V2_CROSS_CALL_MEDIA") == "0" {
@@ -241,7 +258,7 @@ final class E2EEV2LocalCallQATests: XCTestCase {
             XCTAssertEqual(received["descriptorVerified"] as? Bool, true, "Descripteur vérifié par l'appelé")
             XCTAssertEqual(received["answered"] as? Bool, true, "Réponse signée acceptée par le serveur : \(received)")
         } else {
-            try await Self.crossExchange(call: initiated, media: media, calleeUserId: calleeUserId, wait: wait)
+            try await Self.crossExchange(call: initiated, media: media, calleeUserId: calleeUserId, wait: wait, service: session.service, api: session.api, descriptor: descriptor)
         }
         try await session.service.end(callId: initiated.id)
     }
@@ -273,6 +290,7 @@ final class E2EEV2LocalCallQATests: XCTestCase {
         let callee = try await login(email: calleeEmail, password: password, base: base, run: run)
         let callerUserId = try await login(email: callerEmail, password: password, base: base, run: run).userId
         let session = try become(callee, base: base, root: root)
+        try await enroll(callee, api: session.api)
         let bound = await session.bind()
         XCTAssertTrue(bound, "Session liée à l'appareil")
         // Prêt : l'autre plateforme peut appeler.
@@ -308,10 +326,16 @@ final class E2EEV2LocalCallQATests: XCTestCase {
         let verification = await session.calls.verify(descriptor, conversationId: conversationId, callId: callId, ringing: true)
         XCTAssertEqual(verification, .verified(descriptor.descriptor), "Descripteur de \(callerUserId) vérifié")
         guard case .verified = verification else { return }
+        // `…_ANSWER_AFTER` : laisse sonner, le temps que l'appelant perde son réseau.
+        if let delay = environment("SQ_E2EE_V2_CROSS_CALL_ANSWER_AFTER").flatMap(TimeInterval.init) {
+            qaMark("ça sonne, réponse dans \(Int(delay)) s")
+            try await Task.sleep(for: .seconds(delay))
+        }
         let answered = try await session.service.answer(callId: callId, e2ee: true)
+        qaMark("décroché")
         let media = try await session.calls.liveKitSession(for: descriptor, liveKitURL: try XCTUnwrap(answered.liveKitUrl))
         defer { Task { try? await session.service.end(callId: callId) } }
-        try await Self.crossExchange(call: answered, media: media, calleeUserId: callerUserId, wait: 60)
+        try await Self.crossExchange(call: answered, media: media, calleeUserId: callerUserId, wait: 60, service: session.service, api: session.api, descriptor: descriptor, isOutgoing: false)
         try await session.service.end(callId: callId)
     }
 
@@ -441,14 +465,29 @@ final class E2EEV2LocalCallQATests: XCTestCase {
     }
 
     @MainActor
-    private static func crossExchange(call: CallSession, media: E2EEV2LiveKitSession, calleeUserId: String, wait: TimeInterval) async throws {
+    private static func crossExchange(
+        call: CallSession, media: E2EEV2LiveKitSession, calleeUserId: String, wait: TimeInterval,
+        service: CallsService, api: APIClient, descriptor: E2EEV2SignedCallDescriptor, isOutgoing: Bool = true
+    ) async throws {
+        let environment = ProcessInfo.processInfo.environment
+        func setting(_ name: String) -> String? {
+            environment["SQ_E2EE_V2_CROSS_CALL_\(name)"] ?? environment["TEST_RUNNER_SQ_E2EE_V2_CROSS_CALL_\(name)"]
+        }
         var received: [(sender: String?, text: String)] = []
         var losses: [E2EEV2CallTrustLoss] = []
-        let client = LiveKitClient()
+        // Le gestionnaire d'appels de l'app, sans CallKit : ses essais, ses attentes et ses fins sont ceux d'un vrai appel.
+        let network = QACutCallsService(service)
+        let manager = CallManager(callsService: network, api: api)
+        let client = manager.liveKit
+        manager.debugAdopt(.init(
+            id: UUID(), callId: call.id, conversationId: descriptor.descriptor.conversationId, handle: "Appel croisé",
+            hasVideo: false, isOutgoing: isOutgoing, isAnswered: true, requiresE2EE: true, e2eeDescriptor: descriptor
+        ))
         client.onDataReceived = { sender, data, topic in
             if topic == "sq.qa.cross" { received.append((sender, String(decoding: data, as: UTF8.self))) }
         }
-        client.onE2EETrustLost = { losses.append($0) }
+        let endsOnTrustLoss = client.onE2EETrustLost
+        client.onE2EETrustLost = { losses.append($0); endsOnTrustLoss?($0) }
         let start = Date()
         LiveKitClient.qaDataTrace = { print(String(format: "[QA appel croisé] +%.2f s ", Date().timeIntervalSince(start)) + $0) }
         defer {
@@ -461,6 +500,20 @@ final class E2EEV2LocalCallQATests: XCTestCase {
             e2eeSession: media, mediaSetupMode: .localQADataOnly
         )
         XCTAssertEqual(client.state, .connected)
+        manager.watchAbsentPeople()
+        let sendsTone = setting("TONE") == "1"
+        let voice = try setting("VOICE").map { try QAVoiceSource(url: URL(fileURLWithPath: $0)) }
+        // `…_CUT` : secondes sans réseau de cet appareil, simulées, `…_CUT_AT` secondes après le début de la voix.
+        let cut = setting("CUT").flatMap(TimeInterval.init), cutAt = setting("CUT_AT").flatMap(TimeInterval.init) ?? 20
+        let watchesDeparture = client.onParticipantLeft, rejoins = client.onRejoinNeeded
+        client.onParticipantLeft = { userId in qaMark("l'autre a quitté la salle"); watchesDeparture?(userId) }
+        client.onRejoinNeeded = { qaMark("salle à quitter et à rejoindre"); rejoins?() }
+        let ear = QAToneMeter()
+        if sendsTone {
+            // 660 Hz d'ici, 440 Hz d'Android : chacun reconnaît le son de l'autre, pas le sien.
+            AudioManager.shared.capturePostProcessingDelegate = QAToneSource(hertz: 660)
+            AudioManager.shared.renderPreProcessingDelegate = ear
+        }
         // Le paquet de l'appelé n'arrive qu'une fois sa jonction prouvée. Un état
         // toutes les 5 s, pour situer un blocage avec l'autre plateforme.
         let deadline = Date().addingTimeInterval(wait)
@@ -475,7 +528,7 @@ final class E2EEV2LocalCallQATests: XCTestCase {
             if peers > 1 { return client.isE2EEVerified && client.remoteAudios.count >= peers }
             return !received.isEmpty || (client.isE2EEVerified && !(client.remoteAudios.isEmpty && client.remoteVideos.isEmpty))
         }
-        while !done(), Date() < deadline {
+        while !done(), Date() < deadline, client.state != .ended {
             if Date().timeIntervalSince(lastReport) >= 5 {
                 lastReport = Date()
                 print("[QA appel croisé] état=\(client.state) arrivé=\(client.remoteJoinedAt.map { "\($0)" } ?? "non")"
@@ -484,11 +537,70 @@ final class E2EEV2LocalCallQATests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(200))
         }
+        if !done(), setting("EXPECT") == "ended" {
+            qaMark("fin sans preuve : état=\(client.state) message=\(manager.endNotice.map { "\($0.title) \($0.message ?? "")" } ?? "aucun")")
+            return XCTAssertEqual(client.state, .ended, "L'appel devait prendre fin")
+        }
         guard done() else { return XCTFail("Délai dépassé : ni paquet ni piste prouvée de l'appelé") }
         if let sender = received.first?.sender {
             XCTAssertTrue(sender.hasPrefix(calleeUserId + "."), "Identité LiveKit prouvée de l'appelé : \(sender)")
         }
         XCTAssertTrue(client.isE2EEVerified)
+        if let voice {
+            AudioManager.shared.capturePostProcessingDelegate = voice
+            AudioManager.shared.renderPreProcessingDelegate = ear
+            try await client.debugPublishSyntheticMicrophone()
+            voice.start()
+            qaMark("voix lancée")
+            var hasCut = false, published = 0
+            let seconds = setting("SECONDS").flatMap(Int.init) ?? Int(voice.duration) + 2
+            for second in 1...seconds where client.state == .connected {
+                try await Task.sleep(for: .seconds(1))
+                if let cut, !hasCut, second >= Int(cutAt) {
+                    hasCut = true
+                    qaMark("coupure simulée de \(Int(cut)) s")
+                    network.cut(for: cut) {
+                        manager.debugNetworkReturned()
+                        // Comme `SignalQuestApp` au retour du réseau.
+                        Task { await manager.retryPendingCallTerminations() }
+                    }
+                    if let hangUp = setting("HANGUP").flatMap(TimeInterval.init) {
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(hangUp))
+                            qaMark("je raccroche")
+                            manager.endActiveCall()
+                        }
+                    }
+                    try? await client.debugSimulate(.fullReconnect)
+                }
+                // Le micro synthétique du banc n'est pas republié par l'app.
+                if client.rejoinBudget.rejoined > published, !client.isRejoining {
+                    published = client.rejoinBudget.rejoined
+                    qaMark("salle rejointe, reprise n° \(published)")
+                    try? await client.debugPublishSyntheticMicrophone()
+                }
+                qaMark("s=\(second) reçu \(ear.summary) vérifié=\(client.isE2EEVerified)"
+                     + " reconnexion=\(client.isReconnecting) attendu=\(manager.awaitedName ?? "personne") liaisonsPerdues=\(client.lostUserIds.count) cadenas=\(client.showsVerifiedLock) pertes=\(losses)")
+            }
+            qaMark("fin de la voix : état=\(client.state) reprises=\(client.rejoinBudget.rejoined)"
+                 + " message=\(manager.endNotice.map { "\($0.title) \($0.message ?? "")" } ?? "aucun")")
+            if setting("EXPECT") == "ended" {
+                XCTAssertEqual(client.state, .ended, "L'appel devait prendre fin")
+                // Le serveur ne doit l'apprendre que par l'app.
+                while network.isCut { try await Task.sleep(for: .milliseconds(200)) }
+                try await Task.sleep(for: .seconds(3))
+                return
+            }
+            XCTAssertTrue(client.isE2EEVerified, "Appel vérifié à la fin")
+            if cut != nil { XCTAssertEqual(client.rejoinBudget.rejoined, 1, "Une reprise") }
+        } else if sendsTone {
+            try await client.debugPublishSyntheticMicrophone()
+            print("[QA appel croisé] tonalité de 660 Hz publiée")
+            for _ in 0..<10 where client.state == .connected {
+                try await Task.sleep(for: .seconds(2))
+                print("[QA appel croisé] son reçu : \(ear.summary) vérifié=\(client.isE2EEVerified) pertes=\(losses)")
+            }
+        }
         // Laisse passer quelques secondes de média pour compter les échecs.
         try await Task.sleep(for: .seconds(5))
         print("[QA appel croisé] fin : paquets=\(received.count) pistesAudio=\(client.remoteAudios.count) pistesVidéo=\(client.remoteVideos.count) échecsDéchiffrement=\(client.e2eeDataDecryptionFailureCount)")
@@ -544,5 +656,176 @@ final class E2EEV2LocalCallQATests: XCTestCase {
             guard Date() < deadline else { return XCTFail("Délai dépassé : \(label)") }
             try await Task.sleep(for: .milliseconds(100))
         }
+    }
+}
+
+/// Ligne horodatée à la milliseconde, pour la rapprocher de celles de l'autre plateforme.
+private func qaMark(_ text: String) {
+    print("[QA appel croisé] \(Date().ISO8601Format(.iso8601(timeZone: .current, includingFractionalSeconds: true))) \(text)")
+}
+
+/// Service d'appels réel, dont la route de reprise répond « réseau absent » pendant une coupure simulée.
+private final class QACutCallsService: CallsServicing, @unchecked Sendable {
+    private let service: CallsService
+    private let lock = NSLock()
+    private var backAt: Date?
+
+    init(_ service: CallsService) { self.service = service }
+
+    @MainActor
+    func cut(for seconds: TimeInterval, then returned: @escaping @MainActor () -> Void) {
+        lock.withLock { backAt = Date().addingTimeInterval(seconds) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            qaMark("réseau simulé revenu")
+            returned()
+        }
+    }
+
+    var isCut: Bool { lock.withLock { backAt.map { $0 > Date() } ?? false } }
+
+    func rejoin(_ descriptor: E2EEV2SignedCallDescriptor) async -> CallRejoinOutcome {
+        guard !isCut else {
+            qaMark("essai de reprise sans réseau")
+            return .retry
+        }
+        let outcome = await service.rejoin(descriptor)
+        switch outcome {
+        case .joined: qaMark("route de reprise : jeton reçu")
+        case .retry: qaMark("route de reprise : à réessayer")
+        case .ended(let code): qaMark("route de reprise : \(code)")
+        }
+        return outcome
+    }
+
+    func liveState(callId: String) async throws -> CallLiveState {
+        let state = try await service.liveState(callId: callId)
+        qaMark("état lu : \(state.status) \(state.participants.map(\.status))")
+        return state
+    }
+
+    func initiate(conversationId: String, mode: String, e2ee: E2EEV2SignedCallDescriptor?) async throws -> CallSession {
+        try await service.initiate(conversationId: conversationId, mode: mode, e2ee: e2ee)
+    }
+    func answer(callId: String, e2ee: Bool) async throws -> CallSession { try await service.answer(callId: callId, e2ee: e2ee) }
+    func reject(callId: String) async throws { try await service.reject(callId: callId) }
+    func end(callId: String) async throws {
+        guard !isCut else {
+            qaMark("raccrochage sans réseau, gardé pour le retour")
+            throw URLError(.notConnectedToInternet)
+        }
+        qaMark("raccroché auprès du serveur")
+        try await service.end(callId: callId)
+    }
+    func pending() async throws -> [CallSession] { try await service.pending() }
+    func history() async throws -> [CallSession] { try await service.history() }
+    func clearHistory() async throws { try await service.clearHistory() }
+    func deleteEntry(callId: String) async throws { try await service.deleteEntry(callId: callId) }
+}
+
+/// Remplace le micro par un enregistrement, à l'heure où il en serait : après une coupure, il reprend plus loin, et
+/// ce qui manque chez l'autre se lit directement.
+private final class QAVoiceSource: NSObject, AudioCustomProcessingDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private let samples: [Int16]
+    private let fileRate: Double
+    private var rate = 48_000.0
+    private var position = 0.0
+    private var startedAt: ContinuousClock.Instant?
+
+    var duration: TimeInterval { Double(samples.count) / fileRate }
+
+    /// WAV mono 16 bits, comme `~/Site/qa/cross-call/voix-120s.wav`.
+    init(url: URL) throws {
+        let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
+        try file.read(into: buffer)
+        samples = Array(UnsafeBufferPointer(start: try XCTUnwrap(buffer.int16ChannelData)[0], count: Int(buffer.frameLength)))
+        fileRate = file.processingFormat.sampleRate
+    }
+
+    func start() { lock.withLock { startedAt = .now; position = 0 } }
+
+    func audioProcessingInitialize(sampleRate sampleRateHz: Int, channels: Int) { lock.withLock { rate = Double(sampleRateHz) } }
+
+    func audioProcessingProcess(audioBuffer: LKAudioBuffer) {
+        lock.withLock {
+            if let startedAt {
+                let elapsed = startedAt.duration(to: .now)
+                let expected = (Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18) * fileRate
+                if abs(expected - position) > fileRate / 5 { position = expected }
+            }
+            for frame in 0..<audioBuffer.frames {
+                let index = Int(position)
+                let value = startedAt != nil && samples.indices.contains(index) ? Float(samples[index]) : 0
+                for channel in 0..<audioBuffer.channels { audioBuffer.rawBuffer(forChannel: channel)[frame] = value }
+                if startedAt != nil { position += fileRate / rate }
+            }
+        }
+    }
+
+    func audioProcessingRelease() {}
+}
+
+/// Remplace le micro par une tonalité pure.
+private final class QAToneSource: NSObject, AudioCustomProcessingDelegate, @unchecked Sendable {
+    private let hertz: Double
+    private var rate = 48_000.0
+    private var phase = 0.0
+
+    init(hertz: Double) { self.hertz = hertz }
+
+    func audioProcessingInitialize(sampleRate sampleRateHz: Int, channels: Int) { rate = Double(sampleRateHz) }
+
+    func audioProcessingProcess(audioBuffer: LKAudioBuffer) {
+        let step = 2 * Double.pi * hertz / rate
+        for frame in 0..<audioBuffer.frames {
+            // Échantillons à l'échelle du 16 bits, comme tout le traitement de WebRTC.
+            let value = Float(sin(phase) * 8_000)
+            for channel in 0..<audioBuffer.channels { audioBuffer.rawBuffer(forChannel: channel)[frame] = value }
+            phase = (phase + step).truncatingRemainder(dividingBy: 2 * Double.pi)
+        }
+    }
+
+    func audioProcessingRelease() {}
+}
+
+/// Mesure le son décodé, juste avant qu'il soit joué : niveau, et part de chaque tonalité attendue.
+private final class QAToneMeter: NSObject, AudioCustomProcessingDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var rate = 48_000.0
+    private var samples: [Float] = []
+    private var total = 0
+
+    func audioProcessingInitialize(sampleRate sampleRateHz: Int, channels: Int) {
+        lock.withLock { rate = Double(sampleRateHz); samples.removeAll() }
+    }
+
+    func audioProcessingProcess(audioBuffer: LKAudioBuffer) {
+        guard audioBuffer.channels > 0 else { return }
+        let chunk = UnsafeBufferPointer(start: audioBuffer.rawBuffer(forChannel: 0), count: audioBuffer.frames)
+        lock.withLock {
+            total += chunk.count
+            samples.append(contentsOf: chunk)
+            if samples.count > Int(rate) { samples.removeFirst(samples.count - Int(rate)) }
+        }
+    }
+
+    func audioProcessingRelease() {}
+
+    var summary: String {
+        let (window, rate, total) = lock.withLock { (samples, rate, total) }
+        guard !window.isEmpty else { return "rien (\(total) échantillons)" }
+        let energy = window.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(window.count)
+        func share(_ hertz: Double) -> Int {
+            var (re, im) = (0.0, 0.0)
+            for (index, sample) in window.enumerated() {
+                let angle = 2 * Double.pi * hertz * Double(index) / rate
+                re += Double(sample) * cos(angle); im += Double(sample) * sin(angle)
+            }
+            let n = Double(window.count)
+            return energy > 0 ? Int((200 * (re * re + im * im) / (n * n) / energy).rounded()) : 0
+        }
+        return "niveau=\(Int(energy.squareRoot())) 440 Hz=\(share(440)) % 660 Hz=\(share(660)) % sur \(total) échantillons"
     }
 }

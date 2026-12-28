@@ -256,6 +256,27 @@ enum CallsServiceError: LocalizedError, Equatable {
     }
 }
 
+/// État d'un appel en cours (`GET /api/calls/{callId}`) : qui a raccroché, qui a seulement perdu le réseau.
+struct CallLiveState: Decodable, Equatable, Sendable {
+    struct Participant: Decodable, Equatable, Sendable {
+        let userId: String
+        let status: String
+    }
+
+    let callId: String
+    let status: String
+    let participants: [Participant]
+}
+
+/// Issue d'un essai de reprise.
+enum CallRejoinOutcome: Equatable {
+    case joined(CallSession)
+    /// Réseau, serveur occupé ou nonce déjà vu : un autre essai peut réussir.
+    case retry
+    /// L'appel prend fin.
+    case ended(code: String)
+}
+
 /// Corps et réponses d'un appel chiffré (E.4), envoyés en requête signée par
 /// l'appareil, une seule fois et sans reprise transparente.
 enum CallE2EEV2Wire {
@@ -286,6 +307,24 @@ enum CallE2EEV2Wire {
             throw CallsServiceError.invalidE2EEResponse
         }
         return session
+    }
+
+    /// La réponse à `rejoin` porte, à l'octet, le descripteur de l'appel en cours : l'appelant ne peut pas
+    /// revérifier un descripteur qu'il a signé lui-même (§10.6).
+    static func decodeRejoined(_ data: Data, descriptor: E2EEV2SignedCallDescriptor) throws -> CallSession {
+        let session = try JSONDecoder.signalQuest.decode(CallSession.self, from: data)
+        guard session.id == descriptor.descriptor.callId, session.e2eeV2 == descriptor else {
+            throw CallsServiceError.invalidE2EEResponse
+        }
+        return session
+    }
+
+    /// Refus de `rejoin` qui vaut un nouvel essai ; tout autre code met fin à l'appel (CALL-REJOIN-1).
+    static func mayRetryRejoin(status: Int?, code: String?) -> Bool {
+        guard let status else { return true }
+        if code == "E2EE_REQUEST_REPLAYED" || status == 429 { return true }
+        // Un 5xx sans code du chiffrement vient du chemin (proxy, redémarrage), pas de la porte d'activation.
+        return status >= 500 && code?.hasPrefix("E2EE_") != true
     }
 
     /// La réponse à `answer` porte un descripteur pour cet appel ; l'appelé le
@@ -344,6 +383,9 @@ protocol CallsServicing: Sendable {
         callId: String,
         e2ee: Bool
     ) async throws -> CallSession
+    /// Reprise d'un appel chiffré après une coupure (§10.6).
+    func rejoin(_ descriptor: E2EEV2SignedCallDescriptor) async -> CallRejoinOutcome
+    func liveState(callId: String) async throws -> CallLiveState
     func reject(callId: String) async throws
     func end(callId: String) async throws
     func pending() async throws -> [CallSession]
@@ -367,6 +409,9 @@ extension CallsServicing {
     func answer(callId: String) async throws -> CallSession {
         try await answer(callId: callId, e2ee: false)
     }
+
+    func rejoin(_ descriptor: E2EEV2SignedCallDescriptor) async -> CallRejoinOutcome { .ended(code: "UNAVAILABLE") }
+    func liveState(callId: String) async throws -> CallLiveState { throw APIError.transport("liveState") }
 
     func history(page: Int, limit: Int) async throws -> [CallSession] { try await history() }
     func cachedHistory() async -> [CallSession] { [] }
@@ -419,6 +464,29 @@ final class CallsService: CallsServicing {
             throw CallsServiceError.invalidE2EEResponse
         }
         return session
+    }
+
+    func rejoin(_ descriptor: E2EEV2SignedCallDescriptor) async -> CallRejoinOutcome {
+        switch await e2eeTransport.postJSON(
+            path: "/api/calls/rejoin",
+            body: CallE2EEV2Wire.answerBody(callId: descriptor.descriptor.callId),
+            expectedOwnerScopeId: LocalAccountScope.currentOwnerScopeId,
+            capabilitySet: .calls
+        ) {
+        case .success(let value, _, _):
+            guard let session = try? CallE2EEV2Wire.decodeRejoined(value, descriptor: descriptor) else {
+                return .ended(code: "INVALID_RESPONSE")
+            }
+            return .joined(session)
+        case .failure(let failure) where CallE2EEV2Wire.mayRetryRejoin(status: failure.statusCode, code: failure.code):
+            return .retry
+        case .failure(let failure):
+            return .ended(code: failure.code ?? "HTTP_\(failure.statusCode ?? 0)")
+        }
+    }
+
+    func liveState(callId: String) async throws -> CallLiveState {
+        try await api.request(APIEndpoint(path: "/api/calls/\(callId)"), as: CallLiveState.self)
     }
 
     private func executeE2EECall(path: String, body: Data) async throws -> Data {

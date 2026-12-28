@@ -135626,6 +135626,38 @@
           }
         }
       }
+    },
+    "Reconnexion de %@…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnecting %@…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnexion de %@…"
+          }
+        }
+      }
+    },
+    "%@ n’a pas retrouvé le réseau à temps." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ didn’t get back online in time."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ n’a pas retrouvé le réseau à temps."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

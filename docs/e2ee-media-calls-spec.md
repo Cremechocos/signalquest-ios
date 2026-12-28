@@ -1,6 +1,6 @@
 # Chiffrement de bout en bout complet — spécification commune (v2)
 
-> Statut : **proposition v0.4.42**, à valider par les sessions iOS, Android et
+> Statut : **proposition v0.4.43**, à valider par les sessions iOS, Android et
 > serveur (qui porte aussi le web) avant tout développement. Le chantier
 > démarre au plan 3. Son **jalon A**, des appels chiffrés de bout en bout sur
 > iOS, Android et le web, est la condition de la bêta TestFlight iOS des
@@ -202,6 +202,13 @@
 >   démarrage ; la clé d'accord et l'UIK restent soumises au déverrouillage ;
 >   la clé de l'époque courante suit la règle des aperçus (§2.6). Aucun
 >   vecteur ne change.
+> - v0.4.43 (27/12/2026) : reprise d'un appel chiffré après une coupure (§10.3,
+>   §10.4, §10.6, D.11). L'app quitte la salle et rejoint le même appel, avec une
+>   preuve neuve, au lieu d'y mettre fin. Décision d'Alexandre du 26/12, texte
+>   accordé par les quatre sessions. Clé d'accord logicielle sous Android 12 et
+>   12L avant KeyMint (§2.6), constaté par la session Android le 28/12. Délai de
+>   preuve porté de 10 à 30 secondes (§10.6, « Personne sans preuve ») :
+>   décision d'Alexandre du 28/12.
 > - v0.4.42 (23/12/2026) : attente du remplissage (§10.4). Les 5 et 10 secondes
 >   ne comptent que le temps où des paquets de la piste arrivent : une coupure
 >   de réseau ne met plus fin à un appel chiffré. Décision d'Alexandre du
@@ -557,9 +564,12 @@ persistante par message et la guérison continue. Il est à évaluer pour une v3
 - **Android** : clés d'appareil dans le Keystore, en environnement d'exécution
   sécurisé (TEE). StrongBox est lent et n'offre presque jamais l'accord de
   clé : on ne l'utilise, s'il existe, que pour la clé qui chiffre l'UIK. Avant
-  Android 12 (API 30 et moins), l'accord de clé du Keystore
-  (`PURPOSE_AGREE_KEY`, API 31) n'existe pas. La clé d'accord est alors
-  logicielle, chiffrée par une clé Keystore.
+  Android 13 (API 32 et moins), la clé d'accord est logicielle, scellée par une
+  clé Keystore. L'accord de clé du Keystore (`PURPOSE_AGREE_KEY`, API 31)
+  n'existe pas avant Android 12. Sous Android 12 et 12L, un coffre antérieur à
+  KeyMint perd une place à chaque accord de clé, jusqu'au redémarrage du
+  téléphone, et se bloque au seizième. Avec KeyMint, la clé peut rester dans le
+  Keystore dès Android 12.
 - **Web** : §2.7.
 - La **clé d'accord** de chaque appareil tourne tous les 30 jours. La nouvelle
   clé reçoit un nouveau certificat (`keyVersion` + 1).
@@ -1265,10 +1275,12 @@ affichage**, et dans l'outil de modération.
 
 ### 10.3 Réglages LiveKit figés, sur les trois SDK
 
-SDK de référence : `client-sdk-swift` 2.17.0 (2.15.0 au moins, première
-version qui expose `discardFrameWhenCryptorNotReady` et
-`keyDerivationAlgorithm`), `livekit-android` 2.27.0, `livekit-client` (JS)
-2.18.x. Chaque changement de version refait le vecteur et l'appel croisé.
+SDK de référence : `client-sdk-swift` 2.21.0, `livekit-android` 2.27.0,
+`livekit-client` (JS) 2.18.x. Chaque changement de version refait le vecteur et
+l'appel croisé. En Swift, la 2.15.0 est la première à exposer
+`discardFrameWhenCryptorNotReady` et `keyDerivationAlgorithm`, et la 2.20.0 la
+première à ne plus perdre, à la connexion, la réponse de l'app à l'offre du
+serveur.
 
 - **Tous les réglages sont posés explicitement**, jamais laissés aux défauts,
   qui diffèrent d'un SDK à l'autre.
@@ -1300,9 +1312,14 @@ version qui expose `discardFrameWhenCryptorNotReady` et
   pendant un appel.
   - Un changement qui imposerait une nouvelle époque met fin à l'appel :
     membre ou appareil retiré, révoqué ou mis à l'écart. L'app affiche
-    « L'appel a pris fin : la conversation a changé de clé ». Au plus tard,
-    le client y met fin dès qu'il enregistre une époque plus récente pour la
-    conversation de l'appel.
+    « L'appel a pris fin : la conversation a changé de clé ». Au plus tard, le
+    client y met fin dès qu'il enregistre une époque plus récente pour la
+    conversation de l'appel. Le serveur y met fin aussi, sans attendre une
+    app, quand un appareil qui a reçu un jeton pour cet appel est retiré, ou
+    que son compte sort de la conversation ou est supprimé : `ENDED` et
+    événement `ended` (`CANCELLED` et `cancelled` si l'appel sonnait encore),
+    puis salle supprimée. Sans cela, l'appareil garderait un jeton valable une
+    heure.
   - L'appel peut être relancé sous la nouvelle époque.
   - `ratchetKey` est interdit.
 - **SIF** : les trois SDK appliquent d'office celui du serveur, à chaque
@@ -1312,8 +1329,11 @@ version qui expose `discardFrameWhenCryptorNotReady` et
   ignorent en gardant l'ancien marqueur. Le test négatif de COM-1 le prouve.
   - Le SDK Swift le repose à chaque réponse de jonction, donc à chaque
     **reconnexion complète**, qui réintègre aussi les participants sans
-    événement. Un appel chiffré prend donc fin dès le début d'une reconnexion
-    complète ; une reconnexion rapide le laisse continuer.
+    événement. **Le SDK ne fait donc jamais de reconnexion complète dans un
+    appel chiffré.** Une reconnexion rapide laisse l'appel continuer, 10
+    secondes au plus. Ensuite, ou dès le début d'une reconnexion complète,
+    l'app quitte la salle et rejoint le même appel comme une première fois
+    (§10.6).
   - Une reconnexion rapide garde les chiffreurs. Ceux-ci ne réannoncent
     « OK » qu'après une erreur (constaté avec Swift 2.17.0) : leurs états
     restent valables et ne sont jamais remis à zéro, sans quoi l'appel ne
@@ -1322,7 +1342,7 @@ version qui expose `discardFrameWhenCryptorNotReady` et
   refusé. La preuve de jonction y passe.
 - Un SDK qui ne permet pas ces réglages n'offre pas d'appel chiffré : il est
   monté de version ou corrigé. En Swift, les deux derniers réglages existent
-  depuis 2.15.0 ; iOS est passé à 2.17.0, qui corrige aussi le chiffrement du
+  depuis 2.15.0 ; la 2.17.0 corrige aussi le chiffrement du
   canal de données (COM-1). Le marqueur SIF reçu à chaque jonction y est
   remplacé par 32 octets aléatoires dès la jonction terminée.
 
@@ -1347,9 +1367,11 @@ version qui expose `discardFrameWhenCryptorNotReady` et
     donc publiée muette, puis réactivée seulement une fois sa publication en
     `gcm` et son chiffreur dans l'état « OK » ;
   - une piste distante n'est jouée qu'une fois son participant prouvé (§10.4,
-    preuve de jonction) et son chiffreur dans l'état « OK ». Un participant qui
-    part puis revient garde l'heure de sa première arrivée pour le délai de
-    10 secondes.
+    preuve de jonction) et son chiffreur dans l'état « OK ». Un participant
+    sans preuve valide a 30 secondes à partir de son arrivée, au lieu de 10.
+    S'il revient sous un nouveau `sid`, avec ou sans départ annoncé, il a un
+    nouveau délai de 30 secondes, sous le plafond de 45 secondes du §10.6,
+    « Personne sans preuve ».
 - Toute piste distante non chiffrée est refusée : désabonnement et fin de
   l'appel.
 - Une piste n'est rendue que lorsque son cryptor est dans l'état « OK ».
@@ -1376,14 +1398,17 @@ version qui expose `discardFrameWhenCryptorNotReady` et
   - Un nouvel arrivant n'a pas reçu les preuves déjà envoyées. Chaque
     participant lui adresse donc la sienne : à son arrivée, puis en réponse à
     sa première preuve valide, qui montre que son canal fonctionne. Après une
-    reconnexion complète, le participant diffuse de nouveau sa preuve.
-    `joinedAtMs` reste celui de sa jonction ; une preuve reçue deux fois est
-    sans effet.
+    reprise (§10.6), le participant signe une nouvelle preuve, avec un
+    `joinedAtMs` strictement plus grand que le précédent. Ceux qui sont restés
+    renvoient la leur, inchangée. Dans une même salle et sous un même `sid`,
+    une preuve reçue deux fois est sans effet.
   - Le serveur peut perdre un paquet envoyé avant d'avoir annoncé un
     participant, ce qui prend jusqu'à environ 3 secondes (constaté avec
-    livekit-server 1.13.7). Chacun diffuse donc sa preuve à sa jonction et à
-    chaque arrivée annoncée, puis la rediffuse 1, 2, 4 et 7 secondes plus
-    tard. Les doublons sont sans effet.
+    livekit-server 1.13.7). Chacun diffuse donc sa preuve à sa jonction, à
+    chaque arrivée annoncée, à chaque nouveau `sid` d'une identité déjà
+    connue, et au retour d'une liaison, la sienne ou celle d'une autre
+    personne, tant que quelqu'un de présent n'est pas prouvé, puis la
+    rediffuse 1, 2, 4 et 7 secondes plus tard. Les doublons sont sans effet.
   - Un paquet chiffré dont le serveur n'a pas encore annoncé l'émetteur est
     ignoré : ni accepté, ni motif de coupure. Un paquet en clair coupe
     l'appel, même d'un émetteur inconnu.
@@ -1391,7 +1416,8 @@ version qui expose `discardFrameWhenCryptorNotReady` et
     destinataires dans sa charge : le SFU ne les voit pas et le diffuse à
     toute la salle (constaté dans Swift 2.17.0 et Android 2.27.0). Chacun
     traite donc toute preuve valide reçue, adressée ou non. On ne répond qu'à
-    la première preuve valide d'une identité, ce qui borne les échanges.
+    la première preuve valide de chaque couple identité et `sid`, ce qui borne
+    les échanges.
   - La preuve passe, comme toute donnée d'un appel chiffré, par le canal de
     données chiffré, jamais en clair. Chaque plateforme active ce chiffrement
     (Android 2.27.0 : `dataChannelEncryptionEnabled = true`) et pose la clé
@@ -1405,18 +1431,29 @@ version qui expose `discardFrameWhenCryptorNotReady` et
       vérifiés » (§12), jamais l'appareil local ;
     - la signature, en forme low-S.
   - Une preuve invalide met fin à l'appel aussitôt. L'identité portant
-    l'appareil, elle n'en change jamais en cours d'appel.
-  - Un participant sans preuve valide 10 secondes après son arrivée met fin
-    à l'appel, avec « Appel chiffré impossible ».
+    l'appareil, elle n'en change jamais en cours d'appel. Seule exception :
+    une preuve bien signée, du bon appel et de la bonne identité, mais trop
+    ancienne. Elle peut être un simple retard : elle est ignorée, et sans
+    preuve neuve dans le délai du §10.6 l'appel prend fin.
+    - Pour celui qui est resté, quand la personne est revenue sous un nouveau
+      `sid` : `joinedAtMs` inférieur ou égal au dernier prouvé.
+    - Pour celui qui revient : strictement inférieur seulement. Ceux qui sont
+      restés renvoient leur preuve d'origine, donc la même valeur. L'égalité
+      n'est acceptée que pour la première preuve acceptée de chaque identité
+      dans la nouvelle salle.
+  - Un participant présent, sans preuve valide au bout de son délai (30
+    secondes, §10.6), met fin à l'appel, avec « Appel chiffré impossible ».
   - Tant qu'un participant n'a pas prouvé son appareil, rien de lui n'est
     rendu ni remis à l'app, et le cadenas reste absent.
   - Le nom affiché d'un participant est celui de l'utilisateur prouvé, lu
     sur l'appareil parmi les membres de la conversation, jamais le nom du
     jeton LiveKit, que choisit le serveur. À défaut : « Participant ».
   - Vecteur : `call-join-proof-v1`.
-- Les états d'erreur (clé manquante, échec de chiffrement ou de
-  déchiffrement, erreur interne) retirent le cadenas et l'annoncent : l'appel
-  prend fin aussitôt. Une seule exception, le remplissage du serveur.
+- Les états d'erreur (clé manquante, échec de chiffrement ou de déchiffrement,
+  erreur interne) retirent le cadenas et l'annoncent : l'appel prend fin
+  aussitôt. Deux exceptions : le remplissage du serveur, et l'ancienne salle
+  qu'une app quitte pour une reprise (§10.6), dont les échecs de déchiffrement
+  et les départs annoncés par le SDK ne comptent plus.
 - **Remplissage du serveur** (accord iOS et Android du 23/12/2026) :
   livekit-server fabrique quelques images quand une personne s'en va, et
   quelques silences quand elle coupe son micro. Le marqueur SIF étant
@@ -1469,6 +1506,122 @@ version qui expose `discardFrameWhenCryptorNotReady` et
 - Android : `ConnectionService` autogéré, exclu du journal d'appels
   (`EXTRA_LOG_SELF_MANAGED_CALLS = false`, API 34 et plus).
 - Opus à débit constant.
+
+### 10.6 Reprise après une coupure
+
+Cette section ne vaut que pour un appel chiffré.
+
+- **Premier signe de coupure**, le premier des trois :
+  - la perte du réseau annoncée par le système, aussitôt ;
+  - une reconnexion annoncée par le SDK ;
+  - l'absence de tout paquet sur la liaison des médias pendant 6 à 10
+    secondes, réponses de liaison comprises, même si la signalisation répond
+    encore.
+
+  Le chronomètre part au premier signe ; pour un silence, entre le dernier
+  paquet reçu et le moment où l'app le constate. L'app affiche
+  « Reconnexion… » environ une seconde plus tard, et ne montre plus le cadenas
+  fermé.
+- **Coupure finie sans quitter la salle** : si la liaison revient dans la même
+  salle avant que l'app l'ait quittée, la coupure est finie et le chronomètre
+  s'arrête, sauf avant la fin d'une reprise, où l'ancien chronomètre continue.
+  Aucune nouvelle preuve n'est demandée pour un `sid` qui n'a pas changé. Le
+  cadenas revient dès que toutes les personnes présentes sont prouvées sous
+  leur `sid` actuel ; c'est immédiat si aucun `sid` n'a changé et si personne
+  n'est entré.
+- **Chronomètre** : 30 secondes depuis le premier signe de coupure,
+  reconnexion rapide comprise, mesurées à l'horloge, veille comprise. Au-delà,
+  l'appel prend fin, avec la cause, et l'app prévient le serveur (`leave`) dès
+  que le réseau le permet. Une app qui se réveille après ce délai met fin à
+  l'appel sans essayer.
+- **Fin de la reprise** : à la première preuve acceptée dans la nouvelle
+  salle, ou après 10 secondes si personne n'y est entré. Elle arrête le
+  chronomètre, pas l'appel. Une coupure suivante a son propre chronomètre, et
+  ne compte dans les dix que si elle mène à une nouvelle salle. Avant la fin
+  de la reprise :
+  - sans nouvelle coupure, c'est le délai de preuve (« Personne sans preuve »)
+    qui met fin à l'appel, pas le chronomètre de la reprise. Ce délai part de
+    l'arrivée de chaque personne, comme au §10.4 : dans une salle encore vide,
+    c'est l'attente de 35 secondes qui vaut ;
+  - en cas de nouvelle coupure, l'ancien chronomètre continue. Une reconnexion
+    rapide commencée dans la nouvelle salle garde pourtant ses 10 secondes,
+    même si les 30 secondes passent.
+- **Quitter la salle** : micro et caméra coupés, plus rien n'est joué ni
+  montré, cadenas retiré. Ni `end` ni `leave`. L'ancienne salle est vraiment
+  arrêtée avant `rejoin` : aucune jonction déjà lancée par le SDK ne peut
+  aboutir après coup sous la même identité. Une plateforme qui ne peut pas le
+  garantir met fin à l'appel. Si la personne raccroche pendant la coupure,
+  l'app appelle `leave` aussitôt et n'essaie plus.
+- **Gardé en mémoire seulement, jusqu'à la fin de l'appel** : la clé de trame,
+  le descripteur vérifié, les clés publiques des appareils certifiés et le
+  dernier `joinedAtMs` prouvé de chacun. Rien d'autre de vérifié avant la
+  coupure n'est gardé.
+- **`POST /api/calls/rejoin`**, requête signée, corps exactement `{callId}`.
+  Le serveur revérifie l'appareil, le compte, la conversation et l'époque
+  (courante et non compromise), retire l'ancienne connexion de la salle, puis
+  rend un jeton de 2 minutes sous la même identité. Le descripteur rendu est
+  identique, octet pour octet, à celui de l'appel ; sinon l'appel prend fin.
+  Réponses et conduite à tenir : `docs/contracts/call-rejoin-v1.md`, dépôt du
+  serveur.
+- **Avant chaque essai**, une époque plus récente met fin à l'appel (§10.3).
+- **Un seul essai à la fois, 8 secondes au plus, route comprise** : deux
+  essais en parallèle s'éjecteraient sous la même identité. Pendant une
+  reprise, une salle neuve fermée pour `DUPLICATE_IDENTITY` ou
+  `PARTICIPANT_REMOVED` est un essai raté, pas une fin : un retrait en retard
+  peut viser la nouvelle connexion. Dans un appel établi,
+  `PARTICIPANT_REMOVED` reste une fin.
+- **La preuve s'attache à l'identité et au `sid`.** Tout changement de `sid`
+  remet la personne à « non prouvée », avec ou sans événement du SDK : rien
+  d'elle n'est joué ni montré avant sa nouvelle preuve. L'app compare
+  elle-même le `sid`, à chaque événement et à chaque piste.
+- **Un départ de la salle ne termine plus l'appel** : une personne prouvée est
+  attendue 35 secondes. L'événement du serveur (`ended`, ou `sync` avec
+  `payload.leftBy` dans un groupe), sinon `GET /api/calls/{callId}` après 2
+  puis 10 secondes, dit si elle a raccroché (`left`) ou perdu le réseau
+  (`joined`). À la fin des 35 secondes, l'app appelle `leave` en tête-à-tête,
+  et rien dans un groupe. Si plus personne d'autre n'est dans la salle, n'est
+  attendu, ni ne sonne encore (`ringing`), l'app raccroche comme lors d'un
+  départ ordinaire, avec `leave` pour elle.
+- **Personne sans preuve** : jamais prouvée, ou revenue sous un nouveau `sid`
+  et pas encore prouvée.
+  - elle a 30 secondes pour prouver, à partir de son arrivée. L'état de sa
+    liaison donné par LiveKit ne change pas ce délai ;
+  - retirée par le serveur avant la fin de ce délai, elle est attendue comme
+    une personne prouvée : état lu après 2 puis 10 secondes, 35 secondes au
+    plus ;
+  - si elle revient, avec ou sans départ annoncé, elle a un nouveau délai,
+    sous le même plafond ;
+  - plafond : 45 secondes depuis sa première arrivée ou, si elle avait déjà
+    été prouvée, depuis son premier retour resté sans preuve ;
+  - à la fin du délai ou au plafond : présente et sans preuve, l'appel prend
+    fin pour tous, groupe compris, avec le message habituel de preuve
+    manquante. Absente, l'app dit « Connexion perdue » et met fin à l'appel en
+    tête-à-tête ; dans un groupe, elle n'est plus attendue et l'appel
+    continue ;
+  - pendant tout ce temps, rien d'elle n'est joué ni montré, et le cadenas
+    reste ouvert. Une preuve invalide met toujours fin à l'appel aussitôt ;
+  - tant que personne n'est prouvé, l'écran ne dit pas « En appel » et ne
+    compte pas la durée. Chaque app garde son propre texte d'attente. L'état
+    `LOST` donné par LiveKit peut servir à écrire « Reconnexion de… » et à
+    ouvrir le cadenas, sans effet sur les délais ; micro coupé, il n'arrive
+    pas, et l'autre n'est prévenu qu'au retrait, vers 21 secondes.
+- **Dix reprises au plus par appel et par identité**, comptées des deux côtés.
+  Celui qui revient compte les salles vraiment rejointes, pas les essais
+  ratés ; ceux qui restent comptent les changements de `sid` de cette
+  identité. Au onzième retour, l'appel prend fin.
+- **Vecteur d'initialisation** : la clé de trame ne change pas, donc un même
+  vecteur ne doit jamais servir deux fois. Cela repose sur ce que chaque SDK
+  tire de neuf. Son et image : SSRC et horodatage de départ, au hasard à
+  chaque salle sur le web ; SSRC, horodatage RTP et compteur sur Android et
+  iPhone, sans aléa ajouté par le chiffreur. Canal de données : 32 bits
+  aléatoires par paquet, plus, sur Android et iPhone, l'heure en millisecondes
+  et environ 16 bits tirés à chaque salle. Son et image du web mesurés dans
+  Chrome 159 ; canal de données du web lu dans livekit-client 2.18.8 ; le
+  reste lu dans webrtc-sdk m125 à m150 (Android) et m150 (iPhone). Aucun sel
+  de reprise n'est nécessaire tant que la limite de dix est tenue des deux
+  côtés.
+- Pendant la coupure, l'appel n'est pas inscrit parmi les terminés (§10.1), et
+  l'app se dit occupée.
 
 ---
 
@@ -2206,7 +2359,7 @@ serveur porte aussi le web.
   `e2eeV2` dans l'initiation, la VoIP et `pending` (§10.1).
 - **IOS-CALL-2** Clé de trame v2 et réglages LiveKit figés ; piste rendue
   seulement à l'état « OK » (§10.2 à §10.4).
-- **IOS-CALL-3** Preuve de jonction : envoi, vérification, fin à 10 secondes
+- **IOS-CALL-3** Preuve de jonction : envoi, vérification, fin à 30 secondes
   (§10.4).
 - **IOS-CALL-4** Règles d'usage (§10.0) : en v2, chiffré ou indisponible. En
   v1, la confirmation est faite (`05fda8fb`).
@@ -2630,7 +2783,7 @@ chaque élément de la partie en clair (v0.4.23).
   entier. Sa signature atteste que l'appareil nommé l'a écrite pour cet
   appel, pas que ce paquet vient de sa connexion : un rejeu ne prouve que son
   véritable auteur. Un participant déjà présent à l'arrivée est annoncé dès
-  la connexion pour cette attribution, son délai de 10 secondes partant plus
+  la connexion pour cette attribution, son délai de preuve partant plus
   tard. Tout
   autre paquet de données sans émetteur résolu est écarté. Aucune fonction
   ne dépend donc du canal de données entre plateformes, hors des preuves et
@@ -2683,17 +2836,25 @@ chaque élément de la partie en clair (v0.4.23).
     sans rien obtenir d'autre. Aucune décision (clé, fin d'appel, piste) ne
     dépend de ce paquet. La carte n'apparaît chez l'autre que pendant le
     partage, et disparaît 6 s après le dernier paquet.
-- **Rejeu d'une preuve** (v0.4.25) : une preuve est un jeton signé
-  qu'un serveur pourrait rejouer après le départ de son auteur. Chaque
-  appareil garde, pour chaque identité, la dernière heure de jonction
-  prouvée, même après son départ. Un retour n'est prouvé que par une heure
-  de jonction strictement plus récente, selon l'horloge de cet appareil :
-  une preuve d'avant le départ, identique à l'octet ou non, est refusée.
-  L'heure de jonction reste plausible : au plus 10 minutes avant
-  `createdAtMs` du descripteur, au plus 10 minutes dans le futur de
-  l'horloge locale. On ne compare jamais l'heure de jonction d'un pair à
-  l'heure de départ vue localement : deux horloges différentes refuseraient
-  un vrai retour.
+- **Rejeu d'une preuve** (v0.4.25) : une preuve est un jeton signé qu'un
+  serveur pourrait rejouer après le départ de son auteur. Chaque appareil
+  garde, pour chaque identité, la dernière heure de jonction prouvée, même
+  après son départ et même après sa propre reprise (§10.6). Pour celui qui est
+  resté, un retour, c'est-à-dire un nouveau `sid` pour la même identité, avec
+  ou sans départ annoncé, n'est prouvé que par une heure de jonction
+  strictement plus récente, selon l'horloge de cet appareil. Une preuve
+  d'avant la coupure, identique à l'octet ou non, est ignorée ; sans preuve
+  neuve dans le délai du §10.6, l'appel prend fin. Pour celui qui revient, une heure
+  égale à la dernière prouvée est acceptée, puisque ceux qui sont restés
+  renvoient leur preuve d'origine ; seule une heure strictement plus ancienne
+  est ignorée. L'égalité n'est acceptée que pour la première preuve acceptée
+  de chaque identité dans la nouvelle salle. Tant que la personne est prouvée
+  sous son `sid` actuel, toute autre preuve valide d'elle est ignorée et ne
+  change pas la dernière heure prouvée. L'heure de jonction reste plausible :
+  au plus 10 minutes avant `createdAtMs` du descripteur, au plus 10 minutes
+  dans le futur de l'horloge locale. On ne compare jamais l'heure de jonction
+  d'un pair à l'heure de départ vue localement : deux horloges différentes
+  refuseraient un vrai retour.
 - **livekit-client (web)** (v0.4.27) : jusqu'à la 2.22.3 au moins, un
   paquet de données chiffré part avec `EncryptedPacket.encryptionType` à
   `NONE`. Les autres SDK, et le client web lui-même, le lisent comme un

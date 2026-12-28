@@ -14,6 +14,115 @@ final class CallReliabilityTests: XCTestCase {
         super.tearDown()
     }
 
+    /// 28/12, premier appel chiffré sur un vrai iPhone : CallKit n'ouvre le micro qu'une fois l'action accomplie,
+    /// et la connexion attend ce micro. L'action s'accomplit donc avant la connexion, pour répondre comme pour appeler.
+    @MainActor
+    func testCallKitActionsAreFulfilledBeforeTheMediaConnection() async throws {
+        final class Answer: CXAnswerCallAction, @unchecked Sendable {
+            var outcome: String?
+            override func fulfill() { outcome = outcome ?? "accomplie" }
+            override func fail() { outcome = outcome ?? "échouée" }
+        }
+        final class Start: CXStartCallAction, @unchecked Sendable {
+            var outcome: String?
+            override func fulfill() { outcome = outcome ?? "accomplie" }
+            override func fail() { outcome = outcome ?? "échouée" }
+        }
+        let session = try decoder.decode(CallSession.self, from: Data(#"""
+        {"callId":"call-order","conversationId":"conversation-9","callerName":"Alice","callType":"AUDIO","status":"RINGING",
+         "e2eeRequired":false,"wsUrl":"ws://127.0.0.1:9","token":"jeton","roomName":"salle"}
+        """#.utf8))
+        XCTAssertNotNil(session.liveKitUrl)
+        XCTAssertNotNil(session.liveKitToken)
+        XCTAssertNotNil(session.liveKitRoom)
+        for isOutgoing in [false, true] {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [MockURLProtocol.self]
+            let network = URLSession(configuration: configuration)
+            defer { network.invalidateAndCancel() }
+            let api = APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()), session: network)
+            let manager = CallManager(callsService: ReachableCalls(session: session), api: api)
+            let id = UUID()
+            manager.debugAdopt(.init(
+                id: id, callId: isOutgoing ? nil : "call-order", conversationId: "conversation-9", handle: "Alice",
+                hasVideo: false, isOutgoing: isOutgoing, requiresE2EE: false
+            ))
+            let provider = CXProvider(configuration: CXProviderConfiguration())
+            defer { provider.invalidate() }
+            let answer = Answer(call: id), start = Start(call: id, handle: CXHandle(type: .generic, value: "Alice"))
+            // Aucun serveur à cette adresse : la connexion échoue, après l'action.
+            if isOutgoing { manager.provider(provider, perform: start) } else { manager.provider(provider, perform: answer) }
+            let end = ContinuousClock.now + .seconds(20)
+            while (isOutgoing ? start.outcome : answer.outcome) == nil, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(isOutgoing ? start.outcome : answer.outcome, "accomplie", isOutgoing ? "Appel sortant" : "Réponse")
+            await manager.liveKit.disconnect()
+        }
+    }
+
+    /// 28/12 : raccroché en mode avion, l'iPhone ne prévenait le serveur qu'à la prochaine ouverture de l'app, et
+    /// l'autre attendait son retour. Il le prévient dès que le réseau revient.
+    @MainActor
+    func testHangingUpOfflineTellsTheServerAsSoonAsTheNetworkReturns() async throws {
+        LocalAccountScope.activate(userId: "raccroche")
+        defer { LocalAccountScope.deactivate() }
+        let session = try decoder.decode(CallSession.self, from: Data(#"{"callId":"call-offline","status":"ACTIVE"}"#.utf8))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let network = URLSession(configuration: configuration)
+        defer { network.invalidateAndCancel() }
+        let suite = "call-offline-tests"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CallTerminationRetryStore(defaults: defaults)
+        let calls = ReachableCalls(session: session)
+        calls.isOnline = false
+        let manager = CallManager(
+            callsService: calls,
+            api: APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()), session: network),
+            terminationRetryStore: store
+        )
+        manager.networkReturns = { _ in
+            calls.isOnline = true
+            return true
+        }
+        let id = UUID()
+        manager.debugAdopt(.init(
+            id: id, callId: "call-offline", conversationId: "conversation-9", handle: "Alice",
+            hasVideo: false, isOutgoing: true, requiresE2EE: false
+        ))
+        let provider = CXProvider(configuration: CXProviderConfiguration())
+        defer { provider.invalidate() }
+        manager.provider(provider, perform: CXEndCallAction(call: id))
+        for _ in 0..<250 where calls.ended.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(calls.ended, ["call-offline"])
+        XCTAssertEqual(calls.attempts, 2, "un essai hors réseau, un au retour")
+        for _ in 0..<50 where !store.pending(ownerScopeId: "user:raccroche").isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(store.pending(ownerScopeId: "user:raccroche").isEmpty)
+    }
+
+    final class ReachableCalls: CallsServicing, @unchecked Sendable {
+        let session: CallSession
+        var isOnline = true
+        var attempts = 0
+        var ended: [String] = []
+        init(session: CallSession) { self.session = session }
+        func initiate(conversationId: String, mode: String, e2ee: E2EEV2SignedCallDescriptor?) async throws -> CallSession { session }
+        func answer(callId: String, e2ee: Bool) async throws -> CallSession { session }
+        func reject(callId: String) async throws {}
+        func end(callId: String) async throws {
+            attempts += 1
+            guard isOnline else { throw URLError(.notConnectedToInternet) }
+            ended.append(callId)
+        }
+        func leave(callId: String) async throws {}
+        func pending() async throws -> [CallSession] { [session] }
+        func history() async throws -> [CallSession] { [] }
+        func history(page: Int, limit: Int) async throws -> [CallSession] { [] }
+        func cachedHistory() async -> [CallSession] { [] }
+        func clearHistory() async throws {}
+        func deleteEntry(callId: String) async throws {}
+    }
+
     func testPendingSingletonContractDecodesCanonicalBackendShape() throws {
         let data = Data(#"""
         {
@@ -891,6 +1000,7 @@ final class CallReliabilityTests: XCTestCase {
         XCTAssertTrue(LiveKitDisconnectCause.isNetworkLoss(LiveKitError(.network)))
         XCTAssertTrue(LiveKitDisconnectCause.isNetworkLoss(LiveKitError(.timedOut)))
         XCTAssertTrue(LiveKitDisconnectCause.isNetworkLoss(LiveKitError(.serverPingTimedOut)))
+        XCTAssertTrue(LiveKitDisconnectCause.isNetworkLoss(LiveKitError(.stateMismatch)))
         XCTAssertFalse(LiveKitDisconnectCause.isNetworkLoss(LiveKitError(.roomDeleted)))
         XCTAssertFalse(LiveKitDisconnectCause.isNetworkLoss(LiveKitError(.participantRemoved)))
         XCTAssertFalse(LiveKitDisconnectCause.isNetworkLoss(nil))

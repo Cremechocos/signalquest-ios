@@ -6,6 +6,7 @@ import UIKit
 import CryptoKit
 import UserNotifications
 import Intents
+import Network
 import os
 
 enum CallTerminationAction: String, Codable, Equatable {
@@ -688,6 +689,12 @@ final class CallManager: NSObject, ObservableObject {
     /// vocales n'y touchent pas tant qu'il dure.
     static var isCallInProgress: Bool { AppDelegate.sharedCallManager?.activeCall != nil }
     @Published private(set) var endNotice: EndNotice?
+    /// Personne coupée dont on attend le retour (§10.6) : « Reconnexion de Léa… ».
+    @Published private(set) var awaitedName: String?
+    private var rejoinTask: Task<Void, Never>?
+    /// Attente entre deux essais, écourtée quand le réseau revient.
+    private var rejoinPause: Task<Void, Error>?
+    private var departures: [String: Task<Void, Never>] = [:]
     /// « Partager mon réseau » (D.11) : volontaire, coupé par défaut, arrêté
     /// avec l'appel.
     @Published private(set) var isSharingNetwork = false
@@ -720,6 +727,13 @@ final class CallManager: NSObject, ObservableObject {
     /// Garde l'app active un court instant pendant le sondage d'une sonnerie, pour
     /// qu'un appel annulé soit retiré sans attendre le retour au premier plan.
     private let ringBackground = BackgroundTaskScope()
+    /// Reprise d'un appel : la salle quittée, plus aucun son ne tient l'app éveillée, et iOS l'endormirait
+    /// écran verrouillé avant la fin des 30 secondes (essai réel du 28/12).
+    let rejoinBackground = BackgroundTaskScope()
+    private let terminationBackground = BackgroundTaskScope()
+    private var isReplayingTerminations = false
+    /// Remplacé par les tests.
+    var networkReturns: @Sendable (Duration) async -> Bool = { await CallManager.waitForNetwork(within: $0) }
     private var recentlyTerminatedCallIDs: [String: Date] = [:]
     private var epochObserver: NSObjectProtocol?
     private var pushTokenObserver: NSObjectProtocol?
@@ -751,6 +765,8 @@ final class CallManager: NSObject, ObservableObject {
         // room fermée, ou réseau tombé), LiveKit le signale → on clôt l'appel.
         liveKit.onRemoteDisconnect = { [weak self] networkLost in self?.handleRemoteDisconnect(networkLost: networkLost) }
         liveKit.onE2EETrustLost = { [weak self] reason in self?.handleE2EETrustLost(reason) }
+        liveKit.onRejoinNeeded = { [weak self] in self?.startRejoin() }
+        liveKit.onParticipantLeft = { [weak self] userId in self?.watchDeparture(of: userId) }
         liveKit.onDataReceived = { [weak self] sender, data, topic in
             if topic == CallRadioPacket.topic { self?.receiveNetwork(from: sender, data: data) }
         }
@@ -1007,6 +1023,15 @@ final class CallManager: NSObject, ObservableObject {
     }
 
     #if DEBUG
+    /// Banc local : suit un appel déjà rejoint, sans CallKit, qui raccroche tout seul au simulateur.
+    func debugAdopt(_ call: ActiveCall) { activeCall = call }
+
+    /// Banc local : retour du réseau, que le simulateur n'annonce pas.
+    func debugNetworkReturned() {
+        liveKit.rejoinNetworkReturned()
+        rejoinPause?.cancel()
+    }
+
     func presentQAEndNotice() {
         guard activeCall == nil else { return }
         endNotice = EndNotice(
@@ -1051,7 +1076,7 @@ final class CallManager: NSObject, ObservableObject {
 
     /// Temps écoulé depuis que l'autre a décroché ; `nil` s'il n'a jamais décroché.
     private var connectedDuration: TimeInterval? {
-        liveKit.remoteJoinedAt.map { Date().timeIntervalSince($0) }
+        liveKit.talkingSince.map { Date().timeIntervalSince($0) }
     }
 
     private func failureNotice(message: String) -> EndNotice? {
@@ -1441,6 +1466,7 @@ final class CallManager: NSObject, ObservableObject {
             throw CallError.connectionFailed(message)
         }
         guard liveKit.state == .connected else { throw CallError.connectionEnded }
+        watchAbsentPeople()
     }
 
     /// Descripteur signé ici pour un appel sortant chiffré (§10.1).
@@ -1602,6 +1628,13 @@ final class CallManager: NSObject, ObservableObject {
         incomingReconciliationTask = nil
         ringBackground.end()
         resetNetworkSharing()
+        rejoinTask?.cancel()
+        rejoinTask = nil
+        rejoinBackground.end()
+        rejoinPause?.cancel()
+        departures.values.forEach { $0.cancel() }
+        departures.removeAll()
+        awaitedName = nil
         if let callId = activeCall?.callId { markRecentlyTerminated(callId) }
         await liveKit.disconnect()
         activeCall = nil
@@ -1659,6 +1692,33 @@ final class CallManager: NSObject, ObservableObject {
             terminationRetryStore.remove(ownerScopeId: ownerScopeId, callId: callId)
         } catch {
             logger.error("backend call termination failed: \(error.localizedDescription, privacy: .public)")
+            retryTerminationWhenOnline()
+        }
+    }
+
+    /// Raccroché hors réseau : l'autre attend encore notre retour. L'app reste éveillée pour le lui dire dès que le
+    /// réseau revient ; au-delà du sursis d'iOS, la prochaine ouverture s'en charge (essai réel du 28/12).
+    private func retryTerminationWhenOnline() {
+        terminationBackground.begin(name: "call-termination")
+        Task {
+            if await networkReturns(.seconds(25)) { await retryPendingCallTerminations() }
+            terminationBackground.end()
+        }
+    }
+
+    /// Vrai dès que le réseau est là, faux s'il ne revient pas à temps.
+    nonisolated static func waitForNetwork(within limit: Duration) async -> Bool {
+        let monitor = NWPathMonitor()
+        let states = AsyncStream<Bool> { states in
+            monitor.pathUpdateHandler = { states.yield($0.status == .satisfied) }
+        }
+        monitor.start(queue: DispatchQueue(label: "fr.signalquest.call.termination"))
+        defer { monitor.cancel() }
+        return await withTaskGroup(of: Bool.self) { group in
+            group.addTask { await states.contains(true) }
+            group.addTask { try? await Task.sleep(for: limit, clock: .continuous); return false }
+            defer { group.cancelAll() }
+            return await group.next() ?? false
         }
     }
 
@@ -1681,6 +1741,10 @@ final class CallManager: NSObject, ObservableObject {
     }
 
     func retryPendingCallTerminations() async {
+        // Le retour du réseau et celui dans l'app se croisent : une seule relance à la fois.
+        guard !isReplayingTerminations else { return }
+        isReplayingTerminations = true
+        defer { isReplayingTerminations = false }
         let ownerScopeId = LocalAccountScope.currentOwnerScopeId
         for record in terminationRetryStore.pending(ownerScopeId: ownerScopeId) {
             do {
@@ -1730,6 +1794,183 @@ final class CallManager: NSObject, ObservableObject {
             notice = nil
         }
         reportCallEnded(call.id, reason: networkLost ? .failed : (unanswered ? .unanswered : .remoteEnded))
+        Task { await tearDownThenNotifyBackend(call, notice: notice) }
+    }
+
+    // MARK: Reprise d'un appel chiffré (§10.6)
+
+    private func isOngoing(_ callID: UUID) -> Bool { activeCall?.id == callID && activeCall?.isEnding == false }
+
+    /// Notre réseau est coupé : quitter la salle, puis rejoindre le même appel, 30 secondes en tout. L'appel
+    /// reste en cours pour CallKit, donc l'app reste occupée.
+    private func startRejoin() {
+        guard rejoinTask == nil, let call = activeCall, !call.isEnding else { return }
+        guard let descriptor = call.e2eeDescriptor else { return handleRemoteDisconnect(networkLost: true) }
+        departures.values.forEach { $0.cancel() }
+        departures.removeAll()
+        awaitedName = nil
+        rejoinBackground.begin(name: "call-rejoin")
+        rejoinTask = Task { [weak self] in
+            await self?.rejoin(call.id, descriptor: descriptor)
+            guard !Task.isCancelled, let self else { return }
+            self.rejoinTask = nil
+            self.rejoinBackground.end()
+            // Même tunnel, même coupure : l'autre n'est pas encore revenu, et aucun départ ne l'annonce.
+            if self.isOngoing(call.id) { self.liveKit.missingAfterRejoin().forEach(self.watchDeparture(of:)) }
+        }
+    }
+
+    private func rejoin(_ callID: UUID, descriptor: E2EEV2SignedCallDescriptor) async {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in
+                self?.liveKit.rejoinNetworkReturned()
+                self?.rejoinPause?.cancel()
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "fr.signalquest.call.rejoin"))
+        defer { monitor.cancel() }
+        // Une ancienne salle qui ne s'arrête pas ne retient pas l'appel au-delà des 30 secondes.
+        let left = liveKit.rejoinBudget.remaining(at: .now)
+        let ceiling = Task { [weak self] in
+            do { try await Task.sleep(for: left, clock: .continuous) } catch { return }
+            guard let self, self.isOngoing(callID) else { return }
+            self.handleRemoteDisconnect(networkLost: true)
+        }
+        await liveKit.leaveForRejoin()
+        ceiling.cancel()
+        while isOngoing(callID), let pause = liveKit.nextRejoinPause() {
+            if pause > .zero {
+                let wait = Task { try await Task.sleep(for: pause, clock: .continuous) }
+                rejoinPause = wait
+                _ = try? await wait.value
+            }
+            // Réveillée après 30 secondes, l'app met fin à l'appel sans essayer.
+            let limit = liveKit.rejoinBudget.attemptLimit(at: .now)
+            guard isOngoing(callID), limit > .zero else { break }
+            let outcome = await rejoinOnce(descriptor, limit: limit)
+            guard isOngoing(callID) else { return }
+            switch outcome {
+            case .joined: return
+            case .failed: continue
+            case .untrusted: return handleE2EETrustLost(.verification)
+            case .refused(let code):
+                logger.info("Call rejoin refused: \(code, privacy: .public)")
+                return handleRemoteDisconnect(networkLost: true)
+            }
+        }
+        if isOngoing(callID) { handleRemoteDisconnect(networkLost: true) }
+    }
+
+    private enum RejoinAttempt { case joined, failed, untrusted, refused(String) }
+
+    /// Un essai, route comprise. Il est vraiment fini au retour : deux à la fois s'éjecteraient sous la même identité.
+    private func rejoinOnce(_ descriptor: E2EEV2SignedCallDescriptor, limit: Duration) async -> RejoinAttempt {
+        let work = Task { () -> RejoinAttempt in
+            switch await callsService.rejoin(descriptor) {
+            case .retry: return .failed
+            case .ended(let code): return .refused(code)
+            case .joined(let session):
+                guard let url = session.liveKitUrl, let token = session.liveKitToken, let room = session.liveKitRoom else {
+                    return .refused("MISSING_CREDENTIALS")
+                }
+                guard !Task.isCancelled else { return .failed }
+                switch await liveKit.rejoin(url: url, token: token, room: room) {
+                case .joined: return .joined
+                case .failed: return .failed
+                case .untrusted: return .untrusted
+                }
+            }
+        }
+        let timer = Task {
+            do { try await Task.sleep(for: limit, clock: .continuous) } catch { return }
+            work.cancel()
+        }
+        defer { timer.cancel() }
+        return await work.value
+    }
+
+    /// Décroché dans une salle vide : l'appelant a perdu son réseau pendant la sonnerie, et le serveur l'a déjà
+    /// retiré. On l'attend comme une personne partie, au lieu de rester sur « Connexion… ».
+    func watchAbsentPeople() {
+        guard let call = activeCall, !call.isOutgoing, call.requiresE2EE == true, let callId = call.callId,
+              liveKit.remoteParticipantCount == 0 else { return }
+        Task { [weak self] in
+            for _ in 0..<5 {
+                guard let self, self.isOngoing(call.id), self.liveKit.remoteParticipantCount == 0 else { return }
+                if let state = try? await self.callsService.liveState(callId: callId) {
+                    let me = LocalAccountScope.currentUserId
+                    return state.participants.filter { $0.userId != me && $0.status.lowercased() == "joined" }
+                        .map(\.userId).filter { !self.liveKit.isInRoom(userId: $0) }.forEach(self.watchDeparture(of:))
+                }
+                try? await Task.sleep(for: .seconds(2), clock: .continuous)
+            }
+        }
+    }
+
+    private func displayName(of userId: String) -> String {
+        liveKit.participantName?(userId) ?? String(localized: "Participant")
+    }
+
+    /// Une personne prouvée quitte la salle : le serveur dit si elle a raccroché ou perdu le réseau, à 2 puis
+    /// 10 secondes. On l'attend 35 secondes ; ensuite l'appel à deux prend fin, un groupe continue s'il reste quelqu'un.
+    private func watchDeparture(of userId: String) {
+        guard rejoinTask == nil, let call = activeCall, !call.isEnding, let callId = call.callId else { return }
+        departures[userId]?.cancel()
+        // Liaison déjà perdue avant le départ : l'écran ne revient pas à « En appel » entre les deux.
+        if liveKit.lostUserIds.union(liveKit.lostBeforeLeaving).contains(userId) { awaitedName = displayName(of: userId) }
+        departures[userId] = Task { [weak self] in
+            await self?.awaitReturn(of: userId, call: call, callId: callId)
+            guard !Task.isCancelled else { return }
+            self?.liveKit.stopAwaiting(userId)
+            self?.departures[userId] = nil
+            if self?.departures.isEmpty == true { self?.awaitedName = nil }
+        }
+    }
+
+    private func awaitReturn(of userId: String, call: ActiveCall, callId: String) async {
+        let start = ContinuousClock.now
+        let patience = liveKit.patience(for: userId)
+        var isGroup = false
+        var readings = E2EEV2CallDeparture.readings[...]
+        while start.duration(to: .now) < patience {
+            do { try await Task.sleep(for: .seconds(1), clock: .continuous) } catch { return }
+            guard isOngoing(call.id), !liveKit.isInRoom(userId: userId) else { return }
+            guard let next = readings.first, start.duration(to: .now) >= next else { continue }
+            readings.removeFirst()
+            guard let state = try? await callsService.liveState(callId: callId) else { continue }
+            guard !Task.isCancelled, isOngoing(call.id), !liveKit.isInRoom(userId: userId) else { return }
+            isGroup = state.participants.count > 2
+            switch E2EEV2CallDeparture.verdict(of: userId, in: state) {
+            case .callEnded: return handleRemoteDisconnect(networkLost: false)
+            case .left: return
+            case .waiting: awaitedName = displayName(of: userId)
+            }
+        }
+        // Un groupe continue tant qu'il reste quelqu'un, dans la salle, attendu, ou dont le téléphone sonne.
+        if isGroup {
+            for _ in 0..<E2EEV2CallDeparture.ringingReadings {
+                guard liveKit.remoteParticipantCount == 0, departures.count == 1 else { return }
+                let state = try? await callsService.liveState(callId: callId)
+                guard state.map(E2EEV2CallDeparture.someoneRings) ?? true else { break }
+                do { try await Task.sleep(for: E2EEV2CallDeparture.ringingPause, clock: .continuous) } catch { return }
+            }
+        }
+        guard !Task.isCancelled, isOngoing(call.id), !liveKit.isInRoom(userId: userId) else { return }
+        if isGroup, liveKit.remoteParticipantCount > 0 { return }
+        activeCall?.isEnding = true
+        let name = displayName(of: userId)
+        reportCallEnded(call.id, reason: .remoteEnded)
+        let notice = EndNotice(
+            title: String(localized: "Connexion perdue"),
+            message: String(localized: "\(name) n’a pas retrouvé le réseau à temps."),
+            handle: call.handle,
+            conversationId: call.conversationId,
+            hasVideo: call.hasVideo,
+            requiresE2EE: true,
+            duration: connectedDuration
+        )
         Task { await tearDownThenNotifyBackend(call, notice: notice) }
     }
 
@@ -2025,6 +2266,7 @@ extension CallManager: CXProviderDelegate {
             named.localizedCallerName = call.handle
             named.hasVideo = call.hasVideo
             self.provider.reportCall(with: action.callUUID, updated: named)
+            var fulfilled = false
             do {
                 let session = try await self.initiate(call, conversationId: conversationId)
                 // Raccroché pendant la création : l'autre ne doit pas sonner, et la
@@ -2054,19 +2296,22 @@ extension CallManager: CXProviderDelegate {
                 self.activeCall?.requiresE2EE = session.e2eeRequired
                 self.activeCall?.e2eeDescriptor = session.e2eeV2
                 self.provider.reportOutgoingCall(with: action.callUUID, startedConnectingAt: nil)
+                // Avant la connexion, comme pour une réponse : le micro en dépend.
+                self.liveKit.prepareCallKitAudioSession()
+                action.fulfill()
+                fulfilled = true
                 try await self.connectLiveKit(for: session, video: call.hasVideo)
                 self.provider.reportOutgoingCall(with: action.callUUID, connectedAt: nil)
-                action.fulfill()
             } catch {
                 self.logger.error("initiate failed: \(error.localizedDescription, privacy: .public)")
                 // Déjà raccroché, ou remplacé par un autre appel : rien à fermer ici.
                 guard CallLifecyclePolicy.outgoingCallIsStillWanted(self.activeCall, uuid: action.callUUID) else {
-                    action.fail()
+                    if !fulfilled { action.fail() }
                     return
                 }
                 let notice = self.failureNotice(for: error)
                 let ended = self.activeCall
-                action.fail()
+                if fulfilled { self.reportCallEnded(action.callUUID, reason: .failed) } else { action.fail() }
                 await self.tearDownThenNotifyBackend(ended, notice: notice)
             }
         }
@@ -2109,9 +2354,22 @@ extension CallManager: CXProviderDelegate {
                 // `joined`; tout échec média ultérieur doit donc utiliser leave/end,
                 // jamais reject (qui n'accepte que RINGING).
                 self.activeCall?.isAnswered = true
-                try await self.connectLiveKit(for: session, video: call.hasVideo)
+                // Avant la connexion : CallKit n'ouvre le micro qu'une fois l'action accomplie, et un appel chiffré
+                // n'est connecté qu'une fois ce micro chiffré. Dans l'autre ordre, chacun attendait l'autre et
+                // l'appel échouait au bout de 10 secondes (premier appel réel, 28/12).
+                if !fulfilled {
+                    self.liveKit.prepareCallKitAudioSession()
+                    action.fulfill()
+                    fulfilled = true
+                }
+                do {
+                    try await self.connectLiveKit(for: session, video: call.hasVideo)
+                } catch where Self.waitsForUnlock(error) {
+                    // La clé de l'époque n'est lue qu'ici : verrouillé, l'appel attend le déverrouillage (§2.6).
+                    try await self.waitForUnlockToAnswer(reconciled)
+                    try await self.connectLiveKit(for: session, video: call.hasVideo)
+                }
                 self.showCallScreen = true
-                if !fulfilled { action.fulfill() }
             } catch {
                 // Raccroché ou terminé ailleurs pendant la réponse : la fin s'en
                 // occupe, sans écran d'échec.

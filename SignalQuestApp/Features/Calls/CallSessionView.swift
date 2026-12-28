@@ -132,7 +132,7 @@ struct CallScreen: View {
     /// chiffré de bout en bout, même dans une conversation chiffrée (E2E-02) ;
     /// le pied de page parlait du transport « LiveKit » (SOC-13).
     private var encryptionNote: some View {
-        let state = CallEncryptionState(requiresE2EE: callManager.activeCall?.requiresE2EE, isVerified: liveKit.isE2EEVerified)
+        let state = CallEncryptionState(requiresE2EE: callManager.activeCall?.requiresE2EE, isVerified: liveKit.showsVerifiedLock)
         // En pastille en haut à droite : l'état se lit sans masquer les commandes.
         return HStack(spacing: SQSpace.xs) {
             Label(state.title, systemImage: state.symbol)
@@ -380,9 +380,11 @@ struct CallScreen: View {
         case .connected:
             if liveKit.isReconnecting {
                 Text("Reconnexion…")
-            } else if let joinedAt = liveKit.remoteJoinedAt {
-                Text("En appel") + Text(verbatim: " · ") + Text(joinedAt, style: .timer).monospacedDigit()
-            } else if shownCall?.isOutgoing == true {
+            } else if let name = waitedName {
+                Text(verbatim: SQElision.apply(String(localized: "Reconnexion de \(name)…"), name: name))
+            } else if let since = liveKit.talkingSince {
+                Text("En appel") + Text(verbatim: " · ") + Text(since, style: .timer).monospacedDigit()
+            } else if shownCall?.isOutgoing == true, liveKit.remoteJoinedAt == nil {
                 Text("Sonnerie…")
             } else {
                 Text("Connexion…")
@@ -392,10 +394,15 @@ struct CallScreen: View {
         }
     }
 
+    /// Personne attendue : partie de la salle sans avoir raccroché, ou dont la liaison est perdue.
+    private var waitedName: String? {
+        callManager.awaitedName ?? liveKit.lostUserIds.min().map { liveKit.participantName?($0) ?? String(localized: "Participant") }
+    }
+
     private var isWaiting: Bool {
         switch liveKit.state {
         case .idle, .connecting: return true
-        case .connected: return liveKit.isReconnecting || liveKit.remoteJoinedAt == nil
+        case .connected: return liveKit.isReconnecting || waitedName != nil || liveKit.talkingSince == nil
         case .failed, .ended: return false
         }
     }
@@ -612,10 +619,10 @@ struct ActiveCallBanner: View {
                     Image(systemName: call.hasVideo ? "video.fill" : "phone.fill")
                     Text(verbatim: call.handle)
                         .sqSingleLine()
-                    if let joinedAt = liveKit.remoteJoinedAt {
-                        Text(joinedAt, style: .timer)
+                    if let since = liveKit.talkingSince {
+                        Text(since, style: .timer)
                             .monospacedDigit()
-                    } else if call.isOutgoing {
+                    } else if call.isOutgoing, liveKit.remoteJoinedAt == nil {
                         Text("Sonnerie…")
                     } else {
                         // Appel entrant déjà décroché : ça ne sonne plus, ça se connecte.

@@ -62,7 +62,7 @@ final class CallJoinProofTests: XCTestCase {
         XCTAssertEqual(verifier.receive(vector.message, from: identity), .proven)
         verifier.remove(identity)
         verifier.expect(identity, at: Date())
-        XCTAssertEqual(verifier.receive(vector.message, from: identity), .rejected, "Même preuve après un départ : rejeu")
+        XCTAssertEqual(verifier.receive(vector.message, from: identity), .stale, "Même preuve après un départ : ignorée, le délai court")
 
         let skew = E2EEV2CallJoinVerifier.joinClockSkewMs
         let beforeDescriptor = makeVerifier(
@@ -194,38 +194,269 @@ final class CallJoinProofTests: XCTestCase {
         }
     }
 
-    func testMissingProofTenSecondsAfterAnArrivalEndsTheCall() throws {
+    func testMissingProofThirtySecondsAfterAnArrivalEndsTheCall() throws {
         let vector = try loadVector()
         let verifier = makeVerifier(keys: [owner(deviceId): vector.publicKey])
         let arrival = Date(timeIntervalSince1970: 1_790_000_000)
 
         verifier.expect(identity, at: arrival)
         verifier.expect(identity, at: arrival.addingTimeInterval(5))
-        XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(9.9)), [])
-        XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(10)), [identity], "Le délai part de la première arrivée")
+        XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(29.9)), [])
+        XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(30)), [identity], "Une seconde annonce ne relance rien")
+        XCTAssertTrue(verifier.awaitsProof)
 
         XCTAssertEqual(verifier.receive(vector.message, from: identity), .proven)
         XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(60)), [])
+        XCTAssertFalse(verifier.awaitsProof)
 
         verifier.expect("lk_user_carla_01J7ABCD23456789", at: arrival)
         verifier.remove("lk_user_carla_01J7ABCD23456789")
         XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(60)), [], "Parti avant son délai")
     }
 
-    /// Relecture indépendante : partir puis revenir ne relance pas le délai.
-    func testLeavingAndComingBackDoesNotRestartTheDeadline() throws {
+    /// §10.6, « Personne sans preuve » : un retour donne un nouveau délai, sous un plafond commun.
+    func testComingBackRestartsTheDeadlineUnderACeiling() throws {
         let vector = try loadVector()
         let verifier = makeVerifier(keys: [owner(deviceId): vector.publicKey])
         let arrival = Date(timeIntervalSince1970: 1_790_000_000)
-        let carla = "lk_user_carla_01J7ABCD23456789"
+        let carla = "user_carla_01J7ABCD.device_carla_ios_01J7ABCD"
 
         verifier.expect(carla, at: arrival)
         verifier.remove(carla)
-        verifier.expect(carla, at: arrival.addingTimeInterval(8))
-        XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(10)), [carla], "Délai compté depuis la première arrivée")
+        XCTAssertEqual(verifier.awaitedUserId(carla), "user_carla_01J7ABCD", "Attendue même sans preuve")
+        XCTAssertEqual(verifier.patience(for: "user_carla_01J7ABCD", at: arrival.addingTimeInterval(21)), 24)
+        verifier.expect(carla, at: arrival.addingTimeInterval(24))
+        XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(44.9)), [], "Appelant coupé 25 secondes : il a le temps de prouver")
+        XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(45)), [carla], "Le plafond passe avant les 30 secondes")
+        // Absente au plafond, elle n'est plus attendue ; son retour, plus tard, est une nouvelle arrivée.
+        verifier.remove(carla)
+        verifier.expect(carla, at: arrival.addingTimeInterval(100))
+        XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(129)), [])
+        XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(130)), [carla])
         verifier.reset()
         verifier.expect(carla, at: arrival.addingTimeInterval(20))
         XCTAssertEqual(verifier.overdue(at: arrival.addingTimeInterval(25)), [], "Un nouvel appel repart de zéro")
+    }
+
+    // MARK: Reprise après une coupure (§10.6, CALL-REJOIN-1)
+
+    private let aliceUser = "user_alice_01J7ABCD23456789"
+    private let aliceDevice = "device_alice_ios_01J7ABCD2345"
+    private var aliceIdentity: String { E2EEV2CallJoinProof.livekitIdentity(userId: aliceUser, deviceId: aliceDevice) }
+
+    /// Alice signe ses preuves, Bruno les vérifie.
+    private func pair() -> (alice: E2EEV2CallJoinVerifier, bruno: E2EEV2CallJoinVerifier) {
+        let key = P256.Signing.PrivateKey()
+        return (makeVerifier(localUserId: aliceUser, localDeviceId: aliceDevice, signingKey: key, keys: [:]),
+                makeVerifier(localDeviceId: deviceId, keys: ["\(aliceUser)/\(aliceDevice)": key.publicKey]))
+    }
+
+    /// Un retour rapide change le `sid` sans départ ni arrivée annoncés : rien d'elle ne vaut avant sa nouvelle preuve.
+    func testANewConnectionUnprovesWithoutAnyDepartureEvent() throws {
+        let (alice, bruno) = pair()
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        let first = try alice.localProof(livekitIdentity: aliceIdentity, joinedAtMs: 1_790_000_001_000)
+        XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_1", at: start), .first)
+        XCTAssertEqual(bruno.receive(first, from: aliceIdentity), .proven)
+        XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_1", at: start), .unchanged)
+        XCTAssertTrue(bruno.isProven(aliceIdentity))
+
+        let back = start.addingTimeInterval(100)
+        XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_2", at: back), .returned)
+        XCTAssertFalse(bruno.isProven(aliceIdentity))
+        XCTAssertEqual(bruno.receive(first, from: aliceIdentity), .stale, "Preuve d'avant la coupure : ignorée")
+        XCTAssertFalse(bruno.isProven(aliceIdentity))
+        XCTAssertEqual(bruno.overdue(at: back.addingTimeInterval(29.9)), [], "Un délai neuf")
+        XCTAssertEqual(bruno.overdue(at: back.addingTimeInterval(30)), [aliceIdentity], "Sans preuve neuve, l'appel prend fin")
+        XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_3", at: back.addingTimeInterval(28)), .returned)
+        XCTAssertEqual(bruno.overdue(at: back.addingTimeInterval(44.9)), [])
+        XCTAssertEqual(bruno.overdue(at: back.addingTimeInterval(45)), [aliceIdentity], "Plafond depuis le premier retour sans preuve")
+
+        let fresh = try alice.localProof(livekitIdentity: aliceIdentity, joinedAtMs: 1_790_000_001_001)
+        XCTAssertEqual(bruno.receive(fresh, from: aliceIdentity), .proven)
+        XCTAssertEqual(bruno.overdue(at: back.addingTimeInterval(60)), [])
+    }
+
+    /// Celui qui revient : les autres n'ont pas bougé et renvoient leur preuve d'origine, qui vaut encore.
+    /// Seule une heure strictement plus ancienne est ignorée.
+    func testTheReturningDeviceAcceptsTheUnchangedProofOfThoseWhoStayed() throws {
+        let (alice, bruno) = pair()
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        let older = try alice.localProof(livekitIdentity: aliceIdentity, joinedAtMs: 1_790_000_000_999)
+        let original = try alice.localProof(livekitIdentity: aliceIdentity, joinedAtMs: 1_790_000_001_000)
+        _ = bruno.connection(aliceIdentity, sid: "PA_1", at: now)
+        XCTAssertEqual(bruno.receive(original, from: aliceIdentity), .proven)
+
+        bruno.startRejoin()
+        XCTAssertFalse(bruno.isProven(aliceIdentity), "Rien de prouvé avant la coupure ne reste")
+        XCTAssertEqual(bruno.missingUserIds(), [aliceUser], "Pas encore revue : son réseau a pu couper aussi")
+        XCTAssertFalse(bruno.hasSeenSomeone)
+        XCTAssertEqual(bruno.overdue(at: now.addingTimeInterval(60)), [], "Salle vide : aucun délai de preuve ne court")
+        XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_1", at: now), .first, "Notre reprise n'est pas un retour d'Alice")
+        XCTAssertEqual(bruno.missingUserIds(), [])
+        XCTAssertEqual(bruno.receive(older, from: aliceIdentity), .stale)
+        XCTAssertEqual(bruno.receive(original, from: aliceIdentity), .proven)
+
+        XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_2", at: now), .returned)
+        XCTAssertEqual(bruno.receive(original, from: aliceIdentity), .stale, "Alice est revenue : il lui faut une preuve neuve")
+    }
+
+    /// La nouvelle preuve et l'annonce de la nouvelle connexion n'ont pas d'ordre garanti : arrivée en avance,
+    /// la preuve n'enregistre rien, et son renvoi prouve encore la personne.
+    func testAProofReceivedBeforeTheNewConnectionStillCountsWhenResent() throws {
+        for announcesDeparture in [false, true] {
+            let (alice, bruno) = pair()
+            let first = try alice.localProof(livekitIdentity: aliceIdentity, joinedAtMs: 1_790_000_001_000)
+            let fresh = try alice.localProof(livekitIdentity: aliceIdentity, joinedAtMs: 1_790_000_002_000)
+            _ = bruno.connection(aliceIdentity, sid: "PA_1", at: Date())
+            XCTAssertEqual(bruno.receive(first, from: aliceIdentity), .proven)
+            if announcesDeparture { bruno.remove(aliceIdentity) }
+            XCTAssertEqual(bruno.receive(fresh, from: aliceIdentity), announcesDeparture ? .stale : .confirmed)
+            XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_2", at: Date()), .returned)
+            XCTAssertEqual(bruno.receive(fresh, from: aliceIdentity), .proven)
+        }
+    }
+
+    /// Une preuve mal signée coupe toujours l'appel, même pour une personne déjà prouvée.
+    func testAnInvalidProofStillEndsTheCallForAProvenParticipant() throws {
+        let (alice, bruno) = pair()
+        _ = bruno.connection(aliceIdentity, sid: "PA_1", at: Date())
+        XCTAssertEqual(bruno.receive(try alice.localProof(livekitIdentity: aliceIdentity, joinedAtMs: 1_790_000_001_000), from: aliceIdentity), .proven)
+        let forged = try makeVerifier(localUserId: aliceUser, localDeviceId: aliceDevice, signingKey: P256.Signing.PrivateKey(), keys: [:])
+            .localProof(livekitIdentity: aliceIdentity, joinedAtMs: 1_790_000_002_000)
+        XCTAssertEqual(bruno.receive(forged, from: aliceIdentity), .rejected)
+    }
+
+    /// L'égalité ne vaut que pour la première preuve acceptée : une vieille preuve ignorée ne la consomme pas.
+    func testTheSameHourIsAcceptedOnlyOnceAfterOurOwnReturn() throws {
+        let (alice, bruno) = pair()
+        let older = try alice.localProof(livekitIdentity: aliceIdentity, joinedAtMs: 1_790_000_000_500)
+        let original = try alice.localProof(livekitIdentity: aliceIdentity, joinedAtMs: 1_790_000_001_000)
+        _ = bruno.connection(aliceIdentity, sid: "PA_1", at: Date())
+        XCTAssertEqual(bruno.receive(original, from: aliceIdentity), .proven)
+        bruno.startRejoin()
+        _ = bruno.connection(aliceIdentity, sid: "PA_1", at: Date())
+        XCTAssertEqual(bruno.receive(older, from: aliceIdentity), .stale)
+        XCTAssertEqual(bruno.receive(original, from: aliceIdentity), .proven)
+        bruno.remove(aliceIdentity)
+        bruno.expect(aliceIdentity, at: Date())
+        XCTAssertEqual(bruno.receive(original, from: aliceIdentity), .stale)
+    }
+
+    func testTheEleventhReturnEndsTheCall() {
+        let (_, bruno) = pair()
+        XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_0", at: Date()), .first)
+        for index in 1...10 { XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_\(index)", at: Date()), .returned) }
+        XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_11", at: Date()), .tooManyReturns)
+    }
+
+    /// Une personne jamais prouvée qui change de connexion a un nouveau délai, sous le même plafond.
+    func testChangingConnectionBeforeAnyProofKeepsTheCeiling() {
+        let (_, bruno) = pair()
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        _ = bruno.connection(aliceIdentity, sid: "PA_1", at: start)
+        bruno.expect(aliceIdentity, at: start)
+        XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_2", at: start.addingTimeInterval(20)), .returned)
+        XCTAssertEqual(bruno.overdue(at: start.addingTimeInterval(44)), [])
+        XCTAssertEqual(bruno.overdue(at: start.addingTimeInterval(45)), [aliceIdentity])
+        XCTAssertEqual(bruno.patience(for: "inconnue", at: start), .infinity, "Prouvée ou inconnue : l'attente ordinaire")
+    }
+
+    func testANewProofIsAlwaysSignedLaterThanThePreviousOne() {
+        XCTAssertEqual(E2EEV2CallJoinVerifier.nextJoinedAtMs(after: 1_000, now: 5_000), 5_000)
+        XCTAssertEqual(E2EEV2CallJoinVerifier.nextJoinedAtMs(after: 5_000, now: 5_000), 5_001)
+        XCTAssertEqual(E2EEV2CallJoinVerifier.nextJoinedAtMs(after: 5_000, now: 2_000), 5_001, "Horloge reculée")
+    }
+
+    func testTheBudgetStopsAtThirtySecondsAndTenRejoinedRooms() {
+        let start = ContinuousClock.now
+        func at(_ seconds: Double) -> ContinuousClock.Instant { start.advanced(by: .seconds(seconds)) }
+        var budget = E2EEV2CallRejoinBudget()
+        budget.lost(at: start)
+        budget.lost(at: at(5))
+        XCTAssertEqual(budget.remaining(at: at(10)), .seconds(20), "Le premier signe de coupure compte seul")
+        XCTAssertEqual([10, 11, 13, 17].map { budget.nextPause(at: at($0)) }, [.zero, .seconds(1), .seconds(2), .seconds(4)])
+        XCTAssertEqual(budget.attemptLimit(at: at(12)), .seconds(8))
+        XCTAssertEqual(budget.attemptLimit(at: at(27)), .seconds(3), "Jamais au-delà des 30 secondes")
+        XCTAssertEqual(budget.nextPause(at: at(23)), .seconds(7), "Le réseau peut revenir jusqu'à la trentième seconde")
+        budget.networkReturned()
+        XCTAssertEqual(budget.nextPause(at: at(23)), .zero, "Le réseau revient : essai immédiat")
+        XCTAssertNil(budget.nextPause(at: at(31)), "Réveillée trop tard : fin sans essayer")
+
+        // La reprise n'est finie qu'à la première preuve acceptée : avant elle, l'ancien chronomètre continue.
+        budget.joinedAgain()
+        budget.restored()
+        budget.lost(at: at(25))
+        XCTAssertEqual(budget.remaining(at: at(26)), .seconds(4))
+        budget.finished()
+        budget.lost(at: at(28))
+        XCTAssertEqual(budget.remaining(at: at(29)), .seconds(29))
+
+        for _ in 2...10 { budget.joinedAgain(); budget.finished(); budget.lost(at: start) }
+        XCTAssertNil(budget.nextPause(at: start), "Onzième reprise")
+
+        var failing = E2EEV2CallRejoinBudget()
+        failing.lost(at: start)
+        _ = failing.nextPause(at: start)
+        failing.enteredInVain()
+        XCTAssertEqual(failing.rejoined, 1, "Salle vue par les autres, même sans liaison")
+        XCTAssertEqual(failing.nextPause(at: start), .seconds(1), "Les attentes entre essais continuent")
+    }
+
+    /// Départs et arrivées répétés sous le même `sid`, sans preuve : chacun compte dans les dix.
+    func testComingBackUnderTheSameConnectionCountsAsAReturn() {
+        let (_, bruno) = pair()
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_1", at: start), .first)
+        for index in 1...10 {
+            bruno.remove(aliceIdentity)
+            bruno.stopAwaiting(aliceUser)
+            XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_1", at: start.addingTimeInterval(Double(index) * 50)), .returned)
+        }
+        bruno.remove(aliceIdentity)
+        XCTAssertEqual(bruno.connection(aliceIdentity, sid: "PA_1", at: start.addingTimeInterval(600)), .tooManyReturns)
+    }
+
+    /// Partie avant d'avoir prouvé : attendue, cadenas ouvert, et cherchée aussi après notre propre reprise.
+    func testAnAbsentUnprovenPersonIsAwaited() {
+        let (_, bruno) = pair()
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        _ = bruno.connection(aliceIdentity, sid: "PA_1", at: start)
+        bruno.expect(aliceIdentity, at: start)
+        XCTAssertFalse(bruno.awaitsAbsentUnproven, "Présente : c'est son délai qui court")
+        bruno.remove(aliceIdentity)
+        XCTAssertTrue(bruno.awaitsAbsentUnproven)
+        bruno.startRejoin()
+        XCTAssertEqual(bruno.missingUserIds(), [aliceUser])
+        XCTAssertEqual(bruno.patience(for: aliceUser, at: start.addingTimeInterval(20)), 25, "Même plafond après notre reprise")
+        bruno.stopAwaiting(aliceUser)
+        XCTAssertFalse(bruno.awaitsAbsentUnproven)
+        XCTAssertEqual(bruno.missingUserIds(), [])
+    }
+
+    /// Le serveur tranche entre raccrochage et coupure.
+    func testTheServerTellsAHangUpFromALostNetwork() throws {
+        func state(_ call: String, _ person: String?) throws -> CallLiveState {
+            let people = person.map { #"{"userId":"u1","status":"\#($0)"}"# } ?? ""
+            return try JSONDecoder.signalQuest.decode(CallLiveState.self, from: Data(
+                #"{"callId":"c1","status":"\#(call)","participants":[\#(people)]}"#.utf8))
+        }
+        XCTAssertEqual(E2EEV2CallDeparture.verdict(of: "u1", in: try state("ACTIVE", "joined")), .waiting)
+        XCTAssertEqual(E2EEV2CallDeparture.verdict(of: "u1", in: try state("ACTIVE", "left")), .left)
+        XCTAssertEqual(E2EEV2CallDeparture.verdict(of: "u1", in: try state("ACTIVE", nil)), .left)
+        XCTAssertEqual(E2EEV2CallDeparture.verdict(of: "u1", in: try state("ENDED", "joined")), .callEnded)
+        XCTAssertTrue(E2EEV2CallDeparture.someoneRings(in: try state("ACTIVE", "ringing")))
+        XCTAssertFalse(E2EEV2CallDeparture.someoneRings(in: try state("ACTIVE", "left")))
+    }
+
+    func testOnlyTransientRefusalsAllowAnotherAttempt() {
+        for (status, code) in [(nil, nil), (429, nil), (500, nil), (503, nil), (409, "E2EE_REQUEST_REPLAYED")] as [(Int?, String?)] {
+            XCTAssertTrue(CallE2EEV2Wire.mayRetryRejoin(status: status, code: code), "\(status ?? 0) \(code ?? "")")
+        }
+        for (status, code) in [(409, "CALL_ENDED"), (409, "CALL_REJOIN_LIMIT"), (409, "E2EE_EPOCH_STALE"), (403, "E2EE_DEVICE_REVOKED"),
+                               (403, "FORBIDDEN"), (401, "UNAUTHORIZED"), (400, "INVALID_BODY"), (503, "E2EE_CALLS_CLOSED")] as [(Int?, String?)] {
+            XCTAssertFalse(CallE2EEV2Wire.mayRetryRejoin(status: status, code: code), code ?? "")
+        }
     }
 
     #if canImport(LiveKit)

@@ -6473,7 +6473,7 @@
 			repositoryURL = "https://github.com/livekit/client-sdk-swift.git";
 			requirement = {
 				kind = exactVersion;
-				version = 2.17.0;
+				version = 2.21.0;
 			};
 		};
 		59BFF4E1C888AF084679F42B /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
