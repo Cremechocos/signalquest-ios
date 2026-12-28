@@ -608,8 +608,8 @@ final class MapExplorerViewModel: ObservableObject {
         return defaultMapRegion(forMarketCode: marketFilter)
     }
 
-    /// Un lien ou une alerte vient de cadrer la carte : la région de départ, connue jusqu'à
-    /// 4 s plus tard, ne la ramène plus ailleurs.
+    /// Un geste, une recherche, un lien ou une alerte vient de cadrer la carte : la région de
+    /// départ, connue jusqu'à 4 s plus tard, ne la ramène plus ailleurs.
     func skipInitialMapRegion() { initialCameraConsumed = true }
 
     /// La sélection de départ à attendre côté SwiftUI : aucune quand elle est déjà celle en place.
@@ -2816,7 +2816,6 @@ struct MapExplorerView: View {
                     return
                 }
                 if let lat = outage.lat, let lon = outage.lon {
-                    model.skipInitialMapRegion()
                     requestCamera(center: CLLocationCoordinate2D(latitude: lat, longitude: lon), zoom: 15)
                 }
                 selectedOutage = outage
@@ -2967,7 +2966,6 @@ struct MapExplorerView: View {
             }
         }
         let coordinate = CLLocationCoordinate2D(latitude: focus.latitude, longitude: focus.longitude)
-        model.skipInitialMapRegion()
         requestCamera(center: coordinate, zoom: 15)
     }
 
@@ -3015,6 +3013,7 @@ struct MapExplorerView: View {
             },
             onSelect: selectAnnotation,
             onLongPress: { coordinate in openZoneCompare(at: coordinate) },
+            onUserMove: { model.skipInitialMapRegion() },
             zoneCompare: zoneCompareTarget.map {
                 MapZoneCompareOverlay(
                     coordinate: $0.coordinate,
@@ -4748,6 +4747,7 @@ struct MapExplorerView: View {
 
     private func selectSearchResult(_ result: MapSearchResult) {
         dismissSearch()
+        model.skipInitialMapRegion()
         switch result {
         case .place(let place):
             setSearchPin(place)
@@ -4929,6 +4929,7 @@ struct MapExplorerView: View {
             }
             selectedAntenna = site
             if let lat = site.latitude, let lng = site.longitude {
+                model.skipInitialMapRegion()
                 mapCenter = CLLocationCoordinate2D(latitude: lat, longitude: lng)
                 mapZoom = max(mapZoom, 14)
             }
@@ -6593,6 +6594,7 @@ struct MapExplorerView: View {
 
     private func requestCamera(center: CLLocationCoordinate2D, zoom: Double) {
         guard CLLocationCoordinate2DIsValid(center), zoom.isFinite else { return }
+        model.skipInitialMapRegion()
         let changed = abs(mapCenter.latitude - center.latitude) > 0.00005
             || abs(mapCenter.longitude - center.longitude) > 0.00005 || abs(mapZoom - zoom) > 0.01
         if changed {

@@ -305,6 +305,31 @@ final class DriveTestTraceTests: XCTestCase {
         XCTAssertEqual(last.latitude, next.latitude, accuracy: 0.0000001)
         XCTAssertEqual(last.longitude, next.longitude, accuracy: 0.0000001)
     }
+
+    /// Les fonds OpenStreetMap et Relief couvrent tout le plan d'Apple : posés plus bas, les cônes
+    /// de l'antenne la plus proche y disparaissaient (28/12). Le tracé, lui, reste au-dessus.
+    @MainActor
+    func testSectorConesStayAboveEveryBackdropAndUnderTheTrace() throws {
+        let map = MKMapView(frame: .zero)
+        let coordinator = DriveTestMapView.Coordinator(onSelectSite: { _ in }, onSelectSpeedtest: { _ in })
+        let site = AntennaSite(
+            id: "s", siteId: "1", latitude: 48.85, longitude: 2.35, operators: ["ORANGE"],
+            technologies: ["5G"], bands: [], azimuths: [0, 120, 240],
+            sharingType: nil, crozonLeader: nil, address: nil, height: nil, owner: nil
+        )
+        let trace = [CLLocationCoordinate2D(latitude: 48.849, longitude: 2.349),
+                     CLLocationCoordinate2D(latitude: 48.850, longitude: 2.351)]
+        for (step, backdrop) in [MapBackdrop.osm, .topo, .applePlan, .osm].enumerated() {
+            coordinator.applyBackdrop(backdrop, on: map)
+            let user = CLLocationCoordinate2D(latitude: 48.849 + Double(step) * 0.001, longitude: 2.349)
+            coordinator.sync(antennas: [site], trace: trace, speedtestTrail: [], highlightedSiteId: site.id,
+                userLocation: user, operatorPalette: [:], displayedKey: nil, on: map)
+            let kinds = map.overlays(in: .aboveLabels).map { overlay in
+                overlay is MKTileOverlay ? "fond" : overlay is MKPolygon ? "cône" : "tracé"
+            }
+            XCTAssertEqual(kinds, (backdrop == .applePlan ? [] : ["fond"]) + ["cône", "cône", "cône", "tracé"], backdrop.rawValue)
+        }
+    }
 }
 
 final class DriveAttemptTests: XCTestCase {

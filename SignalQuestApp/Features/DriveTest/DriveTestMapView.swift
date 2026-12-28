@@ -194,7 +194,8 @@ struct DriveTestMapView: UIViewRepresentable {
                 coneInSector[ObjectIdentifier(poly)] = AntennaSectorGeometry.isWithinSector(antenna: apex, user: user, azimuth: az)
                 conePolygons.append(poly)
             }
-            if !conePolygons.isEmpty { map.addOverlays(conePolygons, level: .aboveRoads) }
+            // Juste au-dessus des fonds OpenStreetMap et Relief, qui cachent tout le plan d'Apple, et sous le tracé.
+            for cone in conePolygons { map.insertOverlay(cone, at: tileOverlay == nil ? 0 : 1, level: .aboveLabels) }
         }
 
         // MARK: Trace du parcours

@@ -290,6 +290,8 @@ struct MapKitMapView: UIViewRepresentable {
     let onSelect: (MapAnnotationPayload) -> Void
     /// Appui long sur un fond de carte (hors marqueur) : le point touché.
     var onLongPress: ((CLLocationCoordinate2D) -> Void)? = nil
+    /// Dès qu'un doigt déplace ou zoome la carte, avant la fin du geste.
+    var onUserMove: (() -> Void)? = nil
     /// Point et rayon de la comparaison d'opérateurs ouverte ; `nil` quand elle est fermée.
     var zoneCompare: MapZoneCompareOverlay? = nil
     /// Fin d'un glissé de l'épingle de comparaison.
@@ -363,6 +365,7 @@ struct MapKitMapView: UIViewRepresentable {
         let map = container.mapView
         applyOrnamentInsets(to: map)
         context.coordinator.onLongPress = onLongPress
+        context.coordinator.onUserMove = onUserMove
         context.coordinator.applyBackdrop(backdrop, on: map)
         // PERF-MAP-03 : ne resynchroniser les couches que si les données ont changé.
         // Un simple déplacement caméra (pan/zoom) réévalue `updateUIView` mais ne doit
@@ -404,6 +407,7 @@ struct MapKitMapView: UIViewRepresentable {
         let onMoveEnd: (MapViewportSnapshot, MKCoordinateRegion) -> Void
         let onSelect: (MapAnnotationPayload) -> Void
         var onLongPress: ((CLLocationCoordinate2D) -> Void)?
+        var onUserMove: (() -> Void)?
         var annotationsById: [String: SQMapKitAnnotation] = [:]
         var payloadsById: [String: MapAnnotationPayload] = [:]
         /// Horodatage du dernier déplacement reçu par ami : sert à caler la durée
@@ -963,6 +967,9 @@ struct MapKitMapView: UIViewRepresentable {
 
         func mapView(_ map: MKMapView, regionWillChangeAnimated animated: Bool) {
             isMovingCamera = true
+            // Un geste du membre, pas nos propres recadrages.
+            let gestures = map.subviews.first?.gestureRecognizers ?? []
+            if gestures.contains(where: { $0.state == .began || $0.state == .changed || $0.state == .ended }) { onUserMove?() }
         }
 
         func mapView(_ map: MKMapView, regionDidChangeAnimated animated: Bool) {

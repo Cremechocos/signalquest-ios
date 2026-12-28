@@ -63,6 +63,28 @@ final class MapNativeViewportTests: XCTestCase {
     }
 
 
+    /// Seul un doigt sur la carte annule la région de départ encore attendue : nos propres
+    /// recadrages passent par le même rappel de MapKit.
+    func testOnlyAGestureCountsAsTheMemberMovingTheMap() async throws {
+        final class ActivePan: UIPanGestureRecognizer {
+            override var state: UIGestureRecognizer.State { get { .changed } set {} }
+        }
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let map = try await fixture.loadedMap()
+        let coordinator = try XCTUnwrap(map.delegate as? MapKitMapView.Coordinator)
+        var moves = 0
+        coordinator.onUserMove = { moves += 1 }
+        coordinator.mapView(map, regionWillChangeAnimated: true)
+        XCTAssertEqual(moves, 0)
+        let finger = ActivePan()
+        let surface = try XCTUnwrap(map.subviews.first)
+        surface.addGestureRecognizer(finger)
+        defer { surface.removeGestureRecognizer(finger) }
+        coordinator.mapView(map, regionWillChangeAnimated: true)
+        XCTAssertEqual(moves, 1)
+    }
+
     func testAdjacentClusterCellsAcrossEquatorKeepDistinctStableAnnotationIDs() {
         func marker(_ id: String, _ latitude: Double) -> MapAnnotationPayload {
             MapAnnotationPayload(
