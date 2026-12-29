@@ -1335,6 +1335,10 @@ struct MainTabView: View {
             await services.refreshInboxBadge(joiningRecent: true)
             await services.refreshNotificationBadge(joiningRecent: true)
         }
+        .modifier(FriendsShareQuestion(
+            service: services.livePresence,
+            canAsk: user != nil && scenePhase == .active && !appLock.isLocked && receivedShare == nil
+        ))
         .sqPresent(isPresented: $showGuestReceipts) {
             NavigationStack { GuestSpeedtestReceiptsView() }
         }

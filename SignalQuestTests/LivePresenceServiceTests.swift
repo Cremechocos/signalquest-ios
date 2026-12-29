@@ -7,6 +7,7 @@ final class LivePresenceServiceTests: XCTestCase {
     private func fixture(
         now: @escaping @Sendable () -> Date = { Date() },
         protocolClass: AnyClass = MockURLProtocol.self,
+        answers: FriendsAnswersDisk? = nil,
         prepareLocation: (LocationService) -> Void = { _ in }
     ) throws -> (LivePresenceService, CredentialStore, PresenceSettingsGate, PresenceGPSDriver, PresenceHTTPRecorder) {
         let credentials = CredentialStore(tokenStore: InMemoryTokenStore())
@@ -24,7 +25,9 @@ final class LivePresenceServiceTests: XCTestCase {
         let service = LivePresenceService(api: api, location: location, networkPath: NetworkPathMonitor(),
             privacy: PrivacyService(api: api),
             preferences: LivePresencePreferences(loadMode: { .mapOpenOnly }, loadStatus: { .online },
-                loadCustomStatus: { nil }, saveMode: { _ in }, saveStatus: { _, _ in }),
+                loadCustomStatus: { nil }, saveMode: { _ in }, saveStatus: { _, _ in },
+                // Sans précision, tout est déjà confirmé ici : les refus testés plus bas ne viennent pas d'une question.
+                loadFriendsAnswers: { answers?.value ?? .allConfirmed }, saveFriendsAnswers: { answers?.value = $0 }),
             settingsLoader: { await gate.load($0) })
         service.setAppActive(false)
         addTeardownBlock {
@@ -39,6 +42,61 @@ final class LivePresenceServiceTests: XCTestCase {
             shareRadioDataWithFriends: sharing, shareSessionsWithFriends: false, sharePhotosOnFriendMap: false,
             shareExactMeasurements: true, lastSeenVisibility: .none, messageRequestPolicy: .noOne),
             presence: OwnPresence(status: status, customStatus: custom))
+    }
+
+    /// Partage avec les amis activé sur un autre appareil : une question, une fois, et rien ne part avant.
+    func testFriendsSharingTurnedOnElsewhereWaitsForAnAnswerHere() async throws {
+        let disk = FriendsAnswersDisk()
+        let (service, credentials, gate, gps, recorder) = try fixture(answers: disk)
+        defer { credentials.clearAccessToken(); service.stopForSignOut(); MockURLProtocol.requestHandler = nil }
+        func refresh(_ index: Int, sharing: Bool) async {
+            let task = Task { await service.refreshSharingSettings() }
+            await gate.waitForRequests(index + 1)
+            await gate.resolve(index, response(sharing: sharing))
+            await task.value
+        }
+        await refresh(0, sharing: true)
+        XCTAssertEqual(service.sharesToAsk, [.location, .radio])
+        XCTAssertEqual(service.storyRadioAvailability(), .sharingOff)
+        let sent = expectation(description: "présence sans position")
+        recorder.onRequest = { recorder.onRequest = nil; sent.fulfill() }
+        service.mapDidAppear()
+        service.setAppActive(true)
+        await fulfillment(of: [sent], timeout: 2)
+        XCTAssertEqual(gps.requests, 0)
+        XCTAssertTrue(recorder.bodies.allSatisfy { $0["location"] == nil && $0["technology"] == nil })
+
+        // Oui à la position, pas aux données radio : seule la position réveille le GPS.
+        service.answerFriendsShares([.location], share: true)
+        service.answerFriendsShares([.radio], share: false)
+        XCTAssertTrue(service.sharesToAsk.isEmpty)
+        XCTAssertEqual(service.unconfirmedShares, [.radio])
+        XCTAssertEqual(service.storyRadioAvailability(), .sharingOff)
+        service.setAppActive(false)
+        service.setAppActive(true)
+        for _ in 0..<100 where gps.requests == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertGreaterThan(gps.requests, 0)
+
+        // Gardé sur l'appareil ; coupé puis rallumé ailleurs, la question revient.
+        XCTAssertEqual(disk.value.confirmed, [.location])
+        XCTAssertEqual(disk.value.declined, [.radio])
+        service.hasAskedFriendsShares = true
+        await refresh(1, sharing: false)
+        XCTAssertEqual(disk.value, FriendsShareAnswers())
+        await refresh(2, sharing: true)
+        XCTAssertEqual(service.sharesToAsk, [.location, .radio])
+        XCTAssertFalse(service.hasAskedFriendsShares)
+
+        // Activé ici : le geste vaut réponse.
+        service.applySharingSettings(shareLocation: true, shareRadio: true,
+                                     expectedSessionID: credentials.snapshot().sessionID, confirming: [.location, .radio])
+        XCTAssertTrue(service.unconfirmedShares.isEmpty)
+    }
+
+    func testTheQuestionNamesWhatItCovers() {
+        XCTAssertTrue(FriendsShareQuestion.title([.location, .radio]).contains(String(localized: "Partager ta position et tes données radio avec tes amis depuis cet appareil ?")))
+        XCTAssertNotEqual(FriendsShareQuestion.title([.location]), FriendsShareQuestion.title([.radio]))
+        XCTAssertGreaterThan(FriendsShareQuestion.message([.radio]).count, FriendsShareQuestion.message([.location]).count)
     }
 
     func testOldAccountRefreshCannotReenableSharingAfterNewAccountSettings() async throws {
@@ -494,6 +552,17 @@ private final class PresenceGPSDriver: LocationManagerDriving {
     func stopUpdatingLocation() {}
     func startUpdatingHeading() {}
     func stopUpdatingHeading() {}
+}
+
+@MainActor
+private final class FriendsAnswersDisk { var value = FriendsShareAnswers() }
+
+private extension FriendsShareAnswers {
+    static var allConfirmed: FriendsShareAnswers {
+        var answers = FriendsShareAnswers()
+        answers.confirm(Set(FriendsShare.allCases))
+        return answers
+    }
 }
 
 private final class PresenceHTTPRecorder: @unchecked Sendable {

@@ -252,3 +252,169 @@ final class E2EEAutoLiveShareTests: XCTestCase {
         XCTAssertTrue(terminal(403, "LIVE_SHARE_ENDED"))
     }
 }
+
+/// Partage de position dans une conversation : rien ne part sans accord gardé sur cet appareil, et « Arrêter »
+/// agit tout de suite, réseau ou pas.
+@MainActor
+final class LiveShareConsentTests: XCTestCase {
+    private final class Disk { var ledger = LiveShareLedger() }
+    private let disk = Disk()
+    private var loginId = "login-1"
+
+    override func tearDown() {
+        MockURLProtocol.requestHandler = nil
+        super.tearDown()
+    }
+
+    private func makeCoordinator(isEncrypted: Bool = false) -> ConversationLiveShareCoordinator {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let service = MessagesService(api: APIClient(
+            config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()), session: URLSession(configuration: config)
+        ))
+        let coordinator = ConversationLiveShareCoordinator(
+            service: service, location: LocationService(), networkPath: NetworkPathMonitor(),
+            isEncrypted: { _ in isEncrypted },
+            ledgerStore: LiveShareLedgerStore(
+                loginId: { [loginId] in loginId }, load: { [disk] in disk.ledger }, save: { [disk] in disk.ledger = $0 }
+            ),
+            stopRetryDelay: 0.05
+        )
+        addTeardownBlock { @MainActor in coordinator.stopForSignOut() }
+        return coordinator
+    }
+
+    nonisolated private static func json(_ status: String) -> String {
+        #"{"id":"s1","conversationId":"c1","requesterId":"lea","sharerId":"me","status":"\#(status)","e2eeV2Required":false}"#
+    }
+
+    /// Un serveur qui voit toujours le partage comme `status`. `stop` décide de la réponse à l'arrêt.
+    private func serve(_ status: String = "active", accept: Int = 200, stop: @escaping @Sendable () throws -> Int = { 200 }) {
+        MockURLProtocol.requestHandler = { request in
+            let path = request.url!.path
+            var code = 200
+            var body = #"{"session":\#(Self.json(status))}"#
+            if path.hasSuffix("/stop") { code = try stop() }
+            if path.hasSuffix("/accept") { code = accept; body = #"{"session":\#(Self.json("active"))}"# }
+            if path.hasSuffix("/live-share/sessions") { body = #"{"sessions":[\#(Self.json(status))]}"# }
+            return (HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+    }
+
+    private func session(_ coordinator: ConversationLiveShareCoordinator) throws -> LiveShareSession {
+        try XCTUnwrap(coordinator.sessionsByID["s1"])
+    }
+
+    private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
+        for _ in 0..<200 where !condition() { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(condition(), what)
+    }
+
+    func testAShareStartedElsewhereAsksOnceAndSendsNothingBefore() async throws {
+        serve()
+        let coordinator = makeCoordinator()
+        await coordinator.bootstrap(currentUserId: "me")
+        XCTAssertTrue(coordinator.needsConfirmation(try session(coordinator)))
+        XCTAssertFalse(coordinator.isPublishable(try session(coordinator)))
+
+        coordinator.confirm(sessionId: "s1", plain: true)
+        XCTAssertFalse(coordinator.needsConfirmation(try session(coordinator)))
+        XCTAssertTrue(coordinator.isPublishable(try session(coordinator)))
+
+        // App relancée : l'accord est gardé. Nouvelle connexion : elle redemande.
+        let relaunched = makeCoordinator()
+        await relaunched.bootstrap(currentUserId: "me")
+        XCTAssertTrue(relaunched.isPublishable(try session(relaunched)))
+        loginId = "login-2"
+        let signedInAgain = makeCoordinator()
+        await signedInAgain.bootstrap(currentUserId: "me")
+        XCTAssertFalse(signedInAgain.isPublishable(try session(signedInAgain)))
+        XCTAssertTrue(signedInAgain.needsConfirmation(try session(signedInAgain)))
+    }
+
+    func testStoppingOfflineCutsHereAtOnceThenTellsTheServer() async throws {
+        let isOnline = LockedFlag()
+        let stops = LockedCounter()
+        serve { stops.add(); if !isOnline.value { throw URLError(.notConnectedToInternet) }; return 200 }
+        let coordinator = makeCoordinator()
+        await coordinator.bootstrap(currentUserId: "me")
+        coordinator.confirm(sessionId: "s1", plain: true)
+
+        await coordinator.stop(sessionId: "s1")
+        XCTAssertFalse(coordinator.isPublishable(try session(coordinator)))
+        XCTAssertTrue(coordinator.sessions(for: "c1").isEmpty)
+        XCTAssertNil(coordinator.errorMessage)
+        try await waitUntil("l'app dit que le serveur attend") { coordinator.hasLateStop(in: "c1") }
+
+        // Le serveur voit encore le partage actif : il ne repart pas, même après une relance de l'app.
+        await coordinator.load(conversationId: "c1", currentUserId: "me")
+        XCTAssertFalse(coordinator.isPublishable(try session(coordinator)))
+        coordinator.stopForSignOut()
+        let relaunched = makeCoordinator()
+        await relaunched.bootstrap(currentUserId: "me")
+        XCTAssertFalse(relaunched.isPublishable(try session(relaunched)))
+        XCTAssertFalse(relaunched.needsConfirmation(try session(relaunched)))
+
+        isOnline.set()
+        try await waitUntil("le serveur est prévenu") { relaunched.ledger.unsentStops.isEmpty }
+        XCTAssertFalse(relaunched.hasLateStop(in: "c1"))
+        XCTAssertGreaterThan(stops.value, 1)
+        XCTAssertFalse(relaunched.isPublishable(try session(relaunched)))
+    }
+
+    func testAcceptingKeepsTheConsentUnlessTheServerRefuses() async throws {
+        serve("pending")
+        let coordinator = makeCoordinator()
+        await coordinator.bootstrap(currentUserId: "me")
+        await coordinator.accept(sessionId: "s1", plain: true)
+        XCTAssertTrue(coordinator.isPublishable(try session(coordinator)))
+
+        disk.ledger = LiveShareLedger()
+        serve("pending", accept: 409)
+        let refused = makeCoordinator()
+        await refused.bootstrap(currentUserId: "me")
+        await refused.accept(sessionId: "s1", plain: true)
+        XCTAssertTrue(disk.ledger.consents.isEmpty)
+    }
+
+    func testNothingLeavesInClearInAnEncryptedOrUnknownConversation() async throws {
+        serve()
+        let coordinator = makeCoordinator(isEncrypted: true)
+        await coordinator.bootstrap(currentUserId: "me")
+        coordinator.confirm(sessionId: "s1", plain: true)
+        XCTAssertFalse(coordinator.isPublishable(try session(coordinator)))
+        XCTAssertNotNil(coordinator.errorMessage)
+
+        let unknown = makeCoordinator()
+        await unknown.bootstrap(currentUserId: "me")
+        unknown.confirm(sessionId: "s1", plain: false)
+        XCTAssertFalse(unknown.isPublishable(try session(unknown)))
+        XCTAssertFalse(EncryptedConversationSurfaces.isKnownPlain(.replyTarget(id: "c1"), isV2: false), "fiche provisoire")
+    }
+
+    func testAConsentCoversOneShareForEightHours() throws {
+        let share = try JSONDecoder.signalQuest.decode(LiveShareSession.self, from: Data(Self.json("active").utf8))
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var ledger = LiveShareLedger()
+        ledger.grant(share, plain: true, at: start)
+        XCTAssertNotNil(ledger.consent(for: share, at: start.addingTimeInterval(8 * 3600 - 1)))
+        XCTAssertNil(ledger.consent(for: share, at: start.addingTimeInterval(8 * 3600)))
+        XCTAssertTrue(ledger.isExpired("s1", at: start.addingTimeInterval(8 * 3600)))
+        XCTAssertNil(ledger.consent(for: share, at: start.addingTimeInterval(-600)), "horloge reculée")
+        let other = #"{"id":"s1","conversationId":"c1","requesterId":"max","sharerId":"me","status":"active"}"#
+        XCTAssertNil(ledger.consent(for: try JSONDecoder.signalQuest.decode(LiveShareSession.self, from: Data(other.utf8)), at: start),
+                     "autre destinataire")
+    }
+}
+
+private final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock(); private var flag = false
+    var value: Bool { lock.withLock { flag } }
+    func set() { lock.withLock { flag = true } }
+}
+
+private final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock(); private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
+}

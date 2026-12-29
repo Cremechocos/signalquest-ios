@@ -135658,6 +135658,334 @@
           }
         }
       }
+    },
+    "Partager ta position ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share your location?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager ta position ?"
+          }
+        }
+      }
+    },
+    "SQFormal|Partager ta position ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager votre position ?"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Partager ta position avec %@ ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share your location with %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager ta position avec %@ ?"
+          }
+        }
+      }
+    },
+    "SQFormal|Partager ta position avec %@ ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager votre position avec %@ ?"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Un partage de ta position est en cours dans cette conversation, mais tu ne l’as pas confirmé sur cet appareil. Rien n’est envoyé d’ici." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A location share is under way in this conversation, but you haven’t confirmed it on this device. Nothing is being sent from here."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un partage de ta position est en cours dans cette conversation, mais tu ne l’as pas confirmé sur cet appareil. Rien n’est envoyé d’ici."
+          }
+        }
+      }
+    },
+    "SQFormal|Un partage de ta position est en cours dans cette conversation, mais tu ne l’as pas confirmé sur cet appareil. Rien n’est envoyé d’ici." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un partage de votre position est en cours dans cette conversation, mais vous ne l’avez pas confirmé sur cet appareil. Rien n’est envoyé d’ici."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Partage arrêté sur cet appareil. Ta dernière position peut rester visible jusqu’au retour du réseau." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sharing stopped on this device. Your last location may stay visible until you’re back online."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partage arrêté sur cet appareil. Ta dernière position peut rester visible jusqu’au retour du réseau."
+          }
+        }
+      }
+    },
+    "SQFormal|Partage arrêté sur cet appareil. Ta dernière position peut rester visible jusqu’au retour du réseau." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partage arrêté sur cet appareil. Votre dernière position peut rester visible jusqu’au retour du réseau."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Ce partage ne peut pas reprendre. Arrête-le, puis lances-en un nouveau." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This share can’t resume. Stop it, then start a new one."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce partage ne peut pas reprendre. Arrête-le, puis lances-en un nouveau."
+          }
+        }
+      }
+    },
+    "SQFormal|Ce partage ne peut pas reprendre. Arrête-le, puis lances-en un nouveau." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce partage ne peut pas reprendre. Arrêtez-le, puis lancez-en un nouveau."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Partager ta position avec tes amis depuis cet appareil ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share your location with your friends from this device?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager ta position avec tes amis depuis cet appareil ?"
+          }
+        }
+      }
+    },
+    "SQFormal|Partager ta position avec tes amis depuis cet appareil ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager votre position avec vos amis depuis cet appareil ?"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Partager tes données radio avec tes amis depuis cet appareil ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share your radio data with your friends from this device?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager tes données radio avec tes amis depuis cet appareil ?"
+          }
+        }
+      }
+    },
+    "SQFormal|Partager tes données radio avec tes amis depuis cet appareil ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager vos données radio avec vos amis depuis cet appareil ?"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Partager ta position et tes données radio avec tes amis depuis cet appareil ?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share your location and radio data with your friends from this device?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager ta position et tes données radio avec tes amis depuis cet appareil ?"
+          }
+        }
+      }
+    },
+    "SQFormal|Partager ta position et tes données radio avec tes amis depuis cet appareil ?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager votre position et vos données radio avec vos amis depuis cet appareil ?"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Le partage en direct est activé sur ton compte, mais tu ne l’as pas confirmé ici. Rien n’est envoyé depuis cet appareil. Tu peux changer d’avis dans les Réglages." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live sharing is on for your account, but you haven’t confirmed it here. Nothing is being sent from this device. You can change this in Settings."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le partage en direct est activé sur ton compte, mais tu ne l’as pas confirmé ici. Rien n’est envoyé depuis cet appareil. Tu peux changer d’avis dans les Réglages."
+          }
+        }
+      }
+    },
+    "SQFormal|Le partage en direct est activé sur ton compte, mais tu ne l’as pas confirmé ici. Rien n’est envoyé depuis cet appareil. Tu peux changer d’avis dans les Réglages." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le partage en direct est activé sur votre compte, mais vous ne l’avez pas confirmé ici. Rien n’est envoyé depuis cet appareil. Vous pouvez changer d’avis dans les Réglages."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Les données radio montrent ton réseau et l’antenne que tu utilises, ce qui te situe à peu près." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Radio data shows your network and the antenna you use, which gives your approximate location."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les données radio montrent ton réseau et l’antenne que tu utilises, ce qui te situe à peu près."
+          }
+        }
+      }
+    },
+    "SQFormal|Les données radio montrent ton réseau et l’antenne que tu utilises, ce qui te situe à peu près." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les données radio montrent votre réseau et l’antenne que vous utilisez, ce qui vous situe à peu près."
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
+    "Pas sur cet appareil" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not on this device"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas sur cet appareil"
+          }
+        }
+      }
+    },
+    "Partager depuis cet appareil" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share from this device"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager depuis cet appareil"
+          }
+        }
+      }
+    },
+    "Rien n’est envoyé depuis cet appareil." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing is being sent from this device."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’est envoyé depuis cet appareil."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

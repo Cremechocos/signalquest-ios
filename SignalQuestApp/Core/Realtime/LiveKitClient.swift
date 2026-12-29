@@ -284,6 +284,9 @@ final class LiveKitClient: ObservableObject {
     private var networkLossTask: Task<Void, Never>?
     private var isNetworkLost = false
     private var isSDKReconnecting = false
+    /// Notre preuve est partie au moins une fois dans la salle actuelle.
+    private var hasSentJoinProof = false
+    private var joinProofBroadcasts = 0
     /// Réglages voulus par la personne, même changés pendant la coupure.
     private var wantsMicrophone = true
     /// Micro coupé par le membre : lui seul le rouvre.
@@ -378,6 +381,7 @@ final class LiveKitClient: ObservableObject {
         rejoinAttemptFailed = false
         isNetworkLost = false
         isSDKReconnecting = false
+        hasSentJoinProof = false
         isReconnecting = isRejoining
         isE2EEVerified = false
         if !isRejoining {
@@ -1530,11 +1534,12 @@ final class LiveKitClient: ObservableObject {
     }
 
     /// Envoie notre preuve de jonction sur le canal de données chiffré, à tous
-    /// ou au seul `destination` (§10.4). Sans canal chiffré, ou si l'envoi
-    /// échoue, l'appel prend fin : les autres le couperaient sous 10 secondes.
+    /// ou au seul `destination` (§10.4). Sans canal chiffré, l'appel prend fin.
+    /// Un envoi raté, non : la liaison coupe peut-être à cet instant, et la
+    /// preuve repart à la diffusion suivante ou au retour de la liaison.
     private func sendJoinProof(to destination: String? = nil) async {
 #if canImport(LiveKit)
-        guard state == .connected, let room, let session = activeE2eeSession,
+        guard state == .connected, let room, room.connectionState == .connected, let session = activeE2eeSession,
               let joinVerifier = session.joinVerifier else { return }
         guard room.e2eeManager?.dataChannelEncryptionType == .gcm,
               let identity = room.localParticipant.identity?.stringValue else {
@@ -1556,6 +1561,9 @@ final class LiveKitClient: ObservableObject {
                     reliable: true
                 )
             )
+            // Partie pendant qu'on quittait la salle : elle ne dit rien de la suivante.
+            guard room === self.room else { return }
+            hasSentJoinProof = true
             session.verification.markJoinProven(identity)
             isE2EEVerified = session.verification.isVerified
             logger.info("Join proof sent")
@@ -1567,9 +1575,6 @@ final class LiveKitClient: ObservableObject {
             Self.qaDataTrace?("preuve non envoyée : \(error)")
 #endif
             logger.error("Join proof not sent: \(String(describing: error), privacy: .public)")
-            guard state == .connected else { return }
-            session.verification.failGlobally()
-            handleE2EETrustLoss(.joinProof)
         }
 #endif
     }
@@ -1580,6 +1585,8 @@ final class LiveKitClient: ObservableObject {
     /// sans effet chez les autres.
     private func broadcastJoinProofOnSchedule() {
         let generation = connectGeneration
+        joinProofBroadcasts += 1
+        let broadcast = joinProofBroadcasts
         Task { [weak self] in
             await self?.sendJoinProof()
             for pause in [1, 1, 2, 3] {
@@ -1587,6 +1594,14 @@ final class LiveKitClient: ObservableObject {
                 guard let self, generation == self.connectGeneration else { return }
                 await self.sendJoinProof()
             }
+            #if canImport(LiveKit)
+            // Aucune preuve partie, sur une liaison saine : les autres couperaient l'appel de toute façon.
+            guard let self, generation == self.connectGeneration, broadcast == self.joinProofBroadcasts,
+                  !self.hasSentJoinProof, !self.isReconnecting, self.state == .connected,
+                  let session = self.activeE2eeSession, session.joinVerifier != nil else { return }
+            session.verification.failGlobally()
+            self.handleE2EETrustLoss(.joinProof)
+            #endif
         }
     }
 
@@ -1849,13 +1864,21 @@ final class LiveKitClient: ObservableObject {
     func configurePictureInPicture(sourceView: UIView) {
 #if canImport(LiveKit)
         pictureInPicture.onStateChanged = { [weak self] active, possible in
-            self?.isPictureInPictureActive = active
-            self?.canStartPictureInPicture = possible && self?.pictureInPictureTrack != nil
+            self?.showPictureInPicture(active: active, possible: possible)
         }
         pictureInPicture.configure(sourceView: sourceView, track: pictureInPictureTrack)
-        canStartPictureInPicture = pictureInPicture.isPossible && pictureInPictureTrack != nil
 #endif
     }
+
+#if canImport(LiveKit)
+    /// Ne publie que ce qui change : l'écran d'appel vidéo rappelle `configurePictureInPicture` à chaque affichage,
+    /// et une publication pour rien le relançait sans fin.
+    private func showPictureInPicture(active: Bool, possible: Bool) {
+        if isPictureInPictureActive != active { isPictureInPictureActive = active }
+        let canStart = possible && pictureInPictureTrack != nil
+        if canStartPictureInPicture != canStart { canStartPictureInPicture = canStart }
+    }
+#endif
 
     func togglePictureInPicture() {
 #if canImport(LiveKit)

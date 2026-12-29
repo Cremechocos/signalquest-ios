@@ -992,6 +992,7 @@ struct ConversationDetailView: View {
                     coordinator: services.liveShare,
                     conversation: conversation,
                     currentUserId: currentUserId,
+                    isPlain: EncryptedConversationSurfaces.isKnownPlain(conversation, isV2: conversationIsV2),
                     onManage: { showLiveShare = true }
                 )
                 .padding(.horizontal)
@@ -6703,6 +6704,8 @@ private struct LiveShareConversationBar: View {
     @ObservedObject var coordinator: ConversationLiveShareCoordinator
     let conversation: MessageConversation
     let currentUserId: String
+    /// Conversation connue et non chiffrée.
+    let isPlain: Bool
     let onManage: () -> Void
 
     private var sessions: [LiveShareSession] {
@@ -6710,7 +6713,7 @@ private struct LiveShareConversationBar: View {
     }
 
     var body: some View {
-        if !sessions.isEmpty || coordinator.errorMessage != nil {
+        if !sessions.isEmpty || coordinator.errorMessage != nil || coordinator.hasLateStop(in: conversation.id) {
             VStack(alignment: .leading, spacing: SQSpace.sm) {
                 // Toute la ligne ouvre la gestion : une cible de 44 pt sans
                 // agrandir le seul mot « Gérer » (34 × 16 pt en brique, SOC-31).
@@ -6744,28 +6747,32 @@ private struct LiveShareConversationBar: View {
 
                 ForEach(sessions.prefix(3)) { session in
                     TimelineView(.periodic(from: .now, by: 5)) { timeline in
-                        HStack(spacing: SQSpace.sm) {
-                            Circle()
-                                .fill(session.status != "active" ? SQColor.brandRed :
-                                      LiveShareLocationFreshness.isCurrent(
-                                          coordinator.payload(for: session.id), at: timeline.date
-                                      ) ? SQColor.success : SQColor.warning)
-                                .frame(width: 7, height: 7)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(summary(for: session))
-                                    .font(SQType.caption)
-                                    .foregroundStyle(SQColor.label)
-                                    .lineLimit(2)
-                                if let detail = detail(for: session, at: timeline.date) {
-                                    Text(detail)
-                                        .font(SQType.micro)
-                                        .foregroundStyle(SQColor.labelSecondary)
+                        if coordinator.needsConfirmation(session, at: timeline.date) {
+                            LiveShareConfirmation(coordinator: coordinator, session: session, conversation: conversation, isPlain: isPlain)
+                        } else {
+                            HStack(spacing: SQSpace.sm) {
+                                Circle()
+                                    .fill(session.status != "active" ? SQColor.brandRed :
+                                          LiveShareLocationFreshness.isCurrent(
+                                              coordinator.payload(for: session.id), at: timeline.date
+                                          ) ? SQColor.success : SQColor.warning)
+                                    .frame(width: 7, height: 7)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(summary(for: session))
+                                        .font(SQType.caption)
+                                        .foregroundStyle(SQColor.label)
                                         .lineLimit(2)
+                                    if let detail = detail(for: session, at: timeline.date) {
+                                        Text(detail)
+                                            .font(SQType.micro)
+                                            .foregroundStyle(SQColor.labelSecondary)
+                                            .lineLimit(2)
+                                    }
                                 }
+                                Spacer(minLength: SQSpace.xs)
+                                action(for: session)
                             }
-                            Spacer(minLength: SQSpace.xs)
-                            action(for: session)
                         }
                     }
                 }
@@ -6773,6 +6780,13 @@ private struct LiveShareConversationBar: View {
                     Text("+ \(sessions.count - 3) autre session")
                         .font(SQType.micro)
                         .foregroundStyle(SQColor.labelSecondary)
+                }
+                if coordinator.hasLateStop(in: conversation.id) {
+                    Text("Partage arrêté sur cet appareil. Ta dernière position peut rester visible jusqu’au retour du réseau.")
+                        .font(SQType.micro)
+                        .foregroundStyle(SQColor.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("liveshare.stop.pending")
                 }
                 if let error = coordinator.errorMessage {
                     Text(error)
@@ -6803,7 +6817,8 @@ private struct LiveShareConversationBar: View {
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             .foregroundStyle(SQColor.brandRed)
-            .disabled(coordinator.isBusy)
+            // Arrêter ma position ne dépend d'aucune réponse du serveur.
+            .disabled(coordinator.isBusy && !(session.status == "active" && session.sharerId == currentUserId))
             .accessibilityLabel(session.status == "pending" ? "Annuler la demande" : "Arrêter le partage")
         }
     }
@@ -6848,6 +6863,41 @@ private struct LiveShareConversationBar: View {
         if let name = conversation.participants.first(where: { $0.userId == userId })?.user.displayName,
            !name.isEmpty { return name }
         return String(localized: "un participant")
+    }
+}
+
+/// Partage de ma position lancé ailleurs : cet appareil n'envoie rien avant ma réponse.
+private struct LiveShareConfirmation: View {
+    @ObservedObject var coordinator: ConversationLiveShareCoordinator
+    let session: LiveShareSession
+    let conversation: MessageConversation
+    let isPlain: Bool
+
+    private var title: String {
+        // Le nom vient de la conversation, jamais du partage.
+        guard let name = conversation.participants.first(where: { $0.userId == session.requesterId })?.user.displayName,
+              !name.isEmpty else { return String(localized: "Partager ta position ?") }
+        return String(localized: "Partager ta position avec \(name) ?")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SQSpace.sm) {
+            Text(title)
+                .font(SQType.body.weight(.semibold))
+                .foregroundStyle(SQColor.label)
+            Text("Un partage de ta position est en cours dans cette conversation, mais tu ne l’as pas confirmé sur cet appareil. Rien n’est envoyé d’ici.")
+                .font(SQType.caption)
+                .foregroundStyle(SQColor.labelSecondary)
+            HStack(spacing: SQSpace.sm) {
+                GradientButton("Partager") { coordinator.confirm(sessionId: session.id, plain: isPlain) }
+                    .accessibilityIdentifier("liveshare.confirm")
+                GradientButton("Arrêter le partage", style: .secondary) {
+                    Task { await coordinator.stop(sessionId: session.id) }
+                }
+                .accessibilityIdentifier("liveshare.confirm.stop")
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -6899,6 +6949,8 @@ private struct LiveShareManagementSheet: View {
         coordinator.sessions(for: conversation.id)
     }
 
+    private var isPlain: Bool { EncryptedConversationSurfaces.isKnownPlain(conversation, isV2: isV2) }
+
     private var canSubmit: Bool {
         guard !coordinator.isBusy, !isBlocked else { return false }
         guard conversation.isGroup else { return !targets.isEmpty }
@@ -6922,7 +6974,8 @@ private struct LiveShareManagementSheet: View {
                                 coordinator: coordinator,
                                 session: session,
                                 conversation: conversation,
-                                currentUserId: currentUserId
+                                currentUserId: currentUserId,
+                                isPlain: isPlain
                             )
                         }
                     }
@@ -7056,7 +7109,8 @@ private struct LiveShareManagementSheet: View {
                 message: isV2 ? nil : text,
                 mode: conversation.isGroup ? mode : nil,
                 targetUserId: targetId,
-                targetUserIds: targetIds
+                targetUserIds: targetIds,
+                recipients: conversation.isGroup ? Set([targetId].compactMap { $0 } + targetIds) : Set(targets.map(\.userId))
             )
             guard created else { return }
             message = ""
@@ -7070,6 +7124,7 @@ private struct LiveShareSessionCard: View {
     let session: LiveShareSession
     let conversation: MessageConversation
     let currentUserId: String
+    let isPlain: Bool
 
     private var payload: LiveSharePayload? { coordinator.payload(for: session.id) }
     private var isIncomingRequest: Bool {
@@ -7082,7 +7137,18 @@ private struct LiveShareSessionCard: View {
         }
     }
 
+    @ViewBuilder
     private func content(at now: Date) -> some View {
+        if coordinator.needsConfirmation(session, at: now) {
+            LiveShareConfirmation(coordinator: coordinator, session: session, conversation: conversation, isPlain: isPlain)
+                .padding(SQSpace.md)
+                .sqSurface(SQColor.surface, in: RoundedRectangle(cornerRadius: SQRadius.lg, style: .continuous))
+        } else {
+            details(at: now)
+        }
+    }
+
+    private func details(at now: Date) -> some View {
         VStack(alignment: .leading, spacing: SQSpace.sm) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -7136,7 +7202,7 @@ private struct LiveShareSessionCard: View {
             if isIncomingRequest {
                 HStack(spacing: SQSpace.sm) {
                     GradientButton("Accepter") {
-                        Task { await coordinator.accept(sessionId: session.id) }
+                        Task { await coordinator.accept(sessionId: session.id, plain: isPlain) }
                     }
                     GradientButton("Refuser", style: .secondary) {
                         Task { await coordinator.decline(sessionId: session.id) }
@@ -7148,7 +7214,7 @@ private struct LiveShareSessionCard: View {
                                systemImage: "stop.circle", style: .destructive) {
                     Task { await coordinator.stop(sessionId: session.id) }
                 }
-                .disabled(coordinator.isBusy)
+                .disabled(coordinator.isBusy && !(session.status == "active" && session.sharerId == currentUserId))
             }
         }
         .padding(SQSpace.md)

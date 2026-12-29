@@ -34,7 +34,13 @@ final class LivePresenceService: ObservableObject {
     /// Le statut du propriétaire doit être connu avant toute édition/publication.
     @Published private(set) var presenceLoaded = false
 
-    /// Miroirs locaux des réglages serveur, rechargés via `refreshSharingSettings()`.
+    /// Partages activés sur le compte. Rien ne part d'ici sans la confirmation du membre sur cet appareil.
+    @Published private(set) var accountShares: Set<FriendsShare> = []
+    @Published private(set) var friendsAnswers = FriendsShareAnswers()
+    /// Fermée sans réponse, la question attend le prochain lancement.
+    @Published var hasAskedFriendsShares = false
+
+    /// Ce que cet appareil envoie : activé sur le compte ET confirmé ici. Recalculés par `updateSharingFlags`.
     private var shareLocation = false
     private var shareRadio = false
     private var settingsLoaded = false
@@ -153,16 +159,37 @@ final class LivePresenceService: ObservableObject {
 
     /// Applique un enregistrement confirmé pour la session qui l'a demandé.
     /// Un refresh plus ancien du même compte ne peut pas rétablir ses valeurs.
-    func applySharingSettings(shareLocation: Bool, shareRadio: Bool, expectedSessionID: UUID) {
+    /// `confirming` : partages que le membre vient d'activer sur cet appareil, ce qui vaut confirmation.
+    func applySharingSettings(shareLocation: Bool, shareRadio: Bool, expectedSessionID: UUID,
+                              confirming: Set<FriendsShare> = []) {
         let owner = api.credentials.snapshot()
         guard owner.accessToken != nil, owner.sessionID == expectedSessionID else { return }
         adoptOwner(owner.sessionID)
         settingsRevision = UUID()
+        friendsAnswers.confirm(confirming)
         updateSharingFlags(shareLocation: shareLocation, shareRadio: shareRadio)
         reevaluate()
     }
 
-    private func updateSharingFlags(shareLocation: Bool, shareRadio: Bool) {
+    /// Activés sur le compte, pas confirmés ici : rien ne part de cet appareil.
+    var unconfirmedShares: Set<FriendsShare> { accountShares.subtracting(friendsAnswers.confirmed) }
+    /// À demander : ni confirmés, ni refusés ici.
+    var sharesToAsk: Set<FriendsShare> { unconfirmedShares.subtracting(friendsAnswers.declined) }
+
+    func answerFriendsShares(_ shares: Set<FriendsShare>, share: Bool) {
+        guard settingsOwner == api.credentials.snapshot().sessionID else { return }
+        if share { friendsAnswers.confirm(shares) } else { friendsAnswers.decline(shares) }
+        updateSharingFlags(shareLocation: accountShares.contains(.location), shareRadio: accountShares.contains(.radio))
+        reevaluate()
+    }
+
+    private func updateSharingFlags(shareLocation accountLocation: Bool, shareRadio accountRadio: Bool) {
+        accountShares = Set([accountLocation ? .location : nil, accountRadio ? .radio : nil].compactMap { $0 })
+        // Coupé, ici ou ailleurs : la réponse s'efface, et la question revient s'il est rallumé ailleurs.
+        if friendsAnswers.keep(accountShares) { hasAskedFriendsShares = false }
+        preferences.saveFriendsAnswers(friendsAnswers)
+        let shareLocation = friendsAnswers.confirmed.contains(.location)
+        let shareRadio = friendsAnswers.confirmed.contains(.radio)
         if self.shareLocation != shareLocation { telemetryDelivery.reset(.location) }
         if self.shareRadio != shareRadio { telemetryDelivery.reset(.radio); lastRadioSnapshotAt = nil }
         settingsRevision = UUID()
@@ -178,6 +205,7 @@ final class LivePresenceService: ObservableObject {
         mode = preferences.loadMode()
         status = preferences.loadStatus()
         customStatus = preferences.loadCustomStatus()
+        friendsAnswers = preferences.loadFriendsAnswers()
     }
 
     /// Borne du serveur (100 caractères) ; les espaces ne sont rognés qu'à l'enregistrement,
@@ -229,6 +257,9 @@ final class LivePresenceService: ObservableObject {
         customStatus = nil
         shareLocation = false
         shareRadio = false
+        accountShares = []
+        friendsAnswers = FriendsShareAnswers()
+        hasAskedFriendsShares = false
         lastRadioSnapshotAt = nil
         presenceUpdateTask?.cancel()
         presenceUpdateTask = nil
@@ -596,6 +627,8 @@ struct LivePresencePreferences {
     var saveStatus: (SocialPresenceStatus, String?) -> Void = {
         SocialPresencePreferenceStore.save(status: $0, customStatus: $1)
     }
+    var loadFriendsAnswers: () -> FriendsShareAnswers = { FriendsShareAnswersStore.load() }
+    var saveFriendsAnswers: (FriendsShareAnswers) -> Void = { FriendsShareAnswersStore.save($0) }
 }
 
 extension LivePresenceService: StoryRadioSharing {}

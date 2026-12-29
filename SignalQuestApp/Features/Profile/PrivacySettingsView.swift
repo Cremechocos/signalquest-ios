@@ -13,6 +13,8 @@ struct PrivacySettingsView: View {
     @State private var showLiveShareDisclosure = false
     /// « Activer le partage » touché : la fermeture de la feuille n'annule pas.
     @State private var liveShareConsented = false
+    /// Partages activés à l'instant sur cet appareil : l'enregistrement les confirme.
+    @State private var sharesTurnedOn: Set<FriendsShare> = []
     @State private var zoneEditor: PrivacyZoneEditorRoute?
     /// L32 : « Liens publics », poussée depuis sa ligne ; la liste n'est lue qu'à l'ouverture.
     @State private var showsPublicLinks = false
@@ -64,6 +66,7 @@ struct PrivacySettingsView: View {
                 )) {
                     SQSettingsRowLabel("Ma position en direct", systemImage: "location")
                 }
+                FriendsShareHereRow(service: services.livePresence, share: .location, isOn: model.sharesLiveLocation)
                 if model.shareLiveLocationWithFriends {
                     SQSettingsMenuRow("Quand partager", systemImage: "clock", selection: $model.liveShareMode,
                                       valueLabel: model.liveShareMode.label) {
@@ -72,9 +75,17 @@ struct PrivacySettingsView: View {
                         }
                     }
                 }
-                Toggle(isOn: committing($model.shareRadioDataWithFriends)) {
+                Toggle(isOn: Binding(
+                    get: { model.shareRadioDataWithFriends },
+                    set: { isOn in
+                        if isOn { sharesTurnedOn.insert(.radio) } else { sharesTurnedOn.remove(.radio) }
+                        model.shareRadioDataWithFriends = isOn
+                        commitPrivacy()
+                    }
+                )) {
                     SQSettingsRowLabel("Mes données radio", systemImage: "antenna.radiowaves.left.and.right")
                 }
+                FriendsShareHereRow(service: services.livePresence, share: .radio, isOn: model.shareRadioDataWithFriends)
                 Toggle(isOn: committing($model.shareSessionsWithFriends)) {
                     SQSettingsRowLabel("Mes sessions", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
                 }
@@ -314,6 +325,7 @@ struct PrivacySettingsView: View {
                 onConfirm: {
                     liveShareConsented = true
                     model.liveShareAwaitingConsent = false
+                    sharesTurnedOn.insert(.location)
                     commitPrivacy()
                 },
                 // Annulation explicite : on revient à l'état désactivé pour que
@@ -408,8 +420,10 @@ struct PrivacySettingsView: View {
             services.livePresence.applySharingSettings(
                 shareLocation: model.sharesLiveLocation,
                 shareRadio: model.shareRadioDataWithFriends,
-                expectedSessionID: owner
+                expectedSessionID: owner,
+                confirming: sharesTurnedOn
             )
+            sharesTurnedOn = []
         }
     }
 
@@ -638,4 +652,72 @@ private struct LiveLocationDisclosureSheet: View {
         }
     }
 
+}
+
+/// Sous un partage activé sur le compte mais pas confirmé ici : rien ne part de cet appareil, et le membre peut l'autoriser.
+private struct FriendsShareHereRow: View {
+    @ObservedObject var service: LivePresenceService
+    let share: FriendsShare
+    let isOn: Bool
+
+    var body: some View {
+        if isOn, service.unconfirmedShares.contains(share) {
+            VStack(alignment: .leading, spacing: SQSpace.xs) {
+                Text("Rien n’est envoyé depuis cet appareil.")
+                    .font(SQType.caption)
+                    .foregroundStyle(SQColor.labelSecondary)
+                Button("Partager depuis cet appareil") {
+                    Haptics.selection()
+                    service.answerFriendsShares([share], share: true)
+                }
+                .font(SQType.body(.semibold))
+                .foregroundStyle(SQColor.accentInk)
+                .frame(minHeight: 44, alignment: .leading)
+                .accessibilityIdentifier("privacy.shareHere.\(share.rawValue)")
+            }
+        }
+    }
+}
+
+/// Partage avec les amis activé ailleurs : une question, une fois, sur cet appareil. Fermée sans réponse, elle
+/// revient au lancement suivant ; d'ici là, rien ne part.
+struct FriendsShareQuestion: ViewModifier {
+    @ObservedObject var service: LivePresenceService
+    let canAsk: Bool
+    @State private var asked: Set<FriendsShare> = []
+    @State private var isPresented = false
+
+    private var isWaiting: Bool { canAsk && !service.hasAskedFriendsShares && !service.sharesToAsk.isEmpty }
+
+    static func title(_ shares: Set<FriendsShare>) -> String {
+        switch (shares.contains(.location), shares.contains(.radio)) {
+        case (true, true): return String(localized: "Partager ta position et tes données radio avec tes amis depuis cet appareil ?")
+        case (false, true): return String(localized: "Partager tes données radio avec tes amis depuis cet appareil ?")
+        default: return String(localized: "Partager ta position avec tes amis depuis cet appareil ?")
+        }
+    }
+
+    static func message(_ shares: Set<FriendsShare>) -> String {
+        let text = String(localized: "Le partage en direct est activé sur ton compte, mais tu ne l’as pas confirmé ici. Rien n’est envoyé depuis cet appareil. Tu peux changer d’avis dans les Réglages.")
+        guard shares.contains(.radio) else { return text }
+        return text + "\n\n" + String(localized: "Les données radio montrent ton réseau et l’antenne que tu utilises, ce qui te situe à peu près.")
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onChangeCompat(of: isWaiting) { _, waiting in if waiting { ask() } }
+            .onAppear { if isWaiting { ask() } }
+            .sqConfirmation(Self.title(asked), isPresented: $isPresented, cancelTitle: "Plus tard") {
+                SQAction("Partager") { service.answerFriendsShares(asked, share: true) }
+                SQAction("Pas sur cet appareil") { service.answerFriendsShares(asked, share: false) }
+            } message: {
+                Text(Self.message(asked))
+            }
+    }
+
+    private func ask() {
+        asked = service.sharesToAsk
+        service.hasAskedFriendsShares = true
+        isPresented = true
+    }
 }

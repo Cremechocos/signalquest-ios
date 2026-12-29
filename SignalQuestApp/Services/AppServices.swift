@@ -375,7 +375,13 @@ final class AppServices: ObservableObject {
             service: messagesService,
             location: location,
             networkPath: networkPath,
-            refreshE2eeEpoch: { await liveShareMessaging.refreshLiveShareEpoch(conversationId: $0, after: $1) }
+            refreshE2eeEpoch: { await liveShareMessaging.refreshLiveShareEpoch(conversationId: $0, after: $1) },
+            isEncrypted: { conversationId in
+                // Dans le doute, chiffrée : aucune position n'y part en clair.
+                (try? E2EEV2ConversationStateStore().isV2(
+                    conversationId: conversationId, ownerNamespace: LocalAccountScope.storageNamespace
+                )) ?? true
+            }
         )
         leaderboards = LeaderboardService(api: api)
         let sessionsService = SessionsService(
@@ -1213,6 +1219,99 @@ final class AppServices: ObservableObject {
     }
 }
 
+/// Partages de position acceptés ou arrêtés sur cet appareil. Sans accord gardé ici, l'app ne publie rien et pose
+/// la question dans la conversation ; un partage arrêté ici ne repart plus, même si le serveur ne le sait pas encore.
+struct LiveShareLedger: Codable, Equatable, Sendable {
+    struct Consent: Codable, Equatable, Sendable {
+        let conversationId: String
+        /// À qui la position est montrée.
+        let requesterId: String
+        let grantedAt: Date
+        /// Conversation connue et non chiffrée au moment de l'accord : seul cas d'un envoi en clair.
+        let plain: Bool
+    }
+
+    struct Stop: Codable, Equatable, Sendable {
+        let conversationId: String
+        let stoppedAt: Date
+        /// Vrai quand le serveur a reçu l'arrêt.
+        var sent = false
+        /// Vrai quand un premier envoi a échoué : l'app le dit.
+        var isLate = false
+    }
+
+    /// Même plafond que le serveur.
+    static let maxDuration: TimeInterval = 8 * 60 * 60
+    static let clockSlack: TimeInterval = 5 * 60
+    private static let stopRetention: TimeInterval = 7 * 24 * 60 * 60
+
+    /// Connexion qui a donné les accords : une nouvelle connexion redemande.
+    var loginId: String?
+    private(set) var consents: [String: Consent] = [:]
+    private(set) var stops: [String: Stop] = [:]
+
+    mutating func grant(_ session: LiveShareSession, plain: Bool, at now: Date) {
+        consents[session.id] = Consent(
+            conversationId: session.conversationId, requesterId: session.requesterId, grantedAt: now, plain: plain
+        )
+    }
+
+    mutating func revoke(_ sessionId: String) {
+        consents[sessionId] = nil
+    }
+
+    mutating func stop(_ session: LiveShareSession, at now: Date) {
+        revoke(session.id)
+        stops[session.id] = Stop(conversationId: session.conversationId, stoppedAt: now)
+    }
+
+    mutating func markStop(_ sessionId: String, sent: Bool) {
+        stops[sessionId]?.sent = sent
+        stops[sessionId]?.isLate = !sent
+    }
+
+    /// L'accord encore valable pour ce partage précis.
+    func consent(for session: LiveShareSession, at now: Date) -> Consent? {
+        guard let consent = consents[session.id], consent.conversationId == session.conversationId,
+              consent.requesterId == session.requesterId, !isExpired(session.id, at: now),
+              // Horloge reculée : la durée de l'accord ne se mesure plus.
+              now >= consent.grantedAt.addingTimeInterval(-Self.clockSlack) else { return nil }
+        return consent
+    }
+
+    func isExpired(_ sessionId: String, at now: Date) -> Bool {
+        consents[sessionId].map { now >= $0.grantedAt.addingTimeInterval(Self.maxDuration) } ?? false
+    }
+
+    var unsentStops: [String] {
+        stops.filter { !$0.value.sent }.sorted { $0.value.stoppedAt < $1.value.stoppedAt }.map(\.key)
+    }
+
+    /// À la relecture : les accords d'une autre connexion et les arrêts trop anciens s'effacent.
+    func current(loginId: String?, at now: Date) -> LiveShareLedger {
+        var ledger = self
+        if ledger.loginId != loginId || loginId == nil { ledger.consents = [:] }
+        ledger.loginId = loginId
+        ledger.stops = stops.filter { now.timeIntervalSince($0.value.stoppedAt) < Self.stopRetention }
+        return ledger
+    }
+}
+
+/// Un registre par compte ; séparé du moteur pour que les tests n'écrivent pas dans les préférences.
+@MainActor
+struct LiveShareLedgerStore {
+    private static var key: String { "live_share_ledger.\(LocalAccountScope.storageNamespace)" }
+
+    var loginId: () -> String? = { LocalAccountScope.currentSessionId }
+    var load: () -> LiveShareLedger = {
+        UserDefaults.standard.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(LiveShareLedger.self, from: $0) } ?? LiveShareLedger()
+    }
+    var save: (LiveShareLedger) -> Void = {
+        UserDefaults.standard.set(try? JSONEncoder().encode($0), forKey: key)
+    }
+}
+
 /// Orchestrateur des sessions live des conversations.
 ///
 /// Une instance unique vit dans `AppServices` : les flux SSE et la publication
@@ -1226,13 +1325,17 @@ final class ConversationLiveShareCoordinator: ObservableObject {
     @Published private(set) var payloadsBySessionID: [String: LiveSharePayload] = [:]
     @Published private(set) var isBusy = false
     @Published private(set) var errorMessage: String?
+    @Published private(set) var ledger = LiveShareLedger()
 
     private let service: MessagesServicing
     private let location: LocationService
     private let networkPath: NetworkPathMonitor
+    private let ledgerStore: LiveShareLedgerStore
     /// Relit ou fait tourner l'époque d'une conversation après un refus v2 ;
     /// vrai quand la position courante peut repartir une fois (§7.6).
     private let refreshE2eeEpoch: (_ conversationId: String, _ failure: E2EEV2TransportFailure) async -> Bool
+    /// Vrai si cet appareil sait la conversation chiffrée : une position n'y part jamais en clair.
+    private let isEncrypted: (_ conversationId: String) -> Bool
 
     private var currentUserId: String?
     private var accountGeneration = 0
@@ -1248,17 +1351,26 @@ final class ConversationLiveShareCoordinator: ObservableObject {
     /// Un refus contractuel (opérateur/session) ne doit pas marteler l'API toutes
     /// les 20 secondes. Un rechargement ou une nouvelle action le réessaiera.
     private var terminalPublishFailures: Set<String> = []
+    private var stopsTask: Task<Void, Never>?
+    /// Premier délai avant de redire un arrêt au serveur, doublé jusqu'à une minute.
+    private let stopRetryDelay: TimeInterval
 
     init(
         service: MessagesServicing,
         location: LocationService,
         networkPath: NetworkPathMonitor,
-        refreshE2eeEpoch: @escaping (_ conversationId: String, _ failure: E2EEV2TransportFailure) async -> Bool = { _, _ in false }
+        refreshE2eeEpoch: @escaping (_ conversationId: String, _ failure: E2EEV2TransportFailure) async -> Bool = { _, _ in false },
+        isEncrypted: @escaping (_ conversationId: String) -> Bool = { _ in false },
+        ledgerStore: LiveShareLedgerStore = LiveShareLedgerStore(),
+        stopRetryDelay: TimeInterval = 5
     ) {
         self.service = service
         self.location = location
         self.networkPath = networkPath
         self.refreshE2eeEpoch = refreshE2eeEpoch
+        self.isEncrypted = isEncrypted
+        self.ledgerStore = ledgerStore
+        self.stopRetryDelay = stopRetryDelay
     }
 
     func sessions(for conversationId: String) -> [LiveShareSession] {
@@ -1271,11 +1383,53 @@ final class ConversationLiveShareCoordinator: ObservableObject {
         payloadsBySessionID[sessionId]
     }
 
+    /// Ma position est partagée dans cette conversation, mais je ne l'ai pas confirmé ici : rien ne part, l'app
+    /// demande. Pas de question tant qu'un autre de mes appareils publie.
+    func needsConfirmation(_ session: LiveShareSession, at now: Date = Date()) -> Bool {
+        session.status == "active" && session.sharerId == currentUserId
+            && !allowsPublishing(session, at: now) && !ledger.isExpired(session.id, at: now)
+            && (session.lastUpdateAt.map { now.timeIntervalSince($0) > 60 } ?? true)
+    }
+
+    /// Partage arrêté ici dont le serveur n'a pas pu être prévenu.
+    func hasLateStop(in conversationId: String) -> Bool {
+        ledger.stops.values.contains { $0.isLate && $0.conversationId == conversationId }
+    }
+
+    /// « Partager » à la question. `plain` : conversation ouverte, connue et non chiffrée.
+    func confirm(sessionId: String, plain: Bool) {
+        guard let session = sessionsByID[sessionId], session.status == "active", session.sharerId == currentUserId else { return }
+        updateLedger { $0.grant(session, plain: plain, at: Date()) }
+        terminalPublishFailures.remove(sessionId)
+        guard allowsPublishing(session, at: Date()) else {
+            updateLedger { $0.revoke(sessionId) }
+            errorMessage = String(localized: "Ce partage ne peut pas reprendre. Arrête-le, puis lances-en un nouveau.")
+            return
+        }
+        errorMessage = nil
+        Haptics.success()
+        syncRuntime()
+    }
+
+    private func allowsPublishing(_ session: LiveShareSession, at now: Date) -> Bool {
+        guard ledger.stops[session.id] == nil, let consent = ledger.consent(for: session, at: now) else { return false }
+        return session.e2eeV2Required == true || (consent.plain && !isEncrypted(session.conversationId))
+    }
+
+    private func updateLedger(_ change: (inout LiveShareLedger) -> Void) {
+        var next = ledger
+        change(&next)
+        guard next != ledger else { return }
+        ledger = next
+        ledgerStore.save(next)
+    }
+
     func load(conversationId: String, currentUserId: String) async {
         // Démonstration : aucune session réelle à lire ; l'appel échouait et la
         // conversation affichait « Session expirée ».
         guard !AppEnvironment.usesDemoData else { errorMessage = nil; return }
         let generation = activateAccount(currentUserId)
+        sendStops()
         do {
             let fetched = try await service.liveShareSessions(conversationId: conversationId)
             guard isCurrentAccount(currentUserId, generation: generation) else { return }
@@ -1293,6 +1447,7 @@ final class ConversationLiveShareCoordinator: ObservableObject {
     func bootstrap(currentUserId: String) async {
         guard !AppEnvironment.usesDemoData else { errorMessage = nil; return }
         let generation = activateAccount(currentUserId)
+        sendStops()
         do {
             let fetched = try await service.activeLiveShareSessions()
             guard isCurrentAccount(currentUserId, generation: generation) else { return }
@@ -1307,7 +1462,8 @@ final class ConversationLiveShareCoordinator: ObservableObject {
         }
     }
 
-    /// Vrai quand la demande est acceptée par le serveur.
+    /// Vrai quand la demande est acceptée par le serveur. `recipients` : les membres choisis à l'écran, seuls
+    /// destinataires qu'un partage proposé ici peut avoir.
     @discardableResult
     func create(
         conversationId: String,
@@ -1317,7 +1473,8 @@ final class ConversationLiveShareCoordinator: ObservableObject {
         message: String?,
         mode: String?,
         targetUserId: String?,
-        targetUserIds: [String]
+        targetUserIds: [String],
+        recipients: Set<String>
     ) async -> Bool {
         guard !isBusy else { return false }
         let generation = activateAccount(currentUserId)
@@ -1338,6 +1495,12 @@ final class ConversationLiveShareCoordinator: ObservableObject {
             )
             guard isCurrentAccount(currentUserId, generation: generation) else { return false }
             terminalPublishFailures.subtract(response.sessions.map(\.id))
+            if offerShare {
+                for session in response.sessions where session.sharerId == currentUserId
+                    && session.conversationId == conversationId && recipients.contains(session.requesterId) {
+                    updateLedger { $0.grant(session, plain: !e2eeEnabled, at: Date()) }
+                }
+            }
             merge(response.sessions)
             errorMessage = nil
             syncRuntime()
@@ -1350,23 +1513,34 @@ final class ConversationLiveShareCoordinator: ObservableObject {
         }
     }
 
-    func accept(sessionId: String) async {
-        let e2eeV2Required = sessionsByID[sessionId]?.e2eeV2Required == true
-        await mutate(sessionId: sessionId) {
+    func accept(sessionId: String, plain: Bool) async {
+        guard !isBusy, let session = sessionsByID[sessionId], session.sharerId == currentUserId else { return }
+        // Avant l'envoi : une réponse perdue ne redemande pas l'accord.
+        updateLedger { $0.grant(session, plain: plain, at: Date()) }
+        let failure = await mutate(sessionId: sessionId) {
             try await service.acceptLiveShare(
                 sessionId: sessionId,
-                e2eeV2Required: e2eeV2Required
+                e2eeV2Required: session.e2eeV2Required == true
             )
         }
+        if let failure, Self.isTerminalPublishFailure(failure) { updateLedger { $0.revoke(sessionId) } }
     }
 
     func decline(sessionId: String) async {
+        updateLedger { $0.revoke(sessionId) }
         await mutate(sessionId: sessionId) {
             try await service.declineLiveShare(sessionId: sessionId)
         }
     }
 
     func stop(sessionId: String) async {
+        if let session = sessionsByID[sessionId], session.status == "active", session.sharerId == currentUserId {
+            stopHere(session)
+            errorMessage = nil
+            Haptics.success()
+            syncRuntime()
+            return
+        }
         guard !isBusy else { return }
         let generation = accountGeneration
         isBusy = true
@@ -1385,6 +1559,41 @@ final class ConversationLiveShareCoordinator: ObservableObject {
         }
     }
 
+    /// Coupe d'abord ma position ici, sans condition, puis le dit au serveur, à nouveau s'il le faut.
+    private func stopHere(_ session: LiveShareSession) {
+        updateLedger { $0.stop(session, at: Date()) }
+        updateStatus(sessionId: session.id, status: "stopped")
+        sendStops()
+    }
+
+    private func sendStops() {
+        guard stopsTask == nil, currentUserId != nil, !ledger.unsentStops.isEmpty else { return }
+        let generation = accountGeneration
+        stopsTask = Task { [weak self, service, stopRetryDelay] in
+            var delay = stopRetryDelay
+            while true {
+                for id in self?.ledger.unsentStops ?? [] {
+                    var isSent = true
+                    do { try await service.stopLiveShare(sessionId: id) }
+                    // Refus définitif : le partage est déjà terminé côté serveur.
+                    catch { isSent = Self.isTerminalPublishFailure(error) }
+                    guard let self, !Task.isCancelled, self.accountGeneration == generation else { return }
+                    self.updateLedger { $0.markStop(id, sent: isSent) }
+                }
+                guard self?.ledger.unsentStops.isEmpty == false else { break }
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard let self, !Task.isCancelled, self.accountGeneration == generation else { return }
+                delay = min(delay * 2, 60)
+            }
+            self?.stopsTask = nil
+        }
+    }
+
+    private func resetStopsTask() {
+        stopsTask?.cancel()
+        stopsTask = nil
+    }
+
     func setAppActive(_ active: Bool) {
         guard appIsActive != active else { return }
         appIsActive = active
@@ -1397,6 +1606,8 @@ final class ConversationLiveShareCoordinator: ObservableObject {
     func stopForSignOut() {
         accountGeneration &+= 1
         stopRuntime()
+        resetStopsTask()
+        ledger = LiveShareLedger()
         sessionsByID = [:]
         payloadsBySessionID = [:]
         terminalPublishFailures = []
@@ -1408,10 +1619,12 @@ final class ConversationLiveShareCoordinator: ObservableObject {
         if currentUserId != userId {
             accountGeneration &+= 1
             stopRuntime()
+            resetStopsTask()
             sessionsByID = [:]
             payloadsBySessionID = [:]
             terminalPublishFailures = []
             currentUserId = userId
+            ledger = ledgerStore.load().current(loginId: ledgerStore.loginId(), at: Date())
         }
         return accountGeneration
     }
@@ -1420,26 +1633,29 @@ final class ConversationLiveShareCoordinator: ObservableObject {
         currentUserId == userId && accountGeneration == generation
     }
 
+    @discardableResult
     private func mutate(
         sessionId: String,
         operation: () async throws -> LiveShareSession
-    ) async {
-        guard !isBusy else { return }
+    ) async -> Error? {
+        guard !isBusy else { return nil }
         let generation = accountGeneration
         isBusy = true
         defer { isBusy = false }
         do {
             let updated = try await operation()
-            guard generation == accountGeneration, currentUserId != nil else { return }
+            guard generation == accountGeneration, currentUserId != nil else { return nil }
             terminalPublishFailures.remove(sessionId)
             merge([updated])
             errorMessage = nil
             Haptics.success()
             syncRuntime()
+            return nil
         } catch {
-            guard !error.isCancellation else { return }
+            guard !error.isCancellation else { return error }
             errorMessage = error.userFacingMessage
             Haptics.error()
+            return error
         }
     }
 
@@ -1447,6 +1663,8 @@ final class ConversationLiveShareCoordinator: ObservableObject {
         var next = sessionsByID
         var nextPayloads = payloadsBySessionID
         for var session in incoming {
+            // Le serveur n'a pas encore reçu l'arrêt fait ici.
+            if ledger.stops[session.id] != nil, session.isOpen { session.status = "stopped" }
             if let existing = next[session.id] {
                 session.requester = session.requester ?? existing.requester
                 session.sharer = session.sharer ?? existing.sharer
@@ -1482,7 +1700,10 @@ final class ConversationLiveShareCoordinator: ObservableObject {
     private func updateStatus(sessionId: String, status: String) {
         guard var session = sessionsByID[sessionId] else { return }
         session.status = status
-        if status != "pending" && status != "active" { session.endedAt = Date() }
+        if !session.isOpen {
+            session.endedAt = Date()
+            updateLedger { $0.revoke(sessionId) }
+        } else if ledger.stops[sessionId] != nil { return }
         sessionsByID[sessionId] = session
     }
 
@@ -1548,6 +1769,7 @@ final class ConversationLiveShareCoordinator: ObservableObject {
     }
 
     private func syncPublisher() {
+        endExpiredShares()
         guard !publishableSessions.isEmpty else {
             stopPublisher()
             return
@@ -1568,19 +1790,31 @@ final class ConversationLiveShareCoordinator: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(20))
                 guard !Task.isCancelled, self.appIsActive else { break }
+                self.syncPublisher()
                 self.requestPublish(force: true)
             }
         }
     }
 
-    private var publishableSessions: [LiveShareSession] {
-        guard let currentUserId else { return [] }
-        return sessionsByID.values.filter {
-            $0.status == "active" &&
-            $0.sharerId == currentUserId &&
-            ($0.e2eeV2Required != true || E2EEV2ServerGate.autoActive) &&
-            !terminalPublishFailures.contains($0.id)
+    /// Un accord vaut 8 heures : au bout, le partage s'arrête sans reposer la question.
+    private func endExpiredShares() {
+        let now = Date()
+        for session in sessionsByID.values where session.status == "active" && session.sharerId == currentUserId
+            && ledger.isExpired(session.id, at: now) {
+            stopHere(session)
         }
+    }
+
+    private var publishableSessions: [LiveShareSession] {
+        sessionsByID.values.filter(isPublishable)
+    }
+
+    func isPublishable(_ session: LiveShareSession) -> Bool {
+        session.status == "active" &&
+            session.sharerId == currentUserId &&
+            (session.e2eeV2Required != true || E2EEV2ServerGate.autoActive) &&
+            !terminalPublishFailures.contains(session.id) &&
+            allowsPublishing(session, at: Date())
     }
 
     private func receiveLocation(_ value: CLLocation, force: Bool = false) {
@@ -1648,6 +1882,8 @@ final class ConversationLiveShareCoordinator: ObservableObject {
         var lastSentLocation: CLLocation?
         for session in publishableSessions {
             guard appIsActive, !Task.isCancelled else { break }
+            // Arrêté pendant l'envoi précédent : rien de plus ne part.
+            guard sessionsByID[session.id].map(isPublishable) == true else { continue }
             // Un callback GPS ancien peut survivre dans `lastObservedLocation`.
             // Revalider juste avant CHAQUE envoi, y compris après un await pour
             // une autre session : révocation/expiration => localisation absente.
@@ -1685,6 +1921,7 @@ final class ConversationLiveShareCoordinator: ObservableObject {
                         guard await refreshE2eeEpoch(session.conversationId, failure) else {
                             throw E2EEV2LiveShareRuntimeError.transport(failure)
                         }
+                        guard sessionsByID[session.id].map(isPublishable) == true else { continue }
                         try await service.updateE2eeLiveShare(session: session, payload: payload)
                     }
                 } else {

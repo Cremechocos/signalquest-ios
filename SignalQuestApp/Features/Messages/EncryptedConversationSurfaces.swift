@@ -153,6 +153,12 @@ enum EncryptedConversationSurfaces {
         !isE2EE || isV2
     }
 
+    /// Conversation chargée (ses membres sont là) que le serveur dit non chiffrée. Une fiche provisoire,
+    /// ouverte depuis une notification, ne compte pas : elle ignore encore le chiffrement.
+    static func isKnownPlain(_ conversation: MessageConversation, isV2: Bool) -> Bool {
+        conversation.e2eeEnabled == false && !conversation.participants.isEmpty && !isV2
+    }
+
     /// Transférer un message (U01) : une cible chiffrée est toujours sûre puisque l'envoi y
     /// chiffre ; seul « chiffré vers clair » est interdit, il ferait sortir un texte lisible
     /// d'une conversation chiffrée.

@@ -3,6 +3,7 @@ import AVFAudio
 import CoreVideo
 import CryptoKit
 import LiveKit
+import SwiftUI
 import XCTest
 @testable import SignalQuest
 
@@ -409,6 +410,41 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
         try await waitUntil("reprise vérifiée des deux côtés") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
     }
 
+    /// Le réseau coupe pendant que nos preuves partent : ces envois ratés ne finissent pas l'appel, il se reprend.
+    @MainActor
+    func testACutWhileProofsAreOnTheirWayIsRejoined() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let (aliceClient, aliceLog) = try await join(url, call, as: alice, trusting: [alice, bruno])
+        let (brunoClient, brunoLog) = try await join(url, call, as: bruno, trusting: [alice, bruno])
+        var results: [LiveKitClient.RejoinResult] = []
+        let fresh = try token(identity: alice.identity, room: call.roomName)
+        aliceClient.onRejoinNeeded = {
+            Task { @MainActor in
+                await aliceClient.leaveForRejoin()
+                results.append(await aliceClient.rejoin(url: url, token: fresh, room: call.roomName))
+            }
+        }
+        try await waitUntil("preuves échangées") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+        // Chaque retour du réseau rediffuse notre preuve : il y en a toujours une en route quand la liaison tombe.
+        let proofs = Task { @MainActor in
+            while !Task.isCancelled, !aliceClient.isRejoining {
+                aliceClient.networkChanged(isAvailable: false)
+                aliceClient.networkChanged(isAvailable: true)
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+        }
+        defer { proofs.cancel() }
+        try await Task.sleep(for: .milliseconds(100))
+        try await aliceClient.debugSimulate(.fullReconnect)
+        try await waitUntil("reprise vérifiée des deux côtés", timeout: 20) {
+            results == [.joined] && aliceClient.isE2EEVerified && brunoClient.isE2EEVerified
+        }
+        XCTAssertEqual(aliceLog.losses + brunoLog.losses, [], "Aucune fin d'appel")
+        XCTAssertEqual(aliceClient.state, .connected)
+    }
+
     /// Un départ qui traîne : micro et lecture coupés aussitôt, clé de l'ancienne salle remplacée au bout de 2 secondes.
     @MainActor
     func testASlowDepartureIsSilentAtOnceAndDropsItsKey() async throws {
@@ -597,7 +633,16 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
             aliceClient.remoteVideos.contains { $0.participantID == bruno.identity }
         }
 
-        aliceClient.onRejoinNeeded = {}
+        // Au réveil du serveur, le SDK refait parfois une connexion complète : chacun rejoint alors, comme dans l'app.
+        for (person, client) in [(alice, aliceClient), (bruno, brunoClient)] {
+            let fresh = try token(identity: person.identity, room: call.roomName)
+            client.onRejoinNeeded = {
+                Task { @MainActor in
+                    await client.leaveForRejoin()
+                    _ = await client.rejoin(url: url, token: fresh, room: call.roomName)
+                }
+            }
+        }
         XCTAssertEqual(kill(server, SIGSTOP), 0)
         defer { kill(server, SIGCONT) }
         let start = ContinuousClock.now
@@ -653,6 +698,60 @@ final class LiveKitJoinProofLoopbackTests: XCTestCase {
         }
         XCTAssertEqual(aliceLog.losses + brunoLog.losses, [], "Aucune coupure")
         XCTAssertEqual(aliceClient.state, .connected)
+    }
+
+    /// 29/12, gel du premier appel vidéo sur un vrai iPhone : l'écran d'appel reste au repos pendant que les images
+    /// arrivent, puis pendant que l'autre part.
+    @MainActor
+    func testTheCallScreenStaysCalmDuringAVideoCall() async throws {
+        let url = try loopbackURL()
+        let call = try makeCall()
+        let alice = device("alice"), bruno = device("bruno")
+        let directory = [alice, bruno]
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let session = try JSONDecoder().decode(
+            CallSession.self, from: Data(#"{"callId":"\#(call.descriptor.callId)","status":"ACTIVE"}"#.utf8)
+        )
+        let manager = CallManager(
+            callsService: CallReliabilityTests.ReachableCalls(session: session),
+            api: APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()), session: .shared)
+        )
+        manager.debugAdopt(.init(
+            id: UUID(), callId: call.descriptor.callId, conversationId: call.descriptor.conversationId, handle: "Bruno",
+            hasVideo: true, isOutgoing: true, requiresE2EE: true
+        ))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: CallScreen(callManager: manager))
+        window.windowLevel = .normal + 1
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let (aliceClient, _) = try await join(url, call, as: alice, trusting: directory, with: manager.liveKit)
+        let (brunoClient, _) = try await join(url, call, as: bruno, trusting: directory)
+        try await waitUntil("preuves échangées") { aliceClient.isE2EEVerified && brunoClient.isE2EEVerified }
+        try await brunoClient.debugPublishSyntheticVideo(frame: try pixelBuffer())
+        try await aliceClient.debugPublishSyntheticVideo(frame: try pixelBuffer())
+        try await waitUntil("images dans les deux sens") {
+            aliceClient.remoteVideos.contains { $0.participantID == bruno.identity }
+                && brunoClient.remoteVideos.contains { $0.participantID == alice.identity }
+        }
+        try await Task.sleep(for: .seconds(1))
+        var publications = 0
+        let watch = aliceClient.objectWillChange.sink { publications += 1 }
+        defer { watch.cancel() }
+        try await Task.sleep(for: .seconds(5))
+        XCTAssertLessThan(publications, 25, "L'écran se redessine sans arrêt")
+        print("QA vidéo : \(publications) publications en 5 s")
+        XCTAssertEqual(aliceClient.state, .connected)
+        XCTAssertTrue(aliceClient.isE2EEVerified)
+        let image = XCTAttachment(image: UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        })
+        image.name = "appel-video"
+        image.lifetime = .keepAlways
+        add(image)
+        await brunoClient.disconnect()
+        try await waitUntil("image retirée") { aliceClient.remoteVideos.isEmpty }
+        await aliceClient.disconnect()
     }
 
     /// Une personne en vidéo raccroche : le serveur envoie quelques images de remplissage sur ses

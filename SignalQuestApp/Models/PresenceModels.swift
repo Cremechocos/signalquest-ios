@@ -104,6 +104,48 @@ enum LiveShareModeStore {
     }
 }
 
+/// Ce que le membre montre en direct à ses amis.
+enum FriendsShare: String, Codable, CaseIterable, Sendable {
+    case location, radio
+}
+
+/// Réponses données sur cet appareil. Le réglage suit le compte ; la réponse ne vaut qu'ici.
+struct FriendsShareAnswers: Codable, Equatable, Sendable {
+    private(set) var confirmed: Set<FriendsShare> = []
+    private(set) var declined: Set<FriendsShare> = []
+
+    mutating func confirm(_ shares: Set<FriendsShare>) {
+        confirmed.formUnion(shares)
+        declined.subtract(shares)
+    }
+
+    mutating func decline(_ shares: Set<FriendsShare>) {
+        declined.formUnion(shares)
+        confirmed.subtract(shares)
+    }
+
+    /// Ne garde que les réponses aux partages encore activés. Vrai si une réponse est tombée.
+    mutating func keep(_ shares: Set<FriendsShare>) -> Bool {
+        let before = self
+        confirmed.formIntersection(shares)
+        declined.formIntersection(shares)
+        return self != before
+    }
+}
+
+enum FriendsShareAnswersStore {
+    private static var key: String { "friends_share_answers.\(LocalAccountScope.storageNamespace)" }
+
+    static func load() -> FriendsShareAnswers {
+        UserDefaults.standard.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(FriendsShareAnswers.self, from: $0) } ?? FriendsShareAnswers()
+    }
+
+    static func save(_ answers: FriendsShareAnswers) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(answers), forKey: key)
+    }
+}
+
 /// Préférence locale de présence, synchronisée best-effort par la boucle live.
 /// Le serveur reste la source de vérité lorsqu'il répond au lancement.
 enum SocialPresencePreferenceStore {

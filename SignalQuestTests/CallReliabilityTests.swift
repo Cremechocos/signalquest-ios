@@ -1,5 +1,7 @@
 import CallKit
+import Combine
 import CryptoKit
+import SwiftUI
 import XCTest
 @testable import SignalQuest
 #if canImport(LiveKit)
@@ -57,6 +59,39 @@ final class CallReliabilityTests: XCTestCase {
             XCTAssertEqual(isOutgoing ? start.outcome : answer.outcome, "accomplie", isOutgoing ? "Appel sortant" : "Réponse")
             await manager.liveKit.disconnect()
         }
+    }
+
+    /// 29/12, premier appel vidéo sur un vrai iPhone : l'écran se redessinait sans fin et iOS fermait l'app. Une fois
+    /// affiché, il ne publie plus rien tant que rien ne change.
+    @MainActor
+    func testTheVideoCallScreenSettles() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let session = try decoder.decode(CallSession.self, from: Data(#"{"callId":"call-video","status":"RINGING"}"#.utf8))
+        let manager = CallManager(
+            callsService: ReachableCalls(session: session),
+            api: APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()), session: .shared)
+        )
+        manager.debugAdopt(.init(
+            id: UUID(), callId: nil, conversationId: "conversation-9", handle: "Alice",
+            hasVideo: true, isOutgoing: true, requiresE2EE: false
+        ))
+        var publications = 0
+        let watch = manager.liveKit.objectWillChange.sink { publications += 1 }
+        defer { watch.cancel() }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: CallScreen(callManager: manager))
+        window.windowLevel = .normal + 1
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .seconds(1))
+        let settled = publications
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(publications, settled, "L'écran se redessine sans fin")
+        XCTAssertLessThan(settled, 10)
+        // Chaque affichage repasse par là.
+        manager.liveKit.configurePictureInPicture(sourceView: UIView())
+        manager.liveKit.configurePictureInPicture(sourceView: UIView())
+        XCTAssertEqual(publications, settled, "Publié sans que rien ne change")
     }
 
     /// 28/12 : raccroché en mode avion, l'iPhone ne prévenait le serveur qu'à la prochaine ouverture de l'app, et
