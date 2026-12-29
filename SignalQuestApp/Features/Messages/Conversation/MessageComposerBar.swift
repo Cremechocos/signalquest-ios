@@ -62,6 +62,9 @@ struct MessageComposerBar: View {
     /// Texte posé par le parent (brouillon, début d'édition) : le `onChange` qu'il
     /// déclenche ne doit pas passer pour de la frappe, sinon l'autre voit un faux « écrit… ».
     @State private var seededValue: String?
+    /// Le champ UIKit derrière `TextField`, relu après un vidage (voir `settleClearedField`).
+    @State private var fieldLink = ComposerFieldLink()
+    @State private var settling: Task<Void, Never>?
     @State private var mentionCandidates: [MentionCandidate] = []
     @State private var mentionTask: Task<Void, Never>?
     @FocusState private var fieldFocused: Bool
@@ -260,6 +263,7 @@ struct MessageComposerBar: View {
                     .frame(minHeight: 44)
                     .disabled(!canSend)
                     .accessibilityIdentifier("composer.field")
+                    .background(ComposerFieldAnchor(link: fieldLink).accessibilityHidden(true))
 
                 // Le trombone vit dans le champ ; la photo part avec le texte
                 // déjà tapé en légende.
@@ -347,12 +351,14 @@ struct MessageComposerBar: View {
         .onChangeCompat(of: text) { _, newValue in
             let wasSeeded = seededValue == newValue
             seededValue = nil
-            if !wasSeeded { onTyping(newValue) }
+            // Un champ vidé se dit toujours : une correction tardive du clavier a pu refaire un brouillon du message envoyé.
+            if !wasSeeded || newValue.isEmpty { onTyping(newValue) }
             refreshMentions()
         }
         .onChangeCompat(of: seedToken) { _, _ in
             seededValue = seedText
             text = seedText
+            if seedText.isEmpty { settleClearedField() }
         }
         .onChangeCompat(of: focusToken) { _, _ in if canSend { fieldFocused = true } }
         .onChangeCompat(of: pickerItems) { _, items in
@@ -377,6 +383,19 @@ struct MessageComposerBar: View {
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        }
+    }
+
+    /// Toucher « Envoyer » fait appliquer la correction automatique d'iOS. Quand elle arrive pendant le vidage, SwiftUI croit
+    /// le champ vide et y laisse le message entier : on relit le vrai champ une demi-seconde, sauf si l'on écrit déjà la suite.
+    private func settleClearedField() {
+        settling?.cancel()
+        settling = Task {
+            for _ in 0..<10 {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard !Task.isCancelled, text.isEmpty else { return }
+                if let field = fieldLink.field, !field.text.isEmpty { field.text = "" }
+            }
         }
     }
 
@@ -442,6 +461,51 @@ struct MessageComposerBar: View {
         text = MentionAutocomplete.apply(candidate.handle, to: text, token: token).text
         mentionCandidates = []
     }
+}
+
+/// Retrouve le `UITextView` que `TextField(axis: .vertical)` affiche : SwiftUI ne le donne pas.
+@MainActor
+private final class ComposerFieldLink {
+    weak var anchor: UIView?
+    private weak var known: UITextView?
+
+    var field: UITextView? {
+        if let known, known.window != nil { return known }
+        guard let anchor, anchor.window != nil else { return nil }
+        let frame = anchor.convert(anchor.bounds, to: nil)
+        var parent = anchor.superview
+        known = nil
+        while let view = parent, known == nil {
+            known = Self.field(in: view, inside: frame)
+            parent = view.superview
+        }
+        return known
+    }
+
+    /// Seulement le champ posé sur l'ancre : une bulle peut aussi contenir un `UITextView`.
+    private static func field(in view: UIView, inside frame: CGRect) -> UITextView? {
+        if let field = view as? UITextView {
+            let own = field.convert(field.bounds, to: nil)
+            return frame.contains(CGPoint(x: own.midX, y: own.midY)) ? field : nil
+        }
+        for child in view.subviews {
+            if let found = field(in: child, inside: frame) { return found }
+        }
+        return nil
+    }
+}
+
+/// Vue vide de la taille du champ, pour le retrouver dans la fenêtre.
+private struct ComposerFieldAnchor: UIViewRepresentable {
+    let link: ComposerFieldLink
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) { link.anchor = view }
 }
 
 /// Appareil photo du système (`UIImagePickerController`) : une photo, rendue en JPEG, puis la feuille se ferme.

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 @testable import SignalQuest
 
@@ -268,5 +269,110 @@ final class ConversationContinuityTests: XCTestCase {
         session.stagedAttachments = [photo]
         session.clear()
         XCTAssertTrue(session.stagedAttachments.isEmpty)
+    }
+}
+
+/// 29/12 : le message partait, et son texte restait dans le champ. iOS applique la correction automatique au toucher sur
+/// « Envoyer » ; arrivée pendant le vidage, elle laissait le champ plein alors que l'app le croyait vide.
+@MainActor
+final class MessageComposerClearingTests: XCTestCase {
+    private final class Page: ObservableObject {
+        @Published var token = 0
+        /// Dernier texte annoncé par la barre : c'est lui que la conversation garde comme brouillon.
+        var typed = ""
+    }
+
+    private struct Screen: View {
+        @ObservedObject var page: Page
+        var body: some View {
+            MessageComposerBar(
+                canSend: true, isSending: false, isSharingLocation: false, isE2EE: false,
+                seedText: "", seedToken: page.token, ephemeralEnabled: .constant(false),
+                onTyping: { page.typed = $0 }, onSend: { _ in }, onPoll: {}, onSchedule: { _ in }, onShareLocation: {},
+                onLiveShare: {}, onPickPhotos: { _, _ in }, onCapturePhoto: { _, _ in }, onVoiceNote: { _, _ in }
+            )
+        }
+    }
+
+    private func field(in view: UIView) -> UITextView? {
+        (view as? UITextView) ?? view.subviews.lazy.compactMap { self.field(in: $0) }.first
+    }
+
+    private func open(_ page: Page) async throws -> (field: UITextView, window: UIWindow) {
+        let api = APIClient(config: .test, credentials: CredentialStore(tokenStore: InMemoryTokenStore()), session: .shared)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Screen(page: page)
+            .environmentObject(CallManager(callsService: CallsService(api: api), api: api)))
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(300))
+        let field = try XCTUnwrap(field(in: window))
+        XCTAssertTrue(field.becomeFirstResponder())
+        return (field, window)
+    }
+
+    /// Le brouillon est oublié, puis le champ se vide : l'ordre de `ConversationDetailView.send`.
+    private func send(_ text: String, from field: UITextView, _ page: Page) async throws {
+        field.insertText(text)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(page.typed, text)
+        page.typed = ""
+    }
+
+    private func correctLastWord(_ field: UITextView) {
+        guard let start = field.position(from: field.endOfDocument, offset: -4),
+              let word = field.textRange(from: start, to: field.endOfDocument) else { return }
+        field.replace(word, withText: "bien")
+    }
+
+    func testACorrectionAppliedDuringTheClearingLeavesTheFieldEmpty() async throws {
+        let page = Page()
+        let (field, window) = try await open(page)
+        // Plusieurs tours : la toute première ouverture du champ ne reproduit pas toujours le défaut.
+        for round in 0..<3 {
+            for comesFirst in [true, false] {
+                try await send("Tres bien", from: field, page)
+                if comesFirst { correctLastWord(field); window.layoutIfNeeded() }
+                page.token += 1
+                if !comesFirst { correctLastWord(field) }
+                try await Task.sleep(for: .milliseconds(400))
+                XCTAssertEqual(field.text, "", "tour \(round), correction d'abord : \(comesFirst)")
+                XCTAssertEqual(page.typed, "", "Le message envoyé redevient un brouillon")
+                // Le champ sert encore : ce qu'on écrit ensuite s'affiche et se transmet, seul.
+                try await send("Salut", from: field, page)
+                XCTAssertEqual(field.text, "Salut")
+                page.token += 1
+                try await Task.sleep(for: .milliseconds(150))
+                XCTAssertEqual(field.text, "")
+            }
+        }
+    }
+
+    func testALetterDeliveredDuringTheClearingLeavesNoDraft() async throws {
+        let page = Page()
+        let (field, window) = try await open(page)
+        for _ in 0..<3 {
+            try await send("Tres bien", from: field, page)
+            field.insertText("r")
+            window.layoutIfNeeded()
+            page.token += 1
+            try await Task.sleep(for: .milliseconds(400))
+            XCTAssertEqual(field.text, "")
+            XCTAssertEqual(page.typed, "", "Le message envoyé redevient un brouillon")
+        }
+    }
+
+    /// La relecture du champ vidé ne touche pas à la suite, même écrite tout de suite.
+    func testWhatIsWrittenRightAfterSendingStays() async throws {
+        let page = Page()
+        let (field, _) = try await open(page)
+        try await send("Tres bien", from: field, page)
+        page.token += 1
+        try await Task.sleep(for: .milliseconds(120))
+        field.insertText("Et demain ?")
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(field.text, "Et demain ?")
+        XCTAssertEqual(page.typed, "Et demain ?")
     }
 }
